@@ -98,7 +98,16 @@ class TransactionCommandRunnerTest {
     TransactionCommandResponse response =
         runner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, Map.of("IE00BFG1TM61", "1000.00"), null, null),
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                Map.of("IE00BFG1TM61", "1000.00"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
             OPERATOR_9);
 
     then(commandRepository)
@@ -126,7 +135,8 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
             ADMIN);
 
     InOrder inOrder = inOrder(preparationService, inputGateNotifier);
@@ -177,7 +187,8 @@ class TransactionCommandRunnerTest {
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
-        new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+        new CreateTransactionCommandRequest(
+            TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
         THE_DASHBOARDS_STATED_PERSON);
 
     then(commandRepository)
@@ -231,7 +242,9 @@ class TransactionCommandRunnerTest {
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
-        new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null), ADMIN);
+        new CreateTransactionCommandRequest(
+            TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
+        ADMIN);
 
     then(commandRepository)
         .should()
@@ -258,6 +271,10 @@ class TransactionCommandRunnerTest {
             AS_OF_DATE,
             null,
             new CashOverride(new BigDecimal("40000.00"), "Gateway balance at 10:15"),
+            null,
+            null,
+            null,
+            null,
             null),
         OPERATOR_9);
 
@@ -284,7 +301,16 @@ class TransactionCommandRunnerTest {
     TransactionCommandResponse response =
         runner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, null, null, Set.of("IE00BMDBMY19", "IE00BFG1TM61")),
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                null,
+                null,
+                Set.of("IE00BMDBMY19", "IE00BFG1TM61"),
+                null,
+                null,
+                null,
+                null),
             OPERATOR_9);
 
     then(commandRepository)
@@ -321,6 +347,10 @@ class TransactionCommandRunnerTest {
                 AS_OF_DATE,
                 null,
                 new CashOverride(new BigDecimal("40000.00"), "Gateway balance at 10:15"),
+                null,
+                null,
+                null,
+                null,
                 null),
             ADMIN);
 
@@ -342,7 +372,8 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
             ADMIN);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -435,7 +466,8 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
             ADMIN);
 
     assertThat(response.calculationSnapshot()).isEqualTo(payload);

@@ -19,6 +19,7 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingPevaR
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingPositionReport;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR16;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR45;
+import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingReport;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositionReport;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -49,7 +50,7 @@ class TradePrepInputs {
         Stream.of(TulevaFund.values())
             .flatMap(
                 fund ->
-                    gates.failures(fund, date).stream()
+                    gates.missingReports(fund, date).stream()
                         .map(failure -> new FundFailure(fund, failure)))
             .toList();
     return INPUTS.stream().map(input -> describe(input, date, failures)).toList();
@@ -71,7 +72,7 @@ class TradePrepInputs {
         load.map(ReportLoad::loadedAt).orElse(null));
   }
 
-  private static List<ReportType> missingInputs(InputGateFailure failure) {
+  private static List<ReportType> missingInputs(MissingReport failure) {
     return switch (failure) {
       case StalePositionReport _, MissingPositionReport _ -> List.of(POSITIONS);
       case MissingR45 _, NoR45Loaded _ -> List.of(R45);
@@ -89,7 +90,7 @@ class TradePrepInputs {
 
   private record Input(ReportProvider provider, ReportType reportType) {}
 
-  private record FundFailure(TulevaFund fund, InputGateFailure failure) {
+  private record FundFailure(TulevaFund fund, MissingReport failure) {
 
     FundGateFailure toResponse() {
       return new FundGateFailure(fund, failure.slackLine());

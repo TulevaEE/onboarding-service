@@ -59,10 +59,10 @@ class TradePrepInputsTest {
     MissingR16 noR16 =
         new MissingR16(
             YearMonth.of(2026, 11), LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 9));
-    given(gates.failures(TUK75, WEDNESDAY)).willReturn(List.of(noR45, noR16));
-    given(gates.failures(TUK00, WEDNESDAY)).willReturn(List.of(noR45));
-    given(gates.failures(TUV100, WEDNESDAY)).willReturn(List.of());
-    given(gates.failures(TKF100, WEDNESDAY)).willReturn(List.of(noTkf100Positions));
+    given(gates.missingReports(TUK75, WEDNESDAY)).willReturn(List.of(noR45, noR16));
+    given(gates.missingReports(TUK00, WEDNESDAY)).willReturn(List.of(noR45));
+    given(gates.missingReports(TUV100, WEDNESDAY)).willReturn(List.of());
+    given(gates.missingReports(TKF100, WEDNESDAY)).willReturn(List.of(noTkf100Positions));
     given(
             reportRepository
                 .findTopByProviderAndReportTypeAndReportDateLessThanEqualOrderByReportDateDesc(
@@ -117,8 +117,8 @@ class TradePrepInputsTest {
         new MissingPevaRavaReports(
             List.of(R21_RAVA), LocalDate.of(2027, 1, 4), LocalDate.of(2026, 12, 22));
     LocalDate tradeDate = LocalDate.of(2026, 12, 22);
-    given(gates.failures(any(), any())).willReturn(List.of());
-    given(gates.failures(TUK75, tradeDate)).willReturn(List.of(noR21));
+    given(gates.missingReports(any(), any())).willReturn(List.of());
+    given(gates.missingReports(TUK75, tradeDate)).willReturn(List.of(noR21));
     given(
             reportRepository
                 .findTopByProviderAndReportTypeAndReportDateLessThanEqualOrderByReportDateDesc(
@@ -142,8 +142,8 @@ class TradePrepInputsTest {
   void aStalePositionReportAndAnOutdatedR45BlockOnlyTheirOwnInputs() {
     StalePositionReport stalePositions = new StalePositionReport(MONDAY, TUESDAY);
     MissingR45 outdatedR45 = new MissingR45(WEDNESDAY, TUESDAY);
-    given(gates.failures(any(), any())).willReturn(List.of());
-    given(gates.failures(TUV100, WEDNESDAY)).willReturn(List.of(stalePositions, outdatedR45));
+    given(gates.missingReports(any(), any())).willReturn(List.of());
+    given(gates.missingReports(TUV100, WEDNESDAY)).willReturn(List.of(stalePositions, outdatedR45));
     given(
             reportRepository
                 .findTopByProviderAndReportTypeAndReportDateLessThanEqualOrderByReportDateDesc(

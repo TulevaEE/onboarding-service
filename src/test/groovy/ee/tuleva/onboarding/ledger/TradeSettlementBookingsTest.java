@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.ledger;
 
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.OWN_ACCOUNT_TRANSFER;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.TRADE_SETTLEMENT;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.BROKER_REFERENCE;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.INSTRUMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
+import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.SECURITIES_CUSTODY;
 import static ee.tuleva.onboarding.ledger.SystemAccount.TRADE_CASH_SETTLEMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.TRADE_UNIT_SETTLEMENT;
@@ -27,6 +29,7 @@ import org.springframework.context.annotation.Import;
 class TradeSettlementBookingsTest {
 
   private static final String EJAP = "LU1291102447";
+  private static final LocalDate MAY_28 = LocalDate.of(2026, 5, 28);
 
   @Autowired FundBankLedger fundBankLedger;
   @Autowired TradeSettlementBookings tradeSettlementBookings;
@@ -119,6 +122,42 @@ class TradeSettlementBookingsTest {
     assertThat(tradeSettlementBookings.bookedSince(LocalDate.of(2026, 5, 1)))
         .singleElement()
         .satisfies(booking -> assertThat(booking.units()).isNull());
+  }
+
+  @Test
+  void unclassifiedCreditsFor_areTheInvestmentAccountsCreditsStillInSuspenseOnThoseDays() {
+    UUID credit = parkInSuspense("150000.00", FUND_INVESTMENT_CASH_CLEARING, MAY_28);
+    parkInSuspense("-20000.00", FUND_INVESTMENT_CASH_CLEARING, MAY_28);
+    parkInSuspense("30000.00", INCOMING_PAYMENTS_CLEARING, MAY_28);
+    parkInSuspense("40000.00", FUND_INVESTMENT_CASH_CLEARING, MAY_28.minusDays(2));
+    parkInSuspense("45000.00", FUND_INVESTMENT_CASH_CLEARING, MAY_28.plusDays(1));
+    UUID reclassified = parkInSuspense("50000.00", FUND_INVESTMENT_CASH_CLEARING, MAY_28);
+    fundBankLedger.reclassifySuspenseEntry(
+        TKF100, new BigDecimal("50000.00"), reclassified, OWN_ACCOUNT_TRANSFER, MAY_28);
+
+    assertThat(tradeSettlementBookings.unclassifiedCreditsFor(TKF100, MAY_28.minusDays(1), MAY_28))
+        .singleElement()
+        .satisfies(
+            booking -> {
+              assertThat(booking.externalReference()).isEqualTo(credit);
+              assertThat(booking.fund()).isEqualTo(TKF100);
+              assertThat(booking.bookingDate()).isEqualTo(MAY_28);
+              assertThat(booking.cashAmount()).isEqualByComparingTo("150000.00");
+              assertThat(booking.brokerReference()).isNull();
+              assertThat(booking.isin()).isNull();
+            });
+  }
+
+  private UUID parkInSuspense(String amount, SystemAccount clearingAccount, LocalDate day) {
+    UUID externalReference = randomUUID();
+    fundBankLedger.recordUnclassifiedBankEntry(
+        TKF100,
+        new BigDecimal(amount),
+        externalReference,
+        clearingAccount,
+        day,
+        new UnclassifiedEntryDetails(null, null, "unreadable remittance", "TRAD"));
+    return externalReference;
   }
 
   private LedgerAccount instrumentAccount(SystemAccount systemAccount) {

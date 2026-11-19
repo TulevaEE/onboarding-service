@@ -3,9 +3,11 @@ package ee.tuleva.onboarding.ledger;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.TRADE_SETTLEMENT;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.BROKER_REFERENCE;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.INSTRUMENT;
+import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.SECURITIES_CUSTODY;
 import static ee.tuleva.onboarding.ledger.SystemAccount.TRADE_CASH_SETTLEMENT;
 
+import ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -33,6 +35,53 @@ public class TradeSettlementBookings {
         .stream()
         .map(TradeSettlementBookings::booking)
         .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public List<TradeSettlementBooking> bookedFor(
+      TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
+    return transactionRepository
+        .findAllByTypeBetweenTouchingAccountsStartingWith(
+            TRADE_SETTLEMENT,
+            fromInclusive.atStartOfDay(ESTONIAN_ZONE).toInstant(),
+            toInclusive.plusDays(1).atStartOfDay(ESTONIAN_ZONE).toInstant(),
+            TRADE_CASH_SETTLEMENT.getAccountName(fund) + ":%")
+        .stream()
+        .map(TradeSettlementBookings::booking)
+        .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public List<TradeSettlementBooking> unclassifiedCreditsFor(
+      TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
+    String investmentCash = FUND_INVESTMENT_CASH_CLEARING.getAccountName(fund);
+    return transactionRepository
+        .findUnresolvedByTransactionTypeAndAccountName(
+            TransactionType.UNCLASSIFIED_BANK_ENTRY,
+            SystemAccount.UNCLASSIFIED_BANK_ENTRY.getAccountName(fund))
+        .stream()
+        .map(transaction -> unclassified(fund, transaction, investmentCash))
+        .filter(booking -> Objects.requireNonNull(booking.cashAmount()).signum() > 0)
+        .filter(booking -> !booking.bookingDate().isBefore(fromInclusive))
+        .filter(booking -> !booking.bookingDate().isAfter(toInclusive))
+        .toList();
+  }
+
+  private static TradeSettlementBooking unclassified(
+      TulevaFund fund, LedgerTransaction transaction, String cashAccountName) {
+    BigDecimal cash =
+        transaction.getEntries().stream()
+            .filter(entry -> cashAccountName.equals(entry.getAccount().getName()))
+            .map(LedgerEntry::getAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new TradeSettlementBooking(
+        fund,
+        transaction.getExternalReference(),
+        null,
+        null,
+        transaction.getTransactionDate().atZone(ESTONIAN_ZONE).toLocalDate(),
+        cash,
+        null);
   }
 
   private static TradeSettlementBooking booking(LedgerTransaction transaction) {

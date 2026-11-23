@@ -40,5 +40,5 @@ public final class JobRunSchedule {
 
   public static final String JOB_RUN_RETENTION = "0 40 3 * * *";
 
-  public static final String HEALTH_CHECK_ALERT_RETRY = "30 * * * * *";
+  public static final String HEALTH_CHECK_ALERT_POSTING = "30 * * * * *";
 }

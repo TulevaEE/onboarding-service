@@ -27,6 +27,7 @@ class SebExecutionUpserter {
   private final TransactionExecutionRepository executionRepository;
   private final TransactionOrderRepository orderRepository;
   private final ReconciliationAuditRecorder auditRecorder;
+  private final SebFundConfirmationNavDateWriter navDateWriter;
 
   boolean upsert(
       SebPendingTransactionRow row,
@@ -44,11 +45,13 @@ class SebExecutionUpserter {
             .findByBrokerTransactionId(
                 requireNonNull(row.ourRef(), "Missing ourRef: orderId=" + order.getId()))
             .or(() -> executionRecordedByRegisterCorrection(order));
+    TransactionExecution execution;
     if (existing.isPresent() && existing.get().isRecordedByRegisterCorrection()) {
+      execution = existing.get();
       replaceRegisterCorrection(
-          existing.get(), row, order, reportDate, asOfDate, sebReportedQuantity, run);
+          execution, row, order, reportDate, asOfDate, sebReportedQuantity, run);
     } else if (existing.isPresent()) {
-      TransactionExecution execution = existing.get();
+      execution = existing.get();
       Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
       executionMapper.applyTo(execution, row, order);
       if (run.mode() == ReconciliationMode.REPLAY) {
@@ -61,10 +64,11 @@ class SebExecutionUpserter {
             EXECUTION_UPDATED, order, row, reportDate, before, after, sebReportedQuantity);
       }
     } else {
-      executionRepository.save(
-          executionMapper.toExecution(row, order, firstListedOn(run, row, asOfDate)));
+      execution = executionMapper.toExecution(row, order, firstListedOn(run, row, asOfDate));
+      executionRepository.save(execution);
       auditRecorder.recordExecutionMatched(order, row, reportDate, sebReportedQuantity);
     }
+    navDateWriter.writeTo(execution, order);
 
     order.setOrderStatus(OrderStatus.EXECUTED);
     orderRepository.save(order);

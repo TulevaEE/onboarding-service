@@ -166,6 +166,8 @@ class NavReleaseAdminControllerTest {
         state,
         new BigDecimal("1.4066"),
         new BigDecimal("16000000.00"),
+        null,
+        null,
         null);
   }
 }

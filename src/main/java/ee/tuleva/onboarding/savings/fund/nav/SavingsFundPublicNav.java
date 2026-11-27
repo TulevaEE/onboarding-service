@@ -65,6 +65,9 @@ class SavingsFundPublicNav {
   }
 
   PublicNavOfTheDate storedFor(TulevaFund fund, LocalDate navDate) {
+    if (!fund.isSavingsFund()) {
+      return new PublicNavOfTheDate(null, null);
+    }
     return new PublicNavOfTheDate(
         storedValue(fund.getIsin(), navDate), storedValue(fund.getAumKey(), navDate));
   }

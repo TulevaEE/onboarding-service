@@ -19,7 +19,10 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
+import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.NavCalculationCompleted;
@@ -37,15 +40,19 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
 @Import({
   NavReleaseService.class,
   NavCalendar.class,
   PublicHolidays.class,
+  SavingsFundPublicNav.class,
+  JdbcFundValueRepository.class,
   NavReleaseServiceTest.OnTheWorkingDayAfterTheNavDate.class
 })
 @RecordApplicationEvents
@@ -66,6 +73,8 @@ class NavReleaseServiceTest {
   @Autowired private NavReportRepository navReportRepository;
   @Autowired private NavReleaseService navReleaseService;
   @Autowired private ApplicationEvents events;
+  @Autowired private JdbcFundValueRepository fundValues;
+  @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private NavReportEmailSender navReportEmailSender;
   @MockitoBean private OperationsNotificationService notificationService;
@@ -85,7 +94,124 @@ class NavReleaseServiceTest {
                 HELD,
                 new BigDecimal("1.4066"),
                 new BigDecimal("16000000.00"),
+                null,
+                null,
                 null));
+  }
+
+  @Test
+  void status_ofATkf100Nav_saysWhatIndexValuesHoldsForTheDate() {
+    calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+    publicNav("1.4066", "16000000.00");
+
+    var status = navReleaseService.status(TKF100, NAV_DATE);
+
+    assertThat(status.publicNavPerUnit()).isEqualByComparingTo("1.4066");
+    assertThat(status.publicAum()).isEqualByComparingTo("16000000.00");
+  }
+
+  @Test
+  void release_ofAHeldTkf100Nav_writesItsPublicNavFromTheUnitsRow() {
+    calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+    given(navReportEmailSender.send(anyList(), eq(TKF100), eq(NAV_DATE), eq(CALCULATION_DATE)))
+        .willReturn(true);
+
+    navReleaseService.release(TKF100, NAV_DATE, approval("1.4066"));
+
+    assertThat(publicValue(TKF100.getIsin())).isEqualByComparingTo("1.4066");
+    assertThat(publicValue(TKF100.getAumKey())).isEqualByComparingTo("16000000.00");
+  }
+
+  @Test
+  void release_ofATkf100NavWhoseDateHasAnotherPublicNav_isRefusedAndSendsNothing() {
+    calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+    publicNav("1.4100", "16000000.00");
+
+    assertThatThrownBy(() -> navReleaseService.release(TKF100, NAV_DATE, approval("1.4066")))
+        .isInstanceOf(NavReleaseRefusedException.class);
+
+    then(navReportEmailSender).shouldHaveNoInteractions();
+    assertThat(publicValue(TKF100.getIsin())).isEqualByComparingTo("1.4100");
+  }
+
+  @Test
+  void release_ofATkf100Revision_leavesIndexValuesAsTheyAre() {
+    var sent = calculation(TKF100, NAV_DATE, "1.4000", "15900000.00");
+    navReportRepository.markAsPublished(sent);
+    publicNav("1.4000", "15900000.00");
+    calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+    given(navReportEmailSender.send(anyList(), eq(TKF100), eq(NAV_DATE), eq(CALCULATION_DATE)))
+        .willReturn(true);
+
+    navReleaseService.release(TKF100, NAV_DATE, approval("1.4066"));
+
+    assertThat(publicValue(TKF100.getIsin())).isEqualByComparingTo("1.4000");
+    assertThat(publicRowsOfTheDate()).isEqualTo(2);
+  }
+
+  @Test
+  void release_ofAPensionFundNav_writesNoPublicNav() {
+    calculation(TUK75, NAV_DATE, "1.20000", "900000000.00");
+    given(navReportEmailSender.send(anyList(), eq(TUK75), eq(NAV_DATE), eq(CALCULATION_DATE)))
+        .willReturn(true);
+
+    navReleaseService.release(
+        TUK75,
+        NAV_DATE,
+        new NavReleaseApproval(
+            new BigDecimal("1.20000"), new BigDecimal("900000000.00"), APPROVERS));
+
+    assertThat(fundValues.getValueForDate(TUK75.getIsin(), NAV_DATE)).isEmpty();
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aReleaseWhoseSebEmailFails_keepsThePublicNavItCommitted_andReleasingAgainOnlySendsIt() {
+    try {
+      calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+      given(navReportEmailSender.send(anyList(), eq(TKF100), eq(NAV_DATE), eq(CALCULATION_DATE)))
+          .willReturn(false)
+          .willReturn(true);
+
+      assertThatThrownBy(() -> navReleaseService.release(TKF100, NAV_DATE, approval("1.4066")))
+          .isInstanceOf(NavReleaseEmailFailedException.class);
+      assertThat(publicValue(TKF100.getIsin())).isEqualByComparingTo("1.4066");
+      assertThat(publicValue(TKF100.getAumKey())).isEqualByComparingTo("16000000.00");
+      assertThat(navReportRepository.existsPublishedByNavDateAndFundCode(NAV_DATE, "TKF100"))
+          .isFalse();
+
+      var released = navReleaseService.release(TKF100, NAV_DATE, approval("1.4066"));
+
+      assertThat(released.state()).isEqualTo(SENT);
+      assertThat(navReportRepository.existsPublishedByNavDateAndFundCode(NAV_DATE, "TKF100"))
+          .isTrue();
+      assertThat(publicRowsOfTheDate()).isEqualTo(2);
+    } finally {
+      navReportRepository.deleteAll();
+      jdbcClient
+          .sql("DELETE FROM index_values WHERE date = :date")
+          .param("date", NAV_DATE)
+          .update();
+    }
+  }
+
+  private void publicNav(String navPerUnit, String aum) {
+    var at = Instant.parse("2026-11-23T13:20:00Z");
+    fundValues.save(
+        new FundValue(TKF100.getIsin(), NAV_DATE, new BigDecimal(navPerUnit), "TULEVA", at));
+    fundValues.save(new FundValue(TKF100.getAumKey(), NAV_DATE, new BigDecimal(aum), "TULEVA", at));
+  }
+
+  private BigDecimal publicValue(String key) {
+    return fundValues.getValueForDate(key, NAV_DATE).orElseThrow().value();
+  }
+
+  private int publicRowsOfTheDate() {
+    return jdbcClient
+        .sql("SELECT COUNT(*) FROM index_values WHERE date = :date")
+        .param("date", NAV_DATE)
+        .query(Integer.class)
+        .single();
   }
 
   @Test

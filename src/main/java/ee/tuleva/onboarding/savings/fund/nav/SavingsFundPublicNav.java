@@ -5,10 +5,13 @@ import static java.math.RoundingMode.HALF_UP;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueWriter;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
-import java.util.List;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,67 +20,109 @@ class SavingsFundPublicNav {
 
   private static final String NAV_PROVIDER = "TULEVA";
   private static final int INDEX_VALUES_DECIMAL_PLACES = 5;
+  private static final int AUM_DECIMAL_PLACES = 2;
 
   private final FundValueWriter fundValueWriter;
   private final FundValueQueries fundValueQueries;
 
-  private record PublicValues(FundValue nav, FundValue aum) {
-    List<FundValue> all() {
-      return List.of(nav, aum);
+  record PublicNavOfTheDate(@Nullable BigDecimal nav, @Nullable BigDecimal aum) {
+
+    boolean isMissing() {
+      return nav == null && aum == null;
+    }
+
+    boolean matches(BigDecimal navPerUnit, BigDecimal fundAum) {
+      return nav != null && aum != null && sameNav(nav, navPerUnit) && sameAum(aum, fundAum);
+    }
+
+    private String describe() {
+      return "publicNav=%s, publicAum=%s".formatted(plain(nav), plain(aum));
     }
   }
 
   void publish(NavCalculationResult result) {
-    publicValuesOf(result).ifPresent(values -> values.all().forEach(fundValueWriter::save));
+    if (result.fund().isSavingsFund()) {
+      write(
+          result.fund(),
+          result.positionReportDate(),
+          result.navPerUnit(),
+          result.aum(),
+          result.calculatedAt());
+    }
+  }
+
+  boolean write(
+      TulevaFund fund, LocalDate navDate, BigDecimal navPerUnit, BigDecimal aum, Instant at) {
+    boolean navWritten =
+        fundValueWriter
+            .save(new FundValue(fund.getIsin(), navDate, navPerUnit, NAV_PROVIDER, at))
+            .isPresent();
+    boolean aumWritten =
+        fundValueWriter
+            .save(new FundValue(fund.getAumKey(), navDate, aum, NAV_PROVIDER, at))
+            .isPresent();
+    return navWritten && aumWritten;
+  }
+
+  PublicNavOfTheDate storedFor(TulevaFund fund, LocalDate navDate) {
+    return new PublicNavOfTheDate(
+        storedValue(fund.getIsin(), navDate), storedValue(fund.getAumKey(), navDate));
   }
 
   Optional<String> differenceFrom(NavCalculationResult result) {
-    return publicValuesOf(result).flatMap(this::differenceFromIndexValues);
-  }
-
-  private Optional<PublicValues> publicValuesOf(NavCalculationResult result) {
     if (!result.fund().isSavingsFund()) {
       return Optional.empty();
     }
-    return Optional.of(
-        new PublicValues(
-            publicValue(result.fund().getIsin(), result.navPerUnit(), result),
-            publicValue(result.fund().getAumKey(), result.aum(), result)));
+    PublicNavOfTheDate stored = storedFor(result.fund(), result.positionReportDate());
+    if (differs(stored.nav(), result.navPerUnit(), INDEX_VALUES_DECIMAL_PLACES)
+        || differs(stored.aum(), result.aum(), AUM_DECIMAL_PLACES)) {
+      return Optional.of(
+          "The public NAV in index_values differs from the recalculation: publicNav=%s, recalculatedNav=%s, publicAum=%s, recalculatedAum=%s"
+              .formatted(
+                  plain(stored.nav()),
+                  result.navPerUnit().toPlainString(),
+                  plain(stored.aum()),
+                  result.aum().toPlainString()));
+    }
+    return Optional.empty();
   }
 
-  private Optional<String> differenceFromIndexValues(PublicValues recalculated) {
-    Optional<BigDecimal> publicNav = storedValueOf(recalculated.nav());
-    Optional<BigDecimal> publicAum = storedValueOf(recalculated.aum());
-    if (!differs(publicNav, recalculated.nav()) && !differs(publicAum, recalculated.aum())) {
+  Optional<String> whatAHoldMeansForThePublicNav(NavCalculationResult result) {
+    if (!result.fund().isSavingsFund()) {
       return Optional.empty();
     }
+    PublicNavOfTheDate stored = storedFor(result.fund(), result.positionReportDate());
+    if (stored.isMissing()) {
+      return Optional.of(
+          "The website still shows the previous NAV, and issuing and redemptions wait until this one is released.");
+    }
+    if (stored.matches(result.navPerUnit(), result.aum())) {
+      return Optional.of(
+          "The website, issuing and redemptions already use this NAV (it is in index_values), but SEB does not have it yet: release it again to send it to SEB.");
+    }
     return Optional.of(
-        "The public NAV in index_values differs from the recalculation: publicNav=%s, recalculatedNav=%s, publicAum=%s, recalculatedAum=%s"
-            .formatted(
-                plain(publicNav),
-                recalculated.nav().value().toPlainString(),
-                plain(publicAum),
-                recalculated.aum().value().toPlainString()));
+        "index_values holds another NAV for this date (%s): correct it by hand first, the release refuses while it differs."
+            .formatted(stored.describe()));
   }
 
-  private Optional<BigDecimal> storedValueOf(FundValue recalculated) {
-    return fundValueQueries
-        .getValueForDate(recalculated.key(), recalculated.date())
-        .map(FundValue::value);
+  private @Nullable BigDecimal storedValue(String key, LocalDate navDate) {
+    return fundValueQueries.getValueForDate(key, navDate).map(FundValue::value).orElse(null);
   }
 
-  private static FundValue publicValue(String key, BigDecimal value, NavCalculationResult result) {
-    return new FundValue(
-        key, result.positionReportDate(), value, NAV_PROVIDER, result.calculatedAt());
+  private static boolean differs(@Nullable BigDecimal stored, BigDecimal recalculated, int scale) {
+    return stored != null
+        && stored.setScale(scale, HALF_UP).compareTo(recalculated.setScale(scale, HALF_UP)) != 0;
   }
 
-  private static boolean differs(Optional<BigDecimal> publicValue, FundValue recalculated) {
-    BigDecimal asIndexValuesStoresIt =
-        recalculated.value().setScale(INDEX_VALUES_DECIMAL_PLACES, HALF_UP);
-    return publicValue.filter(value -> value.compareTo(asIndexValuesStoresIt) != 0).isPresent();
+  private static boolean sameNav(BigDecimal stored, BigDecimal navPerUnit) {
+    return !differs(stored, navPerUnit, INDEX_VALUES_DECIMAL_PLACES);
   }
 
-  private static String plain(Optional<BigDecimal> value) {
-    return value.map(BigDecimal::toPlainString).orElse("not stored");
+  private static boolean sameAum(BigDecimal stored, BigDecimal aum) {
+    return !differs(stored, aum, AUM_DECIMAL_PLACES);
+  }
+
+  private static String plain(@Nullable BigDecimal value) {
+    return value == null ? "not stored" : value.toPlainString();
   }
 }

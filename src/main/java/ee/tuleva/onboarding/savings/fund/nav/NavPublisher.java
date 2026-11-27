@@ -36,8 +36,6 @@ public class NavPublisher {
   private final TransactionOperations transactionOperations;
 
   public NavPublication publish(NavCalculationResult result) {
-    savingsFundPublicNav.publish(result);
-
     UUID calculationId = UUID.randomUUID();
     Optional<NavReportRow> earlierUnsent = earlierUnsentUnitsRow(result);
     List<NavReportRow> reportRows = persistReportRows(result, calculationId);
@@ -158,7 +156,15 @@ public class NavPublisher {
     }
     Optional<Hold> hold =
         checkGates(result)
-            .map(reason -> new Hold(reason, NavReviewMessages.held(result, reason, reviewEmail)))
+            .map(
+                reason ->
+                    new Hold(
+                        reason,
+                        NavReviewMessages.held(
+                            result,
+                            reason,
+                            reviewEmail,
+                            savingsFundPublicNav.whatAHoldMeansForThePublicNav(result))))
             .or(
                 () ->
                     savingsFundPublicNav
@@ -177,7 +183,7 @@ public class NavPublisher {
                 return NOT_SENT;
               }
               return hold.map(held -> holdForReview(result, reportRows, held, reviewEmail))
-                  .orElseGet(() -> sendToSeb(result, reportRows, calculationId));
+                  .orElseGet(() -> publishAndSendToSeb(result, reportRows, calculationId));
             }));
   }
 
@@ -219,6 +225,12 @@ public class NavPublisher {
       ReviewEmail reviewEmail) {
     routeToInternalReview(result, reportRows, hold.reason(), hold.actionMessage(), reviewEmail);
     return NOT_SENT;
+  }
+
+  private NavPublication publishAndSendToSeb(
+      NavCalculationResult result, List<NavReportRow> reportRows, UUID calculationId) {
+    savingsFundPublicNav.publish(result);
+    return sendToSeb(result, reportRows, calculationId);
   }
 
   private NavPublication sendToSeb(

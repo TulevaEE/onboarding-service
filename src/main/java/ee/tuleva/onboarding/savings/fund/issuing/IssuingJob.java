@@ -62,8 +62,15 @@ public class IssuingJob {
                 "received before the previous cutoff, so it is due an earlier NAV than the one about to be applied");
           }
         });
-    log.info("Running issuing job for {} payments", payments.size());
     var navDate = dealingDate(cutoff);
+    if (navProvider.isWaitingForTheRelease(TKF100, navDate)) {
+      log.info(
+          "Issuing waits for the dealing day's NAV, held for review until it is released: navDate={}, payments={}",
+          navDate,
+          payments.size());
+      return;
+    }
+    log.info("Running issuing job for {} payments", payments.size());
     var nav = navProvider.getVerifiedNavForIssuingAndRedeeming(TKF100, navDate);
     log.info("Running issuing job for {} payments with nav {}", payments.size(), nav);
     var totalAmount = ZERO;

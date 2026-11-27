@@ -74,11 +74,19 @@ public class RedemptionBatchJob {
       return;
     }
 
+    LocalDate dealingDate = dealingDate(cutoff);
+    if (navProvider.isWaitingForTheRelease(TKF100, dealingDate)) {
+      log.info(
+          "Redemptions wait for the dealing day's NAV, held for review until it is released: navDate={}, requests={}",
+          dealingDate,
+          toProcess.size());
+      return;
+    }
     log.info(
         "Running redemption job for {} verified requests submitted before {}",
         toProcess.size(),
         cutoff);
-    processVerifiedRequests(toProcess, dealingDate(cutoff));
+    processVerifiedRequests(toProcess, dealingDate);
   }
 
   private Instant getCutoffForProcessing() {

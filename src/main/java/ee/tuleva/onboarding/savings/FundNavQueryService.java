@@ -26,6 +26,10 @@ public class FundNavQueryService {
     return navReportRepository.existsPublishedByNavDateAndFundCode(navDate, fundCode);
   }
 
+  public boolean isHeldForReview(String fundCode, LocalDate navDate) {
+    return navReportRepository.isHeldForReview(fundCode, navDate);
+  }
+
   public Optional<BigDecimal> findPublishedNavPerUnit(String fundCode, LocalDate navDate) {
     return navReportRepository.findPublishedNavPerUnit(navDate, fundCode, NAV_ACCOUNT_TYPE);
   }

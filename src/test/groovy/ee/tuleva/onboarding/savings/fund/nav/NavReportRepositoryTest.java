@@ -533,6 +533,34 @@ class NavReportRepositoryTest {
     assertThat(navReportRepository.findLatestUnsentUnitsRow("TKF100", navDate)).isEmpty();
   }
 
+  @Test
+  void isHeldForReview_whileTheDatesOnlyCalculationIsUnsent() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    navReportRepository.save(unitsRow(navDate, UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isTrue();
+  }
+
+  @Test
+  void isHeldForReview_notOnceSebHasANavForTheDate_evenWithAnUnsentRevision() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    var sent = UUID.randomUUID();
+    navReportRepository.save(unitsRow(navDate, sent, "1.40000000", "16000000.00"));
+    navReportRepository.markAsPublished(sent);
+    navReportRepository.save(unitsRow(navDate, UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isFalse();
+  }
+
+  @Test
+  void isHeldForReview_notForADateWithoutAnyCalculation() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    navReportRepository.save(
+        unitsRow(navDate.minusDays(1), UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isFalse();
+  }
+
   private static NavReportRow unitsRow(
       LocalDate navDate, UUID calculationId, String navPerUnit, String aum) {
     return NavReportRow.builder()

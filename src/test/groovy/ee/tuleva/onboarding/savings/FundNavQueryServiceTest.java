@@ -40,6 +40,13 @@ class FundNavQueryServiceTest {
   }
 
   @Test
+  void isHeldForReview_asksWhetherTheDatesNavWasHeldAndNotYetSent() {
+    given(navReportRepository.isHeldForReview("TKF100", NAV_DATE)).willReturn(true);
+
+    assertThat(service.isHeldForReview("TKF100", NAV_DATE)).isTrue();
+  }
+
+  @Test
   void findPublishedNavPerUnit_returnsTheOfficialNavPerUnit() {
     given(navReportRepository.findPublishedNavPerUnit(NAV_DATE, "TUK00", "NAV"))
         .willReturn(Optional.of(new BigDecimal("0.60985")));

@@ -134,6 +134,20 @@ class RedemptionBatchJobTest {
   }
 
   @Test
+  void runJob_whileTheDealingDaysNavIsHeldForReview_pricesAndPaysNothingAndThrowsNothing() {
+    var now = Instant.parse("2025-01-15T15:00:00Z");
+    var request = redemptionRequestFixture().id(UUID.randomUUID()).status(VERIFIED).build();
+    when(redemptionRequestRepository.findAcceptedBefore(eq(VERIFIED), any()))
+        .thenReturn(List.of(request));
+    when(navProvider.isWaitingForTheRelease(TKF100, LocalDate.of(2025, 1, 14))).thenReturn(true);
+
+    createBatchJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(payoutValidator, transactionTemplate, eventPublisher);
+  }
+
+  @Test
   void runJob_beforeCutoff_pricesAtTheNavOfTheSecondToLastWorkingDay() {
     var now = Instant.parse("2025-01-15T12:00:00Z"); // 14:00 Tallinn time (before cutoff)
 

@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.savings;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
@@ -26,12 +27,43 @@ class FundNavProviderTest {
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
 
   @Mock private FundValueQueries fundValueQueries;
+  @Mock private FundNavQueryService fundNavQueryService;
   private final PublicHolidays publicHolidays = new PublicHolidays();
 
   private FundNavProvider provider(String timeInTallinn) {
     var instant = java.time.LocalDateTime.parse(timeInTallinn).atZone(TALLINN).toInstant();
     var clock = Clock.fixed(instant, TALLINN);
-    return new FundNavProvider(fundValueQueries, publicHolidays, clock);
+    return new FundNavProvider(fundValueQueries, fundNavQueryService, publicHolidays, clock);
+  }
+
+  @Test
+  void isWaitingForTheRelease_whileTheDealingDaysNavIsHeldAndNotPublic() {
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    given(fundValueQueries.getValueForDate(ISIN, dealingDay)).willReturn(Optional.empty());
+    given(fundNavQueryService.isHeldForReview("TKF100", dealingDay)).willReturn(true);
+
+    assertThat(provider("2025-01-15T16:01:00").isWaitingForTheRelease(TKF100, dealingDay)).isTrue();
+  }
+
+  @Test
+  void isWaitingForTheRelease_notOnceTheReleaseWroteThePublicNav() {
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    given(fundValueQueries.getValueForDate(ISIN, dealingDay))
+        .willReturn(
+            Optional.of(new FundValue(ISIN, dealingDay, new BigDecimal("1.4066"), "TULEVA", null)));
+
+    assertThat(provider("2025-01-15T16:01:00").isWaitingForTheRelease(TKF100, dealingDay))
+        .isFalse();
+  }
+
+  @Test
+  void isWaitingForTheRelease_notForANavThatIsMissingWithoutAHold() {
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    given(fundValueQueries.getValueForDate(ISIN, dealingDay)).willReturn(Optional.empty());
+    given(fundNavQueryService.isHeldForReview("TKF100", dealingDay)).willReturn(false);
+
+    assertThat(provider("2025-01-15T16:01:00").isWaitingForTheRelease(TKF100, dealingDay))
+        .isFalse();
   }
 
   @Test

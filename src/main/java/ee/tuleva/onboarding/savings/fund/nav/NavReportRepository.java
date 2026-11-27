@@ -234,6 +234,11 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
             .isPresent();
   }
 
+  default boolean isHeldForReview(String fundCode, LocalDate navDate) {
+    return !existsPublishedByNavDateAndFundCode(navDate, fundCode)
+        && findLatestUnsentUnitsRow(fundCode, navDate).isPresent();
+  }
+
   default Optional<UUID> findLatestCalculationId(String fundCode, LocalDate navDate) {
     return findFirstByFundCodeAndNavDateOrderByIdDesc(fundCode, navDate)
         .map(NavReportRow::getCalculationId);

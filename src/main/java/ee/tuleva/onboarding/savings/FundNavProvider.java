@@ -28,6 +28,7 @@ public class FundNavProvider implements SavingsFundNav {
   private static final BigDecimal MAX_DAILY_CHANGE = new BigDecimal("0.20");
 
   private final FundValueQueries fundValueQueries;
+  private final FundNavQueryService fundNavQueryService;
   private final PublicHolidays publicHolidays;
   private final Clock clock;
 
@@ -47,6 +48,11 @@ public class FundNavProvider implements SavingsFundNav {
                             + safeDate))
             .value();
     return nav.stripTrailingZeros().setScale(fund.getNavScale(), UNNECESSARY);
+  }
+
+  public boolean isWaitingForTheRelease(TulevaFund fund, LocalDate dealingDate) {
+    return fundValueQueries.getValueForDate(fund.getIsin(), dealingDate).isEmpty()
+        && fundNavQueryService.isHeldForReview(fund.getCode(), dealingDate);
   }
 
   public BigDecimal getVerifiedNavForIssuingAndRedeeming(TulevaFund fund, LocalDate dealingDate) {

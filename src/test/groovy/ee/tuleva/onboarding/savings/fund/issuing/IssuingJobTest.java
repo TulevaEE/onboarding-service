@@ -78,6 +78,35 @@ class IssuingJobTest {
   }
 
   @Test
+  void runJob_whileTheDealingDaysNavIsHeldForReview_issuesNothingAndThrowsNothing() {
+    var now = Instant.parse("2025-01-15T14:01:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var payment =
+        aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
+    when(navProvider.isWaitingForTheRelease(TKF100, dealingDay)).thenReturn(true);
+
+    createIssuingJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(issuerService, eventPublisher);
+  }
+
+  @Test
+  void runJob_onceTheHeldNavIsReleased_issuesAtIt() {
+    var now = Instant.parse("2025-01-15T14:02:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var payment =
+        aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
+    when(navProvider.isWaitingForTheRelease(TKF100, dealingDay)).thenReturn(false);
+
+    createIssuingJob(now).runJob();
+
+    verify(issuerService).processPayment(payment, nav, dealingDay);
+  }
+
+  @Test
   void processesPaymentsFromYesterdayBeforeCutoff_ignoresFromToday() {
     var now = Instant.parse("2025-01-03T14:00:00Z");
     var issuingJob = createIssuingJob(now);

@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentLookup;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentStatus;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.TakeoverSignal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -66,17 +67,27 @@ public class RedemptionHoldService {
   }
 
   @Transactional
-  public void holdPayout(UUID id, Set<RedemptionHoldReason> reasons) {
-    holdPayout(id, reasons, SYSTEM, null);
+  public void holdPayout(
+      UUID id, Set<RedemptionHoldReason> reasons, Set<TakeoverSignal> takeoverSignals) {
+    TakeoverSignals signals = new TakeoverSignals(takeoverSignals);
+    holdPayout(id, reasons, SYSTEM, signals, signals.holdComment());
   }
 
   @Transactional
   public void holdPayoutManually(UUID id, String by, String comment) {
-    holdPayout(id, Set.of(MANUAL), by, comment);
+    if (SYSTEM.equals(by)) {
+      throw new IllegalArgumentException(
+          "Manual hold cannot be attributed to the system: id=" + id + ", by=" + by);
+    }
+    holdPayout(id, Set.of(MANUAL), by, TakeoverSignals.NONE, comment);
   }
 
   private void holdPayout(
-      UUID id, Set<RedemptionHoldReason> reasons, String by, @Nullable String comment) {
+      UUID id,
+      Set<RedemptionHoldReason> reasons,
+      String by,
+      TakeoverSignals takeoverSignals,
+      @Nullable String comment) {
     RedemptionRequest request = findForUpdate(id);
     if (!STATUSES_BEFORE_PAYOUT.contains(request.getStatus())) {
       throw new IllegalStateException(
@@ -86,7 +97,7 @@ public class RedemptionHoldService {
               + request.getStatus());
     }
     if (request.hasActiveHold()) {
-      addHoldReasons(request, reasons);
+      addHoldReasons(request, reasons, takeoverSignals);
       return;
     }
     request.startHold(reasons, by, comment);
@@ -195,7 +206,10 @@ public class RedemptionHoldService {
     }
   }
 
-  private void addHoldReasons(RedemptionRequest request, Set<RedemptionHoldReason> reasons) {
+  private void addHoldReasons(
+      RedemptionRequest request,
+      Set<RedemptionHoldReason> reasons,
+      TakeoverSignals takeoverSignals) {
     Set<RedemptionHoldReason> merged = EnumSet.noneOf(RedemptionHoldReason.class);
     merged.addAll(request.getHoldReasons());
     if (merged.addAll(reasons)) {
@@ -203,9 +217,10 @@ public class RedemptionHoldService {
       repository.save(request);
     }
     log.info(
-        "Redemption already on hold, reasons merged: id={}, reasons={}",
+        "Redemption already on hold, reasons merged: id={}, reasons={}, takeoverSignals={}",
         request.getId(),
-        request.getHoldReasons());
+        request.getHoldReasons(),
+        takeoverSignals.inSignalOrder());
   }
 
   private void recordReview(RedemptionRequest request, String by, String reason) {

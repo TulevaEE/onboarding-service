@@ -13,7 +13,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R16ReportParser;
@@ -47,7 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
   EpisReportIngestionService.class,
   R45ReportService.class,
   OwnFundNavProvider.class,
-  PublicHolidays.class,
   PevaRavaPeriodService.class,
   Target2Calendar.class,
   EpisCsvParser.class,

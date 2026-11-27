@@ -33,6 +33,7 @@ public class NavReleaseService {
 
   private final NavReportRepository navReportRepository;
   private final NavReportEmailSender navReportEmailSender;
+  private final SavingsFundPublicNav savingsFundPublicNav;
   private final NavCalendar navCalendar;
   private final OperationsNotificationService notificationService;
   private final TransactionTemplate transactionTemplate;
@@ -50,6 +51,8 @@ public class NavReleaseService {
   }
 
   public NavReleaseStatus release(TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
+    transactionTemplate.executeWithoutResult(
+        transaction -> writeThePublicNavOfAHeldSavingsFundNav(fund, navDate, approval));
     NavReleaseStatus released =
         requireNonNull(
             transactionTemplate.execute(transaction -> sendAndStamp(fund, navDate, approval)));
@@ -62,10 +65,44 @@ public class NavReleaseService {
         SENT,
         released.navPerUnit(),
         released.aum(),
-        released.navPerUnit());
+        released.navPerUnit(),
+        released.publicNavPerUnit(),
+        released.publicAum());
+  }
+
+  private void writeThePublicNavOfAHeldSavingsFundNav(
+      TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
+    NavReleaseStatus current = lockedReleasableStatus(fund, navDate, approval).status();
+    if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
+      return;
+    }
+    if (!savingsFundPublicNav.write(
+        fund, navDate, current.navPerUnit(), current.aum(), clock.instant())) {
+      throw refusal("was not taken into index_values", current);
+    }
+    log.info(
+        "Public NAV written for a released NAV, before its report goes to SEB: fund={}, navDate={}, calculationId={}, navPerUnit={}",
+        fund.getCode(),
+        navDate,
+        current.calculationId(),
+        current.navPerUnit());
   }
 
   private NavReleaseStatus sendAndStamp(
+      TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
+    LockedCalculation locked = lockedReleasableStatus(fund, navDate, approval);
+    NavReleaseStatus current = locked.status();
+
+    if (!sendToTheTrustee(locked.rows(), fund, navDate)) {
+      throw new NavReleaseEmailFailedException(emailFailedMessage(current));
+    }
+    navReportRepository.markAsPublished(current.calculationId());
+    return current;
+  }
+
+  private record LockedCalculation(List<NavReportRow> rows, NavReleaseStatus status) {}
+
+  private LockedCalculation lockedReleasableStatus(
       TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
     List<NavReportRow> rows =
         latestCalculationOf(
@@ -74,14 +111,16 @@ public class NavReleaseService {
             .orElseThrow(() -> noCalculation(fund, navDate));
     NavReleaseStatus current = statusOf(fund, navDate, rows);
     refuseUnlessReleasable(current, approval);
+    return new LockedCalculation(rows, current);
+  }
 
-    if (!sendToTheTrustee(rows, fund, navDate)) {
-      throw new NavReleaseEmailFailedException(
-          "NAV report email to the trustee failed, nothing released: fund=%s, navDate=%s, calculationId=%s"
-              .formatted(fund.getCode(), navDate, current.calculationId()));
-    }
-    navReportRepository.markAsPublished(current.calculationId());
-    return current;
+  private static String emailFailedMessage(NavReleaseStatus current) {
+    String what =
+        current.hasItsPublicNav() && current.state() == HELD
+            ? "the NAV is in index_values, so issuing and redemptions use it; release it again to send it to SEB"
+            : "nothing released";
+    return "NAV report email to the trustee failed, %s: fund=%s, navDate=%s, calculationId=%s"
+        .formatted(what, current.fundCode(), current.navDate(), current.calculationId());
   }
 
   private static Optional<List<NavReportRow>> latestCalculationOf(List<NavReportRow> theDatesRows) {
@@ -121,6 +160,7 @@ public class NavReleaseService {
   private NavReleaseStatus statusOf(
       TulevaFund fund, LocalDate navDate, List<NavReportRow> calculationRows) {
     NavReportRow units = unitsRowOf(fund, navDate, calculationRows);
+    var publicNav = savingsFundPublicNav.storedFor(fund, navDate);
     return new NavReleaseStatus(
         fund.getCode(),
         navDate,
@@ -130,7 +170,9 @@ public class NavReleaseService {
         units.getMarketValue(),
         navReportRepository
             .findPublishedNavPerUnit(navDate, fund.getCode(), NAV_ACCOUNT_TYPE)
-            .orElse(null));
+            .orElse(null),
+        publicNav.nav(),
+        publicNav.aum());
   }
 
   private NavReleaseState stateOf(TulevaFund fund, LocalDate navDate, NavReportRow units) {
@@ -169,6 +211,12 @@ public class NavReleaseService {
       throw refusal(
           "differs from the approved values: approvedNavPerUnit=%s, approvedAum=%s"
               .formatted(approval.navPerUnit(), approval.aum()),
+          current);
+    }
+    if (current.state() == HELD && current.hasAnotherPublicNav()) {
+      throw refusal(
+          "differs from the public NAV of the date in index_values, correct it by hand first: publicNav=%s, publicAum=%s"
+              .formatted(current.publicNavPerUnit(), current.publicAum()),
           current);
     }
   }

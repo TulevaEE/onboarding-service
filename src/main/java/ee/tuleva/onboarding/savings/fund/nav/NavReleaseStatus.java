@@ -12,9 +12,21 @@ public record NavReleaseStatus(
     NavReleaseState state,
     BigDecimal navPerUnit,
     BigDecimal aum,
-    @Nullable BigDecimal sentNavPerUnit) {
+    @Nullable BigDecimal sentNavPerUnit,
+    @Nullable BigDecimal publicNavPerUnit,
+    @Nullable BigDecimal publicAum) {
 
   boolean hasTheApprovedValues(NavReleaseApproval approval) {
     return navPerUnit.compareTo(approval.navPerUnit()) == 0 && aum.compareTo(approval.aum()) == 0;
+  }
+
+  boolean hasItsPublicNav() {
+    return new SavingsFundPublicNav.PublicNavOfTheDate(publicNavPerUnit, publicAum)
+        .matches(navPerUnit, aum);
+  }
+
+  boolean hasAnotherPublicNav() {
+    return !new SavingsFundPublicNav.PublicNavOfTheDate(publicNavPerUnit, publicAum).isMissing()
+        && !hasItsPublicNav();
   }
 }

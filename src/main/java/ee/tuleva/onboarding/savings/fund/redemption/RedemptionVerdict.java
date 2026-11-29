@@ -82,7 +82,7 @@ public final class RedemptionVerdict {
     }
   }
 
-  private static final int TAKEOVER_SIGNALS_THAT_HOLD_A_PAYOUT = 2;
+  static final int TAKEOVER_SIGNALS_THAT_HOLD_A_PAYOUT = 2;
 
   private static final Map<RedemptionHoldReason, Predicate<Evidence>> HOLD_REASONS =
       new EnumMap<>(

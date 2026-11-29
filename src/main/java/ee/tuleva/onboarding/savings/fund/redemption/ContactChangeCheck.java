@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class ContactChangeCheck implements TakeoverSignalCheck {
 
-  private static final Duration CHANGED_IF_REPLACED_WITHIN = Duration.ofHours(72);
+  static final Duration CHANGED_IF_REPLACED_WITHIN = Duration.ofHours(72);
 
   private final ReplacedContacts replacedContacts;
 

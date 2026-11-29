@@ -39,6 +39,7 @@ env:
     src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/SebReconciliator.java
     src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/PriorityPriceProvider.java
     src/main/java/ee/tuleva/onboarding/country/EuropeanEconomicArea.java
+    src/main/java/ee/tuleva/onboarding/iban/IbanValidator.java
     src/main/java/ee/tuleva/onboarding/investment/CashKnownToArrive.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/BreachSeverity.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
@@ -105,12 +106,20 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavDeadline.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavPublisher.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavRevision.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/ContactChangeCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/LargePayoutCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/NewPayoutIbanCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionEvidenceCollector.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionHoldReason.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionPayoutValidator.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerdict.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerificationService.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/TakeoverSignalCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportCsvGenerator.java
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportRow.java
+    src/main/java/ee/tuleva/onboarding/user/AsciiLetterCase.java
+    src/main/java/ee/tuleva/onboarding/user/ContactChange.java
+    src/main/java/ee/tuleva/onboarding/user/ReplacedContacts.java
     src/main/resources/db/migration/V1_243__depot_fee_policy_and_tier_cutover.sql
     src/main/resources/db/migration/V1_412__investment_order_send.sql
     build.gradle.kts

@@ -14,8 +14,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class LargePayoutCheck implements TakeoverSignalCheck {
 
-  private static final BigDecimal LARGE_PAYOUT_ABOVE_EUR = new BigDecimal("10000");
-  private static final BigDecimal LARGE_SHARE_OF_UNITS_HELD_ABOVE = new BigDecimal("0.8");
+  static final BigDecimal LARGE_PAYOUT_ABOVE_EUR = new BigDecimal("10000");
+  static final BigDecimal LARGE_SHARE_OF_UNITS_HELD_ABOVE = new BigDecimal("0.8");
 
   private final SavingsFundUnits savingsFundUnits;
 

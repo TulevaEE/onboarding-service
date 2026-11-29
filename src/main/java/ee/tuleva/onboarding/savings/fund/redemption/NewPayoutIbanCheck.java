@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class NewPayoutIbanCheck implements TakeoverSignalCheck {
 
-  private static final Duration NEW_IF_FIRST_PAID_IN_FROM_WITHIN = Duration.ofDays(30);
+  static final Duration NEW_IF_FIRST_PAID_IN_FROM_WITHIN = Duration.ofDays(30);
 
   private final OwnDepositHistory ownDepositHistory;
 

@@ -38,6 +38,7 @@ import ee.tuleva.onboarding.investment.transaction.ingest.HistoricalRegistryImpo
 import ee.tuleva.onboarding.investment.transaction.ingest.SebReconciliationAlreadyRunningException;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -530,6 +531,50 @@ class TransactionRegistryControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(8))
         .andExpect(jsonPath("$.fundSummaries.TUK00.pikUnits").value(1234.567890));
+  }
+
+  @Test
+  void importReport_windowsBalticFile_reachesTheServiceWithItsEstonianLetters() throws Exception {
+    String csv = "Väärtpaber;Osakud\n";
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv))
+        .willReturn(
+            new EpisReportIngestionResult(
+                9L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
+
+    mockMvc
+        .perform(
+            multipart("/admin/transaction-registry/import-report")
+                .file(
+                    new MockMultipartFile(
+                        "file",
+                        "r21.csv",
+                        "text/csv",
+                        csv.getBytes(Charset.forName("windows-1257"))))
+                .queryParam("type", "R21_RAVA")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reportId").value(9));
+  }
+
+  @Test
+  void importReport_textBodyWithAByteOrderMark_reachesTheServiceWithoutIt() throws Exception {
+    String csv = "Tehingu liik;Täitmise kuupäev\nSUB;15.06.2026\n";
+    given(episReportIngestionService.ingestReport(ReportType.R45, csv))
+        .willReturn(
+            new EpisReportIngestionResult(
+                10L, ReportType.R45, LocalDate.parse("2026-06-11"), Map.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R45")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content(("\uFEFF" + csv).getBytes(UTF_8)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reportId").value(10));
   }
 
   @Test

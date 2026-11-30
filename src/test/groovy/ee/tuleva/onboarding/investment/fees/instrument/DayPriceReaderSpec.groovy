@@ -126,6 +126,28 @@ class DayPriceReaderSpec extends Specification {
     0 * officialNavs._
   }
 
+  def "a mutual fund without its own price and with a NAV report price over a week old has none"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument(null))
+    priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.empty()
+
+    expect:
+    reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8)))) == Optional.empty()
+  }
+
+  def "an exchange traded fund whose NAV used a close over a week old takes its latest official NAV of the week"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.of(officialNavInEur(FRIDAY))
+
+    when:
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8))))
+
+    then:
+    price == Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
+    0 * officialNavs.hasPublishedOnOrAfter(_, _)
+  }
+
   def "without either price there is none"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument(null))
@@ -136,7 +158,11 @@ class DayPriceReaderSpec extends Specification {
   }
 
   private static InstrumentPrice navPrice() {
-    new InstrumentPrice(12.00, FRIDAY, "NAV_REPORT")
+    navPriceOn(FRIDAY)
+  }
+
+  private static InstrumentPrice navPriceOn(LocalDate priceDate) {
+    new InstrumentPrice(12.00, priceDate, "NAV_REPORT")
   }
 
   private static Holding holding(InstrumentPrice navPrice) {

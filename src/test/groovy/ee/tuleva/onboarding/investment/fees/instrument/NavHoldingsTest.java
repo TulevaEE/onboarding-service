@@ -13,6 +13,7 @@ class NavHoldingsTest {
 
   private static final String ISIN = "ZZ0000000001";
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 11, 20);
+  private static final LocalDate EARLIER_CLOSE = LocalDate.of(2026, 11, 19);
 
   @Test
   void theUnitsAreTheInstrumentsSecurityLines() {
@@ -33,8 +34,17 @@ class NavHoldingsTest {
   }
 
   @Test
-  void thePriceInTheNavReportIsDatedTheNavDate() {
-    var holdings = new NavHoldings(NAV_DATE, List.of(line(ISIN, "1000.000", "12.50")));
+  void thePriceInTheNavReportIsDatedTheCloseTheNavUsedRatherThanTheNavDate() {
+    var holdings =
+        new NavHoldings(NAV_DATE, List.of(line(ISIN, "1000.000", "12.50", EARLIER_CLOSE)));
+
+    assertThat(holdings.priceOf(ISIN))
+        .contains(new InstrumentPrice(new BigDecimal("12.50"), EARLIER_CLOSE, "NAV_REPORT"));
+  }
+
+  @Test
+  void aLineWrittenBeforeTheNavStoredItsPriceDatesIsDatedTheNavDate() {
+    var holdings = new NavHoldings(NAV_DATE, List.of(line(ISIN, "1000.000", "12.50", null)));
 
     assertThat(holdings.priceOf(ISIN))
         .contains(new InstrumentPrice(new BigDecimal("12.50"), NAV_DATE, "NAV_REPORT"));
@@ -48,12 +58,18 @@ class NavHoldingsTest {
   }
 
   private static NavAccountLine line(String isin, String quantity, @Nullable String price) {
+    return line(isin, quantity, price, NAV_DATE);
+  }
+
+  private static NavAccountLine line(
+      String isin, String quantity, @Nullable String price, @Nullable LocalDate priceDate) {
     return new NavAccountLine(
         "SECURITY",
         "Synthetic holding",
         isin,
         new BigDecimal(quantity),
         price == null ? null : new BigDecimal(price),
-        null);
+        null,
+        priceDate);
   }
 }

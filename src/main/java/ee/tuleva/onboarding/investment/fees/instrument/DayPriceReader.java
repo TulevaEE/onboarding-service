@@ -21,13 +21,14 @@ class DayPriceReader {
   private final OfficialNavs officialNavs;
 
   Optional<InstrumentPrice> priceOn(String isin, LocalDate day, Holding holding) {
+    var navPrice =
+        holding.priceInTheNavReport().filter(price -> isRecentEnough(price.priceDate(), day));
     return exchangeTraded(isin)
-        ? holding
-            .priceInTheNavReport()
-            .map(navPrice -> officialNavOnTheDateOf(isin, navPrice, day))
+        ? navPrice
+            .map(price -> officialNavOnTheDateOf(isin, price, day))
             .or(() -> officialNavOn(isin, day, day))
             .or(() -> ownPriceOn(isin, day))
-        : ownPriceOn(isin, day).or(holding::priceInTheNavReport);
+        : ownPriceOn(isin, day).or(() -> navPrice);
   }
 
   private InstrumentPrice officialNavOnTheDateOf(

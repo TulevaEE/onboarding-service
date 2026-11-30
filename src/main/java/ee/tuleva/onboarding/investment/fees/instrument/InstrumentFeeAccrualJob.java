@@ -45,12 +45,23 @@ public class InstrumentFeeAccrualJob {
 
   @EventListener(RunInstrumentFeeAccrualRequested.class)
   void onAccrualRequested() {
-    underTheLock(service::accrueTheRecentDays);
+    failTheTriggerUnlessEveryDayAccrued(underTheLock(service::accrueTheRecentDays));
   }
 
   @EventListener
   void onBackfillRequested(RunInstrumentFeeAccrualBackfillRequested request) {
-    underTheLock(() -> service.accrueSince(request.firstDay()));
+    failTheTriggerUnlessEveryDayAccrued(
+        underTheLock(() -> service.accrueSince(request.firstDay())));
+  }
+
+  private static void failTheTriggerUnlessEveryDayAccrued(AccrualRun run) {
+    if (!run.everyDayAccrued()) {
+      throw new IllegalStateException(
+          "Instrument fee accrual failed: failedDays="
+              + run.failedDays()
+              + ", accruedDays="
+              + run.accruedDays().size());
+    }
   }
 
   @EventListener(FeeAccrualPositionsSynced.class)
@@ -58,7 +69,7 @@ public class InstrumentFeeAccrualJob {
     pipelineTracker.stepStarted(PIPELINE_STEP);
     try {
       var run = underTheLock(service::accrueTheRecentDays);
-      if (run.failedDays().isEmpty()) {
+      if (run.everyDayAccrued()) {
         pipelineTracker.stepCompleted(
             PIPELINE_STEP, "%d days accrued".formatted(run.accruedDays().size()));
       } else {

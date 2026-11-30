@@ -64,6 +64,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class InstrumentFeeAccrualIT {
 
   private static final String ISIN = "ZZ0000000001";
+  private static final LocalDate THURSDAY = LocalDate.of(2026, 11, 19);
   private static final LocalDate FRIDAY = LocalDate.of(2026, 11, 20);
   private static final LocalDate SATURDAY = LocalDate.of(2026, 11, 21);
   private static final LocalDate SUNDAY = LocalDate.of(2026, 11, 22);
@@ -126,6 +127,7 @@ class InstrumentFeeAccrualIT {
                 "NAV_REPORT",
                 FRIDAY,
                 "12.34000000",
+                FRIDAY,
                 "BLACKROCK",
                 "0.0169041096",
                 "0.0033808219"),
@@ -139,6 +141,7 @@ class InstrumentFeeAccrualIT {
                 "NAV_REPORT",
                 FRIDAY,
                 "12.34000000",
+                FRIDAY,
                 "BLACKROCK",
                 "0.0169041096",
                 "0.0033808219"),
@@ -152,6 +155,7 @@ class InstrumentFeeAccrualIT {
                 "NAV_REPORT",
                 FRIDAY,
                 "12.34000000",
+                FRIDAY,
                 "BLACKROCK",
                 "0.0169041096",
                 "0.0033808219"));
@@ -195,6 +199,7 @@ class InstrumentFeeAccrualIT {
                 "SETTLED",
                 FRIDAY,
                 "12.34000000",
+                FRIDAY,
                 "BLACKROCK",
                 "0.0150822222",
                 "0.0030164444"));
@@ -262,6 +267,57 @@ class InstrumentFeeAccrualIT {
         .satisfies(
             accrual -> {
               assertThat(accrual.price()).isEqualTo("12.00000000");
+              assertThat(accrual.priceSource()).isEqualTo("NAV_REPORT");
+            });
+  }
+
+  @Test
+  void anExchangeTradedFundWhoseNavUsedAnEarlierCloseTakesTheOfficialNavOfThatClosesDate() {
+    exchangeTraded();
+    given(officialNavs.hasPublishedOnOrAfter(ISIN, THURSDAY)).willReturn(true);
+    given(officialNavs.latestInEurOnOrBefore(ISIN, THURSDAY))
+        .willReturn(
+            Optional.of(
+                new OfficialNav(
+                    ISIN,
+                    THURSDAY,
+                    new BigDecimal("11.80000000"),
+                    "EUR",
+                    DWS,
+                    Instant.parse("2026-11-20T17:00:00Z"))));
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00", THURSDAY);
+    ownPrice("12.34");
+
+    service.accrueSince(SUNDAY);
+
+    assertThat(stored())
+        .singleElement()
+        .satisfies(
+            accrual -> {
+              assertThat(accrual.price()).isEqualTo("11.80000000");
+              assertThat(accrual.priceDate()).isEqualTo(THURSDAY);
+              assertThat(accrual.priceSource()).isEqualTo("OFFICIAL_NAV");
+            });
+  }
+
+  @Test
+  void anExchangeTradedFundWhoseIssuerHasNotPublishedTheNavsEarlierCloseDateKeepsThatClosesDate() {
+    exchangeTraded();
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00", THURSDAY);
+    ownPrice("12.34");
+
+    service.accrueSince(SUNDAY);
+
+    assertThat(stored())
+        .singleElement()
+        .satisfies(
+            accrual -> {
+              assertThat(accrual.price()).isEqualTo("12.00000000");
+              assertThat(accrual.priceDate()).isEqualTo(THURSDAY);
               assertThat(accrual.priceSource()).isEqualTo("NAV_REPORT");
             });
   }
@@ -386,9 +442,14 @@ class InstrumentFeeAccrualIT {
   }
 
   private void navOn(LocalDate navDate, String units, String price) {
+    navOn(navDate, units, price, navDate);
+  }
+
+  private void navOn(LocalDate navDate, String units, String price, LocalDate priceDate) {
     navReportRepository.save(
         NavReportRow.builder()
             .navDate(navDate)
+            .priceDate(priceDate)
             .fundCode(TUK75.getCode())
             .accountType("SECURITY")
             .accountName("Synthetic holding")
@@ -505,7 +566,7 @@ class InstrumentFeeAccrualIT {
         .sql(
             """
             SELECT fund_code, accrual_date, accrual_method, rate_status, instrument_fee_rate_id,
-                   units, units_source, units_date, price, price_source, rebate_amount,
+                   units, units_source, units_date, price, price_date, price_source, rebate_amount,
                    invoiced_fee_amount
             FROM investment_instrument_fee_accrual
             ORDER BY accrual_date, fund_code
@@ -522,6 +583,7 @@ class InstrumentFeeAccrualIT {
                     rs.getString("units_source"),
                     rs.getObject("units_date", LocalDate.class),
                     rs.getBigDecimal("price").toPlainString(),
+                    rs.getObject("price_date", LocalDate.class),
                     rs.getString("price_source"),
                     rs.getBigDecimal("rebate_amount").toPlainString(),
                     rs.getBigDecimal("invoiced_fee_amount").toPlainString()))
@@ -538,6 +600,7 @@ class InstrumentFeeAccrualIT {
       String unitsSource,
       LocalDate unitsDate,
       String price,
+      LocalDate priceDate,
       String priceSource,
       String rebateAmount,
       String invoicedFeeAmount) {}

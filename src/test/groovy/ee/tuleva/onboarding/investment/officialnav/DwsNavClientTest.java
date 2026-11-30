@@ -7,11 +7,13 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import ee.tuleva.onboarding.instrument.OfficialNavFeed;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.TreeMap;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.restclient.test.autoconfigure.RestClientTest;
@@ -63,12 +65,38 @@ class DwsNavClientTest {
   }
 
   @Test
+  void anExportThatNamesNoCurrencyIsAnErrorNotADollarHistory() throws IOException {
+    server.expect(requestTo(EXPORT_URL)).andRespond(withSuccess(exportWithoutCurrency(), XLSX));
+
+    assertThatThrownBy(
+            () ->
+                client.publishedNavs(
+                    feedIn("USD"), LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 27)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void isTheDwsSource() {
     assertThat(client.source()).isEqualTo(DWS);
   }
 
   private static OfficialNavFeed feedIn(String currency) {
     return new OfficialNavFeed("LU0476289540", DWS, null, currency);
+  }
+
+  private static byte[] exportWithoutCurrency() throws IOException {
+    try (var workbook = new XSSFWorkbook();
+        var out = new ByteArrayOutputStream()) {
+      var sheet = workbook.createSheet("NAV");
+      var header = sheet.createRow(0);
+      header.createCell(0).setCellValue("Date");
+      header.createCell(1).setCellValue("NAV");
+      var day = sheet.createRow(1);
+      day.createCell(0).setCellValue("26.11.2026");
+      day.createCell(1).setCellValue(120.9844);
+      workbook.write(out);
+      return out.toByteArray();
+    }
   }
 
   private static byte[] issuerExport() throws IOException {

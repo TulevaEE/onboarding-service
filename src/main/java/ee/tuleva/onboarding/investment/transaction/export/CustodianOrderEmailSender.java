@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
-import static ee.tuleva.onboarding.investment.transaction.export.OrderEmail.FT;
 import static ee.tuleva.onboarding.notification.email.EmailSendResult.Outcome.SENT;
 import static ee.tuleva.onboarding.notification.email.EmailSendResult.Outcome.UNKNOWN;
 
@@ -34,9 +33,9 @@ public class CustodianOrderEmailSender {
       return () -> {};
     }
     emails.forEach(properties::requireConfigured);
-    if (emails.contains(FT)) {
-      CustodianOrderMessageFactory.requireOneFtOrderType(day);
-    }
+    emails.stream()
+        .filter(OrderEmail::namesOneOrderType)
+        .forEach(email -> CustodianOrderMessageFactory.requireOneOrderType(day, email));
     List<PreparedEmail> prepared = emails.stream().map(email -> prepare(day, email)).toList();
     List<Runnable> notBuiltPostsFirstThenSends =
         Stream.concat(

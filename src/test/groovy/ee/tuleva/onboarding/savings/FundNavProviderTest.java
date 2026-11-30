@@ -3,6 +3,8 @@ package ee.tuleva.onboarding.savings;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +37,52 @@ class FundNavProviderTest {
     var instant = java.time.LocalDateTime.parse(timeInTallinn).atZone(TALLINN).toInstant();
     var clock = Clock.fixed(instant, TALLINN);
     return new FundNavProvider(fundValueQueries, fundNavQueryService, publicHolidays, clock);
+  }
+
+  @Test
+  void findDealingDayWaitingForTheRelease_isTheHeldDayOfAnOrderFromAnEarlierDealingDay() {
+    var monday = LocalDate.of(2025, 1, 13);
+    var tuesday = LocalDate.of(2025, 1, 14);
+    var mondayOrder =
+        java.time.LocalDateTime.parse("2025-01-13T15:00:00").atZone(TALLINN).toInstant();
+    var tuesdayOrder =
+        java.time.LocalDateTime.parse("2025-01-14T15:00:00").atZone(TALLINN).toInstant();
+    given(fundValueQueries.getValueForDate(ISIN, monday)).willReturn(Optional.empty());
+    given(fundNavQueryService.isHeldForReview("TKF100", monday)).willReturn(true);
+
+    assertThat(
+            provider("2025-01-15T16:01:00")
+                .findDealingDayWaitingForTheRelease(
+                    TKF100, tuesday, List.of(tuesdayOrder, mondayOrder)))
+        .hasValue(monday);
+  }
+
+  @Test
+  void findDealingDayWaitingForTheRelease_isEmptyOnceEveryDealingDaysNavIsPublic() {
+    var monday = LocalDate.of(2025, 1, 13);
+    var tuesday = LocalDate.of(2025, 1, 14);
+    var mondayOrder =
+        java.time.LocalDateTime.parse("2025-01-13T15:00:00").atZone(TALLINN).toInstant();
+    given(fundValueQueries.getValueForDate(eq(ISIN), any()))
+        .willReturn(
+            Optional.of(new FundValue(ISIN, monday, new BigDecimal("1.4100"), "TULEVA", null)));
+
+    assertThat(
+            provider("2025-01-15T16:01:00")
+                .findDealingDayWaitingForTheRelease(TKF100, tuesday, List.of(mondayOrder)))
+        .isEmpty();
+  }
+
+  @Test
+  void findDealingDayWaitingForTheRelease_isTheBatchsOwnDealingDayWhenThatOneIsHeld() {
+    var tuesday = LocalDate.of(2025, 1, 14);
+    given(fundValueQueries.getValueForDate(ISIN, tuesday)).willReturn(Optional.empty());
+    given(fundNavQueryService.isHeldForReview("TKF100", tuesday)).willReturn(true);
+
+    assertThat(
+            provider("2025-01-15T16:01:00")
+                .findDealingDayWaitingForTheRelease(TKF100, tuesday, List.of()))
+        .hasValue(tuesday);
   }
 
   @Test

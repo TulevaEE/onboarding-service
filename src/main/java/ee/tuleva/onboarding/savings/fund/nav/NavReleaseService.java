@@ -72,7 +72,8 @@ public class NavReleaseService {
 
   private void writeThePublicNavOfAHeldSavingsFundNav(
       TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    NavReleaseStatus current = lockedReleasableStatus(fund, navDate, approval).status();
+    NavReleaseStatus current =
+        releasableStatusOf(fund, navDate, lockTheLatestCalculation(fund, navDate), approval);
     if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
       return;
     }
@@ -90,28 +91,31 @@ public class NavReleaseService {
 
   private NavReleaseStatus sendAndStamp(
       TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    LockedCalculation locked = lockedReleasableStatus(fund, navDate, approval);
-    NavReleaseStatus current = locked.status();
+    List<NavReportRow> rows = lockTheLatestCalculation(fund, navDate);
+    NavReleaseStatus current = releasableStatusOf(fund, navDate, rows, approval);
 
-    if (!sendToTheTrustee(locked.rows(), fund, navDate)) {
+    if (!sendToTheTrustee(rows, fund, navDate)) {
       throw new NavReleaseEmailFailedException(emailFailedMessage(current));
     }
     navReportRepository.markAsPublished(current.calculationId());
     return current;
   }
 
-  private record LockedCalculation(List<NavReportRow> rows, NavReleaseStatus status) {}
+  private List<NavReportRow> lockTheLatestCalculation(TulevaFund fund, LocalDate navDate) {
+    return latestCalculationOf(
+            navReportRepository.findTheDatesRowsForUpdateAfterAReplacementInProgress(
+                fund.getCode(), navDate))
+        .orElseThrow(() -> noCalculation(fund, navDate));
+  }
 
-  private LockedCalculation lockedReleasableStatus(
-      TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    List<NavReportRow> rows =
-        latestCalculationOf(
-                navReportRepository.findTheDatesRowsForUpdateAfterAReplacementInProgress(
-                    fund.getCode(), navDate))
-            .orElseThrow(() -> noCalculation(fund, navDate));
-    NavReleaseStatus current = statusOf(fund, navDate, rows);
+  private NavReleaseStatus releasableStatusOf(
+      TulevaFund fund,
+      LocalDate navDate,
+      List<NavReportRow> latestCalculation,
+      NavReleaseApproval approval) {
+    NavReleaseStatus current = statusOf(fund, navDate, latestCalculation);
     refuseUnlessReleasable(current, approval);
-    return new LockedCalculation(rows, current);
+    return current;
   }
 
   private static String emailFailedMessage(NavReleaseStatus current) {

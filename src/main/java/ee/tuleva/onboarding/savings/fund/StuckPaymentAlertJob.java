@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund;
 
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
+import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMENT_NOT_RESERVED;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMENT_STUCK;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.RECEIVED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
@@ -25,15 +26,19 @@ public class StuckPaymentAlertJob {
 
   private final SavingFundPaymentRepository paymentRepository;
   private final PaymentCheckService paymentCheckService;
+  private final PaymentReservationFilterService reservationFilter;
   private final Clock clock;
 
   @Scheduled(cron = "0 */15 * * * *", zone = "Europe/Tallinn")
   @SchedulerLock(name = "StuckPaymentAlertJob_runJob", lockAtMostFor = "5m", lockAtLeastFor = "1m")
   public void runJob() {
     final Duration STUCK_THRESHOLD = Duration.ofMinutes(30);
+    var stuckSince = Instant.now(clock).minus(STUCK_THRESHOLD);
+    paymentRepository.findStuckPayments(stuckSince, RECEIVED, TO_BE_RETURNED).forEach(this::alert);
+    var cutoff = reservationFilter.latestCutoff(stuckSince);
     paymentRepository
-        .findStuckPayments(Instant.now(clock).minus(STUCK_THRESHOLD), RECEIVED, TO_BE_RETURNED)
-        .forEach(this::alert);
+        .findVerifiedPaymentsNotReserved(cutoff, stuckSince)
+        .forEach(payment -> alertNotReserved(payment, cutoff));
   }
 
   @Scheduled(cron = "0 5 9 * * *", zone = "Europe/Tallinn")
@@ -56,6 +61,24 @@ public class StuckPaymentAlertJob {
         payment.getId(),
         payment.getAmount(),
         payment.getCreatedAt());
+  }
+
+  private void alertNotReserved(SavingFundPayment payment, Instant cutoff) {
+    log.error(
+        "Savings fund payment not reserved for issuing: paymentId={}, status={}, amount={} EUR,"
+            + " receivedBefore={}, cutoff={}, stuckSince={}",
+        payment.getId(),
+        payment.getStatus(),
+        payment.getAmount(),
+        payment.getReceivedBefore(),
+        cutoff,
+        payment.getStatusChangedAt());
+    paymentCheckService.record(
+        PAYMENT_NOT_RESERVED,
+        WARNING,
+        String.valueOf(payment.getId()),
+        "an inbound payment received before the %s cutoff has been in %s since %s and is not reserved for issuing"
+            .formatted(cutoff, payment.getStatus(), payment.getStatusChangedAt()));
   }
 
   private void alert(SavingFundPayment payment) {

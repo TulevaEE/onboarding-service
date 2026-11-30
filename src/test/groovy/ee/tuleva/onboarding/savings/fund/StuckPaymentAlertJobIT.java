@@ -79,7 +79,8 @@ class StuckPaymentAlertJobIT {
 
     job.runJob();
 
-    verify(paymentCheckService, never()).record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
+    verify(paymentCheckService, never())
+        .record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
   }
 
   @Test
@@ -88,7 +89,8 @@ class StuckPaymentAlertJobIT {
 
     job.runJob();
 
-    verify(paymentCheckService, never()).record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
+    verify(paymentCheckService, never())
+        .record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
   }
 
   private UUID payment(

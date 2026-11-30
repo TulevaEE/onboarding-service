@@ -73,12 +73,26 @@ class DayHoldings {
   private Optional<NavHoldings> readNavHoldings(TulevaFund fund) {
     return navQueries
         .findLatestPublishedNavDateOnOrBefore(fund.getCode(), day)
-        .filter(this::recentEnough)
+        .map(navDate -> recentNavDateOf(fund, navDate))
         .flatMap(
             navDate ->
                 navQueries
                     .findPublishedCalculation(fund.getCode(), navDate)
                     .map(calculation -> new NavHoldings(navDate, calculation.securityLines())));
+  }
+
+  private LocalDate recentNavDateOf(TulevaFund fund, LocalDate navDate) {
+    if (!recentEnough(navDate)) {
+      throw new IllegalStateException(
+          "Fund's last published NAV is over a week before the day, its holdings are unknown:"
+              + " fund="
+              + fund
+              + ", navDate="
+              + navDate
+              + ", day="
+              + day);
+    }
+    return navDate;
   }
 
   private Optional<SebHoldings> sebHoldingsOf(TulevaFund fund) {

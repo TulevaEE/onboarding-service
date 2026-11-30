@@ -400,6 +400,24 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
+  void aFundWhoseLastNavIsOverAWeekOldFailsItsDayAndKeepsTheDaysStoredAccruals() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00");
+    ownPrice("12.34");
+    service.accrueSince(SUNDAY);
+    jdbcClient
+        .sql("UPDATE nav_report SET nav_date = :navDate")
+        .param("navDate", SUNDAY.minusDays(8))
+        .update();
+
+    var run = service.accrueSince(SUNDAY);
+
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored()).extracting(StoredAccrual::accrualDate).containsExactly(SUNDAY);
+  }
+
+  @Test
   void theRunNamesTheAgreementsWithoutAProviderAgreement() {
     given(accrualRates.isinsWithoutAProviderAgreementOn(SUNDAY))
         .willReturn(new TreeSet<>(Set.of("ZZ0000000009")));

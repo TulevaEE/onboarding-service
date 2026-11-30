@@ -9,6 +9,7 @@ import static org.springframework.http.MediaType.TEXT_PLAIN_VALUE;
 
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.epis.EpisReportText;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatus;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatusService;
@@ -143,9 +144,10 @@ public class TransactionRegistryController {
   public EpisReportIngestionResult importEpisReport(
       @RequestHeader("X-Admin-Token") String token,
       @RequestParam("type") ReportType type,
-      @RequestBody String csv) {
+      @RequestBody byte[] body) {
 
     var actor = authenticator.resolveActor(token);
+    String csv = EpisReportText.decode(body);
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
@@ -169,7 +171,7 @@ public class TransactionRegistryController {
         type,
         file.getOriginalFilename(),
         file.getSize());
-    return episReportIngestionService.ingestReport(type, new String(file.getBytes(), UTF_8));
+    return episReportIngestionService.ingestReport(type, EpisReportText.decode(file.getBytes()));
   }
 
   @GetMapping("/transaction-registry/peva-rava/status")

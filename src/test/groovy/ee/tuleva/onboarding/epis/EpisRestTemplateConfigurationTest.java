@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.epis;
 
+import static ee.tuleva.onboarding.epis.status.EpisStatus.DEGRADED;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -8,7 +9,10 @@ import static org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import ee.tuleva.onboarding.epis.status.EpisCallMonitor;
+import ee.tuleva.onboarding.epis.status.EpisCallTimingInterceptor;
 import ee.tuleva.onboarding.error.RestResponseErrorHandler;
+import ee.tuleva.onboarding.time.MutableClock;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -30,9 +34,14 @@ import tools.jackson.databind.json.JsonMapper;
 class EpisRestTemplateConfigurationTest {
 
   private static final int CONCURRENT_CALLS = 100;
+  private static final int ENOUGH_CALLS_TO_JUDGE = 10;
   private static final Duration WAIT_FOR_OTHER_CALLS = Duration.ofSeconds(10);
 
   private final EpisRestTemplateConfiguration configuration = new EpisRestTemplateConfiguration();
+  private final MutableClock clock = new MutableClock();
+  private final EpisCallMonitor monitor = new EpisCallMonitor(clock);
+  private final EpisCallTimingInterceptor interceptor =
+      new EpisCallTimingInterceptor(monitor, clock);
   private final RestResponseErrorHandler errorHandler =
       new RestResponseErrorHandler(JsonMapper.builder().build());
 
@@ -56,7 +65,7 @@ class EpisRestTemplateConfigurationTest {
   void standardTemplateAppliesTheConfiguredReadTimeout() throws IOException {
     RestTemplate restTemplate =
         configuration.episRestTemplate(
-            new RestTemplateBuilder(), errorHandler, Duration.ofMillis(250));
+            new RestTemplateBuilder(), errorHandler, Duration.ofMillis(250), interceptor);
 
     try (var unresponsiveServer = unresponsiveServer()) {
       Throwable thrown =
@@ -71,7 +80,7 @@ class EpisRestTemplateConfigurationTest {
   void standardTemplateRunsOneHundredCallsAtOnce() throws Exception {
     RestTemplate restTemplate =
         configuration.episRestTemplate(
-            new RestTemplateBuilder(), errorHandler, Duration.ofSeconds(5));
+            new RestTemplateBuilder(), errorHandler, Duration.ofSeconds(5), interceptor);
 
     assertThat(callAllAtOnce(restTemplate)).containsOnly("served together");
   }
@@ -130,6 +139,27 @@ class EpisRestTemplateConfigurationTest {
       return response.get();
     } catch (Exception e) {
       throw new IllegalStateException(e);
+    }
+  }
+
+  @Test
+  @Timeout(value = 5, unit = SECONDS, threadMode = SEPARATE_THREAD)
+  void standardTemplateReportsFailingCallsToTheEpisMonitor() throws IOException {
+    RestTemplate restTemplate =
+        configuration.episRestTemplate(
+            new RestTemplateBuilder(), errorHandler, Duration.ofSeconds(1), interceptor);
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> exchange.sendResponseHeaders(500, -1));
+    server.start();
+    try {
+      String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+
+      IntStream.range(0, ENOUGH_CALLS_TO_JUDGE)
+          .forEach(call -> catchThrowable(() -> restTemplate.getForObject(url, String.class)));
+
+      assertThat(monitor.status()).isEqualTo(DEGRADED);
+    } finally {
+      server.stop(0);
     }
   }
 

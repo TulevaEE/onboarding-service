@@ -414,7 +414,7 @@ class R45ReportParserTest {
   }
 
   @Test
-  void refusesAReportWhoseNumbersDoNotShowTheDecimalSeparator_insteadOfGuessing() {
+  void readsAReportWhoseOnlySeparatorsAreSmallUnitCounts() {
     String csv =
         """
         Tehtud: 12.06.2026;;;;;
@@ -423,9 +423,10 @@ class R45ReportParserTest {
         RED;EE3600109435;;523.117;0;16.06.2026
         """;
 
-    assertThatThrownBy(
-            () -> parser.parse(csv, TODAY, Map.of("EE3600109435", new BigDecimal("1.25"))))
-        .isInstanceOf(IllegalArgumentException.class);
+    R45ParseResult result =
+        parser.parse(csv, TODAY, Map.of("EE3600109435", new BigDecimal("1.25")));
+
+    assertResult(result.fundResults().get("TUK75"), "0", "953.89625", "-953.89625");
   }
 
   @Test
@@ -484,5 +485,48 @@ class R45ReportParserTest {
     R45ParseResult result = parser.parse(csv, TODAY, Map.of());
 
     assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
+  }
+
+  @Test
+  void refusesAFundRowWhoseSettlementDateIsImpossible() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;31.02.2026
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void recordsAnotherFundsRowWithAnImpossibleSettlementDate_withoutRefusingTheReport() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE0000000000;0.80000;0;1500.00;00.06.2026
+        SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
+        """;
+
+    R45ParseResult result = parser.parse(csv, TODAY, Map.of());
+
+    assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
+    assertThat(result.unknownRows())
+        .containsExactly(new R45UnknownRow("SUB", "EE0000000000", null));
+  }
+
+  @Test
+  void refusesAnImpossibleTehtudDate() {
+    String csv =
+        """
+        Tehtud: 31.02.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

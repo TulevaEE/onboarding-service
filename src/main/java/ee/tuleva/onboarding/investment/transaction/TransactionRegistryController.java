@@ -28,9 +28,9 @@ import ee.tuleva.onboarding.investment.transaction.ingest.HistoricalRegistryImpo
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -151,7 +151,7 @@ public class TransactionRegistryController {
       @RequestBody byte[] body) {
 
     var actor = authenticator.resolveActor(token);
-    String csv = textOf(body, contentType);
+    String csv = decoded(body, Optional.of(contentType));
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
@@ -161,9 +161,11 @@ public class TransactionRegistryController {
     return episReportIngestionService.ingestReport(type, csv);
   }
 
-  private static String textOf(byte[] body, MediaType contentType) {
-    Charset declared = contentType.getCharset();
-    return declared == null ? EpisReportText.decode(body) : EpisReportText.decode(body, declared);
+  private static String decoded(byte[] body, Optional<MediaType> contentType) {
+    return contentType
+        .map(MediaType::getCharset)
+        .map(charset -> EpisReportText.decode(body, charset))
+        .orElseGet(() -> EpisReportText.decode(body));
   }
 
   @PostMapping(value = "/transaction-registry/import-report", consumes = MULTIPART_FORM_DATA_VALUE)
@@ -180,7 +182,11 @@ public class TransactionRegistryController {
         type,
         file.getOriginalFilename(),
         file.getSize());
-    return episReportIngestionService.ingestReport(type, EpisReportText.decode(file.getBytes()));
+    return episReportIngestionService.ingestReport(
+        type,
+        decoded(
+            file.getBytes(),
+            Optional.ofNullable(file.getContentType()).map(MediaType::parseMediaType)));
   }
 
   @GetMapping("/transaction-registry/peva-rava/status")

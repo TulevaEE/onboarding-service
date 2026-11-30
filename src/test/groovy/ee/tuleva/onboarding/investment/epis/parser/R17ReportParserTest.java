@@ -205,12 +205,12 @@ class R17ReportParserTest {
         Staatus;;;;Seisuga;;Valuuta;;
         Netitud;;;;15.04.2026;;EUR;;
         Väärtpaber;Toiming;PF valitseja/PIK;Osakuid
-        Tuleva Maailma Aktsiate Pensionifond;Väljalase;Oma;1200.000
+        Tuleva Maailma Aktsiate Pensionifond;Väljalase;Oma;200.000
         """;
 
     Map<String, R17Result> result = parser.parse(csv, LOCK_DATE, EXEC_DATE);
 
-    assertThat(result.get("TUK75").switchingNetUnits()).isEqualByComparingTo("1200.000");
+    assertThat(result.get("TUK75").switchingNetUnits()).isEqualByComparingTo("200.000");
   }
 
   @Test
@@ -576,5 +576,20 @@ class R17ReportParserTest {
 
     assertThat(result.get("TUK75").pikUnits()).isEqualByComparingTo("100.000");
     assertThat(result.get("TUK00").switchingNetUnits()).isEqualByComparingTo("300.000");
+  }
+
+  @Test
+  void refusesAnImpossibleSeisugaDate() {
+    String csv =
+        """
+        Staatus;;;;Seisuga;;Valuuta;;
+        Netitud;;;;31.02.2026;;EUR;;
+        %s
+        Tuleva Maailma Aktsiate Pensionifond;0.80;Väljalase;Oma;0.80;80.000;120.000;160.00;0.00
+        """
+            .formatted(HEADER_ROW);
+
+    assertThatThrownBy(() -> parser.parse(csv, LOCK_DATE, EXEC_DATE))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

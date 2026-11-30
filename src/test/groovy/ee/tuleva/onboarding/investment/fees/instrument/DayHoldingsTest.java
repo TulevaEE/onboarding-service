@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -154,9 +155,18 @@ class DayHoldingsTest {
   }
 
   @Test
-  void aNavOlderThanAWeekIsNoHolding() {
+  void aFundWhoseLastNavIsOverAWeekOldHasUnknownHoldingsRatherThanNone() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.of(SUNDAY.minusDays(8)));
+
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, TRADE_DATE))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aFundWithoutAPublishedNavYetHoldsNothing() {
+    given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
+        .willReturn(Optional.empty());
 
     assertThat(holdings.of(TUK75, ISIN, TRADE_DATE)).isEmpty();
   }

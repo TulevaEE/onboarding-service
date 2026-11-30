@@ -13,6 +13,7 @@ import org.springframework.boot.actuate.audit.listener.AuditApplicationEvent;
 public class TrackableEvent extends AuditApplicationEvent {
 
   public static final String IP_ADDRESS = "ipAddress";
+  public static final String COUNTRY = "country";
   public static final String USER_AGENT = "userAgent";
 
   private final Person person;

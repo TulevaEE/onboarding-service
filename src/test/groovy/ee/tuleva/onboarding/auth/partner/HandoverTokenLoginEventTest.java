@@ -9,6 +9,7 @@ import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.auth.AuthenticationTokens;
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.CloudflareProperties;
 import ee.tuleva.onboarding.auth.SecurityContextRunner;
 import ee.tuleva.onboarding.auth.event.AfterTokenGrantedEvent;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
@@ -100,7 +101,7 @@ public class HandoverTokenLoginEventTest {
             conversionDecorator,
             securityContextRunner,
             secondPillarPaymentRateService,
-            new ClientConnection());
+            new ClientConnection(new CloudflareProperties(null)));
 
     doAnswer(
             invocation -> {

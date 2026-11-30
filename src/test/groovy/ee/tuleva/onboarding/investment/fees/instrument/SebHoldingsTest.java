@@ -115,7 +115,7 @@ class SebHoldingsTest {
   }
 
   private static SebHoldings holdings(Map<String, BigDecimal> positionUnits, OpenTrades trades) {
-    return new SebHoldings(TUK75, POSITION_DATE, positionUnits, trades);
+    return new SebHoldings(TUK75, POSITION_DATE, positionUnits, Set.of(), trades);
   }
 
   private static OpenTrade trade(

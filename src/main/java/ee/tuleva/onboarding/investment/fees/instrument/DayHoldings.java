@@ -5,21 +5,17 @@ import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_RE
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT_WITHOUT_SEB_REPORTS;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.SETTLED;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
-import static java.util.stream.Collectors.toMap;
 
-import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.transaction.OpenTradeSource;
 import ee.tuleva.onboarding.investment.transaction.OpenTrades;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -97,13 +93,7 @@ class DayHoldings {
             .flatMap(
                 positionDate ->
                     openTradesOn(positionDate)
-                        .map(
-                            openTrades ->
-                                new SebHoldings(
-                                    fund,
-                                    positionDate,
-                                    positionUnits(fund, positionDate),
-                                    openTrades)));
+                        .map(openTrades -> sebHoldings(fund, positionDate, openTrades)));
     holdings
         .filter(seb -> !seb.everyRowIsRead())
         .ifPresent(
@@ -123,16 +113,12 @@ class DayHoldings {
     return openTradesByPositionDate.computeIfAbsent(positionDate, openTradeSource::openTrades);
   }
 
-  private Map<String, BigDecimal> positionUnits(TulevaFund fund, LocalDate positionDate) {
-    return positions.findByNavDateAndFundAndAccountType(positionDate, fund, SECURITY).stream()
-        .flatMap(DayHoldings::unitsOf)
-        .collect(toMap(Map.Entry::getKey, Map.Entry::getValue, BigDecimal::add));
-  }
-
-  private static Stream<Map.Entry<String, BigDecimal>> unitsOf(FundPosition position) {
-    var isin = position.getAccountId();
-    var quantity = position.getQuantity();
-    return isin == null || quantity == null ? Stream.empty() : Stream.of(Map.entry(isin, quantity));
+  private SebHoldings sebHoldings(TulevaFund fund, LocalDate positionDate, OpenTrades openTrades) {
+    return SebHoldings.of(
+        fund,
+        positionDate,
+        positions.findByNavDateAndFundAndAccountType(positionDate, fund, SECURITY),
+        openTrades);
   }
 
   private boolean recentEnough(LocalDate inputDate) {

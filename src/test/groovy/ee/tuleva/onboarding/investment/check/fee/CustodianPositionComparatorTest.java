@@ -298,7 +298,7 @@ class CustodianPositionComparatorTest {
 
   private NavAccountLine navLine(String accountType, String accountName, String marketValue) {
     return new NavAccountLine(
-        accountType, accountName, null, null, null, new BigDecimal(marketValue));
+        accountType, accountName, null, null, null, new BigDecimal(marketValue), null);
   }
 
   private NavAccountLine security(String isin, String quantity, String price, String marketValue) {
@@ -308,7 +308,8 @@ class CustodianPositionComparatorTest {
         isin,
         new BigDecimal(quantity),
         new BigDecimal(price),
-        new BigDecimal(marketValue));
+        new BigDecimal(marketValue),
+        null);
   }
 
   private FundPosition position(

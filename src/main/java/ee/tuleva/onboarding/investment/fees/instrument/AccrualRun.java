@@ -7,4 +7,9 @@ import java.util.SortedSet;
 record AccrualRun(
     List<LocalDate> accruedDays,
     List<LocalDate> failedDays,
-    SortedSet<String> isinsWithoutAProviderAgreement) {}
+    SortedSet<String> isinsWithoutAProviderAgreement) {
+
+  boolean everyDayAccrued() {
+    return failedDays.isEmpty();
+  }
+}

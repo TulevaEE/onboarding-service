@@ -7,7 +7,6 @@ import ee.tuleva.onboarding.savings.fund.nav.NavAccountLine;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 record NavHoldings(LocalDate navDate, List<NavAccountLine> securityLines) {
@@ -17,12 +16,21 @@ record NavHoldings(LocalDate navDate, List<NavAccountLine> securityLines) {
   }
 
   Optional<InstrumentPrice> priceOf(String isin) {
-    return linesOf(isin).stream()
-        .map(NavAccountLine::marketPrice)
-        .filter(Objects::nonNull)
-        .filter(price -> price.signum() > 0)
-        .findFirst()
-        .map(price -> new InstrumentPrice(price, navDate, NAV_REPORT));
+    return linesOf(isin).stream().flatMap(line -> priceOf(line).stream()).findFirst();
+  }
+
+  private Optional<InstrumentPrice> priceOf(NavAccountLine line) {
+    var price = line.marketPrice();
+    return price == null || price.signum() <= 0
+        ? Optional.empty()
+        : Optional.of(
+            new InstrumentPrice(
+                price, priceDateOrTheNavDateForLinesStoredWithoutOne(line), NAV_REPORT));
+  }
+
+  private LocalDate priceDateOrTheNavDateForLinesStoredWithoutOne(NavAccountLine line) {
+    var priceDate = line.priceDate();
+    return priceDate == null ? navDate : priceDate;
   }
 
   private List<NavAccountLine> linesOf(String isin) {

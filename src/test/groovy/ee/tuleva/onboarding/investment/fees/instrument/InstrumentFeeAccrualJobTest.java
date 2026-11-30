@@ -127,6 +127,8 @@ class InstrumentFeeAccrualJobTest {
 
   @Test
   void anAdHocRequestRecalculatesTheRecentDaysUnderTheSameLock() {
+    given(service.accrueTheRecentDays()).willReturn(everyDayAccrued());
+
     try (var context = lockedContext()) {
       context.publishEvent(new RunInstrumentFeeAccrualRequested());
     }
@@ -136,8 +138,21 @@ class InstrumentFeeAccrualJobTest {
   }
 
   @Test
+  void anAdHocRequestWithADayItCouldNotAccrueFailsItsTriggerAfterAccruingTheOtherDays() {
+    given(service.accrueTheRecentDays()).willReturn(oneDayFailed());
+
+    try (var context = lockedContext()) {
+      assertThatThrownBy(() -> context.publishEvent(new RunInstrumentFeeAccrualRequested()))
+          .isInstanceOf(IllegalStateException.class);
+    }
+
+    Mockito.verify(service).accrueTheRecentDays();
+  }
+
+  @Test
   void aBackfillRequestAccruesEveryDayFromItsFirstDayUnderTheSameLock() {
     var firstDay = LocalDate.of(2026, 3, 1);
+    given(service.accrueSince(firstDay)).willReturn(everyDayAccrued());
 
     try (var context = lockedContext()) {
       context.publishEvent(new RunInstrumentFeeAccrualBackfillRequested(firstDay));
@@ -145,6 +160,29 @@ class InstrumentFeeAccrualJobTest {
 
     assertThat(lockProvider.lockNames).containsExactly("InstrumentFeeAccrualJob");
     Mockito.verify(service).accrueSince(firstDay);
+  }
+
+  @Test
+  void aBackfillWithADayItCouldNotAccrueFailsItsTriggerAfterAccruingTheOtherDays() {
+    var firstDay = LocalDate.of(2026, 3, 1);
+    given(service.accrueSince(firstDay)).willReturn(oneDayFailed());
+
+    try (var context = lockedContext()) {
+      assertThatThrownBy(
+              () -> context.publishEvent(new RunInstrumentFeeAccrualBackfillRequested(firstDay)))
+          .isInstanceOf(IllegalStateException.class);
+    }
+
+    Mockito.verify(service).accrueSince(firstDay);
+  }
+
+  private static AccrualRun everyDayAccrued() {
+    return new AccrualRun(List.of(LocalDate.of(2026, 3, 1)), List.of(), new TreeSet<>());
+  }
+
+  private static AccrualRun oneDayFailed() {
+    return new AccrualRun(
+        List.of(LocalDate.of(2026, 3, 1)), List.of(LocalDate.of(2026, 3, 2)), new TreeSet<>());
   }
 
   @Test

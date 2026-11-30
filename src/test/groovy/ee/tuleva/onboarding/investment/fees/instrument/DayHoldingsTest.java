@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_RE
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT_WITHOUT_SEB_REPORTS;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
+import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -18,12 +19,14 @@ import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.transaction.OpenTrade;
 import ee.tuleva.onboarding.investment.transaction.OpenTradeSource;
 import ee.tuleva.onboarding.investment.transaction.OpenTrades;
+import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.savings.fund.nav.NavAccountLine;
 import ee.tuleva.onboarding.savings.fund.nav.NavCalculation;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -123,6 +126,34 @@ class DayHoldingsTest {
   }
 
   @Test
+  void aPositionReportedWithoutAQuantityIsNotTrustedForItsSettledUnitsEvenWithAPendingSale() {
+    publishedNavOn(FRIDAY, "1000.000");
+    sebPositionRowsOn(FRIDAY, Arrays.asList((BigDecimal) null));
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(sell("50.000")), Set.of(), List.of())));
+
+    assertThat(holdings.of(TUK75, ISIN, SETTLED))
+        .contains(
+            new Holding(
+                new BigDecimal("1000.000"),
+                FRIDAY,
+                NAV_REPORT_SEB_REPORTS_INCOMPLETE,
+                FRIDAYS_NAV_PRICE));
+  }
+
+  @Test
+  void anInstrumentOnTwoPositionRowsWithOnlyOneQuantityIsNotTrustedForItsSettledUnits() {
+    publishedNavOn(FRIDAY, "1000.000");
+    sebPositionRowsOn(FRIDAY, Arrays.asList(new BigDecimal("600.000"), null));
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+
+    assertThat(holdings.of(TUK75, ISIN, SETTLED))
+        .hasValueSatisfying(
+            holding -> assertThat(holding.source()).isEqualTo(NAV_REPORT_SEB_REPORTS_INCOMPLETE));
+  }
+
+  @Test
   void aNavOlderThanAWeekIsNoHolding() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.of(SUNDAY.minusDays(8)));
@@ -167,29 +198,45 @@ class DayHoldingsTest {
                             ISIN,
                             new BigDecimal(units),
                             new BigDecimal("12.50"),
-                            new BigDecimal(units).multiply(new BigDecimal("12.50")))))));
+                            new BigDecimal(units).multiply(new BigDecimal("12.50")),
+                            navDate)))));
   }
 
   private void sebPositionOn(LocalDate positionDate, String units) {
+    sebPositionRowsOn(positionDate, List.of(new BigDecimal(units)));
+  }
+
+  private void sebPositionRowsOn(LocalDate positionDate, List<BigDecimal> quantities) {
     given(positions.findLatestNavDateByFundAndAsOfDate(TUK75, SUNDAY))
         .willReturn(Optional.of(positionDate));
     given(positions.findByNavDateAndFundAndAccountType(positionDate, TUK75, SECURITY))
         .willReturn(
-            List.of(
-                FundPosition.builder()
-                    .navDate(positionDate)
-                    .fund(TUK75)
-                    .accountType(SECURITY)
-                    .accountName("Synthetic holding")
-                    .accountId(ISIN)
-                    .quantity(new BigDecimal(units))
-                    .build()));
+            quantities.stream()
+                .map(
+                    quantity ->
+                        FundPosition.builder()
+                            .navDate(positionDate)
+                            .fund(TUK75)
+                            .accountType(SECURITY)
+                            .accountName("Synthetic holding")
+                            .accountId(ISIN)
+                            .quantity(quantity)
+                            .build())
+                .toList());
+  }
+
+  private static OpenTrade sell(String quantity) {
+    return trade(SELL, quantity);
   }
 
   private static OpenTrade buy(String quantity) {
+    return trade(BUY, quantity);
+  }
+
+  private static OpenTrade trade(TransactionType side, String quantity) {
     return new OpenTrade(
         TUK75,
-        BUY,
+        side,
         new BigDecimal("1500.00"),
         null,
         ISIN,

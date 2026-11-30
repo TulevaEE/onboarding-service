@@ -5,8 +5,8 @@ import static ee.tuleva.onboarding.investment.epis.parser.EpisDates.findDate;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 
 final class R45SettlementDates {
 
@@ -22,12 +22,16 @@ final class R45SettlementDates {
     }
   }
 
+  static void requireRealDates(List<Map<String, String>> rows) {
+    rows.forEach(R45SettlementDates::requireRealDate);
+  }
+
   static boolean isBefore(Map<String, String> row, LocalDate today, String typeCode, String isin) {
     String value = findValue(row, COLUMN, COLUMN_WITHOUT_DIACRITICS);
     if (value == null || value.isBlank()) {
       return false;
     }
-    LocalDate settlementDate = dateIn(value, typeCode, isin);
+    LocalDate settlementDate = findDate(value);
     if (settlementDate == null) {
       requireNotAFundRow(value, typeCode, isin);
       return false;
@@ -35,17 +39,21 @@ final class R45SettlementDates {
     return settlementDate.isBefore(today);
   }
 
-  private static @Nullable LocalDate dateIn(String value, String typeCode, String isin) {
+  private static void requireRealDate(Map<String, String> row) {
+    String value = findValue(row, COLUMN, COLUMN_WITHOUT_DIACRITICS);
+    if (value == null) {
+      return;
+    }
     try {
-      return findDate(value);
+      findDate(value);
     } catch (IllegalArgumentException impossibleDate) {
       throw new IllegalArgumentException(
           "R45 settlement date impossible: value="
               + value
               + ", typeCode="
-              + typeCode
+              + findValue(row, "tehingu liik")
               + ", isin="
-              + isin,
+              + findValue(row, "isin"),
           impossibleDate);
     }
   }

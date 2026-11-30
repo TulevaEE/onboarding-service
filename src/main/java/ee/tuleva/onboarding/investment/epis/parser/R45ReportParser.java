@@ -36,6 +36,7 @@ public class R45ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateTehtudDate(parsed.preHeaderLines(), today);
     R45SettlementDates.requireColumn(parsed);
+    R45SettlementDates.requireRealDates(parsed.rows());
 
     EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, BigDecimal> navByIsin = collectNavs(numbers, parsed.rows(), fallbackNavByIsin);

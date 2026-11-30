@@ -379,6 +379,27 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
+  void aHeldInstrumentWithoutAPriceFailsItsFundsDayAndKeepsTheDaysStoredAccruals() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00", SUNDAY.minusDays(8));
+    ownPrice("12.34");
+    service.accrueSince(SUNDAY);
+    given(priorityPriceProvider.resolve(any(), any())).willReturn(Optional.empty());
+
+    var run = service.accrueSince(SUNDAY);
+
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored())
+        .singleElement()
+        .satisfies(
+            accrual -> {
+              assertThat(accrual.price()).isEqualTo("12.34000000");
+              assertThat(accrual.priceSource()).isEqualTo("BLACKROCK");
+            });
+  }
+
+  @Test
   void theRunNamesTheAgreementsWithoutAProviderAgreement() {
     given(accrualRates.isinsWithoutAProviderAgreementOn(SUNDAY))
         .willReturn(new TreeSet<>(Set.of("ZZ0000000009")));

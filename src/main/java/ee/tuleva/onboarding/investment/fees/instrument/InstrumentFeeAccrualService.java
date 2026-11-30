@@ -145,13 +145,15 @@ class InstrumentFeeAccrualService {
     return holdings
         .of(fund, isin, UnitsBasis.of(agreement.version().method()))
         .filter(holding -> held(holding, fund, isin, day))
-        .flatMap(
+        .map(
             holding ->
-                priceOf(fund, isin, day, holding)
-                    .map(
-                        price ->
-                            new InstrumentFeeAccrual(
-                                fund, day, agreement.rate(), agreement.version(), holding, price)));
+                new InstrumentFeeAccrual(
+                    fund,
+                    day,
+                    agreement.rate(),
+                    agreement.version(),
+                    holding,
+                    priceOf(fund, isin, day, holding)));
   }
 
   private static boolean held(Holding holding, TulevaFund fund, String isin, LocalDate day) {
@@ -169,17 +171,19 @@ class InstrumentFeeAccrualService {
     return holding.units().signum() > 0;
   }
 
-  private Optional<InstrumentPrice> priceOf(
-      TulevaFund fund, String isin, LocalDate day, Holding holding) {
-    var price = dayPriceReader.priceOn(isin, day, holding);
-    if (price.isEmpty()) {
-      log.warn(
-          "Instrument held but not accrued, it has no price for the day: fund={}, isin={}, day={}",
-          fund,
-          isin,
-          day);
-    }
-    return price;
+  private InstrumentPrice priceOf(TulevaFund fund, String isin, LocalDate day, Holding holding) {
+    return dayPriceReader
+        .priceOn(isin, day, holding)
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Instrument held without a price for the day, the fund's day is not accrued:"
+                        + " fund="
+                        + fund
+                        + ", isin="
+                        + isin
+                        + ", day="
+                        + day));
   }
 
   private LocalDate yesterday() {

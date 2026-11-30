@@ -4,6 +4,7 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -21,7 +22,6 @@ import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
@@ -29,15 +29,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 class EpisRestTemplateConfigurationTest {
 
-  private static final int CONCURRENT_CALLS = 20;
-  private static final Duration WAIT_FOR_OTHER_CALLS = Duration.ofSeconds(2);
+  private static final int CONCURRENT_CALLS = 100;
+  private static final Duration WAIT_FOR_OTHER_CALLS = Duration.ofSeconds(10);
 
   private final EpisRestTemplateConfiguration configuration = new EpisRestTemplateConfiguration();
   private final RestResponseErrorHandler errorHandler =
       new RestResponseErrorHandler(JsonMapper.builder().build());
 
   @Test
-  @Timeout(value = 5, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+  @Timeout(value = 5, unit = SECONDS, threadMode = SEPARATE_THREAD)
   void longRequestTemplateAppliesTheConfiguredReadTimeout() throws IOException {
     RestTemplate restTemplate =
         configuration.episLongRequestRestTemplate(
@@ -52,7 +52,7 @@ class EpisRestTemplateConfigurationTest {
   }
 
   @Test
-  @Timeout(value = 5, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+  @Timeout(value = 5, unit = SECONDS, threadMode = SEPARATE_THREAD)
   void standardTemplateAppliesTheConfiguredReadTimeout() throws IOException {
     RestTemplate restTemplate =
         configuration.episRestTemplate(
@@ -67,8 +67,8 @@ class EpisRestTemplateConfigurationTest {
   }
 
   @Test
-  @Timeout(value = 10, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
-  void standardTemplateRunsTwentyCallsAtOnce() throws Exception {
+  @Timeout(value = 30, unit = SECONDS, threadMode = SEPARATE_THREAD)
+  void standardTemplateRunsOneHundredCallsAtOnce() throws Exception {
     RestTemplate restTemplate =
         configuration.episRestTemplate(
             new RestTemplateBuilder(), errorHandler, Duration.ofSeconds(5));
@@ -77,8 +77,8 @@ class EpisRestTemplateConfigurationTest {
   }
 
   @Test
-  @Timeout(value = 10, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
-  void longRequestTemplateRunsTwentyCallsAtOnce() throws Exception {
+  @Timeout(value = 30, unit = SECONDS, threadMode = SEPARATE_THREAD)
+  void longRequestTemplateRunsOneHundredCallsAtOnce() throws Exception {
     RestTemplate restTemplate =
         configuration.episLongRequestRestTemplate(
             new RestTemplateBuilder(), errorHandler, Duration.ofSeconds(5));
@@ -88,8 +88,7 @@ class EpisRestTemplateConfigurationTest {
 
   private List<String> callAllAtOnce(RestTemplate restTemplate) throws Exception {
     var allCallsArrived = new CountDownLatch(CONCURRENT_CALLS);
-    HttpServer server =
-        HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), CONCURRENT_CALLS);
     try (ExecutorService serverThreads = Executors.newVirtualThreadPerTaskExecutor();
         ExecutorService callers = Executors.newVirtualThreadPerTaskExecutor()) {
       server.setExecutor(serverThreads);

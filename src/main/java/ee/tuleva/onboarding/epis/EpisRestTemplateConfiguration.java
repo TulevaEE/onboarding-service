@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.epis;
 
+import ee.tuleva.onboarding.epis.status.EpisCallTimingInterceptor;
 import ee.tuleva.onboarding.error.RestResponseErrorHandler;
 import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
@@ -20,10 +21,12 @@ public class EpisRestTemplateConfiguration {
   public RestTemplate episRestTemplate(
       RestTemplateBuilder restTemplateBuilder,
       RestResponseErrorHandler errorHandler,
-      @Value("${epis.service.read-timeout:60s}") Duration readTimeout) {
+      @Value("${epis.service.read-timeout:60s}") Duration readTimeout,
+      EpisCallTimingInterceptor episCallTimingInterceptor) {
     log.info("Creating episRestTemplate: readTimeout={}", readTimeout);
     return restTemplateBuilder
         .requestFactoryBuilder(pooledRequestFactory())
+        .additionalInterceptors(episCallTimingInterceptor)
         .errorHandler(errorHandler)
         .connectTimeout(Duration.ofSeconds(30))
         .readTimeout(readTimeout)

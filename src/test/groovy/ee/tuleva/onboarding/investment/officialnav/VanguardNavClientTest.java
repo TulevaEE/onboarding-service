@@ -75,6 +75,23 @@ class VanguardNavClientTest {
   }
 
   @Test
+  void aGraphqlErrorIsAnErrorNotAnEmptyHistory() {
+    expectQuery()
+        .andRespond(
+            withSuccess(
+                """
+                {"errors": [{"message": "Unknown port id"}], "data": null}
+                """,
+                APPLICATION_JSON));
+
+    assertThatThrownBy(
+            () ->
+                client.publishedNavs(
+                    feed("E040", "USD"), LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 27)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void cannotAskWithoutTheVanguardFundId() {
     assertThatThrownBy(
             () ->

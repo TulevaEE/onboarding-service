@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.officialnav;
 
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.VANGUARD;
-import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import ee.tuleva.onboarding.instrument.OfficialNavFeed;
@@ -9,7 +8,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.SortedMap;
-import java.util.TreeMap;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -44,8 +42,14 @@ class VanguardNavClient extends IssuerNavClient {
             .body(Map.of("query", query))
             .retrieve()
             .body(JsonNode.class);
-    if (response == null) {
-      return new TreeMap<>();
+    if (response == null
+        || !response.path("errors").isMissingNode()
+        || response.path("data").path("funds").isEmpty()) {
+      throw new IllegalStateException(
+          "Vanguard returned no fund for the id: isin="
+              + feed.isin()
+              + ", fundId="
+              + feed.requireSourceId());
     }
     var prices =
         response
@@ -57,11 +61,7 @@ class VanguardNavClient extends IssuerNavClient {
             .toList();
     prices.forEach(price -> feed.requirePublishedIn(price.path("currencyCode").asString()));
     return prices.stream()
-        .collect(
-            toMap(
-                price -> LocalDate.parse(price.path("asOfDate").asString()),
-                price -> price.path("price").decimalValue(),
-                (first, second) -> first,
-                TreeMap::new));
+        .flatMap(price -> navOn(isoDate(price.path("asOfDate")), price.path("price")).stream())
+        .collect(byNavDate());
   }
 }

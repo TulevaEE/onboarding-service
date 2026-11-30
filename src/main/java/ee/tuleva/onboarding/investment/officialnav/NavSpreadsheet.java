@@ -40,7 +40,10 @@ final class NavSpreadsheet {
                 .flatMap(
                     sheet -> NavColumns.of(sheet).map(columns -> columns.navsBelow(sheet)).stream())
                 .findFirst()
-                .orElseGet(TreeMap::new));
+                .orElseThrow(
+                    () ->
+                        new IllegalStateException(
+                            "Issuer NAV spreadsheet has no Date and NAV header row")));
   }
 
   static Optional<String> valueLabelled(byte[] xlsx, String label) {

@@ -41,7 +41,9 @@ class BnpParibasNavClientTest {
                 {"LU1291099718": [
                   {"date": "2026-11-26", "value": 20.6662, "type": "PRICE_NAV"},
                   {"date": "2026-11-25", "value": 20.5126, "type": "PRICE_NAV"},
-                  {"date": "2026-11-24", "value": 20.4, "type": "PRICE_OTHER"}
+                  {"date": "2026-11-24", "value": 20.4, "type": "PRICE_OTHER"},
+                  {"date": "2026-11-23", "value": null, "type": "PRICE_NAV"},
+                  {"date": "not a date", "value": 20.1, "type": "PRICE_NAV"}
                 ]}
                 """,
                 APPLICATION_JSON));
@@ -58,7 +60,7 @@ class BnpParibasNavClientTest {
   }
 
   @Test
-  void anIsinTheIssuerDoesNotKnowHasNoNavs() {
+  void aResponseWithoutTheIsinIsAnErrorNotAnEmptyHistory() {
     server
         .expect(
             requestTo(
@@ -66,10 +68,11 @@ class BnpParibasNavClientTest {
                     + "?currency=EUR&product_gids=LU1291099718&granularity=day"))
         .andRespond(withSuccess("{}", APPLICATION_JSON));
 
-    var navs =
-        client.publishedNavs(EUROPE_MIN_TE, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
-
-    assertThat(navs).isEmpty();
+    assertThatThrownBy(
+            () ->
+                client.publishedNavs(
+                    EUROPE_MIN_TE, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test

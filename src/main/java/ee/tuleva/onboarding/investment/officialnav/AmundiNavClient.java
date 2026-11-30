@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.officialnav;
 
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.AMUNDI;
 import static java.time.ZoneOffset.UTC;
-import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import ee.tuleva.onboarding.instrument.OfficialNavFeed;
@@ -11,8 +10,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SortedMap;
-import java.util.TreeMap;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -45,7 +44,7 @@ class AmundiNavClient extends IssuerNavClient {
             .retrieve()
             .body(JsonNode.class);
     if (response == null) {
-      return new TreeMap<>();
+      throw new IllegalStateException("Amundi returned no products data: isin=" + feed.isin());
     }
     return response
         .path("products")
@@ -53,7 +52,10 @@ class AmundiNavClient extends IssuerNavClient {
         .filter(product -> feed.isin().equals(product.path("productId").asString()))
         .findFirst()
         .map(product -> officialNavs(feed, product))
-        .orElseGet(TreeMap::new);
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Amundi returned no product for the isin: isin=" + feed.isin()));
   }
 
   private static Map<String, Object> officialNavHistoryRequest(
@@ -81,19 +83,17 @@ class AmundiNavClient extends IssuerNavClient {
         .valueStream()
         .filter(historic -> OFFICIAL_NAV.equals(historic.path("indicator").asString()))
         .flatMap(historic -> historic.path("historicalData").valueStream())
-        .collect(
-            toMap(
-                point -> utcDate(point.path("date").asLong()),
-                point -> point.path("data").decimalValue(),
-                (first, second) -> first,
-                TreeMap::new));
+        .flatMap(point -> navOn(utcDate(point.path("date")), point.path("data")).stream())
+        .collect(byNavDate());
   }
 
   private static long utcMidnightMillis(LocalDate date) {
     return date.atStartOfDay(UTC).toInstant().toEpochMilli();
   }
 
-  private static LocalDate utcDate(long epochMillis) {
-    return Instant.ofEpochMilli(epochMillis).atZone(UTC).toLocalDate();
+  private static Optional<LocalDate> utcDate(JsonNode epochMillis) {
+    return epochMillis.isIntegralNumber()
+        ? Optional.of(Instant.ofEpochMilli(epochMillis.longValue()).atZone(UTC).toLocalDate())
+        : Optional.empty();
   }
 }

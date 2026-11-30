@@ -56,25 +56,51 @@ class OfficialNavJobTest {
   }
 
   @Test
-  void asksTheIssuerFromTheDayAfterTheNewestStoredNavUpToToday() {
+  void asksTheIssuerFromAWeekBeforeTheNewestStoredNavUpToToday() {
     given(instrumentReferenceService.officialNavFeeds()).willReturn(List.of(INVESCO_EM));
     given(repository.findLatestNavDate("IE00BMDBMY19"))
         .willReturn(Optional.of(LocalDate.of(2026, 11, 26)));
     invesco.publishes(
         Map.of(
-            LocalDate.of(2026, 11, 26), "51.50615",
+            LocalDate.of(2026, 11, 18), "50.00000",
             LocalDate.of(2026, 11, 27), "52.41741"));
 
     job.fetchNewOfficialNavs();
 
     assertThat(invesco.requests)
-        .containsExactly(new Request(INVESCO_EM, LocalDate.of(2026, 11, 27), TODAY));
+        .containsExactly(new Request(INVESCO_EM, LocalDate.of(2026, 11, 19), TODAY));
     then(repository)
         .should()
         .insertIfAbsent(nav(INVESCO_EM, LocalDate.of(2026, 11, 27), "52.41741"));
     then(repository)
         .should(never())
-        .insertIfAbsent(nav(INVESCO_EM, LocalDate.of(2026, 11, 26), "51.50615"));
+        .insertIfAbsent(nav(INVESCO_EM, LocalDate.of(2026, 11, 18), "50.00000"));
+  }
+
+  @Test
+  void storesANavPublishedLateForADayBeforeTheNewestStoredOne() {
+    given(instrumentReferenceService.officialNavFeeds()).willReturn(List.of(INVESCO_EM));
+    given(repository.findLatestNavDate("IE00BMDBMY19"))
+        .willReturn(Optional.of(LocalDate.of(2026, 11, 27)));
+    invesco.publishes(Map.of(LocalDate.of(2026, 11, 25), "50.78648"));
+
+    job.fetchNewOfficialNavs();
+
+    then(repository)
+        .should()
+        .insertIfAbsent(nav(INVESCO_EM, LocalDate.of(2026, 11, 25), "50.78648"));
+  }
+
+  @Test
+  void neverAsksForDaysBeforeTheHistoryStart() {
+    given(instrumentReferenceService.officialNavFeeds()).willReturn(List.of(BNP_EUROPE));
+    given(repository.findLatestNavDate("LU1291099718"))
+        .willReturn(Optional.of(LocalDate.of(2026, 1, 3)));
+
+    job.fetchNewOfficialNavs();
+
+    assertThat(bnpParibas.requests)
+        .containsExactly(new Request(BNP_EUROPE, LocalDate.of(2026, 1, 1), TODAY));
   }
 
   @Test
@@ -109,11 +135,18 @@ class OfficialNavJobTest {
   }
 
   @Test
-  void asksNothingOnceTodaysNavIsStored() {
+  void asksNothingWhileTheHistoryStartIsStillAhead() {
+    var jobStartingNextMonth =
+        new OfficialNavJob(
+            instrumentReferenceService,
+            List.of(invesco, bnpParibas),
+            repository,
+            Clock.fixed(NOW, UTC),
+            "2026-12-01");
     given(instrumentReferenceService.officialNavFeeds()).willReturn(List.of(INVESCO_EM));
-    given(repository.findLatestNavDate("IE00BMDBMY19")).willReturn(Optional.of(TODAY));
+    given(repository.findLatestNavDate("IE00BMDBMY19")).willReturn(Optional.empty());
 
-    job.fetchNewOfficialNavs();
+    jobStartingNextMonth.fetchNewOfficialNavs();
 
     assertThat(invesco.requests).isEmpty();
   }

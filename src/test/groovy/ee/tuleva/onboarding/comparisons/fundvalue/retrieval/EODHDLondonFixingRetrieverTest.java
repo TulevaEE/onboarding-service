@@ -102,7 +102,7 @@ class EODHDLondonFixingRetrieverTest {
   }
 
   @Test
-  void averagesTheMiddleTwoClosesWhenAMinuteHasNoBar() {
+  void averagesTheMiddleTwoClosesToTheFiveDecimalsIndexValuesStoreWhenAMinuteHasNoBar() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), UTC));
     storedExceptOn(LocalDate.of(2026, 11, 6));
     expectWindow(1793980680L, 1793980920L)
@@ -112,7 +112,7 @@ class EODHDLondonFixingRetrieverTest {
                     bar(1793980680L, "1.11457"),
                     bar(1793980740L, "1.11449"),
                     bar(1793980860L, "1.11482"),
-                    bar(1793980920L, "1.11477")),
+                    bar(1793980920L, "1.11478")),
                 APPLICATION_JSON));
 
     var rates =
@@ -121,7 +121,7 @@ class EODHDLondonFixingRetrieverTest {
     assertThat(rates)
         .extracting(FundValue::value)
         .usingElementComparator(BigDecimal::compareTo)
-        .containsExactly(new BigDecimal("1.11467"));
+        .containsExactly(new BigDecimal("1.11468"));
   }
 
   @Test

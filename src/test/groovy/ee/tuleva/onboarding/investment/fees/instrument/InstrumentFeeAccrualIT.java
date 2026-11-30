@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.instrument;
 
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.PROVISIONAL;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.RESOLVED;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
@@ -18,6 +19,8 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.fees.rate.AccrualRate;
 import ee.tuleva.onboarding.investment.fees.rate.AccrualRates;
 import ee.tuleva.onboarding.investment.fees.rate.RateStatus;
+import ee.tuleva.onboarding.investment.officialnav.OfficialNav;
+import ee.tuleva.onboarding.investment.officialnav.OfficialNavs;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.transaction.OpenTrade;
@@ -79,6 +82,7 @@ class InstrumentFeeAccrualIT {
   @MockitoBean private OpenTradeSource openTradeSource;
   @MockitoBean private PriorityPriceProvider priorityPriceProvider;
   @MockitoBean private InstrumentReferenceService instrumentReferenceService;
+  @MockitoBean private OfficialNavs officialNavs;
 
   @Autowired private InstrumentFeeAccrualService service;
   @Autowired private InstrumentReferenceRepository instrumentReferenceRepository;
@@ -214,13 +218,37 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
-  void anExchangeTradedFundTakesThePriceTheNavUsedRatherThanTheFeedsNewest() {
-    jdbcClient
-        .sql("UPDATE instrument_reference SET eodhd_ticker = 'ZZ01.XETRA' WHERE isin = :isin")
-        .param("isin", ISIN)
-        .update();
-    given(instrumentReferenceService.findByIsin(ISIN))
-        .willReturn(instrumentReferenceRepository.findByIsin(ISIN));
+  void anExchangeTradedFundTakesItsIssuersOfficialNavInEurosRatherThanThePriceTheNavUsed() {
+    exchangeTraded();
+    given(officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY))
+        .willReturn(
+            Optional.of(
+                new OfficialNav(
+                    ISIN,
+                    FRIDAY,
+                    new BigDecimal("11.87654321"),
+                    "EUR",
+                    DWS,
+                    Instant.parse("2026-11-21T17:00:00Z"))));
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00");
+    ownPrice("12.34");
+
+    service.accrueSince(SUNDAY);
+
+    assertThat(stored())
+        .singleElement()
+        .satisfies(
+            accrual -> {
+              assertThat(accrual.price()).isEqualTo("11.87654321");
+              assertThat(accrual.priceSource()).isEqualTo("OFFICIAL_NAV");
+            });
+  }
+
+  @Test
+  void anExchangeTradedFundWithoutAnOfficialNavTakesThePriceTheNavUsedRatherThanTheFeedsNewest() {
+    exchangeTraded();
     agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
     givenTheRate(RESOLVED, resolvedRateId);
     navOn(FRIDAY, "1000.000", "12.00");
@@ -333,6 +361,15 @@ class InstrumentFeeAccrualIT {
                     rateId,
                     REBATE_RATE,
                     INVOICED_FEE_RATE)));
+  }
+
+  private void exchangeTraded() {
+    jdbcClient
+        .sql("UPDATE instrument_reference SET eodhd_ticker = 'ZZ01.XETRA' WHERE isin = :isin")
+        .param("isin", ISIN)
+        .update();
+    given(instrumentReferenceService.findByIsin(ISIN))
+        .willReturn(instrumentReferenceRepository.findByIsin(ISIN));
   }
 
   private void ownPrice(String price) {

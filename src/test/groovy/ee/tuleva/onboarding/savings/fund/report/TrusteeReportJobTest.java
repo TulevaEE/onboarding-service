@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.notification.email.EmailDeliveryException;
 import ee.tuleva.onboarding.notification.email.EmailService;
 import ee.tuleva.onboarding.savings.fund.notification.TrusteeReportSentEvent;
 import java.math.BigDecimal;
@@ -207,6 +208,28 @@ class TrusteeReportJobTest {
             ⏳ TKF100 unit register extract to SEB waits: date=2020-01-02
             Cause: the e-mail to SEB failed
             It goes out within 5 minutes once the cause is gone, for example once the held NAV is released.""",
+            SAVINGS);
+  }
+
+  @Test
+  void waits_whenMandrillRejectsTheEmailToSeb_andAlertsAt1745() {
+    var rows = List.of(row(WORKING_DAY, ONE, ZERO));
+    given(readiness.whatIsMissing(WORKING_DAY)).willReturn(Optional.empty());
+    given(repository.findAll()).willReturn(rows);
+    given(csvGenerator.generate(rows)).willReturn(new byte[0]);
+    given(emailService.sendSystemEmail(any()))
+        .willThrow(new EmailDeliveryException("Mandrill rejected the recipient"));
+
+    jobAt(WORKING_DAY, LocalTime.of(17, 45)).sendReport();
+
+    then(eventPublisher).should(never()).publishEvent(any(TrusteeReportSentEvent.class));
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            🔴 TKF100 unit register extract has not reached SEB by 17:45: date=2020-01-02
+            Cause: the e-mail to SEB failed
+            Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55.""",
             SAVINGS);
   }
 

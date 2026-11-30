@@ -139,6 +139,29 @@ class InstrumentReferenceSpec extends Specification {
     "all three"        | [:]
   }
 
+  def "officialNavFeed names the issuer source, its fund id and the NAV currency"() {
+    expect:
+    instrument(
+        isin: "IE000O58J820",
+        officialNavSource: OfficialNavSource.VANGUARD,
+        officialNavSourceId: "E040",
+        officialNavCurrency: "USD"
+    ).officialNavFeed() == Optional.of(
+        new OfficialNavFeed("IE000O58J820", OfficialNavSource.VANGUARD, "E040", "USD"))
+  }
+
+  @Unroll
+  def "officialNavFeed is empty when #missing is null"() {
+    expect:
+    instrument(props).officialNavFeed() == Optional.empty()
+
+    where:
+    missing    | props
+    "source"   | [isin: "IE00BMDBMY19", officialNavCurrency: "USD"]
+    "currency" | [isin: "IE00BMDBMY19", officialNavSource: OfficialNavSource.INVESCO]
+    "both"     | [isin: "IE00BMDBMY19"]
+  }
+
   @Unroll
   def "getShortName is #expected for eodhd ticker #eodhdTicker"() {
     expect:

@@ -46,6 +46,17 @@ public class IssuingJob {
       log.info("No payments to issue, skipping");
       return;
     }
+    var navDate = dealingDate(cutoff);
+    var heldDealingDay =
+        navProvider.findDealingDayWaitingForTheRelease(TKF100, navDate, receivedTimes(payments));
+    if (heldDealingDay.isPresent()) {
+      log.info(
+          "Issuing waits for a dealing day's NAV, held for review until it is released: navDate={}, heldNavDate={}, payments={}",
+          navDate,
+          heldDealingDay.get(),
+          payments.size());
+      return;
+    }
     var previousCutoff = getPreviousCutoff(cutoff);
     payments.forEach(
         payment -> {
@@ -63,17 +74,6 @@ public class IssuingJob {
                 "received before the previous cutoff, so it is due an earlier NAV than the one about to be applied");
           }
         });
-    var navDate = dealingDate(cutoff);
-    var heldDealingDay =
-        navProvider.findDealingDayWaitingForTheRelease(TKF100, navDate, receivedTimes(payments));
-    if (heldDealingDay.isPresent()) {
-      log.info(
-          "Issuing waits for a dealing day's NAV, held for review until it is released: navDate={}, heldNavDate={}, payments={}",
-          navDate,
-          heldDealingDay.get(),
-          payments.size());
-      return;
-    }
     log.info("Running issuing job for {} payments", payments.size());
     var nav = navProvider.getVerifiedNavForIssuingAndRedeeming(TKF100, navDate);
     log.info("Running issuing job for {} payments with nav {}", payments.size(), nav);

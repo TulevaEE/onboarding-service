@@ -41,6 +41,7 @@ class IssuingJobTest {
   private SavingFundPaymentRepository paymentRepository;
   private FundNavProvider navProvider;
   private ApplicationEventPublisher eventPublisher;
+  private PaymentCheckService paymentCheckService;
   private static final BigDecimal nav = ONE;
 
   @BeforeEach
@@ -49,6 +50,7 @@ class IssuingJobTest {
     issuerService = mock(IssuerService.class);
     navProvider = mock(FundNavProvider.class);
     eventPublisher = mock(ApplicationEventPublisher.class);
+    paymentCheckService = mock(PaymentCheckService.class);
     lenient().when(navProvider.getVerifiedNavForIssuingAndRedeeming(any(), any())).thenReturn(nav);
     lenient()
         .when(issuerService.processPayment(any(), any(), any()))
@@ -62,7 +64,7 @@ class IssuingJobTest {
         issuerService,
         paymentRepository,
         navProvider,
-        mock(PaymentCheckService.class),
+        paymentCheckService,
         eventPublisher);
   }
 
@@ -96,7 +98,7 @@ class IssuingJobTest {
   }
 
   @Test
-  void runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothing() {
+  void runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothingAndRecordsNoWrongNavFinding() {
     var now = Instant.parse("2025-01-15T14:02:00Z");
     var dealingDay = LocalDate.of(2025, 1, 14);
     var heldMonday = LocalDate.of(2025, 1, 13);
@@ -110,7 +112,7 @@ class IssuingJobTest {
     createIssuingJob(now).runJob();
 
     verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
-    verifyNoInteractions(issuerService, eventPublisher);
+    verifyNoInteractions(issuerService, eventPublisher, paymentCheckService);
   }
 
   @Test

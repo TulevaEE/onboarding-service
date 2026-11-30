@@ -4,10 +4,14 @@ import ee.tuleva.onboarding.comparisons.fundvalue.FundValue
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider
 import ee.tuleva.onboarding.instrument.InstrumentReference
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService
+import ee.tuleva.onboarding.investment.officialnav.OfficialNav
+import ee.tuleva.onboarding.investment.officialnav.OfficialNavs
 import spock.lang.Specification
 
 import java.time.Instant
 import java.time.LocalDate
+
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS
 
 class DayPriceReaderSpec extends Specification {
 
@@ -17,7 +21,8 @@ class DayPriceReaderSpec extends Specification {
 
   def priorityPriceProvider = Mock(PriorityPriceProvider)
   def instrumentReferenceService = Mock(InstrumentReferenceService)
-  def reader = new DayPriceReader(priorityPriceProvider, instrumentReferenceService)
+  def officialNavs = Mock(OfficialNavs)
+  def reader = new DayPriceReader(priorityPriceProvider, instrumentReferenceService, officialNavs)
 
   def "a mutual fund takes its own price for the day without the NAV cutoff"() {
     given:
@@ -38,9 +43,32 @@ class DayPriceReaderSpec extends Specification {
     reader.priceOn(ISIN, SUNDAY, holding(navPrice())) == Optional.of(navPrice())
   }
 
-  def "an exchange traded fund takes the price the NAV used"() {
+  def "an exchange traded fund takes its issuer's official NAV in euros"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.of(officialNavInEur(FRIDAY))
+
+    when:
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()))
+
+    then:
+    price == Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
+    0 * priorityPriceProvider.resolve(_, _)
+  }
+
+  def "an exchange traded fund whose official NAV is over a week old takes the price the NAV used"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.of(officialNavInEur(SUNDAY.minusDays(8)))
+
+    expect:
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) == Optional.of(navPrice())
+  }
+
+  def "an exchange traded fund without an official NAV in euros takes the price the NAV used"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.empty()
 
     when:
     def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()))
@@ -50,9 +78,10 @@ class DayPriceReaderSpec extends Specification {
     0 * priorityPriceProvider.resolve(_, _)
   }
 
-  def "an exchange traded fund missing from the NAV report takes its own price"() {
+  def "an exchange traded fund without an official NAV and missing from the NAV report takes its own price"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.PA.EODHD"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.empty()
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(FRIDAY))
 
     expect:
@@ -65,9 +94,12 @@ class DayPriceReaderSpec extends Specification {
     instrumentReferenceService.findByIsin(ISIN) >> Optional.empty()
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(FRIDAY))
 
-    expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) ==
-        Optional.of(new InstrumentPrice(12.34, FRIDAY, "BLACKROCK"))
+    when:
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()))
+
+    then:
+    price == Optional.of(new InstrumentPrice(12.34, FRIDAY, "BLACKROCK"))
+    0 * officialNavs.latestInEurOnOrBefore(_, _)
   }
 
   def "without either price there is none"() {
@@ -85,6 +117,10 @@ class DayPriceReaderSpec extends Specification {
 
   private static Holding holding(InstrumentPrice navPrice) {
     new Holding(1000.000, FRIDAY, UnitsSource.NAV_REPORT, navPrice)
+  }
+
+  private static OfficialNav officialNavInEur(LocalDate navDate) {
+    new OfficialNav(ISIN, navDate, 11.87654321, "EUR", DWS, Instant.parse("2026-11-21T18:00:00Z"))
   }
 
   private static FundValue feedPrice(LocalDate date) {

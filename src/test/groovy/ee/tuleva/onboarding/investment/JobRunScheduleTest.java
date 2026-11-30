@@ -192,14 +192,21 @@ class JobRunScheduleTest {
   }
 
   @Test
-  void instrumentFeeAccrual_firesEveryCalendarDayAfterTheDaysImportsAndNavs() {
+  void instrumentFeeAccrual_firesEveryCalendarDayAfterTheDaysImportsNavsAndIssuerNavs() {
     ZonedDateTime weekStart = LocalDateTime.parse("2026-11-16T00:00:00").atZone(TALLINN);
     List<ZonedDateTime> fires =
         firesBetween(JobRunSchedule.INSTRUMENT_FEE_ACCRUAL, weekStart, weekStart.plusDays(7));
 
     assertThat(fires).hasSize(7);
     assertThat(fires)
-        .allSatisfy(fire -> assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0)));
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0));
+              assertThat(fire)
+                  .isAfter(
+                      CronExpression.parse(JobRunSchedule.OFFICIAL_NAV_FETCH)
+                          .next(fire.toLocalDate().atStartOfDay(TALLINN)));
+            });
   }
 
   @Test

@@ -53,15 +53,9 @@ class SavingsFundPublicNav {
 
   boolean write(
       TulevaFund fund, LocalDate navDate, BigDecimal navPerUnit, BigDecimal aum, Instant at) {
-    boolean navWritten =
-        fundValueWriter
-            .save(new FundValue(fund.getIsin(), navDate, navPerUnit, NAV_PROVIDER, at))
-            .isPresent();
-    boolean aumWritten =
-        fundValueWriter
-            .save(new FundValue(fund.getAumKey(), navDate, aum, NAV_PROVIDER, at))
-            .isPresent();
-    return navWritten && aumWritten;
+    fundValueWriter.save(new FundValue(fund.getIsin(), navDate, navPerUnit, NAV_PROVIDER, at));
+    fundValueWriter.save(new FundValue(fund.getAumKey(), navDate, aum, NAV_PROVIDER, at));
+    return storedFor(fund, navDate).matches(navPerUnit, aum);
   }
 
   PublicNavOfTheDate storedFor(TulevaFund fund, LocalDate navDate) {

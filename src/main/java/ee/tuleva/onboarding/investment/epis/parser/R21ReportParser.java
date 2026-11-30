@@ -32,10 +32,11 @@ public class R21ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateMakseteKuu(parsed.preHeaderLines(), expectedExecutionMonth);
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, BigDecimal> unitsByFund = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
       String fundRaw = findValue(row, "väärtpaber", "vaartpaber");
-      BigDecimal parsedUnits = parsed.numberFormat().parse(findValue(row, "osakud"));
+      BigDecimal parsedUnits = numbers.parse(findValue(row, "osakud"));
       BigDecimal units = parsedUnits == null ? BigDecimal.ZERO : parsedUnits.abs();
 
       if (fundRaw == null || fundRaw.isBlank() || units.signum() == 0) {

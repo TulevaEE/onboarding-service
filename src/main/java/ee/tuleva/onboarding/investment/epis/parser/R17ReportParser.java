@@ -33,9 +33,10 @@ public class R17ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateSeisugaDate(parsed.preHeaderLines(), lockDate, execDate);
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "hind", "osaku", "summa");
     Map<String, UnitAccumulator> accumulators = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
-      RowProcessor.processRow(parsed.numberFormat(), row, accumulators);
+      RowProcessor.processRow(numbers, row, accumulators);
     }
 
     Map<String, R17Result> results = new LinkedHashMap<>();

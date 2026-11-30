@@ -578,6 +578,26 @@ class TransactionRegistryControllerTest {
   }
 
   @Test
+  void importReport_textBodyInItsDeclaredCharset_reachesTheServiceInThatCharset() throws Exception {
+    String csv = "Väärtpaber;Osakud\n";
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv))
+        .willReturn(
+            new EpisReportIngestionResult(
+                11L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R21_RAVA")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain;charset=UTF-16")
+                .content(csv.getBytes(Charset.forName("UTF-16"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reportId").value(11));
+  }
+
+  @Test
   void importReport_unknownType_returnsBadRequest() throws Exception {
     mockMvc
         .perform(

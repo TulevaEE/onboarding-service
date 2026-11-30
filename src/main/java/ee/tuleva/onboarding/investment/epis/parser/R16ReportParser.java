@@ -28,6 +28,7 @@ public class R16ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER, 2);
     YearMonth paymentMonth = findPaymentMonth(parsed.preHeaderLines());
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, UnitAccumulator> accumulators = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
       Optional<TulevaFund> fund = FundResolver.resolve(findValue(row, "väärtpaber", "vaartpaber"));
@@ -35,7 +36,6 @@ public class R16ReportParser {
         continue;
       }
 
-      EpisNumberFormat numbers = parsed.numberFormat();
       BigDecimal fondimaksedUnits = requiredUnits(numbers, row, fund.get(), "fondimaksed osakud");
       BigDecimal uhekordsedUnits =
           requiredUnits(

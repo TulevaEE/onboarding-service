@@ -397,4 +397,92 @@ class R45ReportParserTest {
     assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void refusesAReportWhoseUnitsAndSumsUseDifferentSeparators_insteadOfReadingThousands() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        RED;EE3600109435;;523.117;0;15.06.2026
+        SUB;EE3600109435;;0;418,49;15.06.2026
+        """;
+
+    assertThatThrownBy(
+            () -> parser.parse(csv, TODAY, Map.of("EE3600109435", new BigDecimal("1.25"))))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAReportWhoseNumbersDoNotShowTheDecimalSeparator_insteadOfGuessing() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        RED;EE3600109435;;240.000;0;15.06.2026
+        RED;EE3600109435;;523.117;0;16.06.2026
+        """;
+
+    assertThatThrownBy(
+            () -> parser.parse(csv, TODAY, Map.of("EE3600109435", new BigDecimal("1.25"))))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAFundRowWhoseSettlementDateIsNotADate_insteadOfCountingItAsUnsettled() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;2026-06-11
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void countsAFundRowWithABlankSettlementDateAsNotYetSettled() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;
+        """;
+
+    R45ParseResult result = parser.parse(csv, TODAY, Map.of());
+
+    assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
+  }
+
+  @Test
+  void recordsAnotherFundsRowWithAnUnparseableSettlementDate_withoutRefusingTheReport() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE0000000000;0.80000;0;1500.00;2026-06-11
+        SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
+        """;
+
+    R45ParseResult result = parser.parse(csv, TODAY, Map.of());
+
+    assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
+    assertThat(result.unknownRows())
+        .containsExactly(new R45UnknownRow("SUB", "EE0000000000", null));
+  }
+
+  @Test
+  void countsAShortFundRowWithoutItsSettlementDateCellAsNotYetSettled() {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00
+        """;
+
+    R45ParseResult result = parser.parse(csv, TODAY, Map.of());
+
+    assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
+  }
 }

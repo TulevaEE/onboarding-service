@@ -29,6 +29,7 @@ import ee.tuleva.onboarding.investment.transaction.OpenTrades;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -38,6 +39,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -418,6 +420,21 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
+  void aStartedFundWithoutAPublishedNavFailsItsDayEvenOnSettledUnitsFromFreshSebReports() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+    givenTheRate(PROVISIONAL, null);
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+    ownPrice("12.34");
+
+    var run = service.accrueSince(SUNDAY);
+
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored()).isEmpty();
+  }
+
+  @Test
   void theRunNamesTheAgreementsWithoutAProviderAgreement() {
     given(accrualRates.isinsWithoutAProviderAgreementOn(SUNDAY))
         .willReturn(new TreeSet<>(Set.of("ZZ0000000009")));
@@ -485,6 +502,7 @@ class InstrumentFeeAccrualIT {
   }
 
   private void navOn(LocalDate navDate, String units, String price, LocalDate priceDate) {
+    theOtherFundsPublishTheirNavWithoutTheInstrumentOn(navDate);
     navReportRepository.save(
         NavReportRow.builder()
             .navDate(navDate)
@@ -499,6 +517,23 @@ class InstrumentFeeAccrualIT {
             .calculationId(UUID.randomUUID())
             .publishedAt(navDate.atTime(16, 0).toInstant(UTC))
             .build());
+  }
+
+  private void theOtherFundsPublishTheirNavWithoutTheInstrumentOn(LocalDate navDate) {
+    Stream.of(TulevaFund.values())
+        .filter(fund -> fund != TUK75)
+        .forEach(
+            fund ->
+                navReportRepository.save(
+                    NavReportRow.builder()
+                        .navDate(navDate)
+                        .fundCode(fund.getCode())
+                        .accountType("NAV")
+                        .accountName("Net asset value per unit")
+                        .marketValue(BigDecimal.ONE)
+                        .calculationId(UUID.randomUUID())
+                        .publishedAt(navDate.atTime(16, 0).toInstant(UTC))
+                        .build()));
   }
 
   private void sebPositionOn(LocalDate positionDate, String units) {

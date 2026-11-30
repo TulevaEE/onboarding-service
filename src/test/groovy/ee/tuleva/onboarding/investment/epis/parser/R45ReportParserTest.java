@@ -501,7 +501,7 @@ class R45ReportParserTest {
   }
 
   @Test
-  void recordsAnotherFundsRowWithAnImpossibleSettlementDate_withoutRefusingTheReport() {
+  void refusesAReportWhoseOtherManagersRowHasAnImpossibleSettlementDate() {
     String csv =
         """
         Tehtud: 12.06.2026;;;;;
@@ -510,11 +510,8 @@ class R45ReportParserTest {
         SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
         """;
 
-    R45ParseResult result = parser.parse(csv, TODAY, Map.of());
-
-    assertResult(result.fundResults().get("TUK75"), "1500.00", "0", "1500.00");
-    assertThat(result.unknownRows())
-        .containsExactly(new R45UnknownRow("SUB", "EE0000000000", null));
+    assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

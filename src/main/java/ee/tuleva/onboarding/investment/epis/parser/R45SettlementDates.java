@@ -27,7 +27,7 @@ final class R45SettlementDates {
     if (value == null || value.isBlank()) {
       return false;
     }
-    LocalDate settlementDate = realDateIn(value);
+    LocalDate settlementDate = dateIn(value, typeCode, isin);
     if (settlementDate == null) {
       requireNotAFundRow(value, typeCode, isin);
       return false;
@@ -35,11 +35,18 @@ final class R45SettlementDates {
     return settlementDate.isBefore(today);
   }
 
-  private static @Nullable LocalDate realDateIn(String value) {
+  private static @Nullable LocalDate dateIn(String value, String typeCode, String isin) {
     try {
       return findDate(value);
     } catch (IllegalArgumentException impossibleDate) {
-      return null;
+      throw new IllegalArgumentException(
+          "R45 settlement date impossible: value="
+              + value
+              + ", typeCode="
+              + typeCode
+              + ", isin="
+              + isin,
+          impossibleDate);
     }
   }
 

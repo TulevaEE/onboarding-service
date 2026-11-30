@@ -117,23 +117,6 @@ public class SavingFundPaymentRepository {
         this::rowMapper);
   }
 
-  public List<SavingFundPayment> findVerifiedPaymentsNotReserved(
-      Instant receivedBeforeCutoff, Instant verifiedBefore) {
-    return jdbcTemplate.query(
-        """
-        select * from saving_fund_payment
-        where status = 'VERIFIED'
-          and received_before < :cutoff
-          and status_changed_at < :verified_before
-          and cancelled_at is null
-        order by status_changed_at asc
-        """,
-        Map.of(
-            "cutoff", Timestamp.from(receivedBeforeCutoff),
-            "verified_before", Timestamp.from(verifiedBefore)),
-        this::rowMapper);
-  }
-
   public List<SavingFundPayment> findUnconfirmedPayments(
       Instant createdAfter, Instant createdBefore) {
     return jdbcTemplate.query(

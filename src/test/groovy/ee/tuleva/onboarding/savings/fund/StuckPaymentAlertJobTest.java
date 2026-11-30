@@ -46,9 +46,7 @@ class StuckPaymentAlertJobTest {
   void runJob_reportsVerifiedPaymentsFromBeforeTheCutoffThatAreStillNotReservedForIssuing() {
     var paymentId = randomUUID();
     given(paymentRepository.findStuckPayments(any(), any(), any())).willReturn(List.of());
-    given(
-            paymentRepository.findVerifiedPaymentsNotReserved(
-                CUTOFF_HALF_AN_HOUR_AGO, NOW.minus(Duration.ofMinutes(30))))
+    given(paymentRepository.findPaymentsWithStatus(VERIFIED))
         .willReturn(List.of(verifiedPayment(paymentId)));
 
     job.runJob();

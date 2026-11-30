@@ -106,6 +106,7 @@ class TrackableEventLoggerIntegrationTest {
         Map.of(
             "method", "SMART_ID",
             "ipAddress", "198.51.100.23",
+            "country", "EE",
             "userAgent", "Mozilla/5.0 (TestBrowser/123.4)");
 
     eventPublisher.publishEvent(new TrackableEvent(person, TrackableEventType.LOGIN, eventData));
@@ -118,6 +119,7 @@ class TrackableEventLoggerIntegrationTest {
     assertThat(output.getAll())
         .contains("SMART_ID")
         .doesNotContain("198.51.100.23")
+        .doesNotContain("country=")
         .doesNotContain("TestBrowser/123.4");
   }
 }

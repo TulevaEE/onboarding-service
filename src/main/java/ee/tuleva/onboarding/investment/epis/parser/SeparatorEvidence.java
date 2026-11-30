@@ -30,6 +30,17 @@ final class SeparatorEvidence {
   }
 
   @Nullable Character decimalSeparator() {
+    requireConsistent();
+    if (!decimals.isEmpty()) {
+      return decimals.iterator().next();
+    }
+    if (!groupings.isEmpty()) {
+      return other(groupings.iterator().next());
+    }
+    return loneSeparator();
+  }
+
+  private void requireConsistent() {
     if (decimals.size() > 1 || groupings.size() > 1 || !disjoint(decimals, groupings)) {
       throw new IllegalArgumentException(
           "EPIS numbers use contradictory separators: decimalSeparators="
@@ -37,12 +48,9 @@ final class SeparatorEvidence {
               + ", groupingSeparators="
               + groupings);
     }
-    if (!decimals.isEmpty()) {
-      return decimals.iterator().next();
-    }
-    if (!groupings.isEmpty()) {
-      return other(groupings.iterator().next());
-    }
+  }
+
+  private @Nullable Character loneSeparator() {
     if (loneAmbiguous.size() > 1) {
       throw new IllegalArgumentException(
           "EPIS numbers do not show which separator is the decimal one: loneSeparators="

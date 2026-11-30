@@ -312,7 +312,12 @@ class EpisCsvParserTest {
     "'523,117', '523,117', 523.117",
     "'0,5', '-1.234,5', -1234.5",
     "'5%', '5%', 5",
-    "'0', '0', 0"
+    "'0', '0', 0",
+    "'1.234,56', '523.117', 523117",
+    "'1,234.56', '523,117', 523117",
+    "'0.800', '523,117', 523117",
+    "'12.34,5|0,80', '1,5', 1.5",
+    "'1.2.3|0.80', '0.80', 0.80"
   })
   void readsTheDecimalSeparatorFromTheReportsOwnNumbers(
       String reportNumbers, String value, String expected) {
@@ -344,6 +349,12 @@ class EpisCsvParserTest {
   @Test
   void refusesAReportWhoseNumbersUseOneSeparatorAsDecimalAndAsGrouping() {
     assertThatThrownBy(() -> EpisNumberFormat.of(List.of("1.234.567", "0.80")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAReportWhoseNumbersGroupWithBothSeparators() {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("1.234.567", "1,234,567")))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

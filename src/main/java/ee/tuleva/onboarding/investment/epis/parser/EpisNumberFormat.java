@@ -44,27 +44,29 @@ public final class EpisNumberFormat {
     if (!SeparatorEvidence.hasSeparator(cleaned)) {
       return cleaned;
     }
-    if (decimalSeparator == null) {
-      throw new IllegalArgumentException(
-          "EPIS number has a separator the report's other numbers do not: value=" + cleaned);
-    }
-    char decimal = decimalSeparator;
+    char decimal = requireDecimalSeparator(cleaned);
     char grouping = SeparatorEvidence.other(decimal);
     int decimalAt = cleaned.lastIndexOf(decimal);
-    if (decimalAt != cleaned.indexOf(decimal)) {
-      throw unparseable(cleaned);
-    }
-    String integerPart = decimalAt < 0 ? cleaned : cleaned.substring(0, decimalAt);
-    String fraction = decimalAt < 0 ? "" : cleaned.substring(decimalAt + 1);
-    if (fraction.indexOf(grouping) >= 0 || !isValidlyGrouped(integerPart, grouping)) {
+    if (decimalAt != cleaned.indexOf(decimal) || !isWellFormed(cleaned, decimalAt, grouping)) {
       throw unparseable(cleaned);
     }
     return cleaned.replace(String.valueOf(grouping), "").replace(decimal, '.');
   }
 
-  private static boolean isValidlyGrouped(String integerPart, char grouping) {
-    return integerPart.indexOf(grouping) < 0
-        || SeparatorEvidence.isGrouped(SeparatorEvidence.unsigned(integerPart), grouping);
+  private char requireDecimalSeparator(String cleaned) {
+    if (decimalSeparator == null) {
+      throw new IllegalArgumentException(
+          "EPIS number has a separator the report's other numbers do not: value=" + cleaned);
+    }
+    return decimalSeparator;
+  }
+
+  private static boolean isWellFormed(String cleaned, int decimalAt, char grouping) {
+    String integerPart = decimalAt < 0 ? cleaned : cleaned.substring(0, decimalAt);
+    String fraction = decimalAt < 0 ? "" : cleaned.substring(decimalAt + 1);
+    return fraction.indexOf(grouping) < 0
+        && (integerPart.indexOf(grouping) < 0
+            || SeparatorEvidence.isGrouped(SeparatorEvidence.unsigned(integerPart), grouping));
   }
 
   private static String cleaned(String value) {

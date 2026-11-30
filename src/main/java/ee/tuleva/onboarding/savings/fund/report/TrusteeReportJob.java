@@ -104,8 +104,17 @@ class TrusteeReportJob {
   private void recordAndEmail(
       LocalDate today, List<TrusteeReportRow> rows, TrusteeReportRow latestRow) {
     sends.record(new TrusteeReportSend(today, clock.instant(), rows.size(), latestRow.nav()));
-    if (!emailService.sendSystemEmail(buildMessage(today, csvGenerator.generate(rows)))) {
+    if (!emailedToSeb(today, rows)) {
       throw new TrusteeReportEmailFailedException(today);
+    }
+  }
+
+  private boolean emailedToSeb(LocalDate today, List<TrusteeReportRow> rows) {
+    try {
+      return emailService.sendSystemEmail(buildMessage(today, csvGenerator.generate(rows)));
+    } catch (RuntimeException e) {
+      log.error("Trustee report email threw: date={}", today, e);
+      return false;
     }
   }
 

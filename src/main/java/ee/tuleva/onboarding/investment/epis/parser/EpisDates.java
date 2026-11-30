@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.epis.parser;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,9 +17,13 @@ public final class EpisDates {
     if (!matcher.find()) {
       return null;
     }
-    return LocalDate.of(
-        Integer.parseInt(matcher.group(3)),
-        Integer.parseInt(matcher.group(2)),
-        Integer.parseInt(matcher.group(1)));
+    try {
+      return LocalDate.of(
+          Integer.parseInt(matcher.group(3)),
+          Integer.parseInt(matcher.group(2)),
+          Integer.parseInt(matcher.group(1)));
+    } catch (DateTimeException impossibleDate) {
+      return null;
+    }
   }
 }

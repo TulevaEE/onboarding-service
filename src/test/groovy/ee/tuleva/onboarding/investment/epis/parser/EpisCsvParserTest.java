@@ -354,8 +354,21 @@ class EpisCsvParserTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"'523.117|240.000'", "'1,500'", "'0|240.000'"})
-  void refusesAReportWhoseNumbersDoNotShowWhichSeparatorIsTheDecimalOne(String reportNumbers) {
+  @CsvSource({
+    "'523.117|240.000', '523.117', 523.117",
+    "'1,500', '1,500', 1.500",
+    "'0|240.000', '240.000', 240.000"
+  })
+  void readsALoneSeparatorAsTheDecimalOne_whenNoNumberShowsWhichItIs(
+      String reportNumbers, String value, String expected) {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of(reportNumbers.split("\\|")));
+
+    assertThat(format.parse(value)).isEqualByComparingTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"'1.2.3'", "'11.06.26'", "'1,2,3|0,80'"})
+  void refusesAReportWithANumberThatIsNeitherPlainNorGrouped(String reportNumbers) {
     assertThatThrownBy(() -> EpisNumberFormat.of(List.of(reportNumbers.split("\\|"))))
         .isInstanceOf(IllegalArgumentException.class);
   }

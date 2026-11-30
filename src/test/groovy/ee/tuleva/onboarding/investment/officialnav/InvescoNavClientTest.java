@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.officialnav;
 
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.INVESCO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -55,8 +56,33 @@ class InvescoNavClientTest {
   }
 
   @Test
+  void aSheetWithoutADateAndNavHeaderIsAnErrorNotAnEmptyHistory() throws IOException {
+    server
+        .expect(
+            requestTo(
+                "https://dng-api.invesco.com/cache/v1/accounts/en_LU/shareclasses/IE00BMDBMY19"
+                    + "/performance?idType=isin"))
+        .andRespond(withSuccess(sheetWithoutHeader(), XLSX));
+
+    assertThatThrownBy(
+            () ->
+                client.publishedNavs(
+                    EMERGING_MARKETS, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void isTheInvescoSource() {
     assertThat(client.source()).isEqualTo(INVESCO);
+  }
+
+  private static byte[] sheetWithoutHeader() throws IOException {
+    try (var workbook = new XSSFWorkbook();
+        var out = new ByteArrayOutputStream()) {
+      workbook.createSheet("Maintenance").createRow(0).createCell(0).setCellValue("Try later");
+      workbook.write(out);
+      return out.toByteArray();
+    }
   }
 
   private static byte[] performanceSheet() throws IOException {

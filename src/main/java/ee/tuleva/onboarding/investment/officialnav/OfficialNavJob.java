@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class OfficialNavJob {
 
+  private static final int DAYS_ASKED_AGAIN_FOR_A_NAV_PUBLISHED_LATE = 7;
+
   private final InstrumentReferenceService instrumentReferenceService;
   private final Map<OfficialNavSource, IssuerNavClient> clientsBySource;
   private final OfficialNavRepository repository;
@@ -50,7 +52,11 @@ public class OfficialNavJob {
   private void fetchNewNavs(OfficialNavFeed feed) {
     try {
       var from =
-          repository.findLatestNavDate(feed.isin()).map(day -> day.plusDays(1)).orElse(historyFrom);
+          repository
+              .findLatestNavDate(feed.isin())
+              .map(day -> day.minusDays(DAYS_ASKED_AGAIN_FOR_A_NAV_PUBLISHED_LATE))
+              .filter(day -> day.isAfter(historyFrom))
+              .orElse(historyFrom);
       var today = LocalDate.now(clock);
       if (from.isAfter(today)) {
         return;

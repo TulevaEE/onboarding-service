@@ -7,6 +7,7 @@ import static java.time.DayOfWeek.SUNDAY;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.LondonFixingRates;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -42,21 +43,25 @@ public class EODHDLondonFixingRetriever implements ComparisonIndexRetriever {
   private static final LocalTime LONDON_FIXING_TIME = LocalTime.of(16, 0);
   private static final Duration MINUTES_EITHER_SIDE_OF_THE_FIXING = Duration.ofMinutes(2);
   private static final int AVERAGED_MEDIAN_SCALE = 6;
+  private static final int DAYS_ASKED_AGAIN_FOR_A_MISSING_FIXING = 7;
 
   private final RestClient restClient;
   private final Clock clock;
   private final String apiToken;
   private final LocalDate historyFrom;
+  private final FundValueProvider fundValueProvider;
 
   public EODHDLondonFixingRetriever(
       RestClient.Builder restClientBuilder,
       Clock clock,
+      FundValueProvider fundValueProvider,
       @Value("${eodhd.api-token:}") String apiToken,
       @Value("${official-nav.history-from}") String historyFrom) {
     this.restClient = restClientBuilder.build();
     this.clock = clock;
     this.apiToken = apiToken;
     this.historyFrom = LocalDate.parse(historyFrom);
+    this.fundValueProvider = fundValueProvider;
   }
 
   @Override
@@ -69,10 +74,11 @@ public class EODHDLondonFixingRetriever implements ComparisonIndexRetriever {
     var lastClosedFixingDay = LocalDate.now(clock.withZone(LONDON)).minusDays(1);
     var lastDay = endDate.isBefore(lastClosedFixingDay) ? endDate : lastClosedFixingDay;
     var rates = new ArrayList<FundValue>();
-    for (var day = startDate.isBefore(historyFrom) ? historyFrom : startDate;
+    var lookBackStart = startDate.minusDays(DAYS_ASKED_AGAIN_FOR_A_MISSING_FIXING);
+    for (var day = lookBackStart.isBefore(historyFrom) ? historyFrom : lookBackStart;
         !day.isAfter(lastDay);
         day = day.plusDays(1)) {
-      if (day.getDayOfWeek() == SATURDAY || day.getDayOfWeek() == SUNDAY) {
+      if (day.getDayOfWeek() == SATURDAY || day.getDayOfWeek() == SUNDAY || isStored(day)) {
         continue;
       }
       try {
@@ -106,12 +112,20 @@ public class EODHDLondonFixingRetriever implements ComparisonIndexRetriever {
     var closes =
         bars.valueStream()
             .filter(
-                bar -> isWithin(Instant.ofEpochSecond(bar.path("timestamp").asLong()), from, to))
-            .map(bar -> bar.path("close").decimalValue())
+                bar ->
+                    bar.path("timestamp").longValueOpt().stream()
+                        .mapToObj(Instant::ofEpochSecond)
+                        .anyMatch(stamp -> isWithin(stamp, from, to)))
+            .flatMap(bar -> bar.path("close").decimalValueOpt().stream())
+            .filter(close -> close.signum() > 0)
             .sorted()
             .toList();
     return median(closes)
         .map(rate -> new FundValue(getKey(), day, rate, PROVIDER, clock.instant()));
+  }
+
+  private boolean isStored(LocalDate day) {
+    return fundValueProvider.getValueForDate(getKey(), day).isPresent();
   }
 
   private static boolean isWithin(Instant moment, Instant from, Instant to) {

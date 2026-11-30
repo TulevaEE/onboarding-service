@@ -39,9 +39,13 @@ class AmundiNavClientTest {
                 productsData(
                     "USD",
                     """
-                    [{"date": %d, "data": 5.1564}, {"date": %d, "data": 5.4211}]
+                    [{"date": %d, "data": 5.1564}, {"date": %d, "data": 5.4211},
+                     {"date": %d, "data": null}, {"date": "yesterday", "data": 5.3}]
                     """
-                        .formatted(MIDNIGHT_UTC_2026_11_20, MIDNIGHT_UTC_2026_11_23)),
+                        .formatted(
+                            MIDNIGHT_UTC_2026_11_20,
+                            MIDNIGHT_UTC_2026_11_23,
+                            MIDNIGHT_UTC_2026_11_27)),
                 APPLICATION_JSON));
 
     var navs =
@@ -68,6 +72,17 @@ class AmundiNavClientTest {
             () ->
                 client.publishedNavs(
                     feedIn("EUR"), LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 27)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aResponseWithoutTheProductIsAnErrorNotAnEmptyHistory() {
+    expectRequest().andRespond(withSuccess("{\"products\": []}", APPLICATION_JSON));
+
+    assertThatThrownBy(
+            () ->
+                client.publishedNavs(
+                    feedIn("USD"), LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 27)))
         .isInstanceOf(IllegalStateException.class);
   }
 

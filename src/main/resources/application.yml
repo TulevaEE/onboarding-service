@@ -84,6 +84,9 @@ aml-service:
 eodhd:
   api-token: ${EODHD_API_TOKEN:}
 
+official-nav:
+  history-from: "2026-01-01"
+
 admin:
   api-token: ${ADMIN_API_TOKEN:}
   ops-token: ${ADMIN_OPS_TOKEN:}

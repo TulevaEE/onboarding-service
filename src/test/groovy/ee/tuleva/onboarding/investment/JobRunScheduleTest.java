@@ -206,6 +206,17 @@ class JobRunScheduleTest {
             });
   }
 
+  @Test
+  void officialNavFetch_firesEveryEveningOnceTheIssuersHavePublishedTheDayBefore() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-11-30T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(JobRunSchedule.OFFICIAL_NAV_FETCH, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(7);
+    assertThat(fires)
+        .allSatisfy(fire -> assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0)));
+  }
+
   private enum ScheduledSlot {
     IMPORT_BUSINESS_HOURS(JobRunSchedule.IMPORT_BUSINESS_HOURS, RUNS_THE_IMPORT),
     TRANSACTION_COMMAND(JobRunSchedule.TRANSACTION_COMMAND, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
@@ -230,6 +241,7 @@ class JobRunScheduleTest {
         JobRunSchedule.RISK_INDICATOR_DAILY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     MODEL_REBALANCE_CHECK(
         JobRunSchedule.MODEL_REBALANCE_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    OFFICIAL_NAV_FETCH(JobRunSchedule.OFFICIAL_NAV_FETCH, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     KID_CALCULATION_EACH_WORKING_DAY(
         JobRunSchedule.KID_CALCULATION_EACH_WORKING_DAY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     INVESTMENT_REPORT_PUBLICATION_CHECK(

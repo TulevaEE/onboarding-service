@@ -42,4 +42,39 @@ class InstrumentReferenceServiceLookupTest {
         .contains(new SettlementTerms(LocalTime.of(13, 0), ZoneId.of("Europe/Dublin"), 2));
     assertThat(service.settlementTerms("IE00FUND0003")).isEmpty();
   }
+
+  @Test
+  void officialNavFeedsCoverEveryConfiguredInstrumentIncludingRetiredOnesStillOwedARebate() {
+    var active =
+        instrument("IE00BMDBMY19")
+            .officialNavSource(OfficialNavSource.INVESCO)
+            .officialNavCurrency("USD")
+            .active(true)
+            .build();
+    var retired =
+        instrument("LU1291099718")
+            .officialNavSource(OfficialNavSource.BNP_PARIBAS)
+            .officialNavCurrency("EUR")
+            .active(false)
+            .build();
+    var unconfigured = instrument("IE00BFG1TM61").active(true).build();
+
+    var instrumentRepository = mock(InstrumentReferenceRepository.class);
+    var proxyRepository = mock(BenchmarkCategoryProxyRepository.class);
+    given(instrumentRepository.findAllByOrderByIdAsc())
+        .willReturn(List.of(active, retired, unconfigured));
+    given(proxyRepository.findAll()).willReturn(List.of());
+
+    var service =
+        new InstrumentReferenceService(
+            new InstrumentSnapshotLoader(
+                instrumentRepository, proxyRepository, mock(BenchmarkProxyPeriodRepository.class)),
+            Clock.systemUTC());
+    service.init();
+
+    assertThat(service.officialNavFeeds())
+        .containsExactly(
+            new OfficialNavFeed("IE00BMDBMY19", OfficialNavSource.INVESCO, null, "USD"),
+            new OfficialNavFeed("LU1291099718", OfficialNavSource.BNP_PARIBAS, null, "EUR"));
+  }
 }

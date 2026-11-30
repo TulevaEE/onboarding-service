@@ -202,10 +202,13 @@ class JobRunScheduleTest {
         .allSatisfy(
             fire -> {
               assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0));
-              assertThat(fire)
-                  .isAfter(
-                      CronExpression.parse(JobRunSchedule.OFFICIAL_NAV_FETCH)
-                          .next(fire.toLocalDate().atStartOfDay(TALLINN)));
+              assertThat(
+                      firesBetween(
+                          JobRunSchedule.OFFICIAL_NAV_FETCH,
+                          fire.toLocalDate().atStartOfDay(TALLINN),
+                          fire.toLocalDate().plusDays(1).atStartOfDay(TALLINN)))
+                  .isNotEmpty()
+                  .allSatisfy(officialNavFetch -> assertThat(officialNavFetch).isBefore(fire));
             });
   }
 

@@ -207,14 +207,19 @@ class JobRunScheduleTest {
   }
 
   @Test
-  void officialNavFetch_firesEveryEveningOnceTheIssuersHavePublishedTheDayBefore() {
+  void
+      officialNavFetch_firesHourlyFromEightToSevenEveryDaySoANavIsStoredWithinAnHourOfItsRelease() {
     ZonedDateTime weekStart = LocalDateTime.parse("2026-11-30T00:00:00").atZone(TALLINN);
     List<ZonedDateTime> fires =
         firesBetween(JobRunSchedule.OFFICIAL_NAV_FETCH, weekStart, weekStart.plusDays(7));
 
-    assertThat(fires).hasSize(7);
+    assertThat(fires).hasSize(7 * 12);
     assertThat(fires)
-        .allSatisfy(fire -> assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(19, 0)));
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.getMinute()).isZero();
+              assertThat(fire.getHour()).isBetween(8, 19);
+            });
   }
 
   private enum ScheduledSlot {

@@ -62,13 +62,15 @@ public class OfficialNavJob {
         return;
       }
       var stored = store(feed, from, today);
-      log.info(
-          "Official NAVs fetched: isin={}, source={}, from={}, to={}, stored={}",
-          feed.isin(),
-          feed.source(),
-          from,
-          today,
-          stored);
+      if (stored > 0) {
+        log.info(
+            "Official NAVs stored: isin={}, source={}, from={}, to={}, stored={}",
+            feed.isin(),
+            feed.source(),
+            from,
+            today,
+            stored);
+      }
     } catch (RuntimeException e) {
       log.error(
           "Official NAV fetch failed, the next run tries again: isin={}, source={}",

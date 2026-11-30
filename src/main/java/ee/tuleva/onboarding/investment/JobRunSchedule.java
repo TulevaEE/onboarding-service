@@ -28,7 +28,7 @@ public final class JobRunSchedule {
 
   public static final String MODEL_REBALANCE_CHECK = "0 15 9 * * MON-FRI";
 
-  public static final String OFFICIAL_NAV_FETCH = "0 0 19 * * *";
+  public static final String OFFICIAL_NAV_FETCH = "0 0 8-19 * * *";
 
   public static final String INVESTMENT_REPORT_PUBLICATION_CHECK = "0 0 9 * * *";
   public static final String FUND_PAGE_DISCLOSURE_CHECK = "0 5 9 * * *";

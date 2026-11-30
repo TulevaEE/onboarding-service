@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.epis.parser.EpisDates.findDate;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 final class R45SettlementDates {
 
@@ -26,12 +27,20 @@ final class R45SettlementDates {
     if (value == null || value.isBlank()) {
       return false;
     }
-    LocalDate settlementDate = findDate(value);
+    LocalDate settlementDate = realDateIn(value);
     if (settlementDate == null) {
       requireNotAFundRow(value, typeCode, isin);
       return false;
     }
     return settlementDate.isBefore(today);
+  }
+
+  private static @Nullable LocalDate realDateIn(String value) {
+    try {
+      return findDate(value);
+    } catch (IllegalArgumentException impossibleDate) {
+      return null;
+    }
   }
 
   private static void requireNotAFundRow(String value, String typeCode, String isin) {

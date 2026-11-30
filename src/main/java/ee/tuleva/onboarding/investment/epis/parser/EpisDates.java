@@ -23,7 +23,8 @@ public final class EpisDates {
           Integer.parseInt(matcher.group(2)),
           Integer.parseInt(matcher.group(1)));
     } catch (DateTimeException impossibleDate) {
-      return null;
+      throw new IllegalArgumentException(
+          "EPIS date impossible: value=" + matcher.group(), impossibleDate);
     }
   }
 }

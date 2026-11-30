@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.epis.parser;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -16,8 +17,14 @@ class EpisDatesTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"31.02.2026", "00.06.2026", "15.13.2026", "2026-06-11"})
-  void findsNoDateWhereTheLineHoldsNoRealOne(String line) {
+  @ValueSource(strings = {"2026-06-11", "teadmata", "Seisuga;;;;"})
+  void findsNoDateWhereTheLineHoldsNone(String line) {
     assertThat(EpisDates.findDate(line)).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"31.02.2026", "00.06.2026", "Seisuga: 15.13.2026"})
+  void refusesADateThatDoesNotExist(String line) {
+    assertThatThrownBy(() -> EpisDates.findDate(line)).isInstanceOf(IllegalArgumentException.class);
   }
 }

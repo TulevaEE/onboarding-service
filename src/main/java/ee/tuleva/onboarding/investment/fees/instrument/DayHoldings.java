@@ -37,19 +37,19 @@ class DayHoldings {
   private final Map<LocalDate, Optional<OpenTrades>> openTradesByPositionDate = new HashMap<>();
 
   Optional<Holding> of(TulevaFund fund, String isin, UnitsBasis basis) {
-    var nav = navHoldingsOf(fund);
-    var navPrice = nav.flatMap(holdings -> holdings.priceOf(isin)).orElse(null);
+    return navHoldingsOf(fund).map(nav -> holdingIn(nav, fund, isin, basis));
+  }
+
+  private Holding holdingIn(NavHoldings nav, TulevaFund fund, String isin, UnitsBasis basis) {
+    var navPrice = nav.priceOf(isin).orElse(null);
     return switch (basis) {
-      case TRADE_DATE ->
-          nav.map(
-              holdings ->
-                  new Holding(holdings.unitsOf(isin), holdings.navDate(), NAV_REPORT, navPrice));
+      case TRADE_DATE -> new Holding(nav.unitsOf(isin), nav.navDate(), NAV_REPORT, navPrice);
       case SETTLED -> settled(fund, isin, nav, navPrice);
     };
   }
 
-  private Optional<Holding> settled(
-      TulevaFund fund, String isin, Optional<NavHoldings> nav, @Nullable InstrumentPrice navPrice) {
+  private Holding settled(
+      TulevaFund fund, String isin, NavHoldings nav, @Nullable InstrumentPrice navPrice) {
     var seb = sebHoldingsOf(fund);
     var fallbackSource =
         seb.isPresent() ? NAV_REPORT_SEB_REPORTS_INCOMPLETE : NAV_REPORT_WITHOUT_SEB_REPORTS;
@@ -58,12 +58,7 @@ class DayHoldings {
                 holdings
                     .settledUnitsOf(isin)
                     .map(units -> new Holding(units, holdings.positionDate(), SETTLED, navPrice)))
-        .or(
-            () ->
-                nav.map(
-                    holdings ->
-                        new Holding(
-                            holdings.unitsOf(isin), holdings.navDate(), fallbackSource, navPrice)));
+        .orElseGet(() -> new Holding(nav.unitsOf(isin), nav.navDate(), fallbackSource, navPrice));
   }
 
   private Optional<NavHoldings> navHoldingsOf(TulevaFund fund) {
@@ -71,28 +66,28 @@ class DayHoldings {
   }
 
   private Optional<NavHoldings> readNavHoldings(TulevaFund fund) {
-    return navQueries
-        .findLatestPublishedNavDateOnOrBefore(fund.getCode(), day)
-        .map(navDate -> recentNavDateOf(fund, navDate))
-        .flatMap(
-            navDate ->
-                navQueries
-                    .findPublishedCalculation(fund.getCode(), navDate)
-                    .map(calculation -> new NavHoldings(navDate, calculation.securityLines())));
+    if (day.isBefore(fund.getInceptionDate())) {
+      return Optional.empty();
+    }
+    var navDate =
+        navQueries
+            .findLatestPublishedNavDateOnOrBefore(fund.getCode(), day)
+            .filter(this::recentEnough)
+            .orElseThrow(() -> holdingsUnknown(fund));
+    return Optional.of(
+        navQueries
+            .findPublishedCalculation(fund.getCode(), navDate)
+            .map(calculation -> new NavHoldings(navDate, calculation.securityLines()))
+            .orElseThrow(() -> holdingsUnknown(fund)));
   }
 
-  private LocalDate recentNavDateOf(TulevaFund fund, LocalDate navDate) {
-    if (!recentEnough(navDate)) {
-      throw new IllegalStateException(
-          "Fund's last published NAV is over a week before the day, its holdings are unknown:"
-              + " fund="
-              + fund
-              + ", navDate="
-              + navDate
-              + ", day="
-              + day);
-    }
-    return navDate;
+  private IllegalStateException holdingsUnknown(TulevaFund fund) {
+    return new IllegalStateException(
+        "Fund has no published NAV in the week before the day, its holdings are unknown:"
+            + " fund="
+            + fund
+            + ", day="
+            + day);
   }
 
   private Optional<SebHoldings> sebHoldingsOf(TulevaFund fund) {

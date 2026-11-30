@@ -8,11 +8,13 @@ import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_RE
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 
 import ee.tuleva.onboarding.investment.position.FundPosition;
@@ -164,11 +166,40 @@ class DayHoldingsTest {
   }
 
   @Test
-  void aFundWithoutAPublishedNavYetHoldsNothing() {
+  void aStartedFundWithoutAnyPublishedNavHasUnknownHoldingsOnEitherBasis() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.empty());
 
-    assertThat(holdings.of(TUK75, ISIN, TRADE_DATE)).isEmpty();
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, TRADE_DATE))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, SETTLED))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void settledUnitsFromFreshSebReportsStillNeedAPublishedNavInTheWeek() {
+    given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
+        .willReturn(Optional.of(SUNDAY.minusDays(8)));
+    lenient()
+        .when(positions.findLatestNavDateByFundAndAsOfDate(TUK75, SUNDAY))
+        .thenReturn(Optional.of(FRIDAY));
+    lenient()
+        .when(openTradeSource.openTrades(FRIDAY))
+        .thenReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, SETTLED))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aFundHoldsNothingBeforeItsInceptionOnEitherBasis() {
+    var beforeInception = TKF100.getInceptionDate().minusDays(1);
+    var holdingsBeforeInception =
+        new DayHoldings(beforeInception, navQueries, positions, openTradeSource);
+
+    assertThat(holdingsBeforeInception.of(TKF100, ISIN, TRADE_DATE)).isEmpty();
+    assertThat(holdingsBeforeInception.of(TKF100, ISIN, SETTLED)).isEmpty();
+    then(navQueries).shouldHaveNoInteractions();
   }
 
   @Test

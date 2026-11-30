@@ -25,6 +25,22 @@ class PaymentReservationFilterServiceTest {
   }
 
   @Test
+  void latestCutoff_isThePreviousWorkingDaysFourOClockBeforeFourOnAWorkingDay() {
+    var service = new PaymentReservationFilterService(Clock.systemUTC(), publicHolidays);
+
+    assertThat(service.latestCutoff(Instant.parse("2025-01-06T13:59:00Z")))
+        .isEqualTo(Instant.parse("2025-01-03T14:00:00Z"));
+  }
+
+  @Test
+  void latestCutoff_isTodaysFourOClockFromFourOnAWorkingDay() {
+    var service = new PaymentReservationFilterService(Clock.systemUTC(), publicHolidays);
+
+    assertThat(service.latestCutoff(Instant.parse("2025-01-06T14:00:00Z")))
+        .isEqualTo(Instant.parse("2025-01-06T14:00:00Z"));
+  }
+
+  @Test
   @DisplayName("filters using previous working day cutoff when before 16:00 on working day")
   void filtersUsingPreviousWorkingDayCutoffBeforeSixteen() {
     // Monday 6th January 2025, 10:00 EET (08:00 UTC) - before 16:00

@@ -29,13 +29,15 @@ class InvescoNavClientTest {
       new OfficialNavFeed("IE00BMDBMY19", INVESCO, null, "USD");
   private static final double EXCEL_DAY_2026_11_27 = 46353;
   private static final double EXCEL_DAY_2026_11_26 = 46352;
+  private static final double EXCEL_DAY_2026_11_25 = 46351;
 
   @Autowired InvescoNavClient client;
 
   @Autowired MockRestServiceServer server;
 
   @Test
-  void readsTheNavColumnOfTheIssuersPerformanceSheetByItsExcelDates() throws IOException {
+  void readsTheNavColumnOfTheIssuersPerformanceSheetByItsExcelDatesSkippingRowsWithoutADateOrANav()
+      throws IOException {
     server
         .expect(
             requestTo(
@@ -105,6 +107,10 @@ class InvescoNavClientTest {
       older.createCell(1).setCellValue(2209.882686);
       older.createCell(2).setCellValue(1.8799746016E8);
       older.createCell(3).setCellValue(51.50615);
+      var withoutNav = sheet.createRow(7);
+      withoutNav.createCell(0).setCellValue(EXCEL_DAY_2026_11_25);
+      withoutNav.createCell(3).setCellValue("n/a");
+      sheet.createRow(9).createCell(0).setCellValue("Past performance is not a guide");
       workbook.write(out);
       return out.toByteArray();
     }

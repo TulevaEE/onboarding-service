@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMEN
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMENT_STUCK;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.RECEIVED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
+import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
 
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
@@ -36,9 +37,20 @@ public class StuckPaymentAlertJob {
     var stuckSince = Instant.now(clock).minus(STUCK_THRESHOLD);
     paymentRepository.findStuckPayments(stuckSince, RECEIVED, TO_BE_RETURNED).forEach(this::alert);
     var cutoff = reservationFilter.latestCutoff(stuckSince);
-    paymentRepository
-        .findVerifiedPaymentsNotReserved(cutoff, stuckSince)
+    paymentRepository.findPaymentsWithStatus(VERIFIED).stream()
+        .filter(payment -> isLeftUnreserved(payment, cutoff, stuckSince))
         .forEach(payment -> alertNotReserved(payment, cutoff));
+  }
+
+  private static boolean isLeftUnreserved(
+      SavingFundPayment payment, Instant cutoff, Instant stuckSince) {
+    var receivedBefore = payment.getReceivedBefore();
+    var statusChangedAt = payment.getStatusChangedAt();
+    return payment.getCancelledAt() == null
+        && receivedBefore != null
+        && receivedBefore.isBefore(cutoff)
+        && statusChangedAt != null
+        && statusChangedAt.isBefore(stuckSince);
   }
 
   @Scheduled(cron = "0 5 9 * * *", zone = "Europe/Tallinn")

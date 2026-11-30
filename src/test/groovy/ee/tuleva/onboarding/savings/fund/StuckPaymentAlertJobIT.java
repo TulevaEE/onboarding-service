@@ -84,6 +84,34 @@ class StuckPaymentAlertJobIT {
   }
 
   @Test
+  void aVerifiedPaymentVerifiedLessThanHalfAnHourAgoGetsItsMinuteToBeReservedWithoutAWarning() {
+    payment(
+        "4",
+        VERIFIED,
+        WEDNESDAY_CUTOFF.minusSeconds(3600),
+        WEDNESDAY_AT_FIVE_PM_TALLINN.minusSeconds(60));
+
+    job.runJob();
+
+    verify(paymentCheckService, never())
+        .record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
+  }
+
+  @Test
+  void aCancelledVerifiedPaymentWaitsForItsReturnWithoutAWarning() {
+    var cancelled =
+        payment("5", VERIFIED, WEDNESDAY_CUTOFF.minusSeconds(3600), TUESDAY_CUTOFF.plusSeconds(60));
+    jdbcTemplate.update(
+        "update saving_fund_payment set cancelled_at=:cancelled_at where id=:id",
+        Map.of("id", cancelled, "cancelled_at", Timestamp.from(WEDNESDAY_CUTOFF)));
+
+    job.runJob();
+
+    verify(paymentCheckService, never())
+        .record(eq(PAYMENT_NOT_RESERVED), any(), anyString(), any());
+  }
+
+  @Test
   void aPaymentThatWasReservedClearsTheWarning() {
     payment("3", RESERVED, WEDNESDAY_CUTOFF.minusSeconds(3600), TUESDAY_CUTOFF.plusSeconds(60));
 

@@ -224,51 +224,6 @@ class SavingFundPaymentRepositoryTest {
   }
 
   @Test
-  void
-      findVerifiedPaymentsNotReserved_returnsUncancelledVerifiedPaymentsReceivedBeforeTheCutoffAndVerifiedLongAgo() {
-    var cutoff = Instant.parse("2025-10-01T13:00:00Z");
-    var verifiedBefore = Instant.parse("2025-10-01T13:30:00Z");
-    var notReserved = repository.savePaymentData(createPayment().externalId("1").build());
-    var receivedAfterTheCutoff =
-        repository.savePaymentData(createPayment().externalId("2").build());
-    var verifiedJustNow = repository.savePaymentData(createPayment().externalId("3").build());
-    var cancelled = repository.savePaymentData(createPayment().externalId("4").build());
-    var reserved = repository.savePaymentData(createPayment().externalId("5").build());
-    setReceivedAndStatusChanged(
-        List.of(notReserved, cancelled, reserved),
-        cutoff.minus(Duration.ofHours(3)),
-        cutoff.minus(Duration.ofHours(2)));
-    setReceivedAndStatusChanged(
-        List.of(receivedAfterTheCutoff), cutoff.plusSeconds(1), cutoff.plus(Duration.ofMinutes(1)));
-    setReceivedAndStatusChanged(
-        List.of(verifiedJustNow), cutoff.minus(Duration.ofHours(3)), verifiedBefore.plusSeconds(1));
-    List.of(notReserved, receivedAfterTheCutoff, verifiedJustNow, cancelled)
-        .forEach(id -> updatePaymentStatus(id, VERIFIED));
-    updatePaymentStatus(reserved, RESERVED);
-    jdbcTemplate.update(
-        "update saving_fund_payment set cancelled_at=:cancelled_at where id=:id",
-        Map.of("id", cancelled, "cancelled_at", Timestamp.from(cutoff)));
-
-    var payments = repository.findVerifiedPaymentsNotReserved(cutoff, verifiedBefore);
-
-    assertThat(payments).extracting(SavingFundPayment::getId).containsExactly(notReserved);
-  }
-
-  private void setReceivedAndStatusChanged(
-      List<UUID> ids, Instant receivedBefore, Instant statusChangedAt) {
-    jdbcTemplate.update(
-        "update saving_fund_payment set received_before=:received_before,"
-            + " status_changed_at=:status_changed_at where id in (:ids)",
-        Map.of(
-            "ids",
-            ids,
-            "received_before",
-            Timestamp.from(receivedBefore),
-            "status_changed_at",
-            Timestamp.from(statusChangedAt)));
-  }
-
-  @Test
   void findUnconfirmedPayments_returnsUncancelledCreatedPaymentsCreatedInsideTheReportingWindow() {
     var unconfirmed = repository.savePaymentData(createPayment().externalId("1").build());
     repository.savePaymentData(createPayment().externalId("2").build());

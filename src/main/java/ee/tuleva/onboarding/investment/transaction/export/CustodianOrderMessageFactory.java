@@ -29,6 +29,7 @@ class CustodianOrderMessageFactory {
 
   private static final DateTimeFormatter EMAIL_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final String DATE_PLACEHOLDER = "{date}";
+  private static final String TYPE_PLACEHOLDER = "{type}";
 
   private final CustodianOrderEmailProperties properties;
 
@@ -47,20 +48,22 @@ class CustodianOrderMessageFactory {
     return message;
   }
 
-  static void requireOneFtOrderType(OrderDay day) {
-    ftOrderTypeOf(day);
+  static void requireOneOrderType(OrderDay day, OrderEmail email) {
+    orderTypeOf(day, email);
   }
 
-  private static OrderType ftOrderTypeOf(OrderDay day) {
+  private static OrderType orderTypeOf(OrderDay day, OrderEmail email) {
     Set<OrderType> orderTypes =
         day.orders().stream()
-            .filter(BrokerOrders::isFtOrder)
+            .filter(email::carries)
             .map(TransactionOrder::getOrderType)
             .collect(toCollection(() -> EnumSet.noneOf(OrderType.class)));
     if (orderTypes.size() != 1) {
       throw new TransactionBatchRefusedException(
-          "The FT email gives one order type for all its orders, set every FT order to the same"
-              + " type: orderTypes="
+          "The email gives one order type for all its orders, set every order of it to the same"
+              + " type: email="
+              + email
+              + ", orderTypes="
               + orderTypes);
     }
     return orderTypes.iterator().next();
@@ -69,9 +72,9 @@ class CustodianOrderMessageFactory {
   private String subject(OrderDay day, OrderEmail email) {
     String date = EMAIL_DATE.format(day.tradeDate());
     return switch (email) {
-      case FT -> "Tuleva ETF orders " + date + " – " + ftOrderTypeOf(day).name();
+      case FT -> "Tuleva ETF orders " + date + " – " + orderTypeOf(day, email).name();
       case UUID -> "Tehingukorralduste UUID " + date;
-      case SEB_ETF, SEB_FUND -> properties.subjectOf(email).replace(DATE_PLACEHOLDER, date);
+      case SEB_ETF, SEB_FUND -> filledIn(properties.subjectOf(email), day, email, date);
     };
   }
 
@@ -84,10 +87,17 @@ class CustodianOrderMessageFactory {
           "Tere,\n\nLisatud tänaste tehingukorralduste fail (" + date + ").\n\n" + signature;
       case SEB_ETF, SEB_FUND ->
           "Hi!\n\n"
-              + properties.textOf(email).replace(DATE_PLACEHOLDER, date)
+              + filledIn(properties.textOf(email), day, email, date)
               + "\n\nBest regards,\n"
               + signature;
     };
+  }
+
+  private static String filledIn(String configured, OrderDay day, OrderEmail email, String date) {
+    String withDate = configured.replace(DATE_PLACEHOLDER, date);
+    return email.namesOneOrderType()
+        ? withDate.replace(TYPE_PLACEHOLDER, orderTypeOf(day, email).name())
+        : withDate;
   }
 
   private static String ftText(OrderDay day, String date) {
@@ -105,7 +115,7 @@ class CustodianOrderMessageFactory {
         .formatted(
             date,
             ExportFile.FT_ETF.fileName(day.sentAt()),
-            wordingOf(ftOrderTypeOf(day)),
+            wordingOf(orderTypeOf(day, OrderEmail.FT)),
             String.format(Locale.ENGLISH, "%,.2f", BrokerOrders.ftApproximateTotal(day.orders())));
   }
 

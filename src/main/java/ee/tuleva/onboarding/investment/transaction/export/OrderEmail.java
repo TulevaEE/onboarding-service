@@ -29,6 +29,10 @@ enum OrderEmail {
     return file == ExportFile.SEB_ETF || file == ExportFile.SEB_FUND;
   }
 
+  boolean namesOneOrderType() {
+    return file == ExportFile.FT_ETF || file == ExportFile.SEB_ETF;
+  }
+
   String tag() {
     return TRADE_ORDER_TAG + "-" + file.name().toLowerCase(ROOT).replace('_', '-');
   }

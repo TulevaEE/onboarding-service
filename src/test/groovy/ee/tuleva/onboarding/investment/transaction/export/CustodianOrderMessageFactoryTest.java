@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.FT_ETF;
+import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.SEB_ETF;
 import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.SEB_FUND;
 import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.UUID_WORKBOOK;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
@@ -59,8 +60,8 @@ class CustodianOrderMessageFactoryTest {
           new CustodianOrderEmailProperties.Venue(
               List.of("equities@seb.example"),
               List.of(),
-              "Tuleva ETF orders {date}",
-              "Please find attached Tuleva orders for today to be executed at MOC. Please confirm!"),
+              "Tuleva ETF orders {date} – {type}",
+              "Please find attached Tuleva orders for today to be executed at {type}. Please confirm!"),
           new CustodianOrderEmailProperties.Venue(
               List.of("funds@seb.example", "custody@seb.example"),
               List.of(),
@@ -213,24 +214,55 @@ class CustodianOrderMessageFactoryTest {
   }
 
   @Test
-  void requireOneFtOrderType_refusesFtOrdersOfMixedTypes_sinceTheEmailNamesOneTypeForAll() {
+  void requireOneOrderType_refusesFtOrdersOfMixedTypes_sinceTheEmailNamesOneTypeForAll() {
     var day =
         day(
             order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"),
             order(TUV100, "IE00FT0002", BUY, ETF, FT, NAV, "1000"));
 
-    assertThatThrownBy(() -> CustodianOrderMessageFactory.requireOneFtOrderType(day))
+    assertThatThrownBy(() -> CustodianOrderMessageFactory.requireOneOrderType(day, OrderEmail.FT))
         .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   @Test
-  void requireOneFtOrderType_ignoresTheOrderTypesOfOtherVenues() {
+  void requireOneOrderType_refusesSebEtfOrdersOfMixedTypes_too() {
+    var day =
+        day(
+            order(TUK75, "IE00SEB0001", BUY, ETF, SEB, MOC, "1000"),
+            order(TUV100, "IE00SEB0002", BUY, ETF, SEB, NAV, "1000"));
+
+    assertThatThrownBy(
+            () -> CustodianOrderMessageFactory.requireOneOrderType(day, OrderEmail.SEB_ETF))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void theSebEtfEmail_namesTheOrderTypeOfItsOrdersInItsSubjectAndText() {
+    var day = day(order(TUK75, "IE00SEB0001", BUY, ETF, SEB, NAV, "1000"));
+
+    var message = factory.create(day, OrderEmail.SEB_ETF);
+
+    assertThat(message.getSubject()).isEqualTo("Tuleva ETF orders 26.11.2026 – NAV");
+    assertThat(message.getText())
+        .isEqualTo(
+            """
+            Hi!
+
+            Please find attached Tuleva orders for today to be executed at NAV. Please confirm!
+
+            Best regards,
+            Fund Manager
+            Tuleva""");
+  }
+
+  @Test
+  void requireOneOrderType_ignoresTheOrderTypesOfOtherVenues() {
     var day =
         day(
             order(TUK75, "IE00FT0001", BUY, ETF, FT, NAV, "1000"),
             order(TUK00, "LU00SEB001", BUY, FUND, SEB, MOC, "75000"));
 
-    assertThatCode(() -> CustodianOrderMessageFactory.requireOneFtOrderType(day))
+    assertThatCode(() -> CustodianOrderMessageFactory.requireOneOrderType(day, OrderEmail.FT))
         .doesNotThrowAnyException();
   }
 
@@ -257,6 +289,7 @@ class CustodianOrderMessageFactoryTest {
         List.of(orders),
         Map.of(
             SEB_FUND, new byte[] {1, 2},
+            SEB_ETF, new byte[] {3, 4},
             FT_ETF, new byte[] {5, 6},
             UUID_WORKBOOK, new byte[] {7, 8}));
   }

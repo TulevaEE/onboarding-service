@@ -18,15 +18,30 @@ public final class EpisReportText {
   public static String decode(byte[] bytes) {
     byte[] content = withoutUtf8Bom(bytes);
     try {
-      return UTF_8
-          .newDecoder()
-          .onMalformedInput(REPORT)
-          .onUnmappableCharacter(REPORT)
-          .decode(ByteBuffer.wrap(content))
-          .toString();
+      return strictly(content, UTF_8);
     } catch (CharacterCodingException notUtf8) {
       return new String(content, WINDOWS_BALTIC);
     }
+  }
+
+  public static String decode(byte[] bytes, Charset declared) {
+    byte[] content = UTF_8.equals(declared) ? withoutUtf8Bom(bytes) : bytes;
+    try {
+      return strictly(content, declared);
+    } catch (CharacterCodingException notInDeclaredCharset) {
+      throw new IllegalArgumentException(
+          "EPIS report is not valid in its declared charset: charset=" + declared,
+          notInDeclaredCharset);
+    }
+  }
+
+  private static String strictly(byte[] content, Charset charset) throws CharacterCodingException {
+    return charset
+        .newDecoder()
+        .onMalformedInput(REPORT)
+        .onUnmappableCharacter(REPORT)
+        .decode(ByteBuffer.wrap(content))
+        .toString();
   }
 
   private static byte[] withoutUtf8Bom(byte[] bytes) {

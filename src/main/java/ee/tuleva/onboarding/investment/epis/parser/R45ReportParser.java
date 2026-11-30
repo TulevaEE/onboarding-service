@@ -27,7 +27,6 @@ import org.springframework.stereotype.Component;
 public class R45ReportParser {
 
   private static final String HEADER_MARKER = "Tehingu liik";
-  private static final String SETTLEMENT_DATE_COLUMN = "Täitmise kuupäev";
   private static final BigDecimal MAX_REASONABLE_VALUE = new BigDecimal("100000000");
 
   private final EpisCsvParser csvParser;
@@ -36,9 +35,9 @@ public class R45ReportParser {
       String csv, LocalDate today, Map<String, BigDecimal> fallbackNavByIsin) {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateTehtudDate(parsed.preHeaderLines(), today);
-    requireSettlementDateColumn(parsed);
+    R45SettlementDates.requireColumn(parsed);
 
-    EpisNumberFormat numbers = parsed.numberFormat();
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, BigDecimal> navByIsin = collectNavs(numbers, parsed.rows(), fallbackNavByIsin);
     Map<String, FlowAccumulator> flows = new LinkedHashMap<>();
     List<R45UnvaluedRow> unvaluedRows = new ArrayList<>();
@@ -51,16 +50,6 @@ public class R45ReportParser {
     Map<String, R45Result> fundResults = new LinkedHashMap<>();
     flows.forEach((fundCode, accumulator) -> fundResults.put(fundCode, accumulator.toResult()));
     return new R45ParseResult(fundResults, List.copyOf(unvaluedRows), List.copyOf(unknownRows));
-  }
-
-  private static void requireSettlementDateColumn(EpisCsv parsed) {
-    if (!parsed.hasColumn(SETTLEMENT_DATE_COLUMN, "taitmise kuupaev")) {
-      throw new IllegalArgumentException(
-          "R45 settlement date column missing: column="
-              + SETTLEMENT_DATE_COLUMN
-              + ", headers="
-              + parsed.headers());
-    }
   }
 
   private static Map<String, BigDecimal> collectNavs(
@@ -93,15 +82,6 @@ public class R45ReportParser {
   @Nullable
   private static BigDecimal findNav(EpisNumberFormat numbers, Map<String, String> row) {
     return numbers.parse(findValue(row, "nav"));
-  }
-
-  private static boolean isSettledBefore(Map<String, String> row, LocalDate today) {
-    String settlementValue = findValue(row, SETTLEMENT_DATE_COLUMN, "taitmise kuupaev");
-    if (settlementValue == null) {
-      return false;
-    }
-    LocalDate settlementDate = findDate(settlementValue);
-    return settlementDate != null && settlementDate.isBefore(today);
   }
 
   private static void validateTehtudDate(List<String> preHeaderLines, LocalDate today) {
@@ -182,7 +162,7 @@ public class R45ReportParser {
       BigDecimal amount = requiredNumber(numbers, row, "summa", typeCode, isin);
       validateMagnitude(units, amount);
 
-      if (isSettledBefore(row, today)) {
+      if (R45SettlementDates.isBefore(row, today, typeCode, isin)) {
         return;
       }
 

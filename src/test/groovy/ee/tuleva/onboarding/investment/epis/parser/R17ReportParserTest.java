@@ -205,12 +205,12 @@ class R17ReportParserTest {
         Staatus;;;;Seisuga;;Valuuta;;
         Netitud;;;;15.04.2026;;EUR;;
         Väärtpaber;Toiming;PF valitseja/PIK;Osakuid
-        Tuleva Maailma Aktsiate Pensionifond;Väljalase;Oma;200.000
+        Tuleva Maailma Aktsiate Pensionifond;Väljalase;Oma;1200.000
         """;
 
     Map<String, R17Result> result = parser.parse(csv, LOCK_DATE, EXEC_DATE);
 
-    assertThat(result.get("TUK75").switchingNetUnits()).isEqualByComparingTo("200.000");
+    assertThat(result.get("TUK75").switchingNetUnits()).isEqualByComparingTo("1200.000");
   }
 
   @Test

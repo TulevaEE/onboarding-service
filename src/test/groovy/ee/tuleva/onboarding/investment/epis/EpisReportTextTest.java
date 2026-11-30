@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.epis;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.Charset;
 import org.junit.jupiter.api.Test;
@@ -37,5 +38,27 @@ class EpisReportTextTest {
   @Test
   void readsAnEmptyReportAsEmptyText() {
     assertThat(EpisReportText.decode(new byte[0])).isEmpty();
+  }
+
+  @Test
+  void readsAReportInTheCharsetItDeclares() {
+    byte[] utf16 = HEADER.getBytes(Charset.forName("UTF-16"));
+
+    assertThat(EpisReportText.decode(utf16, Charset.forName("UTF-16"))).isEqualTo(HEADER);
+  }
+
+  @Test
+  void dropsAUtf8ByteOrderMarkInADeclaredUtf8Report() {
+    byte[] withBom = ("\uFEFF" + HEADER).getBytes(UTF_8);
+
+    assertThat(EpisReportText.decode(withBom, UTF_8)).isEqualTo(HEADER);
+  }
+
+  @Test
+  void refusesAReportThatIsNotValidInItsDeclaredCharset() {
+    byte[] windowsBaltic = HEADER.getBytes(Charset.forName("windows-1257"));
+
+    assertThatThrownBy(() -> EpisReportText.decode(windowsBaltic, UTF_8))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

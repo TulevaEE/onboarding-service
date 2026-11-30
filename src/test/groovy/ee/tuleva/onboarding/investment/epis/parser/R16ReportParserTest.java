@@ -232,4 +232,18 @@ class R16ReportParserTest {
     assertThat(tuk75.fondimaksedUnits()).isEqualByComparingTo("523.117");
     assertThat(tuk75.uhekordsedUnits()).isEqualByComparingTo("100.250");
   }
+
+  @Test
+  void refusesAReportWhoseUnitsUseTheOtherSeparatorThanItsNav_insteadOfReadingThousands() {
+    String csv =
+        """
+        Fondivalitseja: Tuleva Fondid AS;;;;;;
+        Kuu: 2026 06;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        ;;Osakud;Summa;Osakud;Summa;
+        EE3600109435;0,80;523.117;0;0;0;EUR
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv)).isInstanceOf(IllegalArgumentException.class);
+  }
 }

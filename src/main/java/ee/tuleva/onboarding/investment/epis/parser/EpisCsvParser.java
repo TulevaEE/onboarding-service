@@ -37,8 +37,7 @@ public class EpisCsvParser {
     return new EpisCsv(
         lines.subList(0, headerLineIndex),
         headers.stream().map(EpisCsvParser::normalize).toList(),
-        rows,
-        EpisNumberFormat.of(rows.stream().flatMap(row -> row.values().stream()).toList()));
+        rows);
   }
 
   private static List<String> readHeaders(

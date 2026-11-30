@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.springframework.http.HttpHeaders.CONTENT_TYPE;
 import static org.springframework.http.HttpStatus.ACCEPTED;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -27,6 +28,7 @@ import ee.tuleva.onboarding.investment.transaction.ingest.HistoricalRegistryImpo
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -144,10 +147,11 @@ public class TransactionRegistryController {
   public EpisReportIngestionResult importEpisReport(
       @RequestHeader("X-Admin-Token") String token,
       @RequestParam("type") ReportType type,
+      @RequestHeader(CONTENT_TYPE) MediaType contentType,
       @RequestBody byte[] body) {
 
     var actor = authenticator.resolveActor(token);
-    String csv = EpisReportText.decode(body);
+    String csv = textOf(body, contentType);
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
@@ -155,6 +159,11 @@ public class TransactionRegistryController {
         csv.length(),
         actor);
     return episReportIngestionService.ingestReport(type, csv);
+  }
+
+  private static String textOf(byte[] body, MediaType contentType) {
+    Charset declared = contentType.getCharset();
+    return declared == null ? EpisReportText.decode(body) : EpisReportText.decode(body, declared);
   }
 
   @PostMapping(value = "/transaction-registry/import-report", consumes = MULTIPART_FORM_DATA_VALUE)

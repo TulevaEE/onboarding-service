@@ -296,28 +296,18 @@ class EpisCsvParserTest {
 
   @ParameterizedTest
   @CsvSource({
-    "'0,80|1500,00', '1.234,56', 1234.56",
-    "'0,80', '12.345', 12345",
+    "'0,80|1500,00', '1500,00', 1500.00",
     "'0.80', '12.345', 12.345",
-    "'0.80', '1,234.56', 1234.56",
     "'0,80', '100,000', 100.000",
-    "'0.80', '100,000', 100000",
     "'0,80', '150000000,000', 150000000.000",
     "'1500,00', '1,5', 1.5",
     "'1500,00', '10 000,50', 10000.50",
-    "'1.234.567', '1.234.567', 1234567",
-    "'1,234,567', '1,234,567', 1234567",
     "'1234.56', '1234.56', 1234.56",
-    "'523.117', '523.117', 523.117",
-    "'523,117', '523,117', 523.117",
-    "'0,5', '-1.234,5', -1234.5",
+    "'0.800|523.117', '523.117', 523.117",
+    "'20271.143|523.117', '523.117', 523.117",
+    "'0,5', '-1234,5', -1234.5",
     "'5%', '5%', 5",
-    "'0', '0', 0",
-    "'1.234,56', '523.117', 523117",
-    "'1,234.56', '523,117', 523117",
-    "'0.800', '523,117', 523117",
-    "'12.34,5|0,80', '1,5', 1.5",
-    "'1.2.3|0.80', '0.80', 0.80"
+    "'0', '0', 0"
   })
   void readsTheDecimalSeparatorFromTheReportsOwnNumbers(
       String reportNumbers, String value, String expected) {
@@ -327,40 +317,46 @@ class EpisCsvParserTest {
   }
 
   @Test
-  void readsALoneSeparatorAsTheDecimalOne_whenNoNumberShowsGrouping() {
-    EpisNumberFormat format = EpisNumberFormat.of(List.of("523.117", "240", "20271.143"));
+  void stripsEveryKindOfSpaceFromANumber() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("0,80"));
 
-    assertThat(format.parse("523.117")).isEqualByComparingTo("523.117");
+    assertThat(format.parse("1\u202F234,5")).isEqualByComparingTo("1234.5");
+    assertThat(format.parse("1\u2009234,5")).isEqualByComparingTo("1234.5");
+    assertThat(format.parse("1\u00A0234,5")).isEqualByComparingTo("1234.5");
+  }
+
+  @Test
+  void readsAReportWithoutAnySeparator() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("240", "0"));
+
+    assertThat(format.parse("240")).isEqualByComparingTo("240");
   }
 
   @Test
   void ignoresDatesWhenReadingTheNumberFormat() {
-    EpisNumberFormat format = EpisNumberFormat.of(List.of("24.11.2026", "523,117"));
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("24.11.2026", "0,80", "523,117"));
 
     assertThat(format.parse("523,117")).isEqualByComparingTo("523.117");
   }
 
-  @Test
-  void refusesAReportWhoseNumbersUseBothSeparatorsAsDecimals() {
-    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("0,80", "1500.00")))
+  @ParameterizedTest
+  @CsvSource({"'1.234,56|0,80'", "'1,234.56|0.80'", "'1.234.567|0,80'", "'1,234,567|0.80'"})
+  void refusesAReportWhoseNumbersGroupThousands(String reportNumbers) {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of(reportNumbers.split("\\|"))))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
-  @Test
-  void refusesAReportWhoseNumbersUseOneSeparatorAsDecimalAndAsGrouping() {
-    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("1.234.567", "0.80")))
+  @ParameterizedTest
+  @CsvSource({"'0,80|1500.00'", "'0,80|523.117'", "'523.117|240,000'"})
+  void refusesAReportWhoseNumbersUseBothSeparators(String reportNumbers) {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of(reportNumbers.split("\\|"))))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
-  @Test
-  void refusesAReportWhoseNumbersGroupWithBothSeparators() {
-    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("1.234.567", "1,234,567")))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void refusesAReportWhoseNumbersCannotTellWhichSeparatorIsTheDecimalOne() {
-    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("523.117", "240,000")))
+  @ParameterizedTest
+  @CsvSource({"'523.117|240.000'", "'1,500'", "'0|240.000'"})
+  void refusesAReportWhoseNumbersDoNotShowWhichSeparatorIsTheDecimalOne(String reportNumbers) {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of(reportNumbers.split("\\|"))))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -369,6 +365,13 @@ class EpisCsvParserTest {
     EpisNumberFormat format = EpisNumberFormat.of(List.of("240"));
 
     assertThatThrownBy(() -> format.parse("1.5")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesANumberWithTheOtherSeparator() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("0.80"));
+
+    assertThatThrownBy(() -> format.parse("1,5")).isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -381,7 +384,7 @@ class EpisCsvParserTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"abc", "1.2.3", "-", "N/A", "'1,2,3'", "'1.234,5'"})
+  @CsvSource({"abc", "1.2.3", "-", "N/A", "'1,2,3'", "'1.234,5'", "1.5EUR", "+1.5", "'1.234.567'"})
   void parseThrowsOnUnparseableValue(String input) {
     EpisNumberFormat format = EpisNumberFormat.of(List.of("0.80"));
 
@@ -389,17 +392,18 @@ class EpisCsvParserTest {
   }
 
   @Test
-  void readsTheNumberFormatFromTheDataRows() {
+  void readsTheNumberFormatOnlyFromTheNamedColumns() {
     String csv =
         """
-        Tehingu liik;Osakuid;Summa;Täitmise kuupäev
-        RED;523.117;0;15.06.2026
-        SUB;0;418.49;15.06.2026
+        Tehingu liik;Periood;Osakud;Summa
+        RED;06.2026;523,117;0
+        SUB;06.2026;0;418,49
         """;
 
     EpisCsv result = parser.parse(csv, "Tehingu liik");
 
-    assertThat(result.numberFormat().parse("523.117")).isEqualByComparingTo("523.117");
+    assertThat(result.numberFormatOf("osakud", "summa").parse("523,117"))
+        .isEqualByComparingTo("523.117");
   }
 
   @Test

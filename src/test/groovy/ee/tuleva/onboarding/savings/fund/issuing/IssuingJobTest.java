@@ -60,12 +60,7 @@ class IssuingJobTest {
   private IssuingJob createIssuingJob(Instant now) {
     var clock = Clock.fixed(now, UTC);
     return new IssuingJob(
-        clock,
-        issuerService,
-        paymentRepository,
-        navProvider,
-        paymentCheckService,
-        eventPublisher);
+        clock, issuerService, paymentRepository, navProvider, paymentCheckService, eventPublisher);
   }
 
   private boolean isReservedDateWorkingDay(SavingFundPayment payment) {
@@ -98,7 +93,8 @@ class IssuingJobTest {
   }
 
   @Test
-  void runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothingAndRecordsNoWrongNavFinding() {
+  void
+      runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothingAndRecordsNoWrongNavFinding() {
     var now = Instant.parse("2025-01-15T14:02:00Z");
     var dealingDay = LocalDate.of(2025, 1, 14);
     var heldMonday = LocalDate.of(2025, 1, 13);

@@ -134,12 +134,19 @@ class RedemptionBatchJobTest {
   }
 
   @Test
-  void runJob_whileTheDealingDaysNavIsHeldForReview_pricesAndPaysNothingAndThrowsNothing() {
+  void runJob_whileARequestsOwnDealingDayNavIsHeldForReview_pricesAndPaysNothingAndThrowsNothing() {
     var now = Instant.parse("2025-01-15T15:00:00Z");
-    var request = redemptionRequestFixture().id(UUID.randomUUID()).status(VERIFIED).build();
+    var request =
+        redemptionRequestFixture()
+            .id(UUID.randomUUID())
+            .status(VERIFIED)
+            .requestedAt(Instant.parse("2025-01-13T12:00:00Z"))
+            .build();
     when(redemptionRequestRepository.findAcceptedBefore(eq(VERIFIED), any()))
         .thenReturn(List.of(request));
-    when(navProvider.isWaitingForTheRelease(TKF100, LocalDate.of(2025, 1, 14))).thenReturn(true);
+    when(navProvider.findDealingDayWaitingForTheRelease(
+            TKF100, LocalDate.of(2025, 1, 14), List.of(request.getRequestedAt())))
+        .thenReturn(Optional.of(LocalDate.of(2025, 1, 13)));
 
     createBatchJob(now).runJob();
 

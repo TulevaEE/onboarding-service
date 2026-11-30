@@ -26,6 +26,7 @@ import ee.tuleva.onboarding.savings.fund.notification.IssuingCompletedEvent;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,7 +85,27 @@ class IssuingJobTest {
     var payment =
         aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
     when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
-    when(navProvider.isWaitingForTheRelease(TKF100, dealingDay)).thenReturn(true);
+    when(navProvider.findDealingDayWaitingForTheRelease(
+            TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .thenReturn(Optional.of(dealingDay));
+
+    createIssuingJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(issuerService, eventPublisher);
+  }
+
+  @Test
+  void runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothing() {
+    var now = Instant.parse("2025-01-15T14:02:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var heldMonday = LocalDate.of(2025, 1, 13);
+    var mondayPayment =
+        aPayment().receivedBefore(now.minus(2, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(mondayPayment));
+    when(navProvider.findDealingDayWaitingForTheRelease(
+            TKF100, dealingDay, List.of(mondayPayment.getReceivedBefore())))
+        .thenReturn(Optional.of(heldMonday));
 
     createIssuingJob(now).runJob();
 
@@ -99,7 +120,9 @@ class IssuingJobTest {
     var payment =
         aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
     when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
-    when(navProvider.isWaitingForTheRelease(TKF100, dealingDay)).thenReturn(false);
+    when(navProvider.findDealingDayWaitingForTheRelease(
+            TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .thenReturn(Optional.empty());
 
     createIssuingJob(now).runJob();
 

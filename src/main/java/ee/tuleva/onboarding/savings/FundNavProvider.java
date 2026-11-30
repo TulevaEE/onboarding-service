@@ -14,9 +14,13 @@ import ee.tuleva.onboarding.savings.NavPublication.Moment;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.Collection;
+import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -48,6 +52,20 @@ public class FundNavProvider implements SavingsFundNav {
                             + safeDate))
             .value();
     return nav.stripTrailingZeros().setScale(fund.getNavScale(), UNNECESSARY);
+  }
+
+  public Optional<LocalDate> findDealingDayWaitingForTheRelease(
+      TulevaFund fund, LocalDate batchDealingDay, Collection<Instant> orderTimes) {
+    return Stream.concat(Stream.of(batchDealingDay), orderTimes.stream().map(this::dealingDayOf))
+        .distinct()
+        .sorted()
+        .filter(dealingDay -> isWaitingForTheRelease(fund, dealingDay))
+        .findFirst();
+  }
+
+  private LocalDate dealingDayOf(Instant orderTime) {
+    var placed = orderTime.atZone(ESTONIAN_ZONE);
+    return TradeDay.dealingDay(placed.toLocalDate(), placed.toLocalTime(), publicHolidays);
   }
 
   public boolean isWaitingForTheRelease(TulevaFund fund, LocalDate dealingDate) {

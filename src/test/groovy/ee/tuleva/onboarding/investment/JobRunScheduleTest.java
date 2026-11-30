@@ -214,7 +214,7 @@ class JobRunScheduleTest {
 
     assertThat(fires).hasSize(7);
     assertThat(fires)
-        .allSatisfy(fire -> assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0)));
+        .allSatisfy(fire -> assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(19, 0)));
   }
 
   private enum ScheduledSlot {

@@ -18,4 +18,8 @@ public class OfficialNavs {
         .findLatestOnOrBefore(isin, date)
         .flatMap(nav -> nav.inEur(londonFixingRates::usdPerEurOn));
   }
+
+  public boolean hasPublishedOnOrAfter(String isin, LocalDate date) {
+    return repository.findLatestNavDate(isin).filter(latest -> !latest.isBefore(date)).isPresent();
+  }
 }

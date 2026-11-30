@@ -22,8 +22,19 @@ class DayPriceReader {
 
   Optional<InstrumentPrice> priceOn(String isin, LocalDate day, Holding holding) {
     return exchangeTraded(isin)
-        ? officialNavOn(isin, day).or(holding::priceInTheNavReport).or(() -> ownPriceOn(isin, day))
+        ? holding
+            .priceInTheNavReport()
+            .map(navPrice -> officialNavOnTheDateOf(isin, navPrice, day))
+            .or(() -> officialNavOn(isin, day, day))
+            .or(() -> ownPriceOn(isin, day))
         : ownPriceOn(isin, day).or(holding::priceInTheNavReport);
+  }
+
+  private InstrumentPrice officialNavOnTheDateOf(
+      String isin, InstrumentPrice navPrice, LocalDate day) {
+    return officialNavs.hasPublishedOnOrAfter(isin, navPrice.priceDate())
+        ? officialNavOn(isin, navPrice.priceDate(), day).orElse(navPrice)
+        : navPrice;
   }
 
   private boolean exchangeTraded(String isin) {
@@ -33,9 +44,10 @@ class DayPriceReader {
         .orElse(false);
   }
 
-  private Optional<InstrumentPrice> officialNavOn(String isin, LocalDate day) {
+  private Optional<InstrumentPrice> officialNavOn(
+      String isin, LocalDate onOrBefore, LocalDate day) {
     return officialNavs
-        .latestInEurOnOrBefore(isin, day)
+        .latestInEurOnOrBefore(isin, onOrBefore)
         .filter(nav -> isRecentEnough(nav.navDate(), day))
         .map(nav -> new InstrumentPrice(nav.nav(), nav.navDate(), OFFICIAL_NAV));
   }

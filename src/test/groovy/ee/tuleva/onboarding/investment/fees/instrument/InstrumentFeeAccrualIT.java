@@ -220,7 +220,8 @@ class InstrumentFeeAccrualIT {
   @Test
   void anExchangeTradedFundTakesItsIssuersOfficialNavInEurosRatherThanThePriceTheNavUsed() {
     exchangeTraded();
-    given(officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY))
+    given(officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY)).willReturn(true);
+    given(officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY))
         .willReturn(
             Optional.of(
                 new OfficialNav(

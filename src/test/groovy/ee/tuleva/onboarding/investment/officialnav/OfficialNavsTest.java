@@ -49,6 +49,23 @@ class OfficialNavsTest {
   }
 
   @Test
+  void theIssuerHasPublishedADateOnceItsNewestStoredNavIsForThatDateOrALaterOne() {
+    given(repository.findLatestNavDate("IE000O58J820")).willReturn(Optional.of(LAST_NAV_DATE));
+
+    assertThat(officialNavs.hasPublishedOnOrAfter("IE000O58J820", LAST_NAV_DATE.minusDays(1)))
+        .isTrue();
+    assertThat(officialNavs.hasPublishedOnOrAfter("IE000O58J820", LAST_NAV_DATE)).isTrue();
+    assertThat(officialNavs.hasPublishedOnOrAfter("IE000O58J820", MONTH_END)).isFalse();
+  }
+
+  @Test
+  void anInstrumentWithNoStoredNavHasPublishedNoDate() {
+    given(repository.findLatestNavDate("IE000O58J820")).willReturn(Optional.empty());
+
+    assertThat(officialNavs.hasPublishedOnOrAfter("IE000O58J820", MONTH_END)).isFalse();
+  }
+
+  @Test
   void anInstrumentWithNoStoredNavHasNoEuroNav() {
     given(repository.findLatestOnOrBefore("IE000O58J820", MONTH_END)).willReturn(Optional.empty());
 

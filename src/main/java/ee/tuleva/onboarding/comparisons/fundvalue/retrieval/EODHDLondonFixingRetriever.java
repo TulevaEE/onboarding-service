@@ -42,7 +42,7 @@ public class EODHDLondonFixingRetriever implements ComparisonIndexRetriever {
   private static final ZoneId LONDON = ZoneId.of("Europe/London");
   private static final LocalTime LONDON_FIXING_TIME = LocalTime.of(16, 0);
   private static final Duration MINUTES_EITHER_SIDE_OF_THE_FIXING = Duration.ofMinutes(2);
-  private static final int AVERAGED_MEDIAN_SCALE = 6;
+  private static final int INDEX_VALUES_SCALE = 5;
   private static final int DAYS_ASKED_AGAIN_FOR_A_MISSING_FIXING = 7;
 
   private final RestClient restClient;
@@ -144,7 +144,7 @@ public class EODHDLondonFixingRetriever implements ComparisonIndexRetriever {
         sortedCloses
             .get(middle - 1)
             .add(sortedCloses.get(middle))
-            .divide(TWO, AVERAGED_MEDIAN_SCALE, HALF_UP));
+            .divide(TWO, INDEX_VALUES_SCALE, HALF_UP));
   }
 
   private static String reasonWithoutTheTokenBearingRequestUrl(RestClientException e) {

@@ -3,7 +3,7 @@ package ee.tuleva.onboarding.investment.epis.parser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -295,58 +295,113 @@ class EpisCsvParserTest {
   }
 
   @ParameterizedTest
-  @CsvSource(
-      nullValues = "NULL",
-      value = {
-        "'1.234,56', COMMA_DECIMAL, 1234.56",
-        "'12.345', COMMA_DECIMAL, 12345",
-        "'12.345', PERIOD_DECIMAL, 12.345",
-        "'1,234.56', PERIOD_DECIMAL, 1234.56",
-        "'100,000', COMMA_DECIMAL, 100.000",
-        "'100,000', PERIOD_DECIMAL, 100000",
-        "'150000000,000', COMMA_DECIMAL, 150000000.000",
-        "'0.80000', COMMA_DECIMAL, 0.80000",
-        "'1500,00', COMMA_DECIMAL, 1500.00",
-        "'1,5', COMMA_DECIMAL, 1.5",
-        "'10 000,50', COMMA_DECIMAL, 10000.50",
-        "'1.234.567', COMMA_DECIMAL, 1234567",
-        "'1,234,567', PERIOD_DECIMAL, 1234567",
-        "'1234.56', PERIOD_DECIMAL, 1234.56",
-        "'5%', COMMA_DECIMAL, 5",
-        "'0', COMMA_DECIMAL, 0"
-      })
-  void parseNumberHandlesEstonianAndEnglishFormats(
-      String input, DecimalConvention convention, String expected) {
-    BigDecimal result = EpisNumbers.parseNumber(input, convention);
+  @CsvSource({
+    "'0,80|1500,00', '1.234,56', 1234.56",
+    "'0,80', '12.345', 12345",
+    "'0.80', '12.345', 12.345",
+    "'0.80', '1,234.56', 1234.56",
+    "'0,80', '100,000', 100.000",
+    "'0.80', '100,000', 100000",
+    "'0,80', '150000000,000', 150000000.000",
+    "'1500,00', '1,5', 1.5",
+    "'1500,00', '10 000,50', 10000.50",
+    "'1.234.567', '1.234.567', 1234567",
+    "'1,234,567', '1,234,567', 1234567",
+    "'1234.56', '1234.56', 1234.56",
+    "'523.117', '523.117', 523.117",
+    "'523,117', '523,117', 523.117",
+    "'0,5', '-1.234,5', -1234.5",
+    "'5%', '5%', 5",
+    "'0', '0', 0"
+  })
+  void readsTheDecimalSeparatorFromTheReportsOwnNumbers(
+      String reportNumbers, String value, String expected) {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of(reportNumbers.split("\\|")));
 
-    if (expected == null) {
-      assertThat(result).isNull();
-    } else {
-      assertThat(result).isEqualByComparingTo(expected);
-    }
+    assertThat(format.parse(value)).isEqualByComparingTo(expected);
   }
 
   @Test
-  void parseNumberHandlesNull() {
-    assertThat(EpisNumbers.parseNumber(null, DecimalConvention.COMMA_DECIMAL)).isNull();
+  void readsALoneSeparatorAsTheDecimalOne_whenNoNumberShowsGrouping() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("523.117", "240", "20271.143"));
+
+    assertThat(format.parse("523.117")).isEqualByComparingTo("523.117");
   }
 
   @Test
-  void parseNumberHandlesBlank() {
-    assertThat(EpisNumbers.parseNumber("", DecimalConvention.COMMA_DECIMAL)).isNull();
-    assertThat(EpisNumbers.parseNumber("   ", DecimalConvention.COMMA_DECIMAL)).isNull();
+  void ignoresDatesWhenReadingTheNumberFormat() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("24.11.2026", "523,117"));
+
+    assertThat(format.parse("523,117")).isEqualByComparingTo("523.117");
+  }
+
+  @Test
+  void refusesAReportWhoseNumbersUseBothSeparatorsAsDecimals() {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("0,80", "1500.00")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAReportWhoseNumbersUseOneSeparatorAsDecimalAndAsGrouping() {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("1.234.567", "0.80")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAReportWhoseNumbersCannotTellWhichSeparatorIsTheDecimalOne() {
+    assertThatThrownBy(() -> EpisNumberFormat.of(List.of("523.117", "240,000")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesANumberWithASeparatorTheReportsOtherNumbersDoNotShow() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("240"));
+
+    assertThatThrownBy(() -> format.parse("1.5")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void parseReturnsNullForAMissingOrBlankValue() {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("0.80"));
+
+    assertThat(format.parse(null)).isNull();
+    assertThat(format.parse("")).isNull();
+    assertThat(format.parse("   ")).isNull();
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "abc, COMMA_DECIMAL",
-    "1.2.3, COMMA_DECIMAL",
-    "-, COMMA_DECIMAL",
-    "N/A, COMMA_DECIMAL",
-    "'1,2,3', COMMA_DECIMAL"
-  })
-  void parseNumberThrowsOnUnparseableValue(String input, DecimalConvention convention) {
-    assertThatThrownBy(() -> EpisNumbers.parseNumber(input, convention))
-        .isInstanceOf(IllegalArgumentException.class);
+  @CsvSource({"abc", "1.2.3", "-", "N/A", "'1,2,3'", "'1.234,5'"})
+  void parseThrowsOnUnparseableValue(String input) {
+    EpisNumberFormat format = EpisNumberFormat.of(List.of("0.80"));
+
+    assertThatThrownBy(() -> format.parse(input)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void readsTheNumberFormatFromTheDataRows() {
+    String csv =
+        """
+        Tehingu liik;Osakuid;Summa;Täitmise kuupäev
+        RED;523.117;0;15.06.2026
+        SUB;0;418.49;15.06.2026
+        """;
+
+    EpisCsv result = parser.parse(csv, "Tehingu liik");
+
+    assertThat(result.numberFormat().parse("523.117")).isEqualByComparingTo("523.117");
+  }
+
+  @Test
+  void hasColumnFindsAHeaderByKeyword() {
+    String csv =
+        """
+        Tehingu liik;ISIN;Täitmise kuupäev
+        SUB;EE3600109435;15.06.2026
+        """;
+
+    EpisCsv result = parser.parse(csv, "Tehingu liik");
+
+    assertThat(result.hasColumn("Täitmise kuupäev")).isTrue();
+    assertThat(result.hasColumn("NAV")).isFalse();
   }
 }

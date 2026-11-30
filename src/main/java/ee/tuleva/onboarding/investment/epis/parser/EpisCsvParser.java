@@ -34,7 +34,11 @@ public class EpisCsvParser {
       }
       rows.add(toRow(headers, cells));
     }
-    return new EpisCsv(lines.subList(0, headerLineIndex), rows);
+    return new EpisCsv(
+        lines.subList(0, headerLineIndex),
+        headers.stream().map(EpisCsvParser::normalize).toList(),
+        rows,
+        EpisNumberFormat.of(rows.stream().flatMap(row -> row.values().stream()).toList()));
   }
 
   private static List<String> readHeaders(

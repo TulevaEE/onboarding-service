@@ -13,6 +13,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 
 class R45ReportParserTest {
@@ -522,6 +524,24 @@ class R45ReportParserTest {
         Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
         SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
         """;
+
+    assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {"RED;", "XYZ;EE3600109435", ";EE3600109435", "SUB;EE0000000000"})
+  void refusesAReportWithAnImpossibleSettlementDateInAnyRow_skippedOrNot(String typeAndIsin) {
+    String csv =
+        """
+        Tehtud: 12.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;15.06.2026
+        %s;0.90000;0;300.00;31.02.2026
+        """
+            .formatted(typeAndIsin);
 
     assertThatThrownBy(() -> parser.parse(csv, TODAY, Map.of()))
         .isInstanceOf(IllegalArgumentException.class);

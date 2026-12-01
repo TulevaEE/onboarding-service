@@ -150,10 +150,28 @@ class InstrumentFeeAccrualService {
                 new InstrumentFeeAccrual(
                     fund,
                     day,
-                    agreement.rate(),
+                    computedRateOf(agreement, fund, day),
                     agreement.version(),
                     holding,
                     priceOf(fund, isin, day, holding)));
+  }
+
+  private static AccrualRate computedRateOf(
+      RatedAgreement agreement, TulevaFund fund, LocalDate day) {
+    var rate = agreement.rate();
+    if (rate.fellBackToThePublishedOcf()) {
+      throw new IllegalStateException(
+          "Instrument held but its rate fell back to the published OCF, the fund's day is not"
+              + " accrued: fund="
+              + fund
+              + ", isin="
+              + rate.isin()
+              + ", rateStatus="
+              + rate.status()
+              + ", day="
+              + day);
+    }
+    return rate;
   }
 
   private static boolean held(Holding holding, TulevaFund fund, String isin, LocalDate day) {

@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 
 import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.DAILY_HOLDING;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT;
+import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.PROVISIONAL;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.RESOLVED;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
@@ -171,7 +172,8 @@ class InstrumentFeeAccrualRepositoryIT {
             RESOLVED,
             rateId,
             new BigDecimal("0.00050000"),
-            ZERO),
+            ZERO,
+            AGREEMENT),
         new ProviderAgreementVersion(versionId, providerAgreementId, DAILY_HOLDING),
         new Holding(new BigDecimal("1000.000"), DAY, NAV_REPORT, null),
         new InstrumentPrice(new BigDecimal("12.34"), DAY, "BLACKROCK"));
@@ -200,7 +202,8 @@ class InstrumentFeeAccrualRepositoryIT {
             PROVISIONAL,
             null,
             new BigDecimal(rebateRate),
-            ZERO),
+            ZERO,
+            AGREEMENT),
         new ProviderAgreementVersion(versionId, providerAgreementId, DAILY_HOLDING),
         new Holding(new BigDecimal("1000.000"), DAY, NAV_REPORT, null),
         new InstrumentPrice(new BigDecimal("12.34"), DAY, "BLACKROCK"));

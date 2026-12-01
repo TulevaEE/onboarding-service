@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
+import static ee.tuleva.onboarding.savings.fund.nav.NavReleaseState.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.as;
@@ -81,8 +82,9 @@ class NavReleaseLockingIT {
   private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
   @AfterEach
-  void removeTheCommittedRows() {
+  void removeTheCommittedRows() throws InterruptedException {
     executor.shutdownNow();
+    assertThat(executor.awaitTermination(SECONDS_TO_REACH_A_LOCK, SECONDS)).isTrue();
     navReportRepository.deleteAll(
         navReportRepository.findByFundCodeAndNavDateOrderById(TUK75.getCode(), NAV_DATE));
   }
@@ -96,8 +98,11 @@ class NavReleaseLockingIT {
 
     var outcome = releaseWhileAReplacementHoldsTheDate(replacement, APPROVED_NAV, APPROVED_AUM);
 
-    outcome.replacement().get();
-    assertThat(outcome.release().get().calculationId()).isEqualTo(replacement);
+    outcome.replacement().get(SECONDS_TO_REACH_A_LOCK, SECONDS);
+    assertThat(outcome.release().get(SECONDS_TO_REACH_A_LOCK, SECONDS))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(sentToSeb(replacement));
     then(navReportEmailSender)
         .should()
         .send(argThat(rows -> allOf(rows, replacement)), eq(TUK75), eq(NAV_DATE), any());
@@ -114,7 +119,7 @@ class NavReleaseLockingIT {
 
     var outcome = releaseWhileAReplacementHoldsTheDate(replacement, "1.21000", "907500000.00");
 
-    outcome.replacement().get();
+    outcome.replacement().get(SECONDS_TO_REACH_A_LOCK, SECONDS);
     assertThat(outcome.release())
         .failsWithin(SECONDS_TO_REACH_A_LOCK, SECONDS)
         .withThrowableOfType(ExecutionException.class)
@@ -148,8 +153,11 @@ class NavReleaseLockingIT {
     var replacementFinishedWhileTheReleaseWasSending = replacement.isDone();
     sebAccepts.countDown();
 
-    assertThat(release.get().calculationId()).isEqualTo(held);
-    replacement.get();
+    assertThat(release.get(SECONDS_TO_REACH_A_LOCK, SECONDS))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(sentToSeb(held));
+    replacement.get(SECONDS_TO_REACH_A_LOCK, SECONDS);
     assertThat(replacementFinishedWhileTheReleaseWasSending).isFalse();
     assertThat(navReportRepository.findPublishedNavPerUnit(NAV_DATE, TUK75.getCode(), "NAV"))
         .get(as(BIG_DECIMAL))
@@ -187,8 +195,8 @@ class NavReleaseLockingIT {
 
   private void awaitEveryRunningTaskWaitingForALock(Future<?>... tasks)
       throws InterruptedException, TimeoutException {
-    var deadline = Instant.now().plusSeconds(SECONDS_TO_REACH_A_LOCK);
-    while (Instant.now().isBefore(deadline)) {
+    long deadline = System.nanoTime() + SECONDS.toNanos(SECONDS_TO_REACH_A_LOCK);
+    while (System.nanoTime() - deadline < 0) {
       long running = Stream.of(tasks).filter(task -> !task.isDone()).count();
       if (sessionsWaitingForANavReportLock() >= running) {
         return;
@@ -233,6 +241,17 @@ class NavReleaseLockingIT {
   private static boolean allOf(List<NavReportRow> rows, UUID calculationId) {
     return !rows.isEmpty()
         && rows.stream().allMatch(row -> calculationId.equals(row.getCalculationId()));
+  }
+
+  private static NavReleaseStatus sentToSeb(UUID calculationId) {
+    return new NavReleaseStatus(
+        TUK75.getCode(),
+        NAV_DATE,
+        calculationId,
+        SENT,
+        new BigDecimal(APPROVED_NAV),
+        new BigDecimal(APPROVED_AUM),
+        new BigDecimal(APPROVED_NAV));
   }
 
   private static NavReleaseApproval approval() {

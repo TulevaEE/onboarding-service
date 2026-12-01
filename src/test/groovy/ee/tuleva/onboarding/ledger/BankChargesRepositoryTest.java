@@ -79,24 +79,98 @@ class BankChargesRepositoryTest {
   }
 
   @Test
-  void theLedgerHoldsAFundsBankStatementsFromTheMonthOfItsFirstBankFeeOrInterestLine() {
-    registrarContribution(TUK75, LocalDate.of(2026, 1, 20));
-    bankStatementInterest(TUK75, "0.50", LocalDate.of(2026, 2, 27));
-    bankStatementFee(TUK75, "-0.06", LocalDate.of(2026, 3, 2));
+  void anEarnedInterestLineAndItsReversalCancelOut() {
+    bankStatementInterest(TKF100, "10.00", LocalDate.of(2026, 3, 5));
+    bankStatementInterest(TKF100, "-10.00", LocalDate.of(2026, 3, 6));
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 2, 1));
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo(BigDecimal.ZERO);
   }
 
   @Test
-  void aLineBookedOnTheLastDayOfAMonthBelongsToThatMonth() {
-    bankStatementInterest(TUK75, "0.50", LocalDate.of(2026, 1, 31));
+  void theReversalOfInterestEarnedBeforeTheWindowIsNotOverdraftInterest() {
+    bankStatementInterest(TKF100, "10.00", LocalDate.of(2026, 2, 27));
+    bankStatementInterest(TKF100, "-10.00", LocalDate.of(2026, 3, 3));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo(BigDecimal.ZERO);
+  }
+
+  @Test
+  void overdraftInterestRefundedInsideTheWindowCancelsOut() {
+    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
+    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 3, 20));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo(BigDecimal.ZERO);
+  }
+
+  @Test
+  void overdraftInterestRefundedAfterTheWindowStillCountsInIt() {
+    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
+    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 4, 2));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void aRefundCancelsOneOfTwoEqualOverdraftInterestLinesAndLeavesTheOther() {
+    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
+    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 17));
+    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 3, 20));
+    bankStatementInterest(TKF100, "-0.70", LocalDate.of(2026, 3, 31));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo("5.70");
+  }
+
+  @Test
+  void anotherFundsInterestLineDoesNotCancelThisFundsOverdraftInterest() {
+    bankStatementInterest(TUK75, "5.00", LocalDate.of(2026, 3, 5));
+    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
+        .isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void theLedgerHoldsAFundsBankStatementsFromTheMonthOfTheFirstLineOnItsSebAccount() {
+    registrarContribution(TUK75, LocalDate.of(2026, 1, 20));
+    bankStatementInterest(TUK75, "0.50", LocalDate.of(2026, 2, 27));
+    bankStatementFee(TUK75, "-0.06", LocalDate.of(2026, 3, 2));
 
     assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
   }
 
   @Test
-  void aFundWithoutBankFeeOrInterestLinesHasNoStatementsInTheLedger() {
+  void statementsWithoutAnyBankFeeOrInterestLineStillPutTheFundInTheLedger() {
     registrarContribution(TUK75, LocalDate.of(2026, 1, 20));
+
+    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
+  }
+
+  @Test
+  void theOpeningBalanceSeededFromTheFirstStatementPutsTheFundInTheLedger() {
+    fundBankLedger.seedOpeningBalanceIfFirstStatement(
+        TUK75, new BigDecimal("1000.00"), LocalDate.of(2026, 3, 1));
+    registrarContribution(TUK75, LocalDate.of(2026, 4, 7));
+
+    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 3, 1));
+  }
+
+  @Test
+  void aLineBookedOnTheLastDayOfAMonthBelongsToThatMonth() {
+    registrarContribution(TUK75, LocalDate.of(2026, 1, 31));
+
+    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
+  }
+
+  @Test
+  void anotherFundsStatementsDoNotPutThisFundInTheLedger() {
+    registrarContribution(TKF100, LocalDate.of(2026, 1, 20));
+    new BankStatementLedgerLines(jdbcClient)
+        .book(TUK75, "JOURNAL_ENTRY", LocalDateTime.of(2026, 1, 10, 8, 0), INTEREST_INCOME, "1.00");
 
     assertThat(repository.statementsInLedgerFrom(TUK75)).isEmpty();
   }

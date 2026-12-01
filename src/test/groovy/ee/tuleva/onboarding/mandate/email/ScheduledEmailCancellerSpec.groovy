@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.user.User
 import ee.tuleva.onboarding.user.UserCreatedEvent
 import spock.lang.Specification
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser
 
 class ScheduledEmailCancellerSpec extends Specification {
@@ -19,7 +20,7 @@ class ScheduledEmailCancellerSpec extends Specification {
     given:
     User user = Mock()
     Mandate mandate = new Mandate(pillar: pillar)
-    AfterMandateSignedEvent event = new AfterMandateSignedEvent(new Object(), user, mandate, Locale.ENGLISH)
+    AfterMandateSignedEvent event = new AfterMandateSignedEvent(new Object(), user, mandate, Locale.ENGLISH, UNKNOWN)
 
     when:
     scheduledEmailCanceller.cancelEmail(event)

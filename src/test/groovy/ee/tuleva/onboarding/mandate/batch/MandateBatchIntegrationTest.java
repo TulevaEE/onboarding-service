@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.batch;
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static ee.tuleva.onboarding.auth.JwtTokenGenerator.getHeaders;
 import static ee.tuleva.onboarding.auth.PersonFixture.samplePerson;
 import static ee.tuleva.onboarding.epis.ContactDetailsFixture.contactDetailsFixture;
@@ -40,6 +41,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 import static org.springframework.http.HttpHeaders.ACCEPT_LANGUAGE;
+import static org.springframework.http.HttpHeaders.USER_AGENT;
 
 import com.microtripit.mandrillapp.lutung.model.LutungGsonUtils;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
@@ -53,6 +55,8 @@ import ee.tuleva.onboarding.epis.ContactDetails;
 import ee.tuleva.onboarding.epis.EpisService;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
+import ee.tuleva.onboarding.event.EventLog;
+import ee.tuleva.onboarding.event.EventLogRepository;
 import ee.tuleva.onboarding.mandate.Mandate;
 import ee.tuleva.onboarding.mandate.MandateFixture;
 import ee.tuleva.onboarding.mandate.MandateProcessResult;
@@ -101,21 +105,30 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.util.Streamable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @AutoConfigureRestTestClient
+@TestPropertySource(
+    properties = "cloudflare.worker-secret=" + MandateBatchIntegrationTest.WORKER_SECRET)
 class MandateBatchIntegrationTest {
 
   private static final String OLD_EMAIL = "old-address@example.com";
   private static final String NEW_EMAIL = "new-address@example.com";
   private static final Instant EMAIL_CHANGED_AT = Instant.parse("2026-03-02T10:00:00Z");
+  static final String WORKER_SECRET = "test-worker-secret";
+  private static final String VISITOR_ADDRESS = "203.0.113.7";
+  private static final String VISITOR_BROWSER = "Mozilla/5.0 (TestBrowser/123.4)";
 
   @Autowired private RestTestClient restTestClient;
 
@@ -132,6 +145,7 @@ class MandateBatchIntegrationTest {
   @Autowired private SecurityContextRunner securityContextRunner;
   @Autowired private EmailPersistenceService emailPersistenceService;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private EventLogRepository eventLogRepository;
 
   @MockitoBean private EpisService episService;
   @MockitoBean private AmlAutoChecker amlAutoChecker;
@@ -147,6 +161,7 @@ class MandateBatchIntegrationTest {
   // database and collides with every later test that inserts the same personal code.
   @AfterEach
   void cleanup() {
+    RequestContextHolder.resetRequestAttributes();
     ClockHolder.setDefaultClock();
     mandateProcessRepository.deleteAll();
     mandateRepository.deleteAll();
@@ -155,6 +170,10 @@ class MandateBatchIntegrationTest {
         .sql(
             "DELETE FROM email WHERE personal_code = :personalCode"
                 + " AND type IN ('CONTACT_DETAILS_CHANGED', 'PREVIOUS_CONTACT_ACTIVITY')")
+        .param("personalCode", samplePerson().getPersonalCode())
+        .update();
+    jdbcClient
+        .sql("DELETE FROM event_log WHERE principal = :personalCode")
         .param("personalCode", samplePerson().getPersonalCode())
         .update();
     userRepository
@@ -483,7 +502,8 @@ class MandateBatchIntegrationTest {
     mandateBatchRepository.save(batch);
     mandateRepository.findAll().forEach(this::recordAcceptedByEpis);
 
-    mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(batch, Locale.ENGLISH);
+    mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(
+        batch, Locale.ENGLISH, UNKNOWN);
     mandateBatchProcessingPoller.processQueue();
 
     var ownerPersonalCode = samplePerson().getPersonalCode();
@@ -797,7 +817,7 @@ class MandateBatchIntegrationTest {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-03-02T10:00:00Z"), UTC));
     var rejoinDate = Instant.parse("2026-03-01T22:00:00Z");
     given(episService.getApplications(any())).willReturn(List.of(pendingRejoinFiledOn(rejoinDate)));
-    stubEpisAcceptingTheCancellation();
+    stubEpisAcceptingEveryApplication();
     signWithMobileId(draftRejoinCancellation());
     given(episService.getApplications(any()))
         .willReturn(List.of(rejoinFiledOn(rejoinDate, ApplicationStatus.COMPLETE)));
@@ -829,7 +849,7 @@ class MandateBatchIntegrationTest {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-03-31T20:58:00Z"), UTC));
     given(episService.getApplications(any()))
         .willReturn(List.of(pendingRejoinFiledOn(Instant.parse("2026-03-01T22:00:00Z"))));
-    stubEpisAcceptingTheCancellation();
+    stubEpisAcceptingEveryApplication();
     var mandateId = draftRejoinCancellation();
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-03-31T21:00:30Z"), UTC));
 
@@ -1007,6 +1027,71 @@ class MandateBatchIntegrationTest {
     then(episService).should(times(2)).sendMandateV2(any());
   }
 
+  @Test
+  void
+      aMandateSignedThroughOurWorkerIsRecordedAsSuccessfulWithTheVisitorsAddressCountryAndBrowser() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-03-02T10:00:00Z"), UTC));
+    given(episService.getApplications(any()))
+        .willReturn(List.of(pendingRejoinFiledOn(Instant.parse("2026-03-01T22:00:00Z"))));
+    stubEpisAcceptingEveryApplication();
+    var mandateId = draftRejoinCancellation();
+    signingThroughOurWorker();
+
+    signWithMobileId(mandateId);
+
+    assertThat(recordedSuccessfulMandates()).containsExactly(signedThroughOurWorker());
+  }
+
+  @Test
+  void
+      aBatchThePollerFinishesIsRecordedAsSuccessfulWithTheAddressCountryAndBrowserItWasSignedFrom() {
+    stubEpisAcceptingEveryApplication();
+    var batch = createRejoinBatch();
+    var signer = userRepository.findByPersonalCode(samplePerson().getPersonalCode()).orElseThrow();
+    given(signatureService.getSignedFile(any(MobileIdSignatureSession.class), any()))
+        .willReturn(new byte[] {1, 2, 3});
+    signingThroughOurWorker();
+    mandateBatchService.finalizeMobileSignature(
+        signer.getId(), batch.getId(), mock(MobileIdSignatureSession.class), ENGLISH);
+    RequestContextHolder.resetRequestAttributes();
+
+    mandateBatchProcessingPoller.processQueue();
+
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                then(emailService)
+                    .should()
+                    .send(any(), any(), eq(SECOND_PILLAR_REJOIN.getTemplateName(ENGLISH))));
+    assertThat(recordedSuccessfulMandates())
+        .containsExactly(
+            signedThroughOurWorker(), signedThroughOurWorker(), signedThroughOurWorker());
+  }
+
+  private static void signingThroughOurWorker() {
+    var request = new MockHttpServletRequest();
+    request.setRemoteAddr("192.0.2.10");
+    request.addHeader("X-Tuleva-Worker-Secret", WORKER_SECRET);
+    request.addHeader("X-Tuleva-Client-IP", VISITOR_ADDRESS);
+    request.addHeader("X-Tuleva-Client-Country", "EE");
+    request.addHeader(USER_AGENT, VISITOR_BROWSER);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+  }
+
+  private static Map<String, Object> signedThroughOurWorker() {
+    return Map.of(
+        "pillar", 2, "ipAddress", VISITOR_ADDRESS, "country", "EE", "userAgent", VISITOR_BROWSER);
+  }
+
+  private List<Map<String, Object>> recordedSuccessfulMandates() {
+    return Streamable.of(eventLogRepository.findAll()).stream()
+        .filter(event -> samplePerson().getPersonalCode().equals(event.getPrincipal()))
+        .filter(event -> "MANDATE_SUCCESSFUL".equals(event.getType()))
+        .map(EventLog::getData)
+        .toList();
+  }
+
   private void changeEmailOn(Instant changedAt) {
     ClockHolder.setClock(Clock.fixed(changedAt, UTC));
     changeEmailThroughTheApi(OLD_EMAIL);
@@ -1096,7 +1181,7 @@ class MandateBatchIntegrationTest {
         .willReturn(new byte[] {1, 2, 3});
     willDoNothing()
         .given(mandateBatchProcessingPoller)
-        .startPollingForBatchProcessingFinished(any(), any());
+        .startPollingForBatchProcessingFinished(any(), any(), any());
 
     mandateBatchService.finalizeMobileSignature(
         signer.getId(), batch.getId(), mock(MobileIdSignatureSession.class), ENGLISH);
@@ -1107,7 +1192,7 @@ class MandateBatchIntegrationTest {
   private void completeAsOwner(MandateBatch batch) {
     securityContextRunner.runAs(
         batch.getMandates().getFirst().getUser(),
-        () -> mandateBatchCompletion.complete(batch, ENGLISH));
+        () -> mandateBatchCompletion.complete(batch, ENGLISH, UNKNOWN));
   }
 
   private static ArgumentMatcher<MandrillMessage> addressedTo(String email) {
@@ -1125,7 +1210,7 @@ class MandateBatchIntegrationTest {
             MandrillMessageStatus.class);
   }
 
-  private void stubEpisAcceptingTheCancellation() {
+  private void stubEpisAcceptingEveryApplication() {
     given(episService.getCashFlowStatement(any(), any(), any()))
         .willReturn(new CashFlowStatement());
     given(episService.getContactDetails(any())).willReturn(contactDetailsFixture());

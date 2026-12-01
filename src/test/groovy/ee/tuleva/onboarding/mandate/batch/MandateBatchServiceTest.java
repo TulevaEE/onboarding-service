@@ -18,6 +18,8 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.auth.AuthenticatedPersonFixture;
+import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
 import ee.tuleva.onboarding.mandate.Mandate;
@@ -60,6 +62,8 @@ import org.springframework.context.ApplicationEventPublisher;
 public class MandateBatchServiceTest {
 
   private static final Instant SIGNED_AT = Instant.parse("2026-11-21T09:00:00Z");
+  private static final ClientOrigin SIGNED_FROM =
+      new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0");
 
   @Mock private MandateBatchRepository mandateBatchRepository;
 
@@ -73,6 +77,7 @@ public class MandateBatchServiceTest {
 
   @Mock private SignatureService signService;
   @Mock private Clock clock;
+  @Mock private ClientConnection clientConnection;
 
   @InjectMocks private MandateBatchService mandateBatchService;
 
@@ -530,6 +535,7 @@ public class MandateBatchServiceTest {
 
       var user = mockUser();
       given(clock.instant()).willReturn(SIGNED_AT);
+      given(clientConnection.origin()).willReturn(SIGNED_FROM);
       SmartIdSignatureSession session = mock(SmartIdSignatureSession.class);
 
       when(mandateBatchRepository.findById(mandateBatch.getId()))
@@ -552,7 +558,7 @@ public class MandateBatchServiceTest {
       verify(mandateProcessor, times(1)).start(user, mandate1);
       verify(mandateProcessor, times(1)).start(user, mandate2);
       verify(mandateBatchProcessingPoller, times(1))
-          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH);
+          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
               new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
@@ -710,6 +716,7 @@ public class MandateBatchServiceTest {
 
       var user = mockUser();
       given(clock.instant()).willReturn(SIGNED_AT);
+      given(clientConnection.origin()).willReturn(SIGNED_FROM);
       MobileIdSignatureSession session = mock(MobileIdSignatureSession.class);
 
       when(mandateBatchRepository.findById(mandateBatch.getId()))
@@ -732,7 +739,7 @@ public class MandateBatchServiceTest {
       verify(mandateProcessor, times(1)).start(user, mandate1);
       verify(mandateProcessor, times(1)).start(user, mandate2);
       verify(mandateBatchProcessingPoller, times(1))
-          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH);
+          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
               new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
@@ -876,6 +883,7 @@ public class MandateBatchServiceTest {
       mandateBatch.setStatus(INITIALIZED);
       var user = mockUser();
       given(clock.instant()).willReturn(SIGNED_AT);
+      given(clientConnection.origin()).willReturn(SIGNED_FROM);
       IdCardSignatureSession session = IdCardSignatureSession.builder().build();
 
       when(mandateBatchRepository.findById(mandateBatch.getId()))
@@ -895,7 +903,7 @@ public class MandateBatchServiceTest {
       verify(mandateProcessor, times(1)).start(user, mandate1);
       verify(mandateProcessor, times(1)).start(user, mandate2);
       verify(mandateBatchProcessingPoller, times(1))
-          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH);
+          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
               new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
@@ -909,6 +917,7 @@ public class MandateBatchServiceTest {
       mandateBatch.setStatus(INITIALIZED);
       var user = mockUser();
       given(clock.instant()).willReturn(SIGNED_AT);
+      given(clientConnection.origin()).willReturn(SIGNED_FROM);
       IdCardSignatureSession session = IdCardSignatureSession.builder().build();
       given(mandateBatchRepository.findById(mandateBatch.getId()))
           .willReturn(Optional.of(mandateBatch));
@@ -925,7 +934,7 @@ public class MandateBatchServiceTest {
       then(mandateProcessor).should(inOrder).start(user, mandate);
       then(mandateBatchProcessingPoller)
           .should(inOrder)
-          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH);
+          .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       then(applicationEventPublisher)
           .should(inOrder)
           .publishEvent(

@@ -4,7 +4,7 @@ import static ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerFixt
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.auth.jwt.JwtTokenUtil;
-import ee.tuleva.onboarding.epis.EnableEpisServiceHolder;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.epis.EnableEpisServiceHolder.EpisServiceHolder;
 import ee.tuleva.onboarding.epis.EpisRequestHeaders;
 import ee.tuleva.onboarding.epis.EpisService;
@@ -31,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
-@EnableEpisServiceHolder
 class UnitOwnerSynchronizerIntegrationTest {
 
   @Autowired private UnitOwnerSynchronizer synchronizer;

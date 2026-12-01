@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -24,10 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
 class TkfVolumeAlertIntegrationTest {
 
@@ -36,7 +37,7 @@ class TkfVolumeAlertIntegrationTest {
   @Autowired private JdbcClient jdbcClient;
   @Autowired private Clock clock;
 
-  @MockitoBean private OperationsNotificationService notificationService;
+  @Autowired private OperationsNotificationService notificationService;
 
   @Test
   @DisplayName(

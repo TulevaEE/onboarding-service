@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.instrument.ReferenceDataHistoryRepository;
 import ee.tuleva.onboarding.notification.email.EmailService;
 import java.sql.SQLException;
@@ -26,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
 class ReferenceDataChangeNotificationIntegrationTest {
 

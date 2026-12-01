@@ -26,6 +26,7 @@ import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.ariregister.AnnualReport;
 import ee.tuleva.onboarding.ariregister.FinancialYear;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
 import ee.tuleva.onboarding.time.ClockHolder;
 import jakarta.persistence.EntityManager;
@@ -48,6 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = PepAndSanctionCheckService.class)
 @Transactional
 class KybScreeningIntegrationTest {
 
@@ -71,7 +74,7 @@ class KybScreeningIntegrationTest {
   @Autowired private JsonMapper objectMapper;
   @Autowired private Clock clock;
   @Autowired private EntityManager entityManager;
-  @MockitoBean private PepAndSanctionCheckService sanctionCheckService;
+  @Autowired private PepAndSanctionCheckService sanctionCheckService;
 
   @BeforeEach
   void setUp() {

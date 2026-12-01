@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.content
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext
 import ee.tuleva.onboarding.mandate.FundTransferExchange
 import ee.tuleva.onboarding.mandate.Mandate
 import org.apache.commons.codec.digest.DigestUtils
@@ -16,6 +17,7 @@ import static ee.tuleva.onboarding.mandate.MandateFixture.sampleWithdrawalCancel
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleMandate
 
 @SpringBootTest
+@SharedIntegrationContext
 class MandateContentCreatorIntSpec extends Specification {
 
   @Autowired

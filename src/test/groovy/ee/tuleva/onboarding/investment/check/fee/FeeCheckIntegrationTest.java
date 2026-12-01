@@ -9,6 +9,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.fees.FeeCalculationService;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -25,10 +26,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
 class FeeCheckIntegrationTest {
 
@@ -48,7 +49,7 @@ class FeeCheckIntegrationTest {
   @Autowired private FeeCalculationService feeCalculationService;
   @Autowired private JdbcClient jdbcClient;
 
-  @MockitoBean private OperationsNotificationService notificationService;
+  @Autowired private OperationsNotificationService notificationService;
 
   @BeforeEach
   void setUp() {

@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.mandate.MandateType.UNKNOWN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import au.com.origin.snapshots.junit5.SnapshotExtension;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.mandate.content.MandateFileCreator;
 import java.util.EnumSet;
 import java.util.List;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
+@SharedIntegrationContext
 @ExtendWith(SnapshotExtension.class)
 public class GenericCompositeMandateIntegrationTest {
 

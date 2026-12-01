@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
@@ -16,9 +17,9 @@ import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -26,16 +27,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
-@ActiveProfiles("test")
+@SharedIntegrationContext
 @Transactional
-@Import(SebPriceVsNavCheckIT.TestEventRecorder.class)
+@RecordApplicationEvents
 class SebPriceVsNavCheckIT {
 
   private static final String ISIN = "IE000F60HVH9";
@@ -51,14 +51,13 @@ class SebPriceVsNavCheckIT {
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private JdbcClient jdbcClient;
   @Autowired private EntityManager entityManager;
-  @Autowired private TestEventRecorder recorder;
+  @Autowired private ApplicationEvents applicationEvents;
 
   private TransactionOrder order;
   private TransactionExecution execution;
 
   @BeforeEach
   void seed() {
-    recorder.events.clear();
     deletePriceRows();
     TransactionBatch batch =
         batchRepository.save(TransactionBatch.builder().fund(TKF100).createdBy("test").build());
@@ -101,7 +100,7 @@ class SebPriceVsNavCheckIT {
 
     service.check(execution, order);
 
-    assertThat(recorder.events).isEmpty();
+    assertThat(priceCheckEvents()).isEmpty();
   }
 
   @Test
@@ -110,8 +109,8 @@ class SebPriceVsNavCheckIT {
 
     service.check(execution, order);
 
-    assertThat(recorder.events).hasSize(1).first().isInstanceOf(ExecutionMismatchEvent.class);
-    ExecutionMismatchEvent ev = (ExecutionMismatchEvent) recorder.events.get(0);
+    assertThat(priceCheckEvents()).hasSize(1).first().isInstanceOf(ExecutionMismatchEvent.class);
+    ExecutionMismatchEvent ev = (ExecutionMismatchEvent) priceCheckEvents().get(0);
     assertThat(ev.executionId()).isEqualTo(execution.getId());
     assertThat(ev.isin()).isEqualTo(ISIN);
     assertThat(ev.execPrice()).isEqualByComparingTo("4.7255");
@@ -128,15 +127,15 @@ class SebPriceVsNavCheckIT {
 
     service.check(execution, order);
 
-    assertThat(recorder.events).isEmpty();
+    assertThat(priceCheckEvents()).isEmpty();
   }
 
   @Test
   void etfWithNoMarketPrice_emitsNavMissingEvent() {
     service.check(execution, order);
 
-    assertThat(recorder.events).hasSize(1).first().isInstanceOf(NavMissingEvent.class);
-    NavMissingEvent ev = (NavMissingEvent) recorder.events.get(0);
+    assertThat(priceCheckEvents()).hasSize(1).first().isInstanceOf(NavMissingEvent.class);
+    NavMissingEvent ev = (NavMissingEvent) priceCheckEvents().get(0);
     assertThat(ev.executionId()).isEqualTo(execution.getId());
     assertThat(ev.isin()).isEqualTo(ISIN);
     assertThat(ev.tradeDate()).isEqualTo(TRADE_DATE);
@@ -148,7 +147,7 @@ class SebPriceVsNavCheckIT {
 
     service.check(execution, order);
 
-    assertThat(recorder.events).hasSize(1).first().isInstanceOf(NavMissingEvent.class);
+    assertThat(priceCheckEvents()).hasSize(1).first().isInstanceOf(NavMissingEvent.class);
   }
 
   private void insertMarketPrice(LocalDate date, BigDecimal price) {
@@ -162,7 +161,7 @@ class SebPriceVsNavCheckIT {
         .param("date", date)
         .param("value", price)
         .param("provider", PROVIDER)
-        .param("updatedAt", PRICE_UPDATED_AT)
+        .param("updatedAt", Timestamp.from(PRICE_UPDATED_AT))
         .update();
   }
 
@@ -170,17 +169,10 @@ class SebPriceVsNavCheckIT {
     jdbcClient.sql("DELETE FROM index_values WHERE key = :key").param("key", STORAGE_KEY).update();
   }
 
-  public static class TestEventRecorder {
-    final List<Object> events = new ArrayList<>();
-
-    @EventListener
-    void onMismatch(ExecutionMismatchEvent event) {
-      events.add(event);
-    }
-
-    @EventListener
-    void onMissing(NavMissingEvent event) {
-      events.add(event);
-    }
+  private List<Object> priceCheckEvents() {
+    return applicationEvents.stream(Object.class)
+        .filter(
+            event -> event instanceof ExecutionMismatchEvent || event instanceof NavMissingEvent)
+        .toList();
   }
 }

@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.zzz;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 // that authenticates as samplePerson and never removes the user it caused to be created poisons
 // every later test inserting that personal code. This runs last (package zzz) and is the guard.
 @SpringBootTest
+@SharedIntegrationContext
 class UserPollutionProbeTest {
 
   @Autowired private UserRepository userRepository;

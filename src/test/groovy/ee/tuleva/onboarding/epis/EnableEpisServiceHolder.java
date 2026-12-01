@@ -15,6 +15,7 @@ import ee.tuleva.onboarding.epis.withdrawals.FundPensionCalculationDto;
 import ee.tuleva.onboarding.epis.withdrawals.FundPensionStatusDto;
 import ee.tuleva.onboarding.mandate.LegacyMandateSubmission;
 import ee.tuleva.onboarding.mandate.MandateProcessResult;
+import ee.tuleva.onboarding.mandate.MandateSubmissionCommand;
 import ee.tuleva.onboarding.mandate.application.ApplicationSnapshot;
 import java.lang.annotation.*;
 import java.time.LocalDate;
@@ -177,6 +178,21 @@ public @interface EnableEpisServiceHolder {
         Optional<String> securityTo,
         boolean pikFlag) {
       return delegate.getExchangeTransactions(startDate, securityFrom, securityTo, pikFlag);
+    }
+
+    @Override
+    public List<Contribution> getContributions(Person person) {
+      return delegate.getContributions(person);
+    }
+
+    @Override
+    public SecondPillarAssets getSecondPillarAssets(Person person) {
+      return delegate.getSecondPillarAssets(person);
+    }
+
+    @Override
+    public MandateProcessResult sendMandateV2(MandateSubmissionCommand<?> mandate) {
+      return delegate.sendMandateV2(mandate);
     }
   }
 

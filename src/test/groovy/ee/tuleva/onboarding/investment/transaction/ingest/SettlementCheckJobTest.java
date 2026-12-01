@@ -192,6 +192,18 @@ class SettlementCheckJobTest {
   }
 
   @Test
+  void
+      scheduledRun_onEasterMondayWhenOnlyTarget2IsClosed_withoutAFreshReport_stillSendsTheDigest() {
+    givenNoReportAndAnEmptyRegistry();
+
+    jobOnTheRealCalendarsRunningOn(LocalDate.of(2026, 4, 6)).runScheduled();
+
+    then(notificationService)
+        .should()
+        .sendMessage(startsWith(DIGEST_TITLE + "2026-04-06"), eq(INVESTMENT));
+  }
+
+  @Test
   void requestedRun_onAWeekend_stillSendsTheDigest() {
     givenNoReportAndAnEmptyRegistry();
 

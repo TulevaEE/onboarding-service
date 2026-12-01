@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.event.broadcasting;
 import static ee.tuleva.onboarding.event.TrackableEventType.LOGIN;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.SecurityContextRunner;
 import ee.tuleva.onboarding.auth.event.AfterTokenGrantedEvent;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
@@ -42,7 +43,7 @@ public class LoginEventBroadcaster {
     if (event.isIdCard()) {
       data.put("document", event.getIdDocumentType());
     }
-    data.putAll(RequestOrigin.readOnTheRequestThread(clientConnection));
+    ClientOrigin origin = clientConnection.origin();
 
     securityContextRunner.runAs(
         person,
@@ -59,7 +60,7 @@ public class LoginEventBroadcaster {
               person,
               paymentRates);
 
-          eventPublisher.publishEvent(new TrackableEvent(person, LOGIN, data));
+          eventPublisher.publishEvent(new TrackableEvent(person, LOGIN, data, origin));
         });
   }
 }

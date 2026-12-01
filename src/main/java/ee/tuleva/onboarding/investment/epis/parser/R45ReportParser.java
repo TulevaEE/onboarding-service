@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.epis.parser;
 import static ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction.OUTFLOW;
 import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValue;
 import static ee.tuleva.onboarding.investment.epis.parser.EpisDates.findDate;
-import static ee.tuleva.onboarding.investment.epis.parser.EpisNumbers.parseNumber;
 
 import ee.tuleva.onboarding.investment.epis.R45Result;
 import ee.tuleva.onboarding.investment.epis.R45TransactionType;
@@ -28,7 +27,6 @@ import org.springframework.stereotype.Component;
 public class R45ReportParser {
 
   private static final String HEADER_MARKER = "Tehingu liik";
-  private static final DecimalConvention DECIMAL_CONVENTION = DecimalConvention.PERIOD_DECIMAL;
   private static final BigDecimal MAX_REASONABLE_VALUE = new BigDecimal("100000000");
 
   private final EpisCsvParser csvParser;
@@ -37,14 +35,17 @@ public class R45ReportParser {
       String csv, LocalDate today, Map<String, BigDecimal> fallbackNavByIsin) {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateTehtudDate(parsed.preHeaderLines(), today);
+    R45SettlementDates.requireColumn(parsed);
+    R45SettlementDates.requireRealDates(parsed.rows());
 
-    Map<String, BigDecimal> navByIsin = collectNavs(parsed.rows(), fallbackNavByIsin);
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
+    Map<String, BigDecimal> navByIsin = collectNavs(numbers, parsed.rows(), fallbackNavByIsin);
     Map<String, FlowAccumulator> flows = new LinkedHashMap<>();
     List<R45UnvaluedRow> unvaluedRows = new ArrayList<>();
     List<R45UnknownRow> unknownRows = new ArrayList<>();
 
     for (Map<String, String> row : parsed.rows()) {
-      RowProcessor.processRow(row, today, navByIsin, flows, unvaluedRows, unknownRows);
+      RowProcessor.processRow(numbers, row, today, navByIsin, flows, unvaluedRows, unknownRows);
     }
 
     Map<String, R45Result> fundResults = new LinkedHashMap<>();
@@ -53,11 +54,13 @@ public class R45ReportParser {
   }
 
   private static Map<String, BigDecimal> collectNavs(
-      List<Map<String, String>> rows, Map<String, BigDecimal> fallbackNavByIsin) {
+      EpisNumberFormat numbers,
+      List<Map<String, String>> rows,
+      Map<String, BigDecimal> fallbackNavByIsin) {
     Map<String, BigDecimal> navByIsin = new HashMap<>(fallbackNavByIsin);
     for (Map<String, String> row : rows) {
       String isin = normalizeIsin(findValue(row, "isin"));
-      BigDecimal nav = findNav(row);
+      BigDecimal nav = findNav(numbers, row);
       if (!isin.isEmpty() && nav != null && nav.signum() > 0) {
         navByIsin.putIfAbsent(isin, nav);
       }
@@ -66,8 +69,11 @@ public class R45ReportParser {
   }
 
   private static BigDecimal effectiveNav(
-      Map<String, String> row, Map<String, BigDecimal> navByIsin, String isin) {
-    BigDecimal rowNav = findNav(row);
+      EpisNumberFormat numbers,
+      Map<String, String> row,
+      Map<String, BigDecimal> navByIsin,
+      String isin) {
+    BigDecimal rowNav = findNav(numbers, row);
     if (rowNav != null && rowNav.signum() > 0) {
       return rowNav;
     }
@@ -75,17 +81,8 @@ public class R45ReportParser {
   }
 
   @Nullable
-  private static BigDecimal findNav(Map<String, String> row) {
-    return parseNumber(findValue(row, "nav"), DECIMAL_CONVENTION);
-  }
-
-  private static boolean isSettledBefore(Map<String, String> row, LocalDate today) {
-    String settlementValue = findValue(row, "täitmise kuupäev", "taitmise kuupaev");
-    if (settlementValue == null) {
-      return false;
-    }
-    LocalDate settlementDate = findDate(settlementValue);
-    return settlementDate != null && settlementDate.isBefore(today);
+  private static BigDecimal findNav(EpisNumberFormat numbers, Map<String, String> row) {
+    return numbers.parse(findValue(row, "nav"));
   }
 
   private static void validateTehtudDate(List<String> preHeaderLines, LocalDate today) {
@@ -120,8 +117,12 @@ public class R45ReportParser {
   }
 
   private static BigDecimal requiredNumber(
-      Map<String, String> row, String keyword, String typeCode, String isin) {
-    BigDecimal value = parseNumber(findValue(row, keyword), DECIMAL_CONVENTION);
+      EpisNumberFormat numbers,
+      Map<String, String> row,
+      String keyword,
+      String typeCode,
+      String isin) {
+    BigDecimal value = numbers.parse(findValue(row, keyword));
     if (value == null) {
       throw new IllegalArgumentException(
           "R45 required value missing: column="
@@ -145,6 +146,7 @@ public class R45ReportParser {
   private static final class RowProcessor {
 
     private static void processRow(
+        EpisNumberFormat numbers,
         Map<String, String> row,
         LocalDate today,
         Map<String, BigDecimal> navByIsin,
@@ -157,11 +159,11 @@ public class R45ReportParser {
         return;
       }
 
-      BigDecimal units = requiredNumber(row, "osakuid", typeCode, isin);
-      BigDecimal amount = requiredNumber(row, "summa", typeCode, isin);
+      BigDecimal units = requiredNumber(numbers, row, "osakuid", typeCode, isin);
+      BigDecimal amount = requiredNumber(numbers, row, "summa", typeCode, isin);
       validateMagnitude(units, amount);
 
-      if (isSettledBefore(row, today)) {
+      if (R45SettlementDates.isBefore(row, today, typeCode, isin)) {
         return;
       }
 
@@ -180,7 +182,7 @@ public class R45ReportParser {
       if (units.signum() == 0) {
         return;
       }
-      BigDecimal nav = effectiveNav(row, navByIsin, isin);
+      BigDecimal nav = effectiveNav(numbers, row, navByIsin, isin);
       if (nav.signum() == 0) {
         unvaluedRows.add(new R45UnvaluedRow(fundCode, type.get(), units, isin));
         flows.computeIfAbsent(fundCode, code -> new FlowAccumulator());

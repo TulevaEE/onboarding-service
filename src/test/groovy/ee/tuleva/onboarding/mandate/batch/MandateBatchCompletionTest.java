@@ -12,6 +12,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
 import ee.tuleva.onboarding.mandate.MandateContacts;
 import ee.tuleva.onboarding.mandate.event.AfterMandateBatchSignedEvent;
@@ -38,6 +39,7 @@ class MandateBatchCompletionTest {
 
   private final ErrorsResponse noErrors = new ErrorsResponse(List.of());
   private final ErrorsResponse anError = ErrorsResponse.ofSingleError("123", "Error");
+  private final ClientOrigin signedFrom = new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0");
 
   @Test
   void completingASuccessfulBatchClearsTheOwnersContactsAndNotifiesAboutEveryMandateAndTheBatch() {
@@ -46,7 +48,7 @@ class MandateBatchCompletionTest {
     var mandateBatch = aSavedMandateBatch(List.of(mandate1, mandate2));
     given(mandateProcessor.getErrors(any())).willReturn(noErrors);
 
-    mandateBatchCompletion.complete(mandateBatch, ENGLISH);
+    mandateBatchCompletion.complete(mandateBatch, ENGLISH, signedFrom);
 
     then(mandateContacts).should().clearCache(mandate1.getUser());
     then(applicationEventPublisher)
@@ -65,11 +67,38 @@ class MandateBatchCompletionTest {
   }
 
   @Test
+  void completingASuccessfulBatchAnnouncesEveryMandateWithTheOriginTheBatchWasSignedFrom() {
+    var mandate1 = sampleFundPensionOpeningMandate();
+    var mandate2 = samplePartialWithdrawalMandate();
+    var mandateBatch = aSavedMandateBatch(List.of(mandate1, mandate2));
+    given(mandateProcessor.getErrors(any())).willReturn(noErrors);
+
+    mandateBatchCompletion.complete(mandateBatch, ENGLISH, signedFrom);
+
+    then(applicationEventPublisher)
+        .should()
+        .publishEvent(
+            argThat(
+                event ->
+                    event instanceof AfterMandateSignedEvent signed
+                        && signed.getMandate().equals(mandate1)
+                        && signed.getOrigin().equals(signedFrom)));
+    then(applicationEventPublisher)
+        .should()
+        .publishEvent(
+            argThat(
+                event ->
+                    event instanceof AfterMandateSignedEvent signed
+                        && signed.getMandate().equals(mandate2)
+                        && signed.getOrigin().equals(signedFrom)));
+  }
+
+  @Test
   void completingAFailedSingleMandateBatchNotifiesNobody() {
     var mandateBatch = aSavedMandateBatch(List.of(sampleFundPensionOpeningMandate()));
     given(mandateProcessor.getErrors(any())).willReturn(anError);
 
-    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH))
+    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH, signedFrom))
         .isInstanceOf(MandateProcessingException.class);
 
     then(applicationEventPublisher).shouldHaveNoInteractions();
@@ -82,7 +111,7 @@ class MandateBatchCompletionTest {
             List.of(sampleFundPensionOpeningMandate(), samplePartialWithdrawalMandate()));
     given(mandateProcessor.getErrors(any())).willReturn(anError);
 
-    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH))
+    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH, signedFrom))
         .isInstanceOf(MandateProcessingException.class);
 
     then(mandateContacts).should().clearCache(any());
@@ -97,7 +126,7 @@ class MandateBatchCompletionTest {
     given(mandateProcessor.getErrors(mandate1)).willReturn(anError);
     given(mandateProcessor.getErrors(mandate2)).willReturn(noErrors);
 
-    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH))
+    assertThatThrownBy(() -> mandateBatchCompletion.complete(mandateBatch, ENGLISH, signedFrom))
         .isInstanceOf(MandateProcessingException.class);
 
     then(mandateContacts).should().clearCache(any());

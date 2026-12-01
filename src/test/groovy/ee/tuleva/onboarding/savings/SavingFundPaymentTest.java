@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.savings.SavingFundPaymentFixture.aPayment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.party.PartyId;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class SavingFundPaymentTest {
@@ -133,5 +134,53 @@ class SavingFundPaymentTest {
             .build();
 
     assertThat(payment.paidByUnitHolder()).isTrue();
+  }
+
+  private static final Instant CUTOFF = Instant.parse("2025-10-01T13:00:00Z");
+
+  @Test
+  void isDueForReservationByTheCutoffItWasReceivedBefore() {
+    var payment = aPayment().receivedBefore(CUTOFF.minusSeconds(1)).build();
+
+    assertThat(payment.isDueForReservationBy(CUTOFF)).isTrue();
+  }
+
+  @Test
+  void isNotDueForReservationByTheCutoffItWasReceivedAt() {
+    var payment = aPayment().receivedBefore(CUTOFF).build();
+
+    assertThat(payment.isDueForReservationBy(CUTOFF)).isFalse();
+  }
+
+  @Test
+  void isNotDueForReservationOnceCancelled() {
+    var payment =
+        aPayment()
+            .receivedBefore(CUTOFF.minusSeconds(1))
+            .cancelledAt(CUTOFF.minusSeconds(1))
+            .build();
+
+    assertThat(payment.isDueForReservationBy(CUTOFF)).isFalse();
+  }
+
+  @Test
+  void isNotDueForReservationBeforeTheBankHasReportedItReceived() {
+    var payment = aPayment().receivedBefore(null).build();
+
+    assertThat(payment.isDueForReservationBy(CUTOFF)).isFalse();
+  }
+
+  @Test
+  void hasKeptItsStatusSinceAMomentAfterItsLastStatusChange() {
+    var payment = aPayment().statusChangedAt(CUTOFF.minusSeconds(1)).build();
+
+    assertThat(payment.hasKeptStatusSince(CUTOFF)).isTrue();
+  }
+
+  @Test
+  void hasNotKeptItsStatusSinceAMomentItsStatusChangedAt() {
+    var payment = aPayment().statusChangedAt(CUTOFF).build();
+
+    assertThat(payment.hasKeptStatusSince(CUTOFF)).isFalse();
   }
 }

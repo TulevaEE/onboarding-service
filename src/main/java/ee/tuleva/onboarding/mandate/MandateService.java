@@ -7,6 +7,7 @@ import static java.util.Arrays.asList;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.applicationtype.ApplicationType;
+import ee.tuleva.onboarding.auth.ClientConnection;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.conversion.ConversionResponse;
 import ee.tuleva.onboarding.conversion.UserConversionService;
@@ -58,6 +59,7 @@ public class MandateService {
   private final UserService userService;
   private final MandateContacts mandateContacts;
   private final ApplicationEventPublisher applicationEventPublisher;
+  private final ClientConnection clientConnection;
   private final UserConversionService conversionService;
   private final MandateValidator mandateValidator;
   private final LocaleService localeService;
@@ -241,7 +243,7 @@ public class MandateService {
 
   private void notifyAboutSignedMandate(User user, Mandate mandate, Locale locale) {
     applicationEventPublisher.publishEvent(
-        new AfterMandateSignedEvent(this, user, mandate, locale));
+        new AfterMandateSignedEvent(this, user, mandate, locale, clientConnection.origin()));
   }
 
   private void persistSignedFile(Mandate mandate, byte[] signedFile) {

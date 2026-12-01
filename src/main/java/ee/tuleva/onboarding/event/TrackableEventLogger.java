@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.event;
 
+import static ee.tuleva.onboarding.event.TrackableEvent.COUNTRY;
 import static ee.tuleva.onboarding.event.TrackableEvent.IP_ADDRESS;
 import static ee.tuleva.onboarding.event.TrackableEvent.USER_AGENT;
 
@@ -50,6 +51,7 @@ public class TrackableEventLogger {
       Map<String, @Nullable Object> data) {
     Map<String, @Nullable Object> loggable = new HashMap<>(data);
     loggable.remove(IP_ADDRESS);
+    loggable.remove(COUNTRY);
     loggable.remove(USER_AGENT);
     return loggable;
   }

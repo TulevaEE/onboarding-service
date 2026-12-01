@@ -108,6 +108,7 @@ class SavingsFundNotificationCommitIntegrationTest {
     ClockHolder.setDefaultClock();
     sweep(
         this::deleteEventLogsReferencingFixturePayments,
+        this::deleteEventLogsOfTheRedeemer,
         this::deleteLedgerTransactionsThenTheRowsThatIdentifyThem,
         this::deleteLedgerPartyAndAccounts,
         this::deleteOnboardingStatus,
@@ -441,6 +442,13 @@ class SavingsFundNotificationCommitIntegrationTest {
 
   private List<UUID> storedPaymentIds() {
     return jdbcClient.sql("select id from saving_fund_payment").query(UUID.class).list();
+  }
+
+  private void deleteEventLogsOfTheRedeemer() {
+    jdbcClient
+        .sql("delete from event_log where principal = :code")
+        .param("code", REDEEMER_CODE)
+        .update();
   }
 
   private void deleteLedgerTransactionsThenTheRowsThatIdentifyThem() {

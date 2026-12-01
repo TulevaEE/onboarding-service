@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.event
 
+import ee.tuleva.onboarding.auth.ClientOrigin
 import ee.tuleva.onboarding.event.TrackableEvent
 import ee.tuleva.onboarding.mandate.Mandate
 import ee.tuleva.onboarding.user.User
@@ -15,11 +16,12 @@ class MandateSuccessfulEventBroadcasterSpec extends Specification {
   ApplicationEventPublisher eventPublisher = Mock()
   MandateSuccessfulEventBroadcaster service = new MandateSuccessfulEventBroadcaster(eventPublisher)
 
-  def "Broadcast mandate successful event"() {
+  def "Broadcast mandate successful event with the address, country and browser it was signed from"() {
     given:
     User user = sampleUser
     Mandate mandate = sampleMandate().tap { it.pillar = pillar }
-    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH)
+    def origin = new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0")
+    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH, origin)
 
     when:
     service.publishMandateSuccessfulEvent(event)
@@ -29,7 +31,7 @@ class MandateSuccessfulEventBroadcasterSpec extends Specification {
 
     where:
     pillar | eventData
-    2      | [pillar: 2]
-    3      | [pillar: 3]
+    2      | [pillar: 2, ipAddress: "203.0.113.7", country: "EE", userAgent: "Mozilla/5.0"]
+    3      | [pillar: 3, ipAddress: "203.0.113.7", country: "EE", userAgent: "Mozilla/5.0"]
   }
 }

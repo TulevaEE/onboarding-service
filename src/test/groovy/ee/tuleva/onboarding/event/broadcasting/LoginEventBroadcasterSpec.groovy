@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.event.broadcasting
 
 import ee.tuleva.onboarding.auth.ClientConnection
+import ee.tuleva.onboarding.auth.CloudflareProperties
 import ee.tuleva.onboarding.auth.SecurityContextRunner
 import ee.tuleva.onboarding.auth.event.AfterTokenGrantedEvent
 import ee.tuleva.onboarding.auth.idcard.IdCardSession
@@ -47,7 +48,7 @@ class LoginEventBroadcasterSpec extends Specification {
     runAs(_, _, _) >> { args -> (args[2] as Runnable).run() }
   }
   SecondPillarPaymentRateService secondPillarPaymentRateService = Mock()
-  ClientConnection clientConnection = new ClientConnection()
+  ClientConnection clientConnection = new ClientConnection(new CloudflareProperties(null))
 
   LoginEventBroadcaster service = new LoginEventBroadcaster(eventPublisher, conversionService, pillarActivations,
       conversionDecorator, securityContextRunner, secondPillarPaymentRateService, clientConnection)

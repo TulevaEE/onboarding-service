@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.batch;
 
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
 import ee.tuleva.onboarding.mandate.MandateContacts;
@@ -25,13 +26,13 @@ public class MandateBatchCompletion {
   private final MandateProcessorService mandateProcessor;
   private final MandateContacts mandateContacts;
 
-  public void complete(MandateBatch mandateBatch, Locale locale) {
+  public void complete(MandateBatch mandateBatch, Locale locale, ClientOrigin signedFrom) {
     log.info(
         "Mandate batch processing finished, notifying: mandateBatchId={}", mandateBatch.getId());
     User owner = owner(mandateBatch);
     mandateContacts.clearCache(owner);
     handleMandateProcessingErrors(mandateBatch, owner, locale);
-    notifyAboutSignedMandates(mandateBatch, owner, locale);
+    notifyAboutSignedMandates(mandateBatch, owner, locale, signedFrom);
   }
 
   private static User owner(MandateBatch mandateBatch) {
@@ -76,13 +77,14 @@ public class MandateBatchCompletion {
     return mandateCount > 1 && successfulMandateCount > 0 && failedMandateCount > 0;
   }
 
-  private void notifyAboutSignedMandates(MandateBatch mandateBatch, User owner, Locale locale) {
+  private void notifyAboutSignedMandates(
+      MandateBatch mandateBatch, User owner, Locale locale, ClientOrigin signedFrom) {
     mandateBatch
         .getMandates()
         .forEach(
             mandate ->
                 applicationEventPublisher.publishEvent(
-                    new AfterMandateSignedEvent(this, owner, mandate, locale)));
+                    new AfterMandateSignedEvent(this, owner, mandate, locale, signedFrom)));
 
     applicationEventPublisher.publishEvent(
         new AfterMandateBatchSignedEvent(this, owner, mandateBatch, locale));

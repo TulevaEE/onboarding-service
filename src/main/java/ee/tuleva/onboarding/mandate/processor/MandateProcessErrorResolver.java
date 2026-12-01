@@ -32,7 +32,11 @@ public class MandateProcessErrorResolver {
           41255,
           new EpisError(
               "mandate.processing.error.epis.contributions.not.stopped.by.application",
-              "Contributions were not stopped by an application"));
+              "Contributions were not stopped by an application"),
+          41265,
+          new EpisError(
+              "mandate.processing.error.epis.receives.pension",
+              "Pensionikeskus records the person as receiving a pension"));
 
   private static final String REFUSED_ERROR_CODE = "mandate.processing.error.epis.refused";
 

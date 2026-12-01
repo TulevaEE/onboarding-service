@@ -129,10 +129,9 @@ class MandateBatchIntegrationTest {
   static final String WORKER_SECRET = "test-worker-secret";
   private static final String VISITOR_ADDRESS = "203.0.113.7";
   private static final String VISITOR_BROWSER = "Mozilla/5.0 (TestBrowser/123.4)";
-  private static final String RETIRED_PERSON_REFUSAL_ENG =
-      "A retired person cannot submit this application.";
-  private static final String RETIRED_PERSON_REFUSAL_EST =
-      "Pensionär ei saa seda avaldust esitada.";
+  private static final int NO_PENSION_ACCOUNT = 40635;
+  private static final String NO_PENSION_ACCOUNT_REFUSAL_ENG = "The person has no pension account.";
+  private static final String NO_PENSION_ACCOUNT_REFUSAL_EST = "Isikul puudub pensionikonto.";
 
   @Autowired private RestTestClient restTestClient;
 
@@ -686,7 +685,7 @@ class MandateBatchIntegrationTest {
             invocation -> {
               MandateSubmissionCommand<?> command = invocation.getArgument(0);
               return command.submission().getMandateType() == REJOIN
-                  ? refusalOfARetiredPerson(command)
+                  ? refusalForAMissingPensionAccount(command)
                   : acceptance(command);
             });
     var batch = createRejoinBatch();
@@ -695,25 +694,26 @@ class MandateBatchIntegrationTest {
         .willReturn(new byte[] {1, 2, 3});
     willDoNothing()
         .given(mandateBatchProcessingPoller)
-        .startPollingForBatchProcessingFinished(any(), any());
+        .startPollingForBatchProcessingFinished(any(), any(), any());
     mandateBatchService.finalizeMobileSignature(
         signer.getId(), batch.getId(), mock(MobileIdSignatureSession.class), ENGLISH);
 
     assertThat(signatureStatusErrorsIn(batch, "et"))
-        .isEqualTo(refusedRejoinBecause(RETIRED_PERSON_REFUSAL_EST));
+        .isEqualTo(refusedRejoinBecause(NO_PENSION_ACCOUNT_REFUSAL_EST));
     assertThat(signatureStatusErrorsIn(batch, "en"))
-        .isEqualTo(refusedRejoinBecause(RETIRED_PERSON_REFUSAL_ENG));
+        .isEqualTo(refusedRejoinBecause(NO_PENSION_ACCOUNT_REFUSAL_ENG));
   }
 
-  private static MandateProcessResult refusalOfARetiredPerson(MandateSubmissionCommand<?> command) {
+  private static MandateProcessResult refusalForAMissingPensionAccount(
+      MandateSubmissionCommand<?> command) {
     return new MandateProcessResult(
         List.of(
             new MandateProcessOutcome(
                 command.processId(),
                 false,
-                41265,
-                RETIRED_PERSON_REFUSAL_ENG,
-                RETIRED_PERSON_REFUSAL_EST)));
+                NO_PENSION_ACCOUNT,
+                NO_PENSION_ACCOUNT_REFUSAL_ENG,
+                NO_PENSION_ACCOUNT_REFUSAL_EST)));
   }
 
   private ErrorsResponse signatureStatusErrorsIn(MandateBatch batch, String language) {

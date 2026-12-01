@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.savings.fund.gift;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.payment.GiftPayments;
+import ee.tuleva.onboarding.savings.fund.SavingsFundJpaTestConfiguration;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -11,7 +12,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(GiftLinkTokenLookup.class)
+@Import(SavingsFundJpaTestConfiguration.class)
 class GiftLinkTokenLookupDatabaseTest {
 
   private static final Instant NOW = Instant.parse("2026-09-17T10:00:00Z");

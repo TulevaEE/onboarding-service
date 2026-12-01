@@ -18,10 +18,7 @@ import static org.mockito.BDDMockito.given;
 import ee.tuleva.onboarding.banking.BankAccount;
 import ee.tuleva.onboarding.banking.BankAccounts;
 import ee.tuleva.onboarding.banking.message.BankMessageType;
-import ee.tuleva.onboarding.banking.message.BookedBalanceReader;
 import ee.tuleva.onboarding.banking.payment.PaymentApprovalBrief.ProjectedBalance;
-import ee.tuleva.onboarding.banking.statement.BankStatementExtractor;
-import ee.tuleva.onboarding.banking.xml.Iso20022Marshaller;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -35,30 +32,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  PaymentApprovalBriefService.class,
-  BatchTies.class,
-  BookedBalanceReader.class,
-  BankStatementExtractor.class,
-  Iso20022Marshaller.class,
-  PaymentApprovalBriefServiceIT.NothingHeld.class
-})
+@Import(BankingPaymentJpaTestConfiguration.class)
 class PaymentApprovalBriefServiceIT {
-
-  @TestConfiguration
-  static class NothingHeld {
-    @Bean
-    HeldPayouts heldPayouts() {
-      return batchId -> ZERO;
-    }
-  }
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
   private static final LocalDate TODAY = LocalDate.of(2026, 9, 23);
@@ -73,7 +52,7 @@ class PaymentApprovalBriefServiceIT {
   @Autowired PaymentApprovalBriefService service;
   @Autowired OutgoingPaymentRepository outgoingPaymentRepository;
   @Autowired JdbcClient jdbcClient;
-  @MockitoBean BankAccounts bankAccounts;
+  @Autowired BankAccounts bankAccounts;
 
   @BeforeEach
   void depositAccountIsOurs() {

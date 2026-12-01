@@ -20,9 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.banking.payment.PaymentSettlementCheck.Closing;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -41,30 +38,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  PaymentSettlementCheck.class,
-  LedgerTies.class,
-  BriefedBatches.class,
-  PublicHolidays.class,
-  PaymentCheckService.class,
-  ClockConfig.class,
-  PaymentSettlementCheckIT.Ledger.class
-})
+@Import(BankingPaymentJpaTestConfiguration.class)
 class PaymentSettlementCheckIT {
-
-  @TestConfiguration
-  static class Ledger {
-    @Bean
-    FakeLedgerExpectations ledgerExpectations() {
-      return new FakeLedgerExpectations();
-    }
-  }
 
   static class FakeLedgerExpectations implements LedgerExpectations {
     final Map<UUID, BigDecimal> pricedRedemptions = new HashMap<>();
@@ -117,7 +95,6 @@ class PaymentSettlementCheckIT {
   @Autowired PaymentCheckService paymentCheckService;
   @Autowired OutgoingPaymentRepository outgoingPaymentRepository;
   @Autowired FakeLedgerExpectations ledger;
-  @MockitoBean OperationsNotificationService notificationService;
 
   @AfterEach
   void tearDown() {

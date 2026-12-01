@@ -5,12 +5,8 @@ import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ee.tuleva.onboarding.deadline.EstonianClockConfiguration;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.party.PartyId;
-import ee.tuleva.onboarding.savings.SavingFundDeadlinesService;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -26,14 +22,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  SavingFundPaymentCancellationService.class,
-  SavingFundPaymentRepository.class,
-  SavingFundDeadlinesService.class,
-  PublicHolidays.class,
-  ClockConfig.class,
-  EstonianClockConfiguration.class
-})
+@Import(SavingsFundJpaTestConfiguration.class)
 class SavingFundPaymentCancellationServiceIntegrationTest {
 
   private static final Instant NOW = Instant.parse("2025-10-01T12:00:00Z");

@@ -10,7 +10,6 @@ import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -27,15 +26,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  LedgerService.class,
-  LedgerAccountService.class,
-  LedgerPartyService.class,
-  LedgerTransactionService.class,
-  UserUnitBalanceGuard.class,
-  FundBankLedger.class,
-  ClockConfig.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 class FundBankLedgerTest {
 
   private static final LocalDate BOOKING_DATE = LocalDate.of(2026, 5, 28);

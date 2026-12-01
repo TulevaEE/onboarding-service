@@ -1,21 +1,19 @@
 package ee.tuleva.onboarding.comparisons.fundvalue
 
+import ee.tuleva.onboarding.comparisons.ComparisonsJpaTestConfiguration
 import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.BlackRockFundValueRetriever
 import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.DeutscheBoerseValueRetriever
 import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.EODHDValueRetriever
 import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.EuronextValueRetriever
 import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.MorningstarNavRetriever
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService
-import ee.tuleva.onboarding.time.ClockConfig
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
-import org.springframework.context.annotation.ComponentScan
 import org.springframework.context.annotation.Import
 import spock.lang.Specification
 
 @DataJpaTest
-@ComponentScan(basePackageClasses = InstrumentReferenceService)
-@Import(ClockConfig)
+@Import(ComparisonsJpaTestConfiguration)
 class NavCriticalPriceSourceSpec extends Specification {
 
     @Autowired

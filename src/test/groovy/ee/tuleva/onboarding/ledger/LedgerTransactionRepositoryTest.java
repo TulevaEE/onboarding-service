@@ -20,7 +20,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({LedgerAccountService.class, LedgerTransactionService.class, UserUnitBalanceGuard.class})
+@Import(LedgerJpaTestConfiguration.class)
 class LedgerTransactionRepositoryTest {
 
   private static final String TULEVA_FONDID_ACCOUNTS = "GENERAL\\_LEDGER:TULEVA\\_FONDID:%";

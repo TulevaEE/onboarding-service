@@ -9,7 +9,6 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.ledger.LedgerTransactionService.LedgerEntryDto;
-import ee.tuleva.onboarding.time.ClockConfig;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -24,14 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  LedgerService.class,
-  LedgerAccountService.class,
-  LedgerPartyService.class,
-  LedgerTransactionService.class,
-  UserUnitBalanceGuard.class,
-  ClockConfig.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 class LedgerTransactionMetadataTest {
 
   @Autowired private LedgerService ledgerService;

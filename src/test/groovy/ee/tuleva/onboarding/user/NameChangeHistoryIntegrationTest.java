@@ -8,12 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
-import ee.tuleva.onboarding.user.contact.ContactChangeRecorder;
-import ee.tuleva.onboarding.user.contact.ContactChangeRepository;
-import ee.tuleva.onboarding.user.name.NameChangeRecorder;
-import ee.tuleva.onboarding.user.name.NameChangeRepository;
 import ee.tuleva.onboarding.user.name.NameChangeRows;
 import ee.tuleva.onboarding.user.name.NameChangeRows.Row;
 import java.time.Clock;
@@ -29,14 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
 @Transactional(propagation = NOT_SUPPORTED)
-@Import({
-  UserService.class,
-  ContactChangeRecorder.class,
-  ContactChangeRepository.class,
-  NameChangeRecorder.class,
-  NameChangeRepository.class,
-  ClockConfig.class
-})
+@Import(UserJpaTestConfiguration.class)
 class NameChangeHistoryIntegrationTest {
 
   private static final Instant NOW = Instant.parse("2026-11-19T10:00:00Z");

@@ -1,12 +1,12 @@
 package ee.tuleva.onboarding.analytics.earlywithdrawals
 
+import ee.tuleva.onboarding.analytics.AnalyticsJdbcTestConfiguration
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.test.context.bean.override.mockito.MockitoBean
-import org.mockito.Mockito
 import spock.lang.Specification
 
 import java.time.LocalDate
@@ -15,13 +15,13 @@ import static ee.tuleva.onboarding.analytics.earlywithdrawals.AnalyticsEarlyWith
 import static ee.tuleva.onboarding.analytics.earlywithdrawals.AnalyticsEarlyWithdrawalFixture.anEarlyWithdrawalWithMissingEmail
 
 @JdbcTest
-@Import(AnalyticsEarlyWithdrawalsRepository)
+@Import(AnalyticsJdbcTestConfiguration)
 class AnalyticsEarlyWithdrawalsRepositorySpec extends Specification {
 
   @Autowired
   JdbcClient jdbcClient
 
-  @MockitoBean
+  @Autowired
   MandateDeadlinesService mandateDeadlinesService
 
   @Autowired

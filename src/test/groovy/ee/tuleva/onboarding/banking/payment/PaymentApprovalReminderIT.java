@@ -18,9 +18,6 @@ import static org.mockito.BDDMockito.given;
 import ee.tuleva.onboarding.banking.BankAccount;
 import ee.tuleva.onboarding.banking.BankAccounts;
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.time.ClockConfig;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -35,17 +32,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  PaymentApprovalReminder.class,
-  BriefedBatches.class,
-  PaymentAccounts.class,
-  PaymentCheckService.class,
-  ClockConfig.class,
-  PublicHolidays.class
-})
+@Import(BankingPaymentJpaTestConfiguration.class)
 class PaymentApprovalReminderIT {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
@@ -66,8 +55,7 @@ class PaymentApprovalReminderIT {
   @Autowired OutgoingPaymentRepository outgoingPaymentRepository;
   @Autowired JdbcClient jdbcClient;
   @Autowired PaymentCheckService paymentCheckService;
-  @MockitoBean BankAccounts bankAccounts;
-  @MockitoBean OperationsNotificationService notificationService;
+  @Autowired BankAccounts bankAccounts;
 
   @BeforeEach
   void theAccountsAreOurs() {

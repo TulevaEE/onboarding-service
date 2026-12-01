@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.user.ContactChange;
 import ee.tuleva.onboarding.user.User;
+import ee.tuleva.onboarding.user.UserJpaTestConfiguration;
 import ee.tuleva.onboarding.user.contact.ContactChangeRows.Row;
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import(ContactChangeRepository.class)
+@Import(UserJpaTestConfiguration.class)
 class ContactChangeRepositoryTest {
 
   @Autowired ContactChangeRepository repository;

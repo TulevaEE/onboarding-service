@@ -23,7 +23,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(SavingsFundLedgerStackConfiguration.class)
+@Import(LedgerJpaTestConfiguration.class)
 class LedgerCashAmountsTest {
 
   private static final PartyRef PARTY = new PartyRef(PERSON, "38888888888");

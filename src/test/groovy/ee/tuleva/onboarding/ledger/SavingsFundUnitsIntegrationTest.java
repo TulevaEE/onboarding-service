@@ -18,12 +18,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  LedgerService.class,
-  LedgerAccountService.class,
-  LedgerPartyService.class,
-  SavingsFundUnits.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 class SavingsFundUnitsIntegrationTest {
 
   private static final String REGISTRY_CODE = "10000000";

@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({LedgerAccountService.class, LedgerPartyService.class})
+@Import(LedgerJpaTestConfiguration.class)
 class LedgerAccountServiceIntegrationTest {
 
   private static final String SYSTEM_ACCOUNT_NAME = "TEST_SYSTEM_ACCOUNT";

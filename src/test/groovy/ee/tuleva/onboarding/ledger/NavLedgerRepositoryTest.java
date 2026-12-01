@@ -25,7 +25,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({NavLedgerRepository.class, LedgerAccountService.class})
+@Import(LedgerJpaTestConfiguration.class)
 class NavLedgerRepositoryTest {
 
   @Autowired NavLedgerRepository navLedgerRepository;

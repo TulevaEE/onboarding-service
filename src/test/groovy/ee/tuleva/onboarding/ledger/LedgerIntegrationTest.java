@@ -20,7 +20,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({LedgerService.class, LedgerAccountService.class, LedgerPartyService.class})
+@Import(LedgerJpaTestConfiguration.class)
 class LedgerIntegrationTest {
 
   @Autowired private LedgerService ledgerService;

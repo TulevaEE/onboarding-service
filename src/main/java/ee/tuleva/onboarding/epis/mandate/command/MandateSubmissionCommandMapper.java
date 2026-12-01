@@ -34,7 +34,11 @@ class MandateSubmissionCommandMapper {
         .outcomes(
             List.of(
                 new MandateProcessOutcome(
-                    response.getProcessId(), response.isSuccessful(), response.getErrorCode())))
+                    response.getProcessId(),
+                    response.isSuccessful(),
+                    response.getErrorCode(),
+                    response.getErrorMessage(),
+                    response.getErrorMessageEst())))
         .build();
   }
 }

@@ -12,6 +12,7 @@ import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
+import ee.tuleva.onboarding.locale.LocaleService;
 import ee.tuleva.onboarding.mandate.Mandate;
 import ee.tuleva.onboarding.mandate.MandateGateway;
 import ee.tuleva.onboarding.mandate.batch.MandateBatch;
@@ -39,7 +40,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @Import({
   RejoinCancellations.class,
   MandateProcessorService.class,
-  MandateProcessErrorResolver.class
+  MandateProcessErrorResolver.class,
+  LocaleService.class
 })
 class RejoinCancellationsTest {
 

@@ -129,6 +129,10 @@ class MandateBatchIntegrationTest {
   static final String WORKER_SECRET = "test-worker-secret";
   private static final String VISITOR_ADDRESS = "203.0.113.7";
   private static final String VISITOR_BROWSER = "Mozilla/5.0 (TestBrowser/123.4)";
+  private static final String RETIRED_PERSON_REFUSAL_ENG =
+      "A retired person cannot submit this application.";
+  private static final String RETIRED_PERSON_REFUSAL_EST =
+      "Pensionär ei saa seda avaldust esitada.";
 
   @Autowired private RestTestClient restTestClient;
 
@@ -540,7 +544,7 @@ class MandateBatchIntegrationTest {
               MandateSubmissionCommand<?> command = invocation.getArgument(0);
               applicationsSentToEpis.add(command.submission().getMandateType());
               return new MandateProcessResult(
-                  List.of(new MandateProcessOutcome(command.processId(), true, null)));
+                  List.of(new MandateProcessOutcome(command.processId(), true, null, null, null)));
             });
 
     restTestClient
@@ -614,7 +618,7 @@ class MandateBatchIntegrationTest {
               MandateSubmissionCommand<?> command = invocation.getArgument(0);
               applicationsSentToEpis.add(command.submission().getMandateType());
               return new MandateProcessResult(
-                  List.of(new MandateProcessOutcome(command.processId(), true, null)));
+                  List.of(new MandateProcessOutcome(command.processId(), true, null, null, null)));
             });
     var batch = createRejoinBatch();
     var signer = userRepository.findByPersonalCode(samplePerson().getPersonalCode()).orElseThrow();
@@ -669,6 +673,75 @@ class MandateBatchIntegrationTest {
                     .isEqualTo(new ErrorsResponse(List.of(notSent))));
   }
 
+  @Test
+  void
+      aRejoinPensionikeskusRefusesIsReportedWithItsReasonInTheLanguageTheSignatureStatusIsPolledIn() {
+    given(episService.getCashFlowStatement(any(), any(), any()))
+        .willReturn(new CashFlowStatement());
+    given(episService.getContactDetails(any())).willReturn(contactDetailsFixture());
+    given(episService.updateContactDetails(any(), any()))
+        .willAnswer(invocation -> invocation.getArgument(1));
+    given(episService.sendMandateV2(any()))
+        .willAnswer(
+            invocation -> {
+              MandateSubmissionCommand<?> command = invocation.getArgument(0);
+              return command.submission().getMandateType() == REJOIN
+                  ? refusalOfARetiredPerson(command)
+                  : acceptance(command);
+            });
+    var batch = createRejoinBatch();
+    var signer = userRepository.findByPersonalCode(samplePerson().getPersonalCode()).orElseThrow();
+    given(signatureService.getSignedFile(any(MobileIdSignatureSession.class), any()))
+        .willReturn(new byte[] {1, 2, 3});
+    willDoNothing()
+        .given(mandateBatchProcessingPoller)
+        .startPollingForBatchProcessingFinished(any(), any());
+    mandateBatchService.finalizeMobileSignature(
+        signer.getId(), batch.getId(), mock(MobileIdSignatureSession.class), ENGLISH);
+
+    assertThat(signatureStatusErrorsIn(batch, "et"))
+        .isEqualTo(refusedRejoinBecause(RETIRED_PERSON_REFUSAL_EST));
+    assertThat(signatureStatusErrorsIn(batch, "en"))
+        .isEqualTo(refusedRejoinBecause(RETIRED_PERSON_REFUSAL_ENG));
+  }
+
+  private static MandateProcessResult refusalOfARetiredPerson(MandateSubmissionCommand<?> command) {
+    return new MandateProcessResult(
+        List.of(
+            new MandateProcessOutcome(
+                command.processId(),
+                false,
+                41265,
+                RETIRED_PERSON_REFUSAL_ENG,
+                RETIRED_PERSON_REFUSAL_EST)));
+  }
+
+  private ErrorsResponse signatureStatusErrorsIn(MandateBatch batch, String language) {
+    return restTestClient
+        .get()
+        .uri("/v1/mandate-batches/" + batch.getId() + "/signature/id-card/status")
+        .headers(
+            headers -> {
+              headers.addAll(getHeaders());
+              headers.set(ACCEPT_LANGUAGE, language);
+            })
+        .exchange()
+        .expectStatus()
+        .is5xxServerError()
+        .expectBody(ErrorsResponse.class)
+        .returnResult()
+        .getResponseBody();
+  }
+
+  private static ErrorsResponse refusedRejoinBecause(String reason) {
+    return ErrorsResponse.ofSingleError(
+        ErrorResponse.builder()
+            .code("mandate.processing.error.epis.refused")
+            .message(reason)
+            .arguments(List.of("REJOIN"))
+            .build());
+  }
+
   private MandateBatch createRejoinBatch() {
     restTestClient
         .post()
@@ -710,7 +783,7 @@ class MandateBatchIntegrationTest {
               MandateSubmissionCommand<?> command = invocation.getArgument(0);
               applicationsSentToEpis.add(command.submission().getMandateType());
               return new MandateProcessResult(
-                  List.of(new MandateProcessOutcome(command.processId(), true, null)));
+                  List.of(new MandateProcessOutcome(command.processId(), true, null, null, null)));
             });
 
     restTestClient
@@ -1131,12 +1204,12 @@ class MandateBatchIntegrationTest {
 
   private static MandateProcessResult acceptance(MandateSubmissionCommand<?> command) {
     return new MandateProcessResult(
-        List.of(new MandateProcessOutcome(command.processId(), true, null)));
+        List.of(new MandateProcessOutcome(command.processId(), true, null, null, null)));
   }
 
   private static MandateProcessResult rejection(MandateSubmissionCommand<?> command) {
     return new MandateProcessResult(
-        List.of(new MandateProcessOutcome(command.processId(), false, 40551)));
+        List.of(new MandateProcessOutcome(command.processId(), false, 40551, null, null)));
   }
 
   private MandateBatch signedWithdrawalBatchSubmittedTo(
@@ -1221,7 +1294,7 @@ class MandateBatchIntegrationTest {
             invocation -> {
               MandateSubmissionCommand<?> command = invocation.getArgument(0);
               return new MandateProcessResult(
-                  List.of(new MandateProcessOutcome(command.processId(), true, null)));
+                  List.of(new MandateProcessOutcome(command.processId(), true, null, null, null)));
             });
   }
 

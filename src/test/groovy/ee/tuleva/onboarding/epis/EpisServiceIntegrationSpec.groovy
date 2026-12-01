@@ -268,7 +268,7 @@ class EpisServiceIntegrationSpec extends Specification {
             .build()
     )
     MandateProcessResult expectedResult = MandateProcessResult.builder()
-        .outcomes([new MandateProcessResult.MandateProcessOutcome("responseProcessId", true, null)])
+        .outcomes([new MandateProcessResult.MandateProcessOutcome("responseProcessId", true, null, null, null)])
         .build()
 
     mockServerClient
@@ -317,9 +317,9 @@ class EpisServiceIntegrationSpec extends Specification {
   def "can send withdrawal cancellation mandate v2"() {
     given:
     def sampleCancellation = sampleWithdrawalCancellation()
-    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null)
+    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
-    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null)
+    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
     mockServerClient
         .when(
@@ -364,9 +364,9 @@ class EpisServiceIntegrationSpec extends Specification {
   def "can send early withdrawal cancellation mandate v2"() {
     given:
     def sampleCancellation = sampleEarlyWithdrawalCancellation()
-    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null)
+    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
-    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null)
+    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
     mockServerClient
         .when(
@@ -413,9 +413,9 @@ class EpisServiceIntegrationSpec extends Specification {
 
     def anIsin = "EE_TEST_ISIN_TO_CANCEL"
     def sampleCancellation = sampleTransferCancellation(anIsin, SECOND)
-    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null)
+    def mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
-    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null)
+    MandateCommandResponse expectedResponse = sampleMandateCommandResponse("1", true, null, null, null)
 
     mockServerClient
         .when(

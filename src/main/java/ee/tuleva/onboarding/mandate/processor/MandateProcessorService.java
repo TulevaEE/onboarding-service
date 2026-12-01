@@ -95,10 +95,13 @@ public class MandateProcessorService {
   private void saveFinalizedProcess(MandateProcess process) {
     if (process.getErrorCode().isPresent()) {
       log.error(
-          "Process is not successful: processId={}, isSuccessful={} errorCode={}",
+          "Process is not successful: processId={}, isSuccessful={}, errorCode={},"
+              + " errorMessage={}, errorMessageEst={}",
           process.getId(),
           process.isSuccessful(),
-          process.getErrorCode());
+          process.getErrorCode(),
+          process.getErrorMessage(),
+          process.getErrorMessageEst());
     } else {
       log.info(
           "Process is successful: processId={}, isSuccessful={}",
@@ -119,6 +122,8 @@ public class MandateProcessorService {
                   mandateProcessRepository.findOneByProcessId(outcome.processId());
               process.setSuccessful(outcome.successful());
               process.setErrorCode(outcome.errorCode());
+              process.setErrorMessage(outcome.errorMessage());
+              process.setErrorMessageEst(outcome.errorMessageEst());
 
               saveFinalizedProcess(process);
             });

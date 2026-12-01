@@ -306,8 +306,8 @@ class MandateWireFormatTest {
     String json =
         """
         {"mandateResponses":[{"successful":true,"errorCode":null,"errorMessage":null,
-        "applicationType":"TRANSFER","processId":"processId2"},
-        {"successful":false,"errorCode":7,"errorMessage":"failure",
+        "errorMessageEst":null,"applicationType":"TRANSFER","processId":"processId2"},
+        {"successful":false,"errorCode":7,"errorMessage":"failure","errorMessageEst":"viga",
         "applicationType":"WITHDRAWAL","processId":"processId3"}]}
         """;
 
@@ -324,6 +324,7 @@ class MandateWireFormatTest {
                 .successful(false)
                 .errorCode(7)
                 .errorMessage("failure")
+                .errorMessageEst("viga")
                 .applicationType(ApplicationType.WITHDRAWAL)
                 .processId("processId3")
                 .build());
@@ -335,7 +336,8 @@ class MandateWireFormatTest {
   void receivesSuccessfulMandateCommandResponse() {
     String json =
         """
-        {"processId":"processId1","successful":true,"errorCode":null,"errorMessage":null}
+        {"processId":"processId1","successful":true,"errorCode":null,"errorMessage":null,
+        "errorMessageEst":null}
         """;
 
     MandateCommandResponse actual = jsonMapper.readValue(json, MandateCommandResponse.class);
@@ -344,6 +346,7 @@ class MandateWireFormatTest {
     assertThat(actual.isSuccessful()).isTrue();
     assertThat(actual.getErrorCode()).isNull();
     assertThat(actual.getErrorMessage()).isNull();
+    assertThat(actual.getErrorMessageEst()).isNull();
   }
 
   @Test
@@ -351,7 +354,7 @@ class MandateWireFormatTest {
     String json =
         """
         {"processId":"processId2","successful":false,"errorCode":7,
-        "errorMessage":"mandate rejected"}
+        "errorMessage":"mandate rejected","errorMessageEst":"avaldus tagasi lükatud"}
         """;
 
     MandateCommandResponse actual = jsonMapper.readValue(json, MandateCommandResponse.class);
@@ -360,6 +363,7 @@ class MandateWireFormatTest {
     assertThat(actual.isSuccessful()).isFalse();
     assertThat(actual.getErrorCode()).isEqualTo(7);
     assertThat(actual.getErrorMessage()).isEqualTo("mandate rejected");
+    assertThat(actual.getErrorMessageEst()).isEqualTo("avaldus tagasi lükatud");
   }
 
   @Test

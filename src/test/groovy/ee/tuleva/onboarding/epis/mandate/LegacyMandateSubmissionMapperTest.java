@@ -95,7 +95,7 @@ class LegacyMandateSubmissionMapperTest {
   }
 
   @Test
-  void mapsSuccessfulAndFailedOutcomes() {
+  void mapsSuccessfulAndFailedOutcomesWithTheEpisReasonInBothLanguages() {
     List<ApplicationResponse> mandateResponses =
         List.of(
             ApplicationResponse.builder()
@@ -109,14 +109,15 @@ class LegacyMandateSubmissionMapperTest {
                 .successful(false)
                 .errorCode(7)
                 .errorMessage("failure")
+                .errorMessageEst("viga")
                 .build());
 
     MandateProcessResult expected =
         MandateProcessResult.builder()
             .outcomes(
                 List.of(
-                    new MandateProcessOutcome("processId2", true, null),
-                    new MandateProcessOutcome("processId3", false, 7)))
+                    new MandateProcessOutcome("processId2", true, null, null, null),
+                    new MandateProcessOutcome("processId3", false, 7, "failure", "viga")))
             .build();
 
     assertThat(LegacyMandateSubmissionMapper.toProcessResult(mandateResponses))

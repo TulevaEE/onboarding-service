@@ -37,14 +37,15 @@ public class HeldNavReminderJob {
     if (!publicHolidays.isWorkingDay(today)) {
       return;
     }
-    List<HeldNav> held =
+    List<UnsentNav> unsent =
         navReportRepository.findNavsSebDoesNotHaveBetween(
             firstNavDateReminded(today), publicHolidays.previousWorkingDay(today));
-    if (held.isEmpty()) {
+    if (unsent.isEmpty()) {
       return;
     }
-    log.warn("NAV still held for review, not sent to SEB: held={}", held);
-    notificationService.sendMessage(NavReviewMessages.stillHeld(held), SAVINGS);
+    log.warn("NAV calculated on an earlier day but not sent to SEB: unsent={}", unsent);
+    notificationService.sendMessage(
+        NavReviewMessages.notSentToSebFromAnEarlierDay(unsent), SAVINGS);
   }
 
   private LocalDate firstNavDateReminded(LocalDate today) {

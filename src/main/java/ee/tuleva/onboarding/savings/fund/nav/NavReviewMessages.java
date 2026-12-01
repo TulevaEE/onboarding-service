@@ -3,9 +3,15 @@ package ee.tuleva.onboarding.savings.fund.nav;
 import static java.util.stream.Collectors.joining;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 final class NavReviewMessages {
+
+  private static final String WHY_NOT_SENT_TODAY =
+      """
+      Either it is held for review (see the 🔴 HELD message in #nav-teated, and the funds@tuleva.ee review email if one was sent), or the email to SEB failed or is still being sent. Check #nav-teated for which.
+      A release sends it either way (two approvers). Until 17:45 a recalculation that passes the check also sends it.""";
 
   private NavReviewMessages() {}
 
@@ -73,14 +79,31 @@ final class NavReviewMessages {
             savingsFundStep);
   }
 
-  static String stillHeld(List<HeldNav> held) {
+  static String notSentToSeb(List<UnsentNav> navs, String checkedAt) {
     return """
-        🔴 NAV still HELD for review — NOT sent to SEB. Its HELD message stopped repeating at 17:45 on its own day.
-        Until it is released, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has.
-        Verify it in its "NAV arvutamine ..." email (funds@tuleva.ee), then release it. The release sends the report to SEB; do not forward the email by hand.
+        🔴 NAV calculated but NOT sent to SEB: funds=%s, checkedAt=%s Tallinn.
+        %s
+        %s"""
+        .formatted(fundCodesOf(navs), checkedAt, WHY_NOT_SENT_TODAY, howToRelease(navs));
+  }
+
+  static String notSentToSebPastTheDeadline(List<UnsentNav> navs, LocalTime deadline) {
+    return """
+        URGENT: NAV calculated but NOT sent to SEB, deadline was %s Tallinn: funds=%s.
+        %s
+        %s"""
+        .formatted(deadline, fundCodesOf(navs), WHY_NOT_SENT_TODAY, howToRelease(navs));
+  }
+
+  static String notSentToSebFromAnEarlierDay(List<UnsentNav> navs) {
+    return """
+        🔴 NAV calculated on an earlier day but NOT sent to SEB.
+        Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has.
+        Either it is held for review (see its 🔴 HELD message in #nav-teated, and the funds@tuleva.ee review email if one was sent), or the email to SEB failed. Check #nav-teated for which.
+        A release sends it either way (two approvers).
         %s"""
         .formatted(
-            held.stream()
+            navs.stream()
                 .map(
                     nav ->
                         "fund=%s, navDate=%s\n%s"
@@ -91,11 +114,21 @@ final class NavReviewMessages {
                 .collect(joining("\n")));
   }
 
+  private static String fundCodesOf(List<UnsentNav> navs) {
+    return navs.stream().map(UnsentNav::fundCode).collect(joining(", ", "[", "]"));
+  }
+
+  private static String howToRelease(List<UnsentNav> navs) {
+    return navs.stream()
+        .map(nav -> howToRelease(nav.fundCode(), nav.navDate()))
+        .collect(joining("\n"));
+  }
+
   private static String howToRelease(NavCalculationResult result) {
     return howToRelease(result.fund().getCode(), result.positionReportDate());
   }
 
-  static String howToRelease(String fundCode, LocalDate navDate) {
+  private static String howToRelease(String fundCode, LocalDate navDate) {
     return ("   agent-gateway nav_release (two ✅): fund=%s, navDate=%s\n"
             + "   Until agent-gateway has nav_release: GET /admin/nav/%s/%s shows the values to"
             + " approve; POST navPerUnit, aum and approvedBy to /admin/nav/%s/%s/release")

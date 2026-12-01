@@ -10,14 +10,11 @@ import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -41,13 +38,20 @@ class HeldNavReminderJobIT {
 
   @MockitoBean private OperationsNotificationService notificationService;
 
+  private NavReportFixture navReports;
+
+  @BeforeEach
+  void fixture() {
+    navReports = new NavReportFixture(navReportRepository);
+  }
+
   @Test
   void everyDateOfTheLast10WorkingDaysThatSebHasNoNavOf_isRemindedWithHowToReleaseIt() {
-    calculation(TUK00, TENTH_WORKING_DAY_BEFORE_TODAY);
-    sentToSeb(TUK75, WEDNESDAY);
-    calculation(TUK75, THURSDAY);
-    calculation(TUK75, FRIDAY);
-    calculation(TKF100, FRIDAY);
+    navReports.calculation(TUK00, TENTH_WORKING_DAY_BEFORE_TODAY);
+    navReports.sentToSeb(TUK75, WEDNESDAY);
+    navReports.calculation(TUK75, THURSDAY);
+    navReports.calculation(TUK75, FRIDAY);
+    navReports.calculation(TKF100, FRIDAY);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -55,12 +59,13 @@ class HeldNavReminderJobIT {
         .should()
         .sendMessage(
             """
-            🔴 NAV still HELD for review — NOT sent to SEB. Its HELD message stopped repeating \
-            at 17:45 on its own day.
-            Until it is released, onboarding-service, R16, R45 and PEVA/RAVA use the fund's \
+            🔴 NAV calculated on an earlier day but NOT sent to SEB.
+            Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's \
             older NAV that SEB has.
-            Verify it in its "NAV arvutamine ..." email (funds@tuleva.ee), then release it. \
-            The release sends the report to SEB; do not forward the email by hand.
+            Either it is held for review (see its 🔴 HELD message in #nav-teated, and the \
+            funds@tuleva.ee review email if one was sent), or the email to SEB failed. Check \
+            #nav-teated for which.
+            A release sends it either way (two approvers).
             fund=TKF100, navDate=2026-11-27
                agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27
                Until agent-gateway has nav_release: GET /admin/nav/TKF100/2026-11-27 shows the \
@@ -87,8 +92,8 @@ class HeldNavReminderJobIT {
 
   @Test
   void aReleasedDate_isNoLongerReminded() {
-    sentToSeb(TUK75, THURSDAY);
-    var held = calculation(TUK75, FRIDAY);
+    navReports.sentToSeb(TUK75, THURSDAY);
+    var held = navReports.calculation(TUK75, FRIDAY);
     navReportRepository.markAsPublished(held);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
@@ -98,8 +103,8 @@ class HeldNavReminderJobIT {
 
   @Test
   void aHeldDateIsStillReminded_afterSebHasReceivedTheFundsNextNav() {
-    calculation(TUK75, TUESDAY_BEFORE);
-    sentToSeb(TUK75, WEDNESDAY);
+    navReports.calculation(TUK75, TUESDAY_BEFORE);
+    navReports.sentToSeb(TUK75, WEDNESDAY);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -111,7 +116,7 @@ class HeldNavReminderJobIT {
 
   @Test
   void aHeldDateIsNoLongerReminded_after10WorkingDays_soAnAbandonedOneStopsByItself() {
-    calculation(TUK75, ELEVENTH_WORKING_DAY_BEFORE_TODAY);
+    navReports.calculation(TUK75, ELEVENTH_WORKING_DAY_BEFORE_TODAY);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -120,8 +125,8 @@ class HeldNavReminderJobIT {
 
   @Test
   void todaysNavDate_isLeftToTheSelfHealRunsThatRepeatItsOwnHeldMessageUntil17_45() {
-    sentToSeb(TUK75, FRIDAY);
-    calculation(TUK75, MONDAY_TODAYS_NAV_DATE);
+    navReports.sentToSeb(TUK75, FRIDAY);
+    navReports.calculation(TUK75, MONDAY_TODAYS_NAV_DATE);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -130,8 +135,8 @@ class HeldNavReminderJobIT {
 
   @Test
   void anUnreleasedRevision_isNotReminded_sinceSebHasANavForItsDate() {
-    sentToSeb(TUK75, FRIDAY);
-    calculation(TUK75, FRIDAY);
+    navReports.sentToSeb(TUK75, FRIDAY);
+    navReports.calculation(TUK75, FRIDAY);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -140,8 +145,8 @@ class HeldNavReminderJobIT {
 
   @Test
   void onAPublicHoliday_nothingIsReminded() {
-    sentToSeb(TUK75, LocalDate.of(2026, 12, 21));
-    calculation(TUK75, LocalDate.of(2026, 12, 22));
+    navReports.sentToSeb(TUK75, LocalDate.of(2026, 12, 21));
+    navReports.calculation(TUK75, LocalDate.of(2026, 12, 22));
 
     jobAt(CHRISTMAS_EVE_AT_09_30).remindOfHeldNavs();
 
@@ -151,26 +156,5 @@ class HeldNavReminderJobIT {
   private HeldNavReminderJob jobAt(Instant now) {
     return new HeldNavReminderJob(
         navReportRepository, notificationService, new PublicHolidays(), Clock.fixed(now, TALLINN));
-  }
-
-  private void sentToSeb(TulevaFund fund, LocalDate navDate) {
-    navReportRepository.markAsPublished(calculation(fund, navDate));
-  }
-
-  private UUID calculation(TulevaFund fund, LocalDate navDate) {
-    var calculationId = UUID.randomUUID();
-    navReportRepository.saveAll(
-        List.of(
-            NavReportRow.builder()
-                .navDate(navDate)
-                .fundCode(fund.getCode())
-                .accountType("NAV")
-                .accountName("Net Asset Value")
-                .quantity(BigDecimal.ONE)
-                .marketPrice(new BigDecimal("1.20000"))
-                .marketValue(new BigDecimal("1.20000"))
-                .calculationId(calculationId)
-                .build()));
-    return calculationId;
   }
 }

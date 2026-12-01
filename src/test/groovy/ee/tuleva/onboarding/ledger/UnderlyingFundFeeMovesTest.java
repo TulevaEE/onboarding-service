@@ -140,6 +140,28 @@ class UnderlyingFundFeeMovesTest {
         .isEqualByComparingTo(new BigDecimal("30.00"));
   }
 
+  @Test
+  void findManagementFeePayments_listsABankPaymentBookedTwiceOnce_andItsMoveClearsBothBookings() {
+    var externalReference = randomUUID();
+    fundBankLedger.recordManagementFeePayment(
+        TUK75, new BigDecimal("50.00"), externalReference, "BR tasud TUK75", APRIL_PAYMENT_DAY);
+    fundBankLedger.recordManagementFeePayment(
+        TUK75, new BigDecimal("50.00"), externalReference, "BR tasud TUK75", APRIL_PAYMENT_DAY);
+    var managementFeeBefore = balance(MANAGEMENT_FEE, TUK75);
+
+    var payments =
+        underlyingFundFeeMoves.findManagementFeePayments(TUK75).stream()
+            .filter(payment -> payment.externalReference().equals(externalReference))
+            .toList();
+    underlyingFundFeeMoves.move(payments.getFirst()).orElseThrow();
+
+    assertThat(payments)
+        .extracting(BookedManagementFeePayment::amount)
+        .containsExactly(new BigDecimal("100.00"));
+    assertThat(balance(MANAGEMENT_FEE, TUK75).subtract(managementFeeBefore))
+        .isEqualByComparingTo(new BigDecimal("-100.00"));
+  }
+
   private void adjustOffTheManagementFee(
       TulevaFund fund, UUID externalReference, BigDecimal amount) {
     ledgerTransactionService.createTransaction(

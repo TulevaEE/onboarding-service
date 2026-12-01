@@ -123,14 +123,16 @@ public class NavLedgerRepository {
             SELECT transaction_id, transaction_date, amount
             FROM (
               SELECT t.id AS transaction_id, t.transaction_date,
-                     e.amount + COALESCE((
-                       SELECT SUM(correction_entry.amount)
-                       FROM ledger.transaction correction
-                       JOIN ledger.entry correction_entry
-                         ON correction_entry.transaction_id = correction.id
-                       WHERE correction.external_reference = t.external_reference
-                         AND correction.transaction_type <> t.transaction_type
-                         AND correction_entry.account_id = a.id), 0) AS amount
+                     CASE
+                       WHEN t.external_reference IS NULL THEN e.amount
+                       ELSE (
+                         SELECT SUM(same_reference_entry.amount)
+                         FROM ledger.transaction same_reference
+                         JOIN ledger.entry same_reference_entry
+                           ON same_reference_entry.transaction_id = same_reference.id
+                         WHERE same_reference.external_reference = t.external_reference
+                           AND same_reference_entry.account_id = a.id)
+                     END AS amount
               FROM ledger.entry e
               JOIN ledger.account a ON e.account_id = a.id
               JOIN ledger.transaction t ON e.transaction_id = t.id
@@ -139,7 +141,16 @@ public class NavLedgerRepository {
                 AND t.transaction_type = CAST(:payment AS ledger.transaction_type)
                 AND t.transaction_date >= :fromInclusive
                 AND t.transaction_date < :toExclusive
-            ) left_on_the_management_fee
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM ledger.transaction earlier
+                  JOIN ledger.entry earlier_entry ON earlier_entry.transaction_id = earlier.id
+                  WHERE earlier.external_reference = t.external_reference
+                    AND earlier.transaction_type = t.transaction_type
+                    AND earlier_entry.account_id = a.id
+                    AND (earlier.transaction_date < t.transaction_date
+                      OR (earlier.transaction_date = t.transaction_date AND earlier.id < t.id)))
+            ) bank_payment_left_on_the_management_fee
             WHERE amount <> 0
             ORDER BY transaction_date, transaction_id
             """)

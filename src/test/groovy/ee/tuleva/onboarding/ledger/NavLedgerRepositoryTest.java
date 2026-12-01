@@ -245,6 +245,53 @@ class NavLedgerRepositoryTest {
   }
 
   @Test
+  void findManagementFeePaymentsBetween_countsOneBankPaymentBookedTwiceOnceOnItsFirstBooking() {
+    var bookedTwice = randomUUID();
+    payment(TKF100, bookedTwice, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, bookedTwice, "50.25", "2026-06-03", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, bookedTwice, "-50.25", "2026-06-20", ADJUSTMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::transactionDate, LedgerEntryAmount::amount)
+        .containsExactly(tuple(instantAt("2026-06-02"), new BigDecimal("50.25")));
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_leavesOutABankPaymentBookedTwiceAndMovedInFull() {
+    var bookedTwice = randomUUID();
+    payment(TKF100, bookedTwice, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, bookedTwice, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, bookedTwice, "-100.50", "2026-06-02", UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments).isEmpty();
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_countsEachPaymentWithoutAReference() {
+    paymentWithoutAReference(TKF100, "50.25", "2026-06-02");
+    paymentWithoutAReference(TKF100, "40.75", "2026-06-02");
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::amount)
+        .containsExactlyInAnyOrder(new BigDecimal("50.25"), new BigDecimal("40.75"));
+  }
+
+  @Test
   void existsTransactionRecordedAfter_findsOneRecordedLaterAndDatedOnTheGivenDay() {
     var earlier = recordedAt(otherTransaction(), "2026-06-01T15:00");
     recordedAt(adjustmentDated("2026-06-01"), "2026-06-01T16:00");
@@ -431,6 +478,15 @@ class NavLedgerRepositoryTest {
         systemAccount(MANAGEMENT_FEE.getAccountName(fund)),
         systemAccount(FUND_INVESTMENT_CASH_CLEARING.getAccountName(fund)),
         new BigDecimal(amountOnTheManagementFee));
+  }
+
+  private void paymentWithoutAReference(TulevaFund fund, String amount, String date) {
+    createSystemAccountEntry(
+        systemAccount(MANAGEMENT_FEE.getAccountName(fund)),
+        systemAccount(FUND_INVESTMENT_CASH_CLEARING.getAccountName(fund)),
+        new BigDecimal(amount),
+        instantAt(date),
+        MANAGEMENT_FEE_PAYMENT);
   }
 
   private LedgerTransaction createSystemAccountEntry(

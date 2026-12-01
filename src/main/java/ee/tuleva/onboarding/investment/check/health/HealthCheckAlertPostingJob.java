@@ -123,10 +123,7 @@ class HealthCheckAlertPostingJob {
         refundAttempt(alert, e);
         yield Turn.NOTHING_GETS_THROUGH;
       }
-      case PAYLOAD_REFUSED -> {
-        giveUpOnARefusedPayload(alert, e);
-        yield Turn.SETTLED;
-      }
+      case PAYLOAD_REFUSED -> givenUpOnARefusedPayload(alert, e);
       case UNCERTAIN -> {
         log.warn(
             "Health check alert post may or may not have reached Slack, trying it again after a"
@@ -210,18 +207,33 @@ class HealthCheckAlertPostingJob {
     }
   }
 
-  private void giveUpOnARefusedPayload(HealthCheckAlert alert, RuntimeException e) {
-    if (givenUp(alert)) {
-      log.error(
-          "Health check alert given up, Slack refused its payload: alertId={}, provider={},"
-              + " reportDate={}, foundAt={}, attempts={}, failure={}, cause={}",
+  private Turn givenUpOnARefusedPayload(HealthCheckAlert alert, RuntimeException e) {
+    try {
+      if (alertRepository.giveUp(alert.id())) {
+        log.error(
+            "Health check alert given up, Slack refused its payload: alertId={}, provider={},"
+                + " reportDate={}, foundAt={}, attempts={}, failure={}, cause={}",
+            alert.id(),
+            alert.provider(),
+            alert.reportDate(),
+            alert.foundAt(),
+            alert.attempts() + 1,
+            PAYLOAD_REFUSED,
+            SlackPostFailure.describe(e));
+      }
+      return Turn.SETTLED;
+    } catch (RuntimeException dbError) {
+      log.warn(
+          "Health check alert refused by Slack but not marked as given up, it is tried again"
+              + " after its gap and the later alerts about its report wait for it: alertId={},"
+              + " provider={}, reportDate={}, failure={}, slackAnswer={}, cause={}",
           alert.id(),
           alert.provider(),
           alert.reportDate(),
-          alert.foundAt(),
-          alert.attempts() + 1,
           PAYLOAD_REFUSED,
-          SlackPostFailure.describe(e));
+          SlackPostFailure.describe(e),
+          mostSpecificCause(dbError));
+      return Turn.MAY_BE_POSTED_AGAIN;
     }
   }
 

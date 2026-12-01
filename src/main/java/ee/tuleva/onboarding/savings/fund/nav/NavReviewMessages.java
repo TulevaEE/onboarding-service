@@ -1,6 +1,9 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
+import static java.util.stream.Collectors.joining;
+
 import java.time.LocalDate;
+import java.util.List;
 
 final class NavReviewMessages {
 
@@ -68,6 +71,24 @@ final class NavReviewMessages {
             reviewEmail.csvLine(),
             howToRelease(result),
             savingsFundStep);
+  }
+
+  static String stillHeld(List<HeldNav> held) {
+    return """
+        🔴 NAV still HELD for review — NOT sent to SEB. Its HELD message stopped repeating at 17:45 on its own day.
+        Until it is released, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has.
+        Verify it in its "NAV arvutamine ..." email (funds@tuleva.ee), then release it. The release sends the report to SEB; do not forward the email by hand.
+        %s"""
+        .formatted(
+            held.stream()
+                .map(
+                    nav ->
+                        "fund=%s, navDate=%s\n%s"
+                            .formatted(
+                                nav.fundCode(),
+                                nav.navDate(),
+                                howToRelease(nav.fundCode(), nav.navDate())))
+                .collect(joining("\n")));
   }
 
   private static String howToRelease(NavCalculationResult result) {

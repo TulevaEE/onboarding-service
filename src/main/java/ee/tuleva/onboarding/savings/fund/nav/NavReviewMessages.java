@@ -71,8 +71,10 @@ final class NavReviewMessages {
   }
 
   private static String howToRelease(NavCalculationResult result) {
-    String fundCode = result.fund().getCode();
-    LocalDate navDate = result.positionReportDate();
+    return howToRelease(result.fund().getCode(), result.positionReportDate());
+  }
+
+  static String howToRelease(String fundCode, LocalDate navDate) {
     return ("   agent-gateway nav_release (two ✅): fund=%s, navDate=%s\n"
             + "   Until agent-gateway has nav_release: GET /admin/nav/%s/%s shows the values to"
             + " approve; POST navPerUnit, aum and approvedBy to /admin/nav/%s/%s/release")

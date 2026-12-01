@@ -7,10 +7,14 @@ import static ee.tuleva.onboarding.investment.check.health.SlackPostFailure.PAYL
 import static ee.tuleva.onboarding.investment.check.health.SlackPostFailure.UNCERTAIN;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 
+import ee.tuleva.onboarding.investment.report.ReportProvider;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,15 +46,32 @@ class HealthCheckAlertPostingJob {
     notPosted.stream()
         .filter(alert -> alert.foundBefore(giveUpFoundBefore))
         .forEach(this::giveUpAtTheRetryLimit);
+    var run = new Run();
     notPosted.stream()
         .filter(alert -> !alert.foundBefore(giveUpFoundBefore))
-        .limit(SLACK_POSTS_AT_70_SECONDS_EACH_THAT_LEAVE_HALF_THE_10_MINUTE_LOCK)
-        .allMatch(this::postedOrGivenUpIfDue);
+        .takeWhile(alert -> run.goesOn())
+        .filter(run::reaches)
+        .forEach(alert -> run.after(alert, turnOf(alert)));
   }
 
-  private boolean postedOrGivenUpIfDue(HealthCheckAlert alert) {
+  private Turn turnOf(HealthCheckAlert alert) {
     var now = clock.instant();
-    return isDue(alert, now) && postedOrGivenUp(alert, now);
+    if (!isDue(alert, now)) {
+      return Turn.NOT_TRIED;
+    }
+    try {
+      if (!claimed(alert, now)) {
+        return Turn.NOT_TRIED;
+      }
+    } catch (RuntimeException e) {
+      log.warn(
+          "Health check alert attempt not counted, so no alert is posted this run: alertId={},"
+              + " cause={}",
+          alert.id(),
+          mostSpecificCause(e));
+      return Turn.NOTHING_GETS_THROUGH;
+    }
+    return posted(alert, now);
   }
 
   private static boolean isDue(HealthCheckAlert alert, Instant now) {
@@ -74,56 +95,44 @@ class HealthCheckAlertPostingJob {
     return one.compareTo(other) < 0 ? one : other;
   }
 
-  private boolean postedOrGivenUp(HealthCheckAlert alert, Instant now) {
-    if (!claimed(alert, now)) {
-      return false;
-    }
+  private Turn posted(HealthCheckAlert alert, Instant now) {
     try {
       notificationService.sendMessage(alert.messagePostedAt(now), INVESTMENT);
     } catch (RuntimeException e) {
       return afterAFailedPost(alert, e);
     }
-    markPosted(alert);
-    return true;
+    return markedPosted(alert) ? Turn.SETTLED : Turn.MAY_BE_POSTED_AGAIN;
   }
 
   private boolean claimed(HealthCheckAlert alert, Instant now) {
-    try {
-      if (alertRepository.claimAttempt(alert.id(), alert.attempts(), now)) {
-        return true;
-      }
-      log.warn(
-          "Health check alert claimed by another run or no longer waiting, stopping this run:"
-              + " alertId={}, seenAttempts={}",
-          alert.id(),
-          alert.attempts());
-      return false;
-    } catch (RuntimeException e) {
-      log.warn(
-          "Health check alert attempt not counted, so it is not posted this run: alertId={},"
-              + " cause={}",
-          alert.id(),
-          mostSpecificCause(e));
-      return false;
+    if (alertRepository.claimAttempt(alert.id(), alert.attempts(), now)) {
+      return true;
     }
+    log.warn(
+        "Health check alert claimed by another run or no longer waiting, the later alerts about"
+            + " its report wait for the next run: alertId={}, seenAttempts={}",
+        alert.id(),
+        alert.attempts());
+    return false;
   }
 
-  private boolean afterAFailedPost(HealthCheckAlert alert, RuntimeException e) {
+  private Turn afterAFailedPost(HealthCheckAlert alert, RuntimeException e) {
     var failure = SlackPostFailure.of(e);
     return switch (failure) {
       case NOT_SENT -> {
         refundAttempt(alert, e);
-        yield false;
+        yield Turn.NOTHING_GETS_THROUGH;
       }
       case PAYLOAD_REFUSED -> {
         giveUpOnARefusedPayload(alert, e);
-        yield true;
+        yield Turn.SETTLED;
       }
       case UNCERTAIN -> {
         log.warn(
-            "Health check alert post may or may not have reached Slack, trying it and the alerts"
-                + " after it again after a gap: alertId={}, provider={}, reportDate={},"
-                + " foundAt={}, attempts={}, gap={}, failure={}, cause={}",
+            "Health check alert post may or may not have reached Slack, trying it again after a"
+                + " gap and the later alerts about its report wait for it: alertId={},"
+                + " provider={}, reportDate={}, foundAt={}, attempts={}, gap={}, failure={},"
+                + " cause={}",
             alert.id(),
             alert.provider(),
             alert.reportDate(),
@@ -132,7 +141,7 @@ class HealthCheckAlertPostingJob {
             gapAfter(alert.attempts() + 1),
             UNCERTAIN,
             SlackPostFailure.describe(e));
-        yield false;
+        yield Turn.MAY_BE_POSTED_AGAIN;
       }
     };
   }
@@ -170,15 +179,20 @@ class HealthCheckAlertPostingJob {
     }
   }
 
-  private void markPosted(HealthCheckAlert alert) {
+  private boolean markedPosted(HealthCheckAlert alert) {
     try {
       alertRepository.markPosted(alert.id(), clock.instant());
+      return true;
     } catch (RuntimeException e) {
       log.warn(
-          "Health check alert posted to Slack but not marked as posted, its attempt is counted so"
-              + " it is posted again only after its gap: alertId={}, cause={}",
+          "Health check alert posted to Slack but not marked as posted, it is posted again after"
+              + " its gap and the later alerts about its report wait for it: alertId={},"
+              + " provider={}, reportDate={}, cause={}",
           alert.id(),
+          alert.provider(),
+          alert.reportDate(),
           mostSpecificCause(e));
+      return false;
     }
   }
 
@@ -226,5 +240,46 @@ class HealthCheckAlertPostingJob {
 
   private static String mostSpecificCause(RuntimeException e) {
     return NestedExceptionUtils.getMostSpecificCause(e).toString();
+  }
+
+  private enum Turn {
+    SETTLED,
+    NOT_TRIED,
+    MAY_BE_POSTED_AGAIN,
+    NOTHING_GETS_THROUGH
+  }
+
+  private record Report(ReportProvider provider, LocalDate reportDate) {
+
+    static Report of(HealthCheckAlert alert) {
+      return new Report(alert.provider(), alert.reportDate());
+    }
+  }
+
+  private static final class Run {
+
+    private final Set<Report> heldReports = new HashSet<>();
+    private int postsLeft = SLACK_POSTS_AT_70_SECONDS_EACH_THAT_LEAVE_HALF_THE_10_MINUTE_LOCK;
+    private boolean nothingGetsThrough;
+
+    boolean goesOn() {
+      return postsLeft > 0 && !nothingGetsThrough;
+    }
+
+    boolean reaches(HealthCheckAlert alert) {
+      return !heldReports.contains(Report.of(alert));
+    }
+
+    void after(HealthCheckAlert alert, Turn turn) {
+      switch (turn) {
+        case SETTLED -> postsLeft--;
+        case NOT_TRIED -> heldReports.add(Report.of(alert));
+        case MAY_BE_POSTED_AGAIN -> {
+          postsLeft--;
+          heldReports.add(Report.of(alert));
+        }
+        case NOTHING_GETS_THROUGH -> nothingGetsThrough = true;
+      }
+    }
   }
 }

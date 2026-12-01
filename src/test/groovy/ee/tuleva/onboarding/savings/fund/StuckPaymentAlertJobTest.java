@@ -8,6 +8,8 @@ import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURN
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
 import static java.util.UUID.randomUUID;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -29,18 +31,39 @@ class StuckPaymentAlertJobTest {
 
   private static final Instant NOW = Instant.parse("2025-10-01T12:00:00Z");
 
-  private static final Instant CUTOFF_HALF_AN_HOUR_AGO = Instant.parse("2025-09-30T13:00:00Z");
+  private static final Instant PREVIOUS_WORKING_DAY_CUTOFF = Instant.parse("2025-09-30T13:00:00Z");
+
+  private static final Instant WEDNESDAY_CUTOFF = Instant.parse("2025-10-01T13:00:00Z");
 
   SavingFundPaymentRepository paymentRepository = mock(SavingFundPaymentRepository.class);
   PaymentCheckService paymentCheckService = mock(PaymentCheckService.class);
   Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-  StuckPaymentAlertJob job =
-      new StuckPaymentAlertJob(
-          paymentRepository,
-          paymentCheckService,
-          new PaymentReservationFilterService(clock, new PublicHolidays()),
-          clock);
+  StuckPaymentAlertJob job = jobAt(clock);
+
+  @Test
+  void runJob_givesAPaymentDueAtTheCutoffThatJustPassedHalfAnHourToBeReservedWithoutAWarning() {
+    given(paymentRepository.findStuckPayments(any(), any(), any())).willReturn(List.of());
+    given(paymentRepository.findPaymentsWithStatus(VERIFIED))
+        .willReturn(List.of(paymentDueAtWednesdayCutoff(randomUUID())));
+
+    jobAt(Clock.fixed(WEDNESDAY_CUTOFF.plus(Duration.ofMinutes(29)), ZoneOffset.UTC)).runJob();
+
+    verify(paymentCheckService, never()).record(any(), any(), any(), any());
+  }
+
+  @Test
+  void runJob_warnsAboutAPaymentDueAtTheCutoffOnceItIsHalfAnHourPastAndStillNotReserved() {
+    var paymentId = randomUUID();
+    given(paymentRepository.findStuckPayments(any(), any(), any())).willReturn(List.of());
+    given(paymentRepository.findPaymentsWithStatus(VERIFIED))
+        .willReturn(List.of(paymentDueAtWednesdayCutoff(paymentId)));
+
+    jobAt(Clock.fixed(WEDNESDAY_CUTOFF.plus(Duration.ofMinutes(30)), ZoneOffset.UTC)).runJob();
+
+    verify(paymentCheckService)
+        .record(eq(PAYMENT_NOT_RESERVED), eq(WARNING), eq(paymentId.toString()), anyString());
+  }
 
   @Test
   void runJob_reportsVerifiedPaymentsFromBeforeTheCutoffThatAreStillNotReservedForIssuing() {
@@ -92,6 +115,21 @@ class StuckPaymentAlertJobTest {
         .findUnconfirmedPayments(NOW.minus(Duration.ofDays(3)), NOW.minus(Duration.ofHours(36)));
   }
 
+  private StuckPaymentAlertJob jobAt(Clock clock) {
+    return new StuckPaymentAlertJob(
+        paymentRepository,
+        paymentCheckService,
+        new PaymentReservationFilterService(clock, new PublicHolidays()),
+        clock);
+  }
+
+  private SavingFundPayment paymentDueAtWednesdayCutoff(UUID paymentId) {
+    return verifiedPayment(paymentId).toBuilder()
+        .receivedBefore(WEDNESDAY_CUTOFF.minus(Duration.ofHours(1)))
+        .statusChangedAt(WEDNESDAY_CUTOFF.minus(Duration.ofHours(1)))
+        .build();
+  }
+
   private SavingFundPayment createdPayment(UUID paymentId) {
     return SavingFundPayment.builder()
         .id(paymentId)
@@ -106,7 +144,7 @@ class StuckPaymentAlertJobTest {
         .id(paymentId)
         .amount(new BigDecimal("100.00"))
         .status(VERIFIED)
-        .receivedBefore(CUTOFF_HALF_AN_HOUR_AGO.minus(Duration.ofHours(2)))
+        .receivedBefore(PREVIOUS_WORKING_DAY_CUTOFF.minus(Duration.ofHours(2)))
         .statusChangedAt(NOW.minus(Duration.ofHours(3)))
         .build();
   }

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LeftUnchanged;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LinkUnknown;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.NotLinked;
+import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.Refused;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.MayBeStored;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.NothingStored;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.Stored;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
@@ -48,6 +50,9 @@ import org.springframework.web.client.RestClient;
 class WordPressMediaClientTest {
 
   private static final BooleanSupplier LOCK_HELD = () -> true;
+  private static final Supplier<List<String>> NOTHING_REFUSES = List::of;
+  private static final String NEWER_REPORT_LINKED =
+      "Fund page already links a newer report: fund=TUK00, linked=2026-04, publishing=2026-03";
 
   private WordPressMediaClient client;
   private MockRestServiceServer server;
@@ -246,7 +251,7 @@ class WordPressMediaClientTest {
         .andRespond(failingWith(new HttpTimeoutException("request timed out")));
     expectPageLookupAndUpdate(pageWithStoredReportFile(42));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -255,8 +260,74 @@ class WordPressMediaClientTest {
   void aPageUpdateIsNotSentOnceThePublishLockIsLostAndThePageIsLeftUnchanged() throws Exception {
     expectPageLookup();
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, () -> false))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, () -> false, NOTHING_REFUSES))
         .isInstanceOf(LeftUnchanged.class);
+    server.verify();
+  }
+
+  @Test
+  void aPageThatLinksANewerReportIsNotUpdatedAndIsLeftAsItWas() throws Exception {
+    expectPageLookup();
+
+    assertThatThrownBy(
+            () ->
+                client.updateAcfReportField(
+                    "test-page", 42, LOCK_HELD, () -> List.of(NEWER_REPORT_LINKED)))
+        .isInstanceOfSatisfying(
+            Refused.class,
+            refused ->
+                assertThat(refused.reasonsNotToRepoint()).containsExactly(NEWER_REPORT_LINKED));
+    server.verify();
+  }
+
+  @Test
+  void aNewerReportLinkedByHandWhileAnUpdateWentUnansweredIsNotOverwrittenByTheRetry()
+      throws Exception {
+    expectPageLookup();
+    expectPost().andRespond(failingWith(new HttpTimeoutException("request timed out")));
+    var checks = new AtomicInteger();
+
+    assertThatThrownBy(
+            () ->
+                client.updateAcfReportField(
+                    "test-page",
+                    42,
+                    LOCK_HELD,
+                    () -> checks.incrementAndGet() == 1 ? List.of() : List.of(NEWER_REPORT_LINKED)))
+        .isInstanceOfSatisfying(
+            LinkUnknown.class,
+            unknown -> {
+              assertThat(unknown.reasonsNotToRepoint()).containsExactly(NEWER_REPORT_LINKED);
+              assertThat(unknown.getCause().getSuppressed())
+                  .singleElement()
+                  .isInstanceOf(ResourceAccessException.class);
+            });
+    assertThat(checks).hasValue(2);
+    server.verify();
+  }
+
+  @Test
+  void aRetryWhosePageStillLinksNoNewerReportIsSent() throws Exception {
+    expectPageLookup();
+    expectPost().andRespond(failingWith(new HttpTimeoutException("request timed out")));
+    expectPost()
+        .andRespond(
+            withSuccess(
+                objectMapper.writeValueAsString(pageWithStoredReportFile(42)),
+                MediaType.APPLICATION_JSON));
+    var checks = new AtomicInteger();
+
+    client.updateAcfReportField(
+        "test-page",
+        42,
+        LOCK_HELD,
+        () -> {
+          checks.incrementAndGet();
+          return List.of();
+        });
+
+    assertThat(checks).hasValue(2);
     server.verify();
   }
 
@@ -265,7 +336,7 @@ class WordPressMediaClientTest {
     expectPageLookupAndAnUnreadableUpdateResponse();
     expectReadBack(pageWithStoredReportFile(42));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -276,7 +347,8 @@ class WordPressMediaClientTest {
     expectPost().andRespond(withStatus(HttpStatus.BAD_REQUEST));
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOfSatisfying(
             NotLinked.class,
             notLinked -> assertThat(notLinked).hasCauseInstanceOf(HttpClientErrorException.class));
@@ -290,7 +362,8 @@ class WordPressMediaClientTest {
         .expect(requestTo("https://tuleva.ee/wp-json/wp/v2/pages?slug=test-page"))
         .andRespond(withStatus(HttpStatus.NOT_FOUND));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(LinkUnknown.class);
     server.verify();
   }
@@ -302,7 +375,7 @@ class WordPressMediaClientTest {
         .andRespond(failingWith(new HttpTimeoutException("request timed out")));
     expectReadBack(pageWithStoredReportFile(42));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -315,7 +388,8 @@ class WordPressMediaClientTest {
         .andRespond(failingWith(new HttpTimeoutException("request timed out")));
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOfSatisfying(
             LinkUnknown.class,
             unknown -> assertThat(unknown).hasCauseInstanceOf(ResourceAccessException.class));
@@ -333,7 +407,7 @@ class WordPressMediaClientTest {
     assertThatThrownBy(
             () ->
                 client.updateAcfReportField(
-                    "test-page", 42, () -> lockChecks.incrementAndGet() == 1))
+                    "test-page", 42, () -> lockChecks.incrementAndGet() == 1, NOTHING_REFUSES))
         .isInstanceOfSatisfying(
             LinkUnknown.class,
             unknown -> {
@@ -353,7 +427,8 @@ class WordPressMediaClientTest {
     expectPost(ExpectedCount.times(3)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOfSatisfying(
             LinkUnknown.class,
             unknown -> assertThat(unknown).hasCauseInstanceOf(HttpServerErrorException.class));
@@ -370,7 +445,7 @@ class WordPressMediaClientTest {
     assertThatThrownBy(
             () ->
                 client.updateAcfReportField(
-                    "test-page", 42, () -> lockChecks.incrementAndGet() == 1))
+                    "test-page", 42, () -> lockChecks.incrementAndGet() == 1, NOTHING_REFUSES))
         .isInstanceOfSatisfying(
             LinkUnknown.class,
             unknown -> {
@@ -393,7 +468,8 @@ class WordPressMediaClientTest {
                 MediaType.APPLICATION_JSON));
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(LinkUnknown.class);
     server.verify();
   }
@@ -440,7 +516,7 @@ class WordPressMediaClientTest {
   void updateAcfReportFieldFindsPageAndUpdates() throws Exception {
     expectPageLookupAndUpdate(pageWithStoredReportFile(42));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -449,7 +525,7 @@ class WordPressMediaClientTest {
   void updateAcfReportFieldAcceptsAttachmentIdReturnedAsString() throws Exception {
     expectPageLookupAndUpdate(pageWithStoredReportFile("42"));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -458,7 +534,7 @@ class WordPressMediaClientTest {
   void updateAcfReportFieldAcceptsAttachmentIdReturnedAsDecimalNumber() throws Exception {
     expectPageLookupAndUpdate(pageWithStoredReportFile(42.0));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -469,7 +545,7 @@ class WordPressMediaClientTest {
         pageWithStoredReportFile(
             Map.of("ID", 42, "url", "https://tuleva.ee/wp-content/uploads/2026/04/test.pdf")));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -478,7 +554,7 @@ class WordPressMediaClientTest {
   void updateAcfReportFieldAcceptsAttachmentIdNestedInAttachmentArray() throws Exception {
     expectPageLookupAndUpdate(pageWithStoredReportFile(List.of(Map.of("id", 42))));
 
-    client.updateAcfReportField("test-page", 42, LOCK_HELD);
+    client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES);
 
     server.verify();
   }
@@ -489,7 +565,8 @@ class WordPressMediaClientTest {
 
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(NotLinked.class);
 
     server.verify();
@@ -501,7 +578,8 @@ class WordPressMediaClientTest {
 
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(NotLinked.class);
 
     server.verify();
@@ -513,7 +591,8 @@ class WordPressMediaClientTest {
 
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(NotLinked.class);
 
     server.verify();
@@ -527,7 +606,8 @@ class WordPressMediaClientTest {
 
     expectReadBack(pageWithStoredReportFile(41));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(NotLinked.class);
 
     server.verify();
@@ -544,7 +624,8 @@ class WordPressMediaClientTest {
         .expect(requestTo("https://tuleva.ee/wp-json/wp/v2/pages?slug=test-page"))
         .andRespond(withSuccess(pagesResponse, MediaType.APPLICATION_JSON));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("test-page", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("test-page", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -556,7 +637,8 @@ class WordPressMediaClientTest {
         .expect(requestTo("https://tuleva.ee/wp-json/wp/v2/pages?slug=nonexistent"))
         .andRespond(withSuccess(emptyResponse, MediaType.APPLICATION_JSON));
 
-    assertThatThrownBy(() -> client.updateAcfReportField("nonexistent", 42, LOCK_HELD))
+    assertThatThrownBy(
+            () -> client.updateAcfReportField("nonexistent", 42, LOCK_HELD, NOTHING_REFUSES))
         .isInstanceOf(IllegalStateException.class);
   }
 

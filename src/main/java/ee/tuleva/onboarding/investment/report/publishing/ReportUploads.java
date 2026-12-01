@@ -26,8 +26,9 @@ class ReportUploads {
   private static final DateTimeFormatter AS_THE_MEDIA_LIBRARY_SHOWS_IT =
       DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of("Europe/Tallinn"));
   private static final String STORED_BUT_UNUSABLE =
-      "WordPress stored the upload but its answer could not be used, so it is not linked; link or"
-          + " delete this attachment in the media library: fund=%s, attachmentId=%d, cause=%s";
+      "WordPress stored the upload but its answer could not be used, so this run did not link it;"
+          + " link this attachment, or delete it from the media library after checking that no"
+          + " fund page links it: fund=%s, attachmentId=%d, cause=%s";
   private static final String MAY_BE_STORED =
       "WordPress upload failed but may have stored the report; in the media library delete only an"
           + " attachment uploaded at uploadedAt that no fund page links: fund=%s, uploadedAt=%s,"

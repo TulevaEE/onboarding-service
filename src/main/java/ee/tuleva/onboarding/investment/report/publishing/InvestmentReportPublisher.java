@@ -6,6 +6,7 @@ import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportPdf
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LeftUnchanged;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LinkUnknown;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.NotLinked;
+import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.Refused;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.WordPressMediaClient;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.WordPressMediaClient.UploadResult;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -36,15 +37,20 @@ public class InvestmentReportPublisher {
       "The publish lost its lock after repointing the fund pages, so the reports were not"
           + " e-mailed: month=%s";
   private static final String UPDATE_NOT_LINKED =
-      "WordPress page update failed, so the uploaded report was not linked; link it or delete it"
-          + " from the media library: fund=%s, file=%s, cause=%s";
+      "WordPress page update failed, so this run did not link the uploaded report; link it, or"
+          + " delete it from the media library after checking that no fund page links it:"
+          + " fund=%s, file=%s, cause=%s";
   private static final String UPDATE_OUTCOME_UNKNOWN =
       "WordPress page update did not finish in a way the page shows, so whether it links the"
           + " uploaded report is unknown; check the fund page before deleting anything:"
           + " fund=%s, file=%s, cause=%s";
   private static final String UPLOAD_NOT_LINKED =
-      "Uploaded report was not linked; link it or delete it from the media library:"
-          + " fund=%s, file=%s";
+      "This run did not link the uploaded report; link it, or delete it from the media library"
+          + " after checking that no fund page links it: fund=%s, file=%s";
+  private static final String KEPT_THE_REPORT_THE_PAGE_LINKS =
+      "This run did not link the uploaded report, so as not to replace a report that may be"
+          + " newer; keep the report the fund page links, and delete the upload from the media"
+          + " library only after checking that no fund page links it: fund=%s, file=%s";
 
   private final InvestmentReportDataService dataService;
   private final InvestmentReportPdfGenerator pdfGenerator;
@@ -199,32 +205,31 @@ public class InvestmentReportPublisher {
     for (var entry : uploads.entrySet()) {
       var mapping = entry.getKey();
       var upload = entry.getValue();
-      var refusedSinceTheCheck =
-          lockStillHeld.getAsBoolean()
-              ? newerReportCheck.reasonsNotToRepoint(mapping, month, unrecognisedFilesToReplace)
-              : List.of(LOST_THE_LOCK_BEFORE_THE_REPOINT.formatted(mapping.fund().getCode()));
-      if (!refusedSinceTheCheck.isEmpty()) {
-        problems.addAll(refusedSinceTheCheck);
-        problems.addLeavingUploadUnlinked(
-            UPLOAD_NOT_LINKED.formatted(mapping.fund().getCode(), upload.sourceUrl()),
-            upload.sourceUrl());
+      if (!lockStillHeld.getAsBoolean()) {
+        lostTheLockBeforeTheRepoint(mapping.fund().getCode(), upload.sourceUrl(), problems);
         continue;
       }
       try {
         wordPressClient.updateAcfReportField(
-            mapping.pageSlug(), upload.attachmentId(), lockStillHeld);
+            mapping.pageSlug(),
+            upload.attachmentId(),
+            lockStillHeld,
+            () -> newerReportCheck.reasonsNotToRepoint(mapping, month, unrecognisedFilesToReplace));
         publishedUrls.put(mapping.fund().getCode(), upload.sourceUrl());
-      } catch (LeftUnchanged lockLostBeforeAnyPost) {
-        problems.add(LOST_THE_LOCK_BEFORE_THE_REPOINT.formatted(mapping.fund().getCode()));
+      } catch (Refused refused) {
+        problems.addAll(refused.reasonsNotToRepoint());
         problems.addLeavingUploadUnlinked(
-            UPLOAD_NOT_LINKED.formatted(mapping.fund().getCode(), upload.sourceUrl()),
+            KEPT_THE_REPORT_THE_PAGE_LINKS.formatted(mapping.fund().getCode(), upload.sourceUrl()),
             upload.sourceUrl());
+      } catch (LeftUnchanged lockLostBeforeAnyPost) {
+        lostTheLockBeforeTheRepoint(mapping.fund().getCode(), upload.sourceUrl(), problems);
       } catch (NotLinked notLinked) {
         problems.addLeavingUploadUnlinked(
             UPDATE_NOT_LINKED.formatted(
                 mapping.fund().getCode(), upload.sourceUrl(), notLinked.failedBecause()),
             upload.sourceUrl());
       } catch (LinkUnknown linkUnknown) {
+        problems.addAll(linkUnknown.reasonsNotToRepoint());
         problems.add(
             UPDATE_OUTCOME_UNKNOWN.formatted(
                 mapping.fund().getCode(), upload.sourceUrl(), linkUnknown.failedBecause()));
@@ -242,6 +247,12 @@ public class InvestmentReportPublisher {
       }
     }
     return publishedUrls;
+  }
+
+  private static void lostTheLockBeforeTheRepoint(
+      String fundCode, String upload, PublishProblems problems) {
+    problems.add(LOST_THE_LOCK_BEFORE_THE_REPOINT.formatted(fundCode));
+    problems.addLeavingUploadUnlinked(UPLOAD_NOT_LINKED.formatted(fundCode, upload), upload);
   }
 
   private List<String> validateNavDates(YearMonth month) {

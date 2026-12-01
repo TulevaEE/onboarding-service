@@ -72,8 +72,8 @@ class InvestmentReportMailer {
     var uploadsLeftUnlinked = problems.uploadsLeftUnlinked();
     if (!uploadsLeftUnlinked.isEmpty()) {
       lines.add(
-          "Uploads this run made that no fund page links; link or delete each in the media"
-              + " library: "
+          "Uploads this run did not link; delete one from the media library only after checking"
+              + " that no fund page links it: "
               + uploadsLeftUnlinked);
     }
     return String.join(System.lineSeparator(), lines);

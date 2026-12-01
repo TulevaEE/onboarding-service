@@ -40,9 +40,16 @@ final class PageUpdateAttempts {
   }
 
   PublishLockLost lockLost(String pageSlug) {
-    var lockLost = new PublishLockLost(pageSlug);
-    answered.forEach(lockLost::addSuppressed);
-    uncertain.forEach(lockLost::addSuppressed);
-    return lockLost;
+    return withEveryAttemptsFailure(new PublishLockLost(pageSlug));
+  }
+
+  RepointRefused refused(String pageSlug, List<String> reasons) {
+    return withEveryAttemptsFailure(new RepointRefused(pageSlug, reasons));
+  }
+
+  private <T extends RuntimeException> T withEveryAttemptsFailure(T stop) {
+    answered.forEach(stop::addSuppressed);
+    uncertain.forEach(stop::addSuppressed);
+    return stop;
   }
 }

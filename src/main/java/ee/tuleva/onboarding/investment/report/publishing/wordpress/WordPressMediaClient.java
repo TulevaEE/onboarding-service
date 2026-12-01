@@ -3,10 +3,12 @@ package ee.tuleva.onboarding.investment.report.publishing.wordpress;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LeftUnchanged;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LinkUnknown;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.NotLinked;
+import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.Refused;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.Stored;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -87,7 +89,10 @@ public class WordPressMediaClient {
   }
 
   public void updateAcfReportField(
-      String pageSlug, int attachmentId, BooleanSupplier publishLockStillHeld) {
+      String pageSlug,
+      int attachmentId,
+      BooleanSupplier publishLockStillHeld,
+      Supplier<List<String>> reasonsNotToRepoint) {
     refuseWhenUnconfigured();
     var pageId = findPageIdBySlug(pageSlug);
 
@@ -96,6 +101,10 @@ public class WordPressMediaClient {
       var response =
           retryTemplate.invoke(
               () -> {
+                var refusals = reasonsNotToRepoint.get();
+                if (!refusals.isEmpty()) {
+                  throw attempts.refused(pageSlug, refusals);
+                }
                 if (!publishLockStillHeld.getAsBoolean()) {
                   throw attempts.lockLost(pageSlug);
                 }
@@ -110,6 +119,8 @@ public class WordPressMediaClient {
                             .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
               });
       assertReportFileStored(pageSlug, pageId, attachmentId, AcfReportField.storedIn(response));
+    } catch (RepointRefused refused) {
+      throw settleARefusal(pageSlug, attempts, refused);
     } catch (PublishLockLost lockLost) {
       settleAfterTheLockWasLost(pageSlug, attachmentId, attempts, lockLost);
       return;
@@ -123,6 +134,22 @@ public class WordPressMediaClient {
         pageSlug,
         pageId,
         attachmentId);
+  }
+
+  private static PageUpdateFailed settleARefusal(
+      String pageSlug, PageUpdateAttempts attempts, RepointRefused refused) {
+    if (attempts.noneSent()) {
+      log.warn(
+          "Fund page left as it was, it may link a newer report: pageSlug={}, reasons={}",
+          pageSlug,
+          refused.reasons());
+      return new Refused(pageSlug, refused);
+    }
+    log.error(
+        "Fund page update not retried, the page may link a newer report by now: pageSlug={}",
+        pageSlug,
+        refused);
+    return new LinkUnknown(pageSlug, refused);
   }
 
   private void settleAfterTheLockWasLost(

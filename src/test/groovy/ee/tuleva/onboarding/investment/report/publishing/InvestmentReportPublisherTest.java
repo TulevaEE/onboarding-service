@@ -17,6 +17,8 @@ import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportPdf
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LeftUnchanged;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.LinkUnknown;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.NotLinked;
+import ee.tuleva.onboarding.investment.report.publishing.wordpress.PageUpdateFailed.Refused;
+import ee.tuleva.onboarding.investment.report.publishing.wordpress.RepointRefused;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.MayBeStored;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.NothingStored;
 import ee.tuleva.onboarding.investment.report.publishing.wordpress.UploadFailed.Stored;
@@ -38,6 +40,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -81,6 +84,18 @@ class InvestmentReportPublisherTest {
         .when(publishingLock.whileNoOtherPublishRuns(any(), any()))
         .thenAnswer(
             publish -> publish.<Function<BooleanSupplier, ?>>getArgument(0).apply(() -> true));
+    lenient()
+        .doAnswer(
+            update -> {
+              String pageSlug = update.getArgument(0);
+              var reasonsNotToRepoint = update.<Supplier<List<String>>>getArgument(3).get();
+              if (!reasonsNotToRepoint.isEmpty()) {
+                throw new Refused(pageSlug, new RepointRefused(pageSlug, reasonsNotToRepoint));
+              }
+              return null;
+            })
+        .when(wordPressClient)
+        .updateAcfReportField(any(), anyInt(), any(), any());
   }
 
   private InvestmentReportPublisher publisherFor(List<TulevaFund> funds) {
@@ -122,7 +137,7 @@ class InvestmentReportPublisherTest {
     assertThat(result.errors()).isEmpty();
 
     verify(wordPressClient, times(3)).upload(any(), any());
-    verify(wordPressClient, times(3)).updateAcfReportField(any(), eq(42), any());
+    verify(wordPressClient, times(3)).updateAcfReportField(any(), eq(42), any(), any());
     verify(emailService).sendSystemEmail(any());
   }
 
@@ -137,7 +152,7 @@ class InvestmentReportPublisherTest {
     verify(wordPressClient, never())
         .upload(eq(FundReportMapping.TKF100.buildPdfFilename(MARCH_2026)), any());
     verify(wordPressClient, never())
-        .updateAcfReportField(eq(FundReportMapping.TKF100.pageSlug()), anyInt(), any());
+        .updateAcfReportField(eq(FundReportMapping.TKF100.pageSlug()), anyInt(), any(), any());
   }
 
   @Test
@@ -170,7 +185,7 @@ class InvestmentReportPublisherTest {
                 }));
 
     verify(wordPressClient, times(4)).upload(any(), any());
-    verify(wordPressClient, times(4)).updateAcfReportField(any(), eq(42), any());
+    verify(wordPressClient, times(4)).updateAcfReportField(any(), eq(42), any(), any());
   }
 
   @Test
@@ -194,7 +209,7 @@ class InvestmentReportPublisherTest {
     assertThat(result.errors().getFirst()).contains("TUK00");
     assertThat(result.emailSent()).isFalse();
     verify(wordPressClient, never()).upload(any(), any());
-    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any());
+    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any(), any());
     verify(emailService, never()).sendSystemEmail(any());
   }
 
@@ -210,16 +225,16 @@ class InvestmentReportPublisherTest {
     lenient()
         .doThrow(new RuntimeException("ACF down"))
         .when(wordPressClient)
-        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any());
+        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any(), any());
 
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
     verify(wordPressClient, times(3)).upload(any(), any());
     assertThat(result.errors())
         .containsExactly(
-            "WordPress page update failed, so the uploaded report was not linked; link it or delete"
-                + " it from the media library: fund=TUK00,"
-                + " file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
+            "WordPress page update failed, so this run did not link the uploaded report; link it,"
+                + " or delete it from the media library after checking that no fund page links it:"
+                + " fund=TUK00, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
                 + " cause=RuntimeException");
     assertThat(result.wordPressUrls()).hasSize(2).doesNotContainKey("TUK00");
     assertThat(result.emailSent()).isFalse();
@@ -311,7 +326,7 @@ class InvestmentReportPublisherTest {
     assertThat(result.wordPressUrls()).isEmpty();
     assertThat(result.errors()).hasSize(3);
     assertThat(result.emailSent()).isFalse();
-    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any());
+    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any(), any());
     verify(emailService)
         .sendSystemEmail(argThat(message -> message.getSubject().contains("pooleli")));
     verify(emailService, times(1)).sendSystemEmail(any());
@@ -342,7 +357,7 @@ class InvestmentReportPublisherTest {
                         + ", cause=HttpTimeoutException",
                     TUK75_UPLOAD_LEFT_UNLINKED,
                     TUV100_UPLOAD_LEFT_UNLINKED)));
-    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any());
+    verify(wordPressClient, never()).updateAcfReportField(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -371,9 +386,9 @@ class InvestmentReportPublisherTest {
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
     var storedButUnusable =
-        "WordPress stored the upload but its answer could not be used, so it is not linked; link"
-            + " or delete this attachment in the media library: fund=TUK00, attachmentId=77,"
-            + " cause=IllegalStateException";
+        "WordPress stored the upload but its answer could not be used, so this run did not link"
+            + " it; link this attachment, or delete it from the media library after checking that"
+            + " no fund page links it: fund=TUK00, attachmentId=77, cause=IllegalStateException";
     assertThat(result.errors())
         .containsExactly(
             storedButUnusable, TUK75_UPLOAD_LEFT_UNLINKED, TUV100_UPLOAD_LEFT_UNLINKED);
@@ -428,16 +443,72 @@ class InvestmentReportPublisherTest {
                                 TUK75_NEW_UPLOAD + ", " + TUV100_NEW_UPLOAD))));
   }
 
+  @Test
+  void anUploadFailureOffersTheOtherUploadsForDeletionOnlyAfterACheckSinceAPageMayLinkOneByNow() {
+    givenTheUploadOfTuk00Fails(
+        new MayBeStored(TUK00_UPLOAD_NAME, new HttpServerErrorException(HttpStatus.BAD_GATEWAY)),
+        Map.of(FundReportMapping.TUK00, LIVE_TUK00_REPORT));
+
+    publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
+
+    verify(emailService)
+        .sendSystemEmail(
+            argThat(
+                alert ->
+                    alert
+                        .getText()
+                        .equals(
+                            String.join(
+                                System.lineSeparator(),
+                                "Investment report publish for 2026-03 did not finish.",
+                                "Fund pages updated: []",
+                                "Errors: [WordPress upload failed but may have stored the report;"
+                                    + " in the media library delete only an attachment uploaded"
+                                    + " at uploadedAt that no fund page links, and keep"
+                                    + " linkedReport, which the fund page links: fund=TUK00,"
+                                    + " uploadedAt=10.04.2026 10:00, linkedReport="
+                                    + LIVE_TUK00_REPORT
+                                    + ", cause=HttpServerErrorException, This run did not link"
+                                    + " the uploaded report; link it, or delete it from the media"
+                                    + " library after checking that no fund page links it:"
+                                    + " fund=TUK75, file="
+                                    + TUK75_NEW_UPLOAD
+                                    + ", This run did not link the uploaded report; link it, or"
+                                    + " delete it from the media library after checking that no"
+                                    + " fund page links it: fund=TUV100, file="
+                                    + TUV100_NEW_UPLOAD
+                                    + "]",
+                                "Uploads this run did not link; delete one from the media"
+                                    + " library only after checking that no fund page links it: ["
+                                    + TUK75_NEW_UPLOAD
+                                    + ", "
+                                    + TUV100_NEW_UPLOAD
+                                    + "]"))));
+  }
+
   private static String alertText(List<String> errors, String uploadsLeftUnlinked) {
+    return alertText(List.of(), errors, uploadsLeftUnlinked);
+  }
+
+  private static String alertText(
+      List<String> pagesUpdated, List<String> errors, String uploadsLeftUnlinked) {
     return String.join(
         System.lineSeparator(),
         "Investment report publish for 2026-03 did not finish.",
-        "Fund pages updated: []",
+        "Fund pages updated: " + pagesUpdated,
         "Errors: " + errors,
-        "Uploads this run made that no fund page links; link or delete each in the media library:"
-            + " ["
+        "Uploads this run did not link; delete one from the media library only after checking"
+            + " that no fund page links it: ["
             + uploadsLeftUnlinked
             + "]");
+  }
+
+  private static String thisRunDidNotLink(String fund, String file) {
+    return "This run did not link the uploaded report; link it, or delete it from the media"
+        + " library after checking that no fund page links it: fund="
+        + fund
+        + ", file="
+        + file;
   }
 
   private static final String TUK00_UPLOAD_NAME =
@@ -447,13 +518,9 @@ class InvestmentReportPublisherTest {
   private static final String TUV100_NEW_UPLOAD =
       "https://tuleva.ee/wp-content/uploads/2026/04/tuv100.pdf";
   private static final String TUK75_UPLOAD_LEFT_UNLINKED =
-      "Uploaded report was not linked; link it or delete it from the media library:"
-          + " fund=TUK75, file="
-          + TUK75_NEW_UPLOAD;
+      thisRunDidNotLink("TUK75", TUK75_NEW_UPLOAD);
   private static final String TUV100_UPLOAD_LEFT_UNLINKED =
-      "Uploaded report was not linked; link it or delete it from the media library:"
-          + " fund=TUV100, file="
-          + TUV100_NEW_UPLOAD;
+      thisRunDidNotLink("TUV100", TUV100_NEW_UPLOAD);
 
   private void givenTheUploadOfTuk00Fails(
       RuntimeException failure, Map<FundReportMapping, String> linkedBeforeUpload) {
@@ -507,28 +574,68 @@ class InvestmentReportPublisherTest {
   }
 
   @Test
-  void aPageThatCameToLinkANewerReportDuringThePublishIsLeftAlone() {
+  void aPageThatCameToLinkANewerReportKeepsItAndOffersTheUploadOnlyForACheckedDeletion() {
     givenEveryReportCanBeProduced();
-    var refusal =
-        "Fund page already links a newer report: fund=TUK00, linked=2026-04, publishing=2026-03";
     given(
             newerReportCheck.reasonsNotToRepoint(
                 FundReportMapping.TUK00, MARCH_2026, NOTHING_TO_REPLACE))
-        .willReturn(List.of(refusal));
+        .willReturn(List.of(TUK00_LINKS_A_NEWER_REPORT));
 
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
-    assertThat(result.wordPressUrls()).containsOnlyKeys("TUK75", "TUV100");
-    assertThat(result.errors())
-        .containsExactly(
-            refusal,
-            "Uploaded report was not linked; link it or delete it from the media library:"
-                + " fund=TUK00, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf");
-    verify(wordPressClient, never())
-        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any());
+    var newerReportKept =
+        "This run did not link the uploaded report, so as not to replace a report that may be"
+            + " newer; keep the report the fund page links, and delete the upload from the media"
+            + " library only after checking that no fund page links it: fund=TUK00, file="
+            + SAMPLE_UPLOAD.sourceUrl();
+    assertThat(result)
+        .isEqualTo(
+            new InvestmentReportPublishingResult(
+                Map.of("TUK75", SAMPLE_UPLOAD.sourceUrl(), "TUV100", SAMPLE_UPLOAD.sourceUrl()),
+                false,
+                List.of(TUK00_LINKS_A_NEWER_REPORT, newerReportKept)));
     verify(emailService)
-        .sendSystemEmail(argThat(message -> message.getSubject().contains("pooleli")));
+        .sendSystemEmail(
+            argThat(
+                alert ->
+                    alert
+                        .getText()
+                        .equals(
+                            alertText(
+                                List.of("TUK75", "TUV100"),
+                                List.of(TUK00_LINKS_A_NEWER_REPORT, newerReportKept),
+                                SAMPLE_UPLOAD.sourceUrl()))));
   }
+
+  @Test
+  void aRetryRefusedOverANewerReportListsTheRefusalAndLeavesTheLinkUnknown() {
+    givenEveryReportCanBeProduced();
+    var tuk00Page = FundReportMapping.TUK00.pageSlug();
+    lenient()
+        .doThrow(
+            new LinkUnknown(
+                tuk00Page, new RepointRefused(tuk00Page, List.of(TUK00_LINKS_A_NEWER_REPORT))))
+        .when(wordPressClient)
+        .updateAcfReportField(eq(tuk00Page), anyInt(), any(), any());
+
+    var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
+
+    assertThat(result)
+        .isEqualTo(
+            new InvestmentReportPublishingResult(
+                Map.of("TUK75", SAMPLE_UPLOAD.sourceUrl(), "TUV100", SAMPLE_UPLOAD.sourceUrl()),
+                false,
+                List.of(
+                    TUK00_LINKS_A_NEWER_REPORT,
+                    "WordPress page update did not finish in a way the page shows, so whether it"
+                        + " links the uploaded report is unknown; check the fund page before"
+                        + " deleting anything: fund=TUK00,"
+                        + " file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
+                        + " cause=RepointRefused")));
+  }
+
+  private static final String TUK00_LINKS_A_NEWER_REPORT =
+      "Fund page already links a newer report: fund=TUK00, linked=2026-04, publishing=2026-03";
 
   @Test
   void aFileThePageLinksThatIsNotTheFundsReportIsReplacedOnlyWhenTheAdminNamesIt() {
@@ -588,14 +695,12 @@ class InvestmentReportPublisherTest {
     assertThat(result.errors())
         .containsExactly(
             "The publish lost its lock, so this fund page was not repointed: fund=TUK00",
-            "Uploaded report was not linked; link it or delete it from the media library:"
-                + " fund=TUK00, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf",
+            thisRunDidNotLink("TUK00", SAMPLE_UPLOAD.sourceUrl()),
             "The publish lost its lock, so this fund page was not repointed: fund=TUV100",
-            "Uploaded report was not linked; link it or delete it from the media library:"
-                + " fund=TUV100, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf");
+            thisRunDidNotLink("TUV100", SAMPLE_UPLOAD.sourceUrl()));
     verify(wordPressClient)
-        .updateAcfReportField(eq(FundReportMapping.TUK75.pageSlug()), anyInt(), any());
-    verify(wordPressClient, times(1)).updateAcfReportField(any(), anyInt(), any());
+        .updateAcfReportField(eq(FundReportMapping.TUK75.pageSlug()), anyInt(), any(), any());
+    verify(wordPressClient, times(1)).updateAcfReportField(any(), anyInt(), any(), any());
     verify(emailService)
         .sendSystemEmail(argThat(message -> message.getSubject().contains("pooleli")));
     verify(emailService, times(1)).sendSystemEmail(any());
@@ -631,7 +736,7 @@ class InvestmentReportPublisherTest {
               return null;
             })
         .given(wordPressClient)
-        .updateAcfReportField(any(), anyInt(), any());
+        .updateAcfReportField(any(), anyInt(), any(), any());
 
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
@@ -639,11 +744,9 @@ class InvestmentReportPublisherTest {
     assertThat(result.errors())
         .containsExactly(
             "The publish lost its lock, so this fund page was not repointed: fund=TUK00",
-            "Uploaded report was not linked; link it or delete it from the media library:"
-                + " fund=TUK00, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf",
+            thisRunDidNotLink("TUK00", SAMPLE_UPLOAD.sourceUrl()),
             "The publish lost its lock, so this fund page was not repointed: fund=TUV100",
-            "Uploaded report was not linked; link it or delete it from the media library:"
-                + " fund=TUV100, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf");
+            thisRunDidNotLink("TUV100", SAMPLE_UPLOAD.sourceUrl()));
     verify(emailService)
         .sendSystemEmail(argThat(message -> message.getSubject().contains("pooleli")));
     verify(emailService, times(1)).sendSystemEmail(any());
@@ -657,7 +760,7 @@ class InvestmentReportPublisherTest {
             new LinkUnknown(
                 FundReportMapping.TUK00.pageSlug(), new ResourceAccessException("read timed out")))
         .when(wordPressClient)
-        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any());
+        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any(), any());
 
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
@@ -674,7 +777,7 @@ class InvestmentReportPublisherTest {
                 alert ->
                     alert.getSubject().contains("pooleli")
                         && alert.getText().contains("check the fund page before deleting")
-                        && !alert.getText().contains("link or delete each")));
+                        && !alert.getText().contains("Uploads this run did not link")));
   }
 
   @Test
@@ -686,7 +789,7 @@ class InvestmentReportPublisherTest {
                 FundReportMapping.TUK00.pageSlug(),
                 new HttpClientErrorException(HttpStatus.BAD_REQUEST)))
         .when(wordPressClient)
-        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any());
+        .updateAcfReportField(eq(FundReportMapping.TUK00.pageSlug()), anyInt(), any(), any());
 
     var result = publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
 
@@ -698,8 +801,9 @@ class InvestmentReportPublisherTest {
                     "TUV100", SAMPLE_UPLOAD.sourceUrl()),
                 false,
                 List.of(
-                    "WordPress page update failed, so the uploaded report was not linked; link it"
-                        + " or delete it from the media library: fund=TUK00,"
+                    "WordPress page update failed, so this run did not link the uploaded report;"
+                        + " link it, or delete it from the media library after checking that no"
+                        + " fund page links it: fund=TUK00,"
                         + " file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
                         + " cause=HttpClientErrorException")));
   }

@@ -40,7 +40,9 @@ public class UnderlyingFundFeeMoveService {
   public UnderlyingFundFeeMovePlan preview(TulevaFund fund) {
     var underlyingFundFees = underlyingFundFeesBookedAsManagementFee(fund);
     var notYetMoved =
-        underlyingFundFees.stream().filter(not(underlyingFundFeeMoves::isMoved)).toList();
+        underlyingFundFees.stream()
+            .filter(not(underlyingFundFeeMoves::isOffTheManagementFee))
+            .toList();
     return new UnderlyingFundFeeMovePlan(
         fund, notYetMoved, underlyingFundFees.size() - notYetMoved.size());
   }

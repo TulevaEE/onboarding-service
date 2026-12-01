@@ -1,7 +1,9 @@
 package ee.tuleva.onboarding.ledger;
 
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.ADJUSTMENT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT;
+import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.MANAGEMENT_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.UNDERLYING_FUND_MANAGEMENT_FEE;
@@ -11,11 +13,13 @@ import static java.math.BigDecimal.ZERO;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.ledger.LedgerTransactionService.LedgerEntryDto;
 import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +44,7 @@ class UnderlyingFundFeeMovesTest {
       Instant.parse("2026-04-15T20:59:59.999999Z");
 
   @Autowired LedgerService ledgerService;
+  @Autowired LedgerTransactionService ledgerTransactionService;
   @Autowired FundBankLedger fundBankLedger;
   @Autowired UnderlyingFundFeeMoves underlyingFundFeeMoves;
 
@@ -53,7 +58,7 @@ class UnderlyingFundFeeMovesTest {
     var underlyingFeeBefore = balance(UNDERLYING_FUND_MANAGEMENT_FEE, TUK75);
     var cashBefore = balance(FUND_INVESTMENT_CASH_CLEARING, TUK75);
 
-    var move = underlyingFundFeeMoves.move(payment);
+    var move = underlyingFundFeeMoves.move(payment).orElseThrow();
 
     assertThat(payment)
         .isEqualTo(
@@ -84,15 +89,66 @@ class UnderlyingFundFeeMovesTest {
     fundBankLedger.recordManagementFeePayment(
         TUK75, new BigDecimal("50.00"), externalReference, "BR tasud TUK75", APRIL_PAYMENT_DAY);
     var payment = paymentWith(TUK75, externalReference);
-    assertThat(underlyingFundFeeMoves.isMoved(payment)).isFalse();
-    var firstMove = underlyingFundFeeMoves.move(payment);
+    assertThat(underlyingFundFeeMoves.isOffTheManagementFee(payment)).isFalse();
+    var firstMove = underlyingFundFeeMoves.move(payment).orElseThrow();
     var managementFeeAfterFirstMove = balance(MANAGEMENT_FEE, TUK75);
 
-    var secondMove = underlyingFundFeeMoves.move(payment);
+    var secondMove = underlyingFundFeeMoves.move(payment).orElseThrow();
 
-    assertThat(underlyingFundFeeMoves.isMoved(payment)).isTrue();
+    assertThat(underlyingFundFeeMoves.isOffTheManagementFee(payment)).isTrue();
     assertThat(secondMove.getId()).isEqualTo(firstMove.getId());
     assertThat(balance(MANAGEMENT_FEE, TUK75)).isEqualByComparingTo(managementFeeAfterFirstMove);
+  }
+
+  @Test
+  void move_ofAPaymentAnAdjustmentWithItsReferenceTookOffTheManagementFee_booksNothing() {
+    var externalReference = randomUUID();
+    fundBankLedger.recordManagementFeePayment(
+        TUK75, new BigDecimal("50.00"), externalReference, "BR tasud TUK75", APRIL_PAYMENT_DAY);
+    var readBeforeTheAdjustment = paymentWith(TUK75, externalReference);
+    adjustOffTheManagementFee(TUK75, externalReference, new BigDecimal("50.00"));
+    var managementFeeBefore = balance(MANAGEMENT_FEE, TUK75);
+    var underlyingFeeBefore = balance(UNDERLYING_FUND_MANAGEMENT_FEE, TUK75);
+
+    var move = underlyingFundFeeMoves.move(readBeforeTheAdjustment);
+
+    assertThat(move).isEmpty();
+    assertThat(paymentWith(TUK75, externalReference).amount()).isEqualByComparingTo(ZERO);
+    assertThat(underlyingFundFeeMoves.isOffTheManagementFee(paymentWith(TUK75, externalReference)))
+        .isTrue();
+    assertThat(balance(MANAGEMENT_FEE, TUK75)).isEqualByComparingTo(managementFeeBefore);
+    assertThat(balance(UNDERLYING_FUND_MANAGEMENT_FEE, TUK75))
+        .isEqualByComparingTo(underlyingFeeBefore);
+  }
+
+  @Test
+  void move_ofAPaymentAnAdjustmentPartlyTookOffTheManagementFee_movesOnlyWhatIsLeft() {
+    var externalReference = randomUUID();
+    fundBankLedger.recordManagementFeePayment(
+        TUK75, new BigDecimal("50.00"), externalReference, "BR tasud TUK75", APRIL_PAYMENT_DAY);
+    adjustOffTheManagementFee(TUK75, externalReference, new BigDecimal("20.00"));
+    var payment = paymentWith(TUK75, externalReference);
+    var managementFeeBefore = balance(MANAGEMENT_FEE, TUK75);
+    var underlyingFeeBefore = balance(UNDERLYING_FUND_MANAGEMENT_FEE, TUK75);
+
+    underlyingFundFeeMoves.move(payment).orElseThrow();
+
+    assertThat(payment.amount()).isEqualByComparingTo(new BigDecimal("30.00"));
+    assertThat(balance(MANAGEMENT_FEE, TUK75).subtract(managementFeeBefore))
+        .isEqualByComparingTo(new BigDecimal("-30.00"));
+    assertThat(balance(UNDERLYING_FUND_MANAGEMENT_FEE, TUK75).subtract(underlyingFeeBefore))
+        .isEqualByComparingTo(new BigDecimal("30.00"));
+  }
+
+  private void adjustOffTheManagementFee(
+      TulevaFund fund, UUID externalReference, BigDecimal amount) {
+    ledgerTransactionService.createTransaction(
+        ADJUSTMENT,
+        END_OF_APRIL_PAYMENT_DAY_IN_TALLINN,
+        externalReference,
+        Map.of("operationType", "ADJUSTMENT"),
+        new LedgerEntryDto(ledgerService.getSystemAccount(MANAGEMENT_FEE, fund), amount.negate()),
+        new LedgerEntryDto(ledgerService.getSystemAccount(BANK_FEE, fund), amount));
   }
 
   @Test

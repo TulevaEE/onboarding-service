@@ -8,44 +8,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationReadConfiguration;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
-@Import({
-  JdbcFundValueRepository.class,
-  IndexOnlyKidSeries.class,
-  KidConfiguration.class,
-  KidFiguresService.class,
-  PerformanceScenarioCalculator.class,
-  StressScenarioCalculator.class,
-  ScenarioPresentation.class,
-  CostsOverTimeCalculator.class,
-  KidCalculationRepository.class,
-  KidCalculationService.class,
-  OcfPublicationReadConfiguration.class,
-  KidCalculationServiceIT.ClockForTheTest.class
-})
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class KidCalculationServiceIT {
 
   private static final YearMonth SEPTEMBER = YearMonth.of(2026, 9);
   private static final Instant NOW = Instant.parse("2026-10-22T09:00:00Z");
+  private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
   private static final YearMonth JANUARY = YearMonth.of(2026, 1);
   private static final List<YearMonth> JANUARY_TO_SEPTEMBER =
       Stream.iterate(JANUARY, month -> !month.isAfter(SEPTEMBER), month -> month.plusMonths(1))
@@ -59,7 +48,12 @@ class KidCalculationServiceIT {
 
   @BeforeEach
   void dayAfterTheSeptemberPeriodEnds() {
-    clock.set(NOW);
+    clock.fixAt(NOW, TALLINN);
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
   }
 
   @Test
@@ -211,7 +205,7 @@ class KidCalculationServiceIT {
             .filter(close -> close.date().isBefore(LocalDate.of(2026, 9, 30)))
             .toList());
     KidOcfFigures.inForceFrom(jdbcClient, LocalDate.of(2026, 1, 12), "0.00500000");
-    clock.set(Instant.parse("2026-10-02T09:00:00Z"));
+    clock.fixAt(Instant.parse("2026-10-02T09:00:00Z"), TALLINN);
 
     service.calculateTheMissingMonths();
 
@@ -226,10 +220,10 @@ class KidCalculationServiceIT {
             .filter(close -> close.date().isBefore(LocalDate.of(2026, 10, 9)))
             .toList());
     KidOcfFigures.inForceFrom(jdbcClient, LocalDate.of(2026, 1, 12), "0.00500000");
-    clock.set(Instant.parse("2026-11-03T09:00:00Z"));
+    clock.fixAt(Instant.parse("2026-11-03T09:00:00Z"), TALLINN);
 
     service.calculateTheMissingMonths();
-    clock.set(Instant.parse("2026-11-04T09:00:00Z"));
+    clock.fixAt(Instant.parse("2026-11-04T09:00:00Z"), TALLINN);
     service.calculateTheMissingMonths();
 
     assertThat(
@@ -249,7 +243,7 @@ class KidCalculationServiceIT {
             .filter(close -> close.date().isBefore(LocalDate.of(2026, 10, 9)))
             .toList());
     KidOcfFigures.inForceFrom(jdbcClient, LocalDate.of(2026, 1, 12), "0.00500000");
-    clock.set(Instant.parse("2026-11-03T09:00:00Z"));
+    clock.fixAt(Instant.parse("2026-11-03T09:00:00Z"), TALLINN);
 
     service.calculateAndStore(TKF100, YearMonth.of(2026, 10));
     service.calculateTheMissingMonths();
@@ -490,39 +484,5 @@ class KidCalculationServiceIT {
 
   private long storedRows(String table) {
     return jdbcClient.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single();
-  }
-
-  @TestConfiguration
-  static class ClockForTheTest {
-    @Bean
-    SettableClock clock() {
-      return new SettableClock();
-    }
-  }
-
-  static class SettableClock extends Clock {
-
-    private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
-
-    private Instant instant = NOW;
-
-    void set(Instant instant) {
-      this.instant = instant;
-    }
-
-    @Override
-    public ZoneId getZone() {
-      return TALLINN;
-    }
-
-    @Override
-    public Clock withZone(ZoneId zone) {
-      return Clock.fixed(instant, zone);
-    }
-
-    @Override
-    public Instant instant() {
-      return instant;
-    }
   }
 }

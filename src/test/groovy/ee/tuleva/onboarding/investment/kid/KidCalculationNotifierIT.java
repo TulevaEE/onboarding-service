@@ -14,42 +14,25 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationReadConfiguration;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClientException;
 
 @DataJpaTest
 @TestPropertySource(properties = "investment.kid.digest.enabled=true")
-@Import({
-  JdbcFundValueRepository.class,
-  IndexOnlyKidSeries.class,
-  KidConfiguration.class,
-  KidFiguresService.class,
-  PerformanceScenarioCalculator.class,
-  StressScenarioCalculator.class,
-  ScenarioPresentation.class,
-  CostsOverTimeCalculator.class,
-  KidCalculationRepository.class,
-  KidPrintedFiguresRepository.class,
-  KidCalculationService.class,
-  SlackKidCalculationNotifier.class,
-  OcfPublicationReadConfiguration.class,
-  KidCalculationNotifierIT.DayAfterTheSeptemberPeriodEnds.class
-})
+@Import(MarketDataStackConfiguration.class)
 class KidCalculationNotifierIT {
 
   private static final Instant NOW = Instant.parse("2026-10-22T09:00:00Z");
@@ -59,7 +42,18 @@ class KidCalculationNotifierIT {
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private JdbcClient jdbcClient;
 
-  @MockitoBean private OperationsNotificationService notificationService;
+  @Autowired private OperationsNotificationService notificationService;
+  @Autowired private SettableClock clock;
+
+  @BeforeEach
+  void dayAfterTheSeptemberPeriodEnds() {
+    clock.fixAt(NOW, ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @BeforeEach
   void pricesAndAnOcfInForceFromSeptember() {
@@ -123,13 +117,5 @@ class KidCalculationNotifierIT {
                 + " WHERE calculation_month = DATE '2026-09-01'")
         .query(Long.class)
         .single();
-  }
-
-  @TestConfiguration
-  static class DayAfterTheSeptemberPeriodEnds {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(NOW, ZoneId.of("Europe/Tallinn"));
-    }
   }
 }

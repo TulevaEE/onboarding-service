@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction.ingest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -13,7 +14,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(InvestmentParameterRepository.class)
+@Import(InvestmentStackConfiguration.class)
 class TransactionMatchingPolicyTest {
 
   @Autowired private InvestmentParameterRepository repository;

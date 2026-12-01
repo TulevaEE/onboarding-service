@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
@@ -25,9 +26,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
-@Import(SebFundConfirmationSlice.class)
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class SebFundConfirmationMissingFinderIT {
 
   private static final String FUND_ISIN = "IE00BKPTWY98";

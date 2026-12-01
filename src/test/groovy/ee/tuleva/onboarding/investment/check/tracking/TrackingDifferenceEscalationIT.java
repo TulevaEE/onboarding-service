@@ -7,8 +7,7 @@ import static java.util.Comparator.comparing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,12 +20,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  ConsecutiveBreachTracker.class,
-  TrackingDifferenceCalculator.class,
-  InvestmentParameterRepository.class,
-  PublicHolidays.class
-})
+@Import(InvestmentStackConfiguration.class)
 class TrackingDifferenceEscalationIT {
 
   private static final LocalDate MONDAY = LocalDate.of(2026, 9, 14);

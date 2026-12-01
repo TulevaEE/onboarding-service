@@ -9,12 +9,11 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,26 +21,11 @@ import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguratio
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({UnitReceivableReaderIT.LedgerWriting.class, UnitReceivableReader.class, ClockConfig.class})
+@Import(InvestmentStackConfiguration.class)
 class UnitReceivableReaderIT {
-
-  @TestConfiguration
-  @ComponentScan(
-      basePackages = "ee.tuleva.onboarding.ledger",
-      useDefaultFilters = false,
-      includeFilters =
-          @ComponentScan.Filter(
-              type = REGEX,
-              pattern =
-                  "ee\\.tuleva\\.onboarding\\.ledger\\.(FundBankLedger|LedgerAccountService"
-                      + "|LedgerTransactionService|UserUnitBalanceGuard"
-                      + "|RegistrarCashFlowRepository)"))
-  static class LedgerWriting {}
 
   private static final LocalDate REPORT_DATE = LocalDate.of(2026, 6, 10);
   private static final LocalDate TRADE_DAY = LocalDate.of(2026, 6, 11);

@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.fees.ocf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -14,7 +15,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
 
 @DataJpaTest
-@Import({OcfExceptionRepository.class, OcfSnapshotRepository.class})
+@Import(InvestmentStackConfiguration.class)
 class OcfExceptionRepositoryTest {
 
   private static final LocalDate APRIL = LocalDate.of(2026, 4, 1);

@@ -11,44 +11,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.willReturn;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationReadConfiguration;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.kid.KidPublicationRequest.MonthToPublish;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @DataJpaTest
-@Import({
-  JdbcFundValueRepository.class,
-  IndexOnlyKidSeries.class,
-  KidConfiguration.class,
-  KidFiguresService.class,
-  PerformanceScenarioCalculator.class,
-  StressScenarioCalculator.class,
-  ScenarioPresentation.class,
-  CostsOverTimeCalculator.class,
-  KidCalculationRepository.class,
-  KidCalculationService.class,
-  KidPublicationRepository.class,
-  KidPublicationService.class,
-  OcfPublicationReadConfiguration.class,
-  KidPublicationServiceIT.DayAfterTheSeptemberPeriodEnds.class
-})
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class KidPublicationServiceIT {
 
   private static final YearMonth SEPTEMBER = YearMonth.of(2026, 9);
@@ -71,6 +57,17 @@ class KidPublicationServiceIT {
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private JdbcClient jdbcClient;
   @MockitoSpyBean private KidCalculationRepository calculationRepository;
+  @Autowired private SettableClock clock;
+
+  @BeforeEach
+  void dayAfterTheSeptemberPeriodEnds() {
+    clock.fixAt(NOW, ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @BeforeEach
   void pricesAndAnOcfInForceFromAugust() {
@@ -340,13 +337,5 @@ class KidPublicationServiceIT {
       YearMonth month, int horizonYears, ScenarioKind kind, String amount, String averageReturn) {
     return new PublishedScenario(
         month, horizonYears, kind, new BigDecimal(amount), new BigDecimal(averageReturn));
-  }
-
-  @TestConfiguration
-  static class DayAfterTheSeptemberPeriodEnds {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(NOW, ZoneId.of("Europe/Tallinn"));
-    }
   }
 }

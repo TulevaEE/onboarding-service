@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.CASH_BU
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.CASH_BUFFER_SETTLEMENT_HORIZON_DAYS;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(InvestmentParameterRepository.class)
+@Import(InvestmentStackConfiguration.class)
 class CashBufferParameterSeedTest {
 
   private static final LocalDate FIRST_MONTHLY_REVIEW = LocalDate.of(2026, 10, 6);

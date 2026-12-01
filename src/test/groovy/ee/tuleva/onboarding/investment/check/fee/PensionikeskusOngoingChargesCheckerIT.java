@@ -7,11 +7,8 @@ import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.PENSIONIKES
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.context.annotation.FilterType.ASSIGNABLE_TYPE;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.fund.OngoingChargesFigures;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,17 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  PublicHolidays.class,
-  PensionikeskusOngoingChargesChecker.class,
-  PensionikeskusOngoingChargesCheckerIT.KidRecord.class
-})
+@Import(InvestmentStackConfiguration.class)
 class PensionikeskusOngoingChargesCheckerIT {
 
   private static final LocalDate EFFECTIVE_THURSDAY = LocalDate.of(2026, 10, 29);
@@ -39,16 +30,6 @@ class PensionikeskusOngoingChargesCheckerIT {
   private static final LocalDate WEDNESDAY_BEFORE = LocalDate.of(2026, 10, 28);
   private static final LocalDate MONDAY_AFTER_A_SATURDAY_KID = LocalDate.of(2026, 11, 2);
   private static final LocalDate TUESDAY_AFTER_A_SATURDAY_KID = LocalDate.of(2026, 11, 3);
-
-  @TestConfiguration
-  @ComponentScan(
-      basePackages = "ee.tuleva.onboarding.investment.fees.ocf",
-      useDefaultFilters = false,
-      includeFilters = {
-        @ComponentScan.Filter(type = ASSIGNABLE_TYPE, classes = OngoingChargesFigures.class),
-        @ComponentScan.Filter(type = REGEX, pattern = ".*\\.OcfPublicationRepository")
-      })
-  static class KidRecord {}
 
   @Autowired private PensionikeskusOngoingChargesChecker checker;
   @Autowired private JdbcClient jdbcClient;

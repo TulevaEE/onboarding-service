@@ -6,9 +6,8 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.TrackingCheckType;
-import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
 import java.math.BigDecimal;
@@ -22,7 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({StaleFundReturnDetector.class, FundNavQueryService.class, PublicHolidays.class})
+@Import(InvestmentStackConfiguration.class)
 class StaleFundReturnDetectorIT {
 
   private static final LocalDate WEDNESDAY = LocalDate.of(2026, 4, 8);

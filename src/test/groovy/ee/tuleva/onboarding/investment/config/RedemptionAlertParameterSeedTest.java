@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.REDEMPT
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(InvestmentParameterRepository.class)
+@Import(InvestmentStackConfiguration.class)
 class RedemptionAlertParameterSeedTest {
 
   private static final LocalDate FIRST_UNIFIED_ALERT_RUN = LocalDate.of(2026, 5, 19);

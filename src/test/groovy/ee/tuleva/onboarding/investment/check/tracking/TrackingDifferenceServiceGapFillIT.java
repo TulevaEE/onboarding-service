@@ -26,24 +26,20 @@ import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.instrument.BenchmarkProxy;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.check.tracking.BenchmarkModelCheck.NoHoldingMeasured;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
-import ee.tuleva.onboarding.investment.fees.FeeAccrualRepository;
-import ee.tuleva.onboarding.investment.fees.FeeChargedToFundPolicy;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
-import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -51,35 +47,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  TrackingDifferenceService.class,
-  TrackingDifferenceCalculator.class,
-  InvestmentParameterRepository.class,
-  FundNavQueryService.class,
-  PublicHolidays.class,
-  FeeAccrualRepository.class,
-  FeeChargedToFundPolicy.class,
-  SecurityDataBuilder.class,
-  ConsecutiveBreachTracker.class,
-  BenchmarkCheckBuilder.class,
-  BenchmarkPrices.class,
-  BenchmarkLegResolver.class,
-  StaleFundReturnDetector.class,
-  MissingNavClassifier.class,
-  NavTrackingDifferenceGate.class,
-  TrackingDifferenceServiceGapFillIT.FixedClockConfiguration.class
-})
+@Import(InvestmentStackConfiguration.class)
 class TrackingDifferenceServiceGapFillIT {
 
   private static final int LOOKBACK_DAYS = 30;
@@ -97,14 +74,6 @@ class TrackingDifferenceServiceGapFillIT {
   private static final String UNHELD_ISIN = "IE00B4L5YC18";
   private static final BigDecimal HOLDING_VALUE = new BigDecimal("1000000.00");
 
-  @TestConfiguration
-  static class FixedClockConfiguration {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-04-10T16:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
-  }
-
   @Autowired TrackingDifferenceService service;
   @Autowired NavTrackingDifferenceGate gate;
   @Autowired FundPositionRepository fundPositionRepository;
@@ -112,12 +81,23 @@ class TrackingDifferenceServiceGapFillIT {
   @Autowired NavReportRepository navReportRepository;
   @Autowired JdbcClient jdbcClient;
 
-  @MockitoBean PositionPriceResolver positionPriceResolver;
-  @MockitoBean FundValueProvider fundValueProvider;
-  @MockitoBean PriorityPriceProvider priorityPriceProvider;
-  @MockitoBean InstrumentReferenceService instrumentReferenceService;
-  @MockitoBean TrackingDifferenceNotifier trackingDifferenceNotifier;
-  @MockitoBean PipelineTracker pipelineTracker;
+  @Autowired PositionPriceResolver positionPriceResolver;
+  @Autowired FundValueProvider fundValueProvider;
+  @Autowired PriorityPriceProvider priorityPriceProvider;
+  @Autowired InstrumentReferenceService instrumentReferenceService;
+  @Autowired TrackingDifferenceNotifier trackingDifferenceNotifier;
+  @Autowired PipelineTracker pipelineTracker;
+  @Autowired SettableClock clock;
+
+  @BeforeEach
+  void fixTheClock() {
+    clock.fixAt(Instant.parse("2026-04-10T16:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @BeforeEach
   void storeTheTrackingParameters() {

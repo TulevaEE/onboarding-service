@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.STANDARD_AFTER
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.fees.rate.ApplicableRate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
-@Import(OcfSnapshotRepository.class)
+@Import(InvestmentStackConfiguration.class)
 class OcfSnapshotRepositoryTest {
 
   private static final LocalDate APRIL = LocalDate.of(2026, 4, 1);

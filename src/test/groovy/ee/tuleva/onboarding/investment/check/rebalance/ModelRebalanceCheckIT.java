@@ -30,9 +30,8 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.BatchStatus;
@@ -63,18 +62,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  RebalanceWindows.class,
-  RebalanceAnnouncements.class,
-  RebalanceTrades.class,
-  NavWeightsReader.class,
-  InvestmentParameterRepository.class,
-  EstonianCalendar.class,
-  PublicHolidays.class
-})
+@Import(InvestmentStackConfiguration.class)
 class ModelRebalanceCheckIT {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
@@ -104,7 +94,7 @@ class ModelRebalanceCheckIT {
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private JdbcClient jdbcClient;
 
-  @MockitoBean private OperationsNotificationService notificationService;
+  @Autowired private OperationsNotificationService notificationService;
 
   @Test
   void aWindowThatOpens_postsItsInfoOnceAndStaysQuietUntilFifteenCalendarDaysBeforeTheDeadline() {

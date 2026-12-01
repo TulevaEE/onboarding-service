@@ -18,22 +18,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
-import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
+import ee.tuleva.onboarding.investment.epis.EpisReportStackConfiguration;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummary;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummaryRepository;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycleEntity;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycleRepository;
-import ee.tuleva.onboarding.investment.epis.PevaRavaPeriodService;
-import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
-import ee.tuleva.onboarding.investment.epis.R16PhaseCalculator;
 import ee.tuleva.onboarding.investment.epis.R45ReportService;
-import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
-import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
@@ -62,38 +54,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  TradePrepInputGatesIT.EpisNavProvider.class,
-  TradePrepInputGates.class,
-  TradePrepInputGateNotifier.class,
-  R16OutflowReader.class,
-  R16FlowCalculationService.class,
-  R16PhaseCalculator.class,
-  R45ReportService.class,
-  R45ReportParser.class,
-  EpisCsvParser.class,
-  PevaRavaPeriodService.class,
-  PublicHolidays.class,
-  Target2Calendar.class,
-  EstonianCalendar.class
-})
+@Import(EpisReportStackConfiguration.class)
 class TradePrepInputGatesIT {
-
-  @TestConfiguration
-  @ComponentScan(
-      basePackages = "ee.tuleva.onboarding.investment.epis",
-      useDefaultFilters = false,
-      includeFilters =
-          @ComponentScan.Filter(
-              type = REGEX,
-              pattern = "ee\\.tuleva\\.onboarding\\.investment\\.epis\\.OwnFundNavProvider"))
-  static class EpisNavProvider {}
 
   private static final LocalDate WEDNESDAY = LocalDate.of(2026, 11, 18);
   private static final LocalDate TUESDAY = LocalDate.of(2026, 11, 17);
@@ -101,9 +66,9 @@ class TradePrepInputGatesIT {
   private static final LocalDate TUK75_COUNTS_FROM = LocalDate.of(2026, 12, 22);
   private static final LocalDate TUK00_COUNTS_FROM = LocalDate.of(2026, 12, 14);
 
-  @MockitoBean FundNavQueryService fundNavQueryService;
-  @MockitoBean InvestmentParameterRepository investmentParameterRepository;
-  @MockitoBean OperationsNotificationService notificationService;
+  @Autowired FundNavQueryService fundNavQueryService;
+  @Autowired InvestmentParameterRepository investmentParameterRepository;
+  @Autowired OperationsNotificationService notificationService;
 
   @Autowired TradePrepInputGates gates;
   @Autowired R16OutflowReader r16OutflowReader;

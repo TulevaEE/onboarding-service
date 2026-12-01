@@ -5,9 +5,9 @@ import static ee.tuleva.onboarding.investment.fees.FeeType.MANAGEMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.fees.FeeAccrual;
 import ee.tuleva.onboarding.investment.fees.FeeAccrualRepository;
-import ee.tuleva.onboarding.investment.fees.FeeChargedToFundPolicy;
 import ee.tuleva.onboarding.investment.fees.FeeType;
 import java.math.BigDecimal;
 import java.time.YearMonth;
@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({FeeAccrualRepository.class, FeeChargedToFundPolicy.class, ChargedFeeAccruals.class})
+@Import(InvestmentStackConfiguration.class)
 class ChargedFeeAccrualsTest {
 
   private static final YearMonth SEPTEMBER = YearMonth.of(2026, 9);

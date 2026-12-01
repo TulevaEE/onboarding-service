@@ -16,12 +16,13 @@ import static org.mockito.BDDMockito.then;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.check.limit.EODHDFundSizeClient.FundSize;
 import ee.tuleva.onboarding.investment.check.limit.OwnershipCheckRun.NotChecked;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -31,27 +32,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  OwnershipLimitCheckService.class,
-  OwnershipLimitChecker.class,
-  OwnershipLimitProvider.class,
-  HeldSecurities.class,
-  UnderlyingFunds.class,
-  NavReportPositionProvider.class,
-  LimitCheckEventWriter.class,
-  StaleFundSizes.class,
-  OwnershipLimitCheckIT.FixedClock.class
-})
+@Import(InvestmentStackConfiguration.class)
 class OwnershipLimitCheckIT {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
@@ -73,16 +63,19 @@ class OwnershipLimitCheckIT {
   @Autowired private JdbcClient jdbcClient;
   @Autowired private EntityManager entityManager;
 
-  @MockitoBean private EODHDFundSizeClient fundSizeClient;
-  @MockitoBean private InstrumentReferenceService instrumentReferenceService;
-  @MockitoBean private FundValueProvider fundValueProvider;
+  @Autowired private EODHDFundSizeClient fundSizeClient;
+  @Autowired private InstrumentReferenceService instrumentReferenceService;
+  @Autowired private FundValueProvider fundValueProvider;
+  @Autowired private SettableClock clock;
 
-  @TestConfiguration
-  static class FixedClock {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-10-06T04:45:00Z"), TALLINN);
-    }
+  @BeforeEach
+  void fixTheClock() {
+    clock.fixAt(Instant.parse("2026-10-06T04:45:00Z"), TALLINN);
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
   }
 
   @Test

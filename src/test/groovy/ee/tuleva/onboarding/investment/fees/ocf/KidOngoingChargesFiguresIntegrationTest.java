@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.fund.PublishedFigure;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -16,7 +17,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({OcfPublicationRepository.class, KidOngoingChargesFigures.class})
+@Import(InvestmentStackConfiguration.class)
 class KidOngoingChargesFiguresIntegrationTest {
 
   private static final LocalDate SEPTEMBER_1 = LocalDate.parse("2026-09-01");

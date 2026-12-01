@@ -21,19 +21,11 @@ public class PaymentReservationFilterService {
   private final PublicHolidays publicHolidays;
 
   public List<SavingFundPayment> filterPaymentsToReserve(List<SavingFundPayment> payments) {
-    var cutoffTime = getCutoffTime(clock.instant());
-    var previousCutoffTime = getCutoffTime(cutoffTime.minusSeconds(1));
+    var cutoffTime = latestCutoff(clock.instant());
+    var previousCutoffTime = latestCutoff(cutoffTime.minusSeconds(1));
 
     var paymentsToReserve =
-        payments.stream()
-            .filter(
-                payment -> {
-                  var receivedBefore = payment.getReceivedBefore();
-                  return receivedBefore != null
-                      && receivedBefore.isBefore(cutoffTime)
-                      && payment.getCancelledAt() == null;
-                })
-            .toList();
+        payments.stream().filter(payment -> payment.isDueForReservationBy(cutoffTime)).toList();
 
     paymentsToReserve.forEach(
         payment -> {
@@ -43,27 +35,25 @@ public class PaymentReservationFilterService {
                   "Missing receivedBefore: paymentId=" + payment.getId());
           if (receivedBefore.isBefore(previousCutoffTime)) {
             log.error(
-                "Old payment detected: payment {} was received at {} which is before the previous cutoff time {}",
+                "Old payment detected: paymentId={}, receivedBefore={}, previousCutoff={}",
                 payment.getId(),
                 receivedBefore,
-                cutoffTime);
+                previousCutoffTime);
           }
         });
 
     return paymentsToReserve;
   }
 
-  private Instant getCutoffTime(Instant now) {
+  public Instant latestCutoff(Instant now) {
     var estonianZone = ZoneId.of("Europe/Tallinn");
     var nowZoned = now.atZone(estonianZone);
     var today = nowZoned.toLocalDate();
 
-    // If today is a working day and it's after 16:00, use today at 16:00
     if (publicHolidays.isWorkingDay(today) && nowZoned.getHour() >= 16) {
       return today.atTime(16, 0).atZone(estonianZone).toInstant();
     }
 
-    // Otherwise, use previous working day at 16:00
     var previousWorkingDay = publicHolidays.previousWorkingDay(today);
     return previousWorkingDay.atTime(16, 0).atZone(estonianZone).toInstant();
   }

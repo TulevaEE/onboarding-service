@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
@@ -37,6 +38,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
 @RecordApplicationEvents
@@ -203,5 +205,45 @@ class EpisReportIngestionServiceTest {
 
   private BigDecimal number(Map<String, Object> data, String key) {
     return new BigDecimal(String.valueOf(data.get(key)));
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aRefusedR45LeavesTheDaysStoredR45AsItWas() {
+    String stored =
+        """
+        Tehtud: 14.08.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;1500.00;18.08.2026
+        """;
+    String refused =
+        """
+        Tehtud: 14.08.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        SUB;EE3600109435;0.80000;0;2500.00;18.08.2026
+        RED;;0.90000;0;300.00;31.02.2026
+        """;
+    try {
+      service.ingestReport(R45, stored);
+
+      assertThatThrownBy(() -> service.ingestReport(R45, refused))
+          .isInstanceOf(IllegalArgumentException.class);
+
+      InvestmentReport report =
+          reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY).orElseThrow();
+      assertThat(report.getRawData()).containsExactly(Map.of("csv", stored));
+      assertThat(summaryRepository.findByReportId(report.getId()))
+          .extracting(summary -> new BigDecimal(String.valueOf(summary.getData().get("inflowEur"))))
+          .usingElementComparator(BigDecimal::compareTo)
+          .containsExactly(new BigDecimal("1500.00"));
+    } finally {
+      reportRepository
+          .findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY)
+          .ifPresent(
+              report -> {
+                summaryRepository.deleteAll(summaryRepository.findByReportId(report.getId()));
+                reportRepository.delete(report);
+              });
+    }
   }
 }

@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.epis.parser;
 
 import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValue;
-import static ee.tuleva.onboarding.investment.epis.parser.EpisNumbers.parseNumber;
 
 import ee.tuleva.onboarding.investment.epis.R21Result;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -23,7 +22,6 @@ import org.springframework.stereotype.Component;
 public class R21ReportParser {
 
   private static final String HEADER_MARKER = "Väärtpaber";
-  private static final DecimalConvention DECIMAL_CONVENTION = DecimalConvention.COMMA_DECIMAL;
   private static final BigDecimal MAX_REASONABLE_UNITS = new BigDecimal("100000000");
   private static final Pattern MAKSETE_KUU = Pattern.compile("[Mm]aksete\\s*kuu[:\\s]*(\\d{6})");
   private static final DateTimeFormatter YEAR_MONTH = DateTimeFormatter.ofPattern("yyyyMM");
@@ -34,10 +32,11 @@ public class R21ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateMakseteKuu(parsed.preHeaderLines(), expectedExecutionMonth);
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, BigDecimal> unitsByFund = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
       String fundRaw = findValue(row, "väärtpaber", "vaartpaber");
-      BigDecimal parsedUnits = parseNumber(findValue(row, "osakud"), DECIMAL_CONVENTION);
+      BigDecimal parsedUnits = numbers.parse(findValue(row, "osakud"));
       BigDecimal units = parsedUnits == null ? BigDecimal.ZERO : parsedUnits.abs();
 
       if (fundRaw == null || fundRaw.isBlank() || units.signum() == 0) {

@@ -100,4 +100,21 @@ class R21ReportParserTest {
     assertThatThrownBy(() -> parser.parse(csv, EXECUTION_MONTH))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void readsUnitsBelowAThousandInThePeriodDecimalFormat_asUnitsNotThousands() {
+    String csv =
+        """
+        Maksete kuu: 202609;;;;
+        ;;;;
+        Väärtpaber;Jooksev NAV;Osakud;Summa;Valuuta
+        Tuleva Maailma Aktsiate Pensionifond;0.80;523.117;418.49;EUR
+        Tuleva Maailma Võlakirjade Pensionifond;0.70;1250.500;875.35;EUR
+        """;
+
+    Map<String, R21Result> result = parser.parse(csv, EXECUTION_MONTH);
+
+    assertThat(result.get("TUK75").ravaUnits()).isEqualByComparingTo("523.117");
+    assertThat(result.get("TUK00").ravaUnits()).isEqualByComparingTo("1250.500");
+  }
 }

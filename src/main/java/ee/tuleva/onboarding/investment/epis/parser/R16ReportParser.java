@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.epis.parser;
 
 import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValue;
-import static ee.tuleva.onboarding.investment.epis.parser.EpisNumbers.parseNumber;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -20,7 +19,6 @@ import org.springframework.stereotype.Component;
 public class R16ReportParser {
 
   private static final String HEADER_MARKER = "Väärtpaber";
-  private static final DecimalConvention DECIMAL_CONVENTION = DecimalConvention.COMMA_DECIMAL;
   private static final BigDecimal MAX_REASONABLE_UNITS = new BigDecimal("100000000");
   private static final Pattern KUU = Pattern.compile("[Kk]uu[:\\s]*(\\d{4})\\s*(\\d{2})");
 
@@ -30,6 +28,7 @@ public class R16ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER, 2);
     YearMonth paymentMonth = findPaymentMonth(parsed.preHeaderLines());
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "osaku", "summa");
     Map<String, UnitAccumulator> accumulators = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
       Optional<TulevaFund> fund = FundResolver.resolve(findValue(row, "väärtpaber", "vaartpaber"));
@@ -37,9 +36,10 @@ public class R16ReportParser {
         continue;
       }
 
-      BigDecimal fondimaksedUnits = requiredUnits(row, fund.get(), "fondimaksed osakud");
+      BigDecimal fondimaksedUnits = requiredUnits(numbers, row, fund.get(), "fondimaksed osakud");
       BigDecimal uhekordsedUnits =
-          requiredUnits(row, fund.get(), "ühekordsed maksed osakud", "uhekordsed maksed osakud");
+          requiredUnits(
+              numbers, row, fund.get(), "ühekordsed maksed osakud", "uhekordsed maksed osakud");
       validateMagnitude(fondimaksedUnits, uhekordsedUnits);
 
       UnitAccumulator accumulator =
@@ -84,8 +84,8 @@ public class R16ReportParser {
   }
 
   private static BigDecimal requiredUnits(
-      Map<String, String> row, TulevaFund fund, String... keywords) {
-    BigDecimal units = parseNumber(findValue(row, keywords), DECIMAL_CONVENTION);
+      EpisNumberFormat numbers, Map<String, String> row, TulevaFund fund, String... keywords) {
+    BigDecimal units = numbers.parse(findValue(row, keywords));
     if (units == null) {
       throw new IllegalArgumentException(
           "R16 required units missing: fund=" + fund.getCode() + ", column=" + keywords[0]);

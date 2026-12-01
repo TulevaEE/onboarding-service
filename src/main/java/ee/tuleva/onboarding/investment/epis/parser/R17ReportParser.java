@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.epis.parser;
 
 import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValue;
 import static ee.tuleva.onboarding.investment.epis.parser.EpisDates.findDate;
-import static ee.tuleva.onboarding.investment.epis.parser.EpisNumbers.parseNumber;
 import static java.math.BigDecimal.ZERO;
 import static java.util.Objects.requireNonNullElse;
 
@@ -24,7 +23,6 @@ import org.springframework.stereotype.Component;
 public class R17ReportParser {
 
   private static final String HEADER_MARKER = "Väärtpaber";
-  private static final DecimalConvention DECIMAL_CONVENTION = DecimalConvention.PERIOD_DECIMAL;
   private static final BigDecimal MAX_REASONABLE_UNITS = new BigDecimal("100000000");
   private static final BigDecimal MIN_AMOUNT_TOLERANCE_EUR = new BigDecimal("0.02");
   private static final BigDecimal HALF_PRICE_STEP = new BigDecimal("0.000005");
@@ -35,9 +33,10 @@ public class R17ReportParser {
     EpisCsv parsed = csvParser.parse(csv, HEADER_MARKER);
     validateSeisugaDate(parsed.preHeaderLines(), lockDate, execDate);
 
+    EpisNumberFormat numbers = parsed.numberFormatOf("nav", "hind", "osaku", "summa");
     Map<String, UnitAccumulator> accumulators = new LinkedHashMap<>();
     for (Map<String, String> row : parsed.rows()) {
-      RowProcessor.processRow(row, accumulators);
+      RowProcessor.processRow(numbers, row, accumulators);
     }
 
     Map<String, R17Result> results = new LinkedHashMap<>();
@@ -82,26 +81,34 @@ public class R17ReportParser {
   }
 
   private static void validateOurRow(
-      Map<String, String> row, String fund, String toiming, BigDecimal units) {
+      EpisNumberFormat numbers,
+      Map<String, String> row,
+      String fund,
+      String toiming,
+      BigDecimal units) {
     if (units.compareTo(MAX_REASONABLE_UNITS) > 0) {
       throw new IllegalArgumentException(
           "R17 row units exceed sanity limit: fund=" + fund + ", units=" + units);
     }
-    validateUnitsAgainstReportedAmount(row, fund, toiming, units);
+    validateUnitsAgainstReportedAmount(numbers, row, fund, toiming, units);
   }
 
   private static void validateUnitsAgainstReportedAmount(
-      Map<String, String> row, String fund, String toiming, BigDecimal units) {
+      EpisNumberFormat numbers,
+      Map<String, String> row,
+      String fund,
+      String toiming,
+      BigDecimal units) {
     String priceCell = findValue(row, "hind");
     String amountCell = findValue(row, "summa");
     if (priceCell == null || amountCell == null) {
       return;
     }
-    BigDecimal reportedAmount = parseNumber(amountCell, DECIMAL_CONVENTION);
+    BigDecimal reportedAmount = numbers.parse(amountCell);
     if (reportedAmount == null || isNotApplicable(reportedAmount)) {
       return;
     }
-    BigDecimal price = requiredPrice(priceCell, fund, toiming, units);
+    BigDecimal price = requiredPrice(numbers, priceCell, fund, toiming, units);
     BigDecimal expectedAmount = units.multiply(price);
     if (expectedAmount.subtract(reportedAmount.abs()).abs().compareTo(amountTolerance(units)) > 0) {
       throw new IllegalArgumentException(
@@ -125,8 +132,8 @@ public class R17ReportParser {
   }
 
   private static BigDecimal requiredPrice(
-      String priceCell, String fund, String toiming, BigDecimal units) {
-    BigDecimal price = parseNumber(priceCell, DECIMAL_CONVENTION);
+      EpisNumberFormat numbers, String priceCell, String fund, String toiming, BigDecimal units) {
+    BigDecimal price = numbers.parse(priceCell);
     if (price == null || price.signum() <= 0) {
       throw new IllegalArgumentException(
           "R17 row has units and a reported amount but no usable price: fund="
@@ -145,11 +152,10 @@ public class R17ReportParser {
     return units.multiply(HALF_PRICE_STEP).max(MIN_AMOUNT_TOLERANCE_EUR);
   }
 
-  private static BigDecimal requiredUnits(Map<String, String> row, String fund, String toiming) {
-    BigDecimal feeBearingUnits =
-        parseNumber(findValue(row, "osakud (teenustasuga)", "osakuid"), DECIMAL_CONVENTION);
-    BigDecimal feeFreeUnits =
-        parseNumber(findValue(row, "osakud (teenustasuta)"), DECIMAL_CONVENTION);
+  private static BigDecimal requiredUnits(
+      EpisNumberFormat numbers, Map<String, String> row, String fund, String toiming) {
+    BigDecimal feeBearingUnits = numbers.parse(findValue(row, "osakud (teenustasuga)", "osakuid"));
+    BigDecimal feeFreeUnits = numbers.parse(findValue(row, "osakud (teenustasuta)"));
     if (feeBearingUnits == null && feeFreeUnits == null) {
       throw new IllegalArgumentException(
           "R17 required units missing: fund=" + fund + ", toiming=" + toiming);
@@ -182,7 +188,9 @@ public class R17ReportParser {
   private static final class RowProcessor {
 
     private static void processRow(
-        Map<String, String> row, Map<String, UnitAccumulator> accumulators) {
+        EpisNumberFormat numbers,
+        Map<String, String> row,
+        Map<String, UnitAccumulator> accumulators) {
       String fundRaw = trimmed(findValue(row, "väärtpaber", "vaartpaber"));
       String toiming = lowerCase(findValue(row, "toiming"));
       if (fundRaw.isEmpty() || toiming.isEmpty()) {
@@ -190,7 +198,7 @@ public class R17ReportParser {
       }
 
       String operatorType = requiredOperatorType(row, fundRaw, toiming);
-      BigDecimal units = requiredUnits(row, fundRaw, toiming).abs();
+      BigDecimal units = requiredUnits(numbers, row, fundRaw, toiming).abs();
       if (units.signum() == 0) {
         return;
       }
@@ -198,7 +206,7 @@ public class R17ReportParser {
       if (fund.isEmpty()) {
         return;
       }
-      validateOurRow(row, fundRaw, toiming, units);
+      validateOurRow(numbers, row, fundRaw, toiming, units);
 
       UnitAccumulator accumulator =
           accumulators.computeIfAbsent(fund.get().getCode(), code -> new UnitAccumulator());

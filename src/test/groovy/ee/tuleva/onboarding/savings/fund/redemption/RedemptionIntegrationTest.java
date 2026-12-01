@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.Mockito.*;
+import static org.springframework.http.HttpHeaders.USER_AGENT;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,6 +50,8 @@ import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.company.CompanyParty;
 import ee.tuleva.onboarding.company.CompanyPartyRepository;
 import ee.tuleva.onboarding.company.CompanyRepository;
+import ee.tuleva.onboarding.event.EventLog;
+import ee.tuleva.onboarding.event.EventLogRepository;
 import ee.tuleva.onboarding.ledger.LedgerAccount;
 import ee.tuleva.onboarding.ledger.LedgerParty;
 import ee.tuleva.onboarding.ledger.LedgerService;
@@ -89,7 +92,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.data.util.Streamable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -98,12 +103,18 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
 @RecordApplicationEvents
-@TestPropertySource(properties = "admin.api-token=it-token")
+@TestPropertySource(
+    properties = {
+      "admin.api-token=it-token",
+      "cloudflare.worker-secret=" + RedemptionIntegrationTest.WORKER_SECRET
+    })
 class RedemptionIntegrationTest {
 
   // Monday 2025-09-29 17:00 EET (15:00 UTC) - after 16:00 cutoff
@@ -115,6 +126,9 @@ class RedemptionIntegrationTest {
   private static final String COMPANY_NAME = "Mesila OÜ";
   private static final List<String> PARTY_CODES = List.of(PERSONAL_CODE, COMPANY_REGISTRY_CODE);
   private static final Locale ESTONIAN = Locale.of("et");
+  static final String WORKER_SECRET = "test-worker-secret";
+  private static final String VISITOR_ADDRESS = "203.0.113.7";
+  private static final String VISITOR_BROWSER = "Mozilla/5.0 (TestBrowser/123.4)";
 
   @Autowired RedemptionService redemptionService;
   @Autowired RedemptionStatusService redemptionStatusService;
@@ -137,6 +151,7 @@ class RedemptionIntegrationTest {
   @Autowired UserService userService;
   @Autowired EmailPersistenceService emailPersistenceService;
   @Autowired JdbcClient jdbcClient;
+  @Autowired EventLogRepository eventLogRepository;
 
   @MockitoSpyBean EmailService emailService;
   @MockitoBean SebGatewayClient sebGatewayClient;
@@ -173,6 +188,7 @@ class RedemptionIntegrationTest {
 
   @AfterEach
   void tearDown() {
+    RequestContextHolder.resetRequestAttributes();
     ClockHolder.setDefaultClock();
     LocaleContextHolder.resetLocaleContext();
     if (testDataCommitted) {
@@ -1162,6 +1178,49 @@ class RedemptionIntegrationTest {
     assertThat(emailPersistenceService.hasPendingOrSentEmail(testUser, PREVIOUS_CONTACT_ACTIVITY))
         .isTrue();
     assertThat(commitAndListenersTook).isLessThan(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void
+      aRedemptionRequestedThroughOurWorkerIsRecordedWithItsAmountAndTheVisitorsAddressCountryAndBrowser() {
+    requestingThroughOurWorker();
+
+    var request =
+        redemptionService.createRedemptionRequest(
+            testAuthenticatedPerson, new BigDecimal("10.00"), EUR, VALID_IBAN);
+    commitTheTestTransaction();
+
+    assertThat(recordedRedemptionRequests())
+        .containsExactly(
+            Map.of(
+                "redemptionRequestId",
+                request.getId().toString(),
+                "amount",
+                10.0,
+                "ipAddress",
+                VISITOR_ADDRESS,
+                "country",
+                "EE",
+                "userAgent",
+                VISITOR_BROWSER));
+  }
+
+  private static void requestingThroughOurWorker() {
+    var request = new MockHttpServletRequest("POST", "/v1/savings/redemptions");
+    request.setRemoteAddr("192.0.2.10");
+    request.addHeader("X-Tuleva-Worker-Secret", WORKER_SECRET);
+    request.addHeader("X-Tuleva-Client-IP", VISITOR_ADDRESS);
+    request.addHeader("X-Tuleva-Client-Country", "EE");
+    request.addHeader(USER_AGENT, VISITOR_BROWSER);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+  }
+
+  private List<Map<String, Object>> recordedRedemptionRequests() {
+    return Streamable.of(eventLogRepository.findAll()).stream()
+        .filter(event -> PERSONAL_CODE.equals(event.getPrincipal()))
+        .filter(event -> "SAVINGS_FUND_REDEMPTION_REQUESTED".equals(event.getType()))
+        .map(EventLog::getData)
+        .toList();
   }
 
   private void keepEveryEmailAwayFromMandrill() {

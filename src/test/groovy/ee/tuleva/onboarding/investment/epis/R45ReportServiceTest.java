@@ -204,7 +204,7 @@ class R45ReportServiceTest {
         RED;EE3600109443;0;1000.000;0;18.08.2026
         """;
     givenStoredReport(csv);
-    given(fundNavQueryService.findLatestNavDateOnOrBefore(TUK00.getCode(), TODAY))
+    given(fundNavQueryService.findLatestPublishedNavDateOnOrBefore(TUK00.getCode(), TODAY))
         .willReturn(Optional.of(LocalDate.of(2026, 8, 13)));
     given(fundNavQueryService.findPublishedNavPerUnit(TUK00.getCode(), LocalDate.of(2026, 8, 13)))
         .willReturn(Optional.of(new BigDecimal("0.65")));
@@ -333,6 +333,58 @@ class R45ReportServiceTest {
 
     assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
         .containsExactly(LocalDate.of(2026, 8, 13), LocalDate.of(2026, 8, 18));
+  }
+
+  @Test
+  void redRowSettlementDatesOnADayComeFromAStoredR45WhoseNumbersWouldBeRefused() {
+    given(reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY))
+        .willReturn(
+            Optional.of(
+                InvestmentReport.builder()
+                    .id(REPORT_ID)
+                    .provider(EPIS)
+                    .reportType(R45)
+                    .reportDate(TODAY)
+                    .rawData(
+                        List.of(
+                            Map.of(
+                                "csv",
+                                """
+                                Tehtud: 14.08.2026;;;;;
+                                Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+                                RED;EE3600001707;0,90000;0;300.00;18.08.2026
+                                """)))
+                    .build()));
+
+    assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
+        .containsExactly(LocalDate.of(2026, 8, 18));
+  }
+
+  @Test
+  void redRowSettlementDatesOnADaySkipAnotherManagersRowWithAnImpossibleDate() {
+    given(reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY))
+        .willReturn(
+            Optional.of(
+                InvestmentReport.builder()
+                    .id(REPORT_ID)
+                    .provider(EPIS)
+                    .reportType(R45)
+                    .reportDate(TODAY)
+                    .rawData(
+                        List.of(
+                            Map.of(
+                                "csv",
+                                """
+                                Tehtud: 14.08.2026;;;;;
+                                Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+                                RED;EE0000000000;0.90000;0;300.00;31.02.2026
+                                RED;EE3600001707;0.90000;0;50.00;
+                                RED;EE3600001707;0.90000;0;100.00;18.08.2026
+                                """)))
+                    .build()));
+
+    assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
+        .containsExactly(LocalDate.of(2026, 8, 18));
   }
 
   @Test

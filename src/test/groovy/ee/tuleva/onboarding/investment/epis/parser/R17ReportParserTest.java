@@ -559,4 +559,67 @@ class R17ReportParserTest {
     assertThatThrownBy(() -> parser.parse(csv, LOCK_DATE, EXEC_DATE))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void readsUnitsInTheCommaDecimalFormat_asUnitsNotThousands() {
+    String csv =
+        """
+        Staatus;;;;Seisuga;;Valuuta;;
+        Netitud;;;;15.04.2026;;EUR;;
+        %s
+        Tuleva Maailma Aktsiate Pensionifond;0,80;Tagasivõtt;PIK;0,80;40,000;60,000;80,00;0,00
+        Tuleva Maailma Võlakirjade Pensionifond;0,70;Väljalase;Oma;0,70;100,000;200,000;210,00;0,00
+        """
+            .formatted(HEADER_ROW);
+
+    Map<String, R17Result> result = parser.parse(csv, LOCK_DATE, EXEC_DATE);
+
+    assertThat(result.get("TUK75").pikUnits()).isEqualByComparingTo("100.000");
+    assertThat(result.get("TUK00").switchingNetUnits()).isEqualByComparingTo("300.000");
+  }
+
+  @Test
+  void refusesAnImpossibleSeisugaDate() {
+    String csv =
+        """
+        Staatus;;;;Seisuga;;Valuuta;;
+        Netitud;;;;31.02.2026;;EUR;;
+        %s
+        Tuleva Maailma Aktsiate Pensionifond;0.80;Väljalase;Oma;0.80;80.000;120.000;160.00;0.00
+        """
+            .formatted(HEADER_ROW);
+
+    assertThatThrownBy(() -> parser.parse(csv, LOCK_DATE, EXEC_DATE))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesAnImpossibleSeisugaDate_insteadOfTakingTheNextLinesDate() {
+    String csv =
+        """
+        Seisuga: 31.02.2026;;;;;;;;
+        Tehtud: 15.04.2026;;;;;;;;
+        %s
+        Tuleva Maailma Aktsiate Pensionifond;0.80;Väljalase;Oma;0.80;80.000;120.000;160.00;0.00
+        """
+            .formatted(HEADER_ROW);
+
+    assertThatThrownBy(() -> parser.parse(csv, LOCK_DATE, EXEC_DATE))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void readsTheSeisugaDateFromTheNextLine_whenItsOwnLineHasNone() {
+    String csv =
+        """
+        Staatus;;;;Seisuga;;Valuuta;;
+        Netitud;;;;15.04.2026;;EUR;;
+        %s
+        Tuleva Maailma Aktsiate Pensionifond;0.80;Väljalase;Oma;0.80;80.000;120.000;160.00;0.00
+        """
+            .formatted(HEADER_ROW);
+
+    assertThat(parser.parse(csv, LOCK_DATE, EXEC_DATE).get("TUK75").switchingNetUnits())
+        .isEqualByComparingTo("200.000");
+  }
 }

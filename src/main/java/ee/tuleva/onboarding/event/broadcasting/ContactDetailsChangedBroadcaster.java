@@ -26,7 +26,7 @@ public class ContactDetailsChangedBroadcaster {
     Map<String, @Nullable Object> data = new HashMap<>();
     data.put("fields", event.changes().stream().map(ContactChange::field).map(Enum::name).toList());
     data.put("source", event.source().name());
-    data.putAll(RequestOrigin.readOnTheRequestThread(clientConnection));
-    eventPublisher.publishEvent(new TrackableEvent(event.user(), CONTACT_DETAILS_CHANGE, data));
+    eventPublisher.publishEvent(
+        new TrackableEvent(event.user(), CONTACT_DETAILS_CHANGE, data, clientConnection.origin()));
   }
 }

@@ -225,8 +225,11 @@ public class R45ReportService {
         continue;
       }
       Optional<TulevaFund> fund = TulevaFund.findByIsin(trimmedUpperCase(findValue(row, "isin")));
+      if (fund.isEmpty()) {
+        continue;
+      }
       LocalDate settlementDate = settlementDate(row);
-      if (fund.isEmpty() || settlementDate == null) {
+      if (settlementDate == null) {
         continue;
       }
       dates.computeIfAbsent(fund.get().getCode(), code -> new ArrayList<>()).add(settlementDate);

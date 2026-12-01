@@ -266,7 +266,7 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
-  void getCalculatedAumIgnoresUnpublishedNavReportRow() {
+  void getCalculatedAumIgnoresANavHeldForReviewThatSebDoesNotHave() {
     insertTuk75Data();
     insertUnpublishedNavReportUnits("TUK75", NAV_DATE, 99_000_000);
 

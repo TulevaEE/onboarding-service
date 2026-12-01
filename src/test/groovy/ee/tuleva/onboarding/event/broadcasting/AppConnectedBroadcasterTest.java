@@ -5,6 +5,7 @@ import static org.mockito.BDDMockito.then;
 import static org.springframework.http.HttpHeaders.USER_AGENT;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.CloudflareProperties;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.oauth.AppConnected;
@@ -36,7 +37,9 @@ class AppConnectedBroadcasterTest {
 
   @BeforeEach
   void setUp() {
-    broadcaster = new AppConnectedBroadcaster(eventPublisher, new ClientConnection());
+    broadcaster =
+        new AppConnectedBroadcaster(
+            eventPublisher, new ClientConnection(new CloudflareProperties(null)));
   }
 
   @AfterEach

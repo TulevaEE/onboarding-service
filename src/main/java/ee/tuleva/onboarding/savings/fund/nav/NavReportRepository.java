@@ -210,6 +210,21 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
 
   boolean existsByFundCodeAndNavDate(String fundCode, LocalDate navDate);
 
+  @Query(
+      """
+      SELECT DISTINCT new ee.tuleva.onboarding.savings.fund.nav.HeldNav(row.fundCode, row.navDate)
+      FROM NavReportRow row
+      WHERE row.navDate < :todaysNavDate
+        AND NOT EXISTS (
+          SELECT 1 FROM NavReportRow sent
+          WHERE sent.fundCode = row.fundCode
+            AND sent.navDate >= row.navDate
+            AND sent.publishedAt IS NOT NULL)
+      ORDER BY row.fundCode, row.navDate
+      """)
+  List<HeldNav> findHeldNavsNewerThanTheNavSebHasBefore(
+      @Param("todaysNavDate") LocalDate todaysNavDate);
+
   default boolean isOvertakenOnceTheDateIsLocked(
       String fundCode, LocalDate navDate, UUID calculationId) {
     findTheDatesRowsForUpdate(fundCode, navDate);

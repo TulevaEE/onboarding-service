@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -20,7 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import(NavWeightsReader.class)
+@Import(InvestmentStackConfiguration.class)
 class NavWeightsReaderIT {
 
   private static final LocalDate FROM = LocalDate.of(2026, 10, 1);

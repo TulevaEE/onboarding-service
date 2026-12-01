@@ -14,42 +14,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.investment.risk.RiskIndicatorProperties;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.series.SeriesSegment;
-import ee.tuleva.onboarding.investment.series.SplicedPriceSeries;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
-@Import({
-  JdbcFundValueRepository.class,
-  SplicedPriceSeries.class,
-  KidConfiguration.class,
-  KidFiguresService.class,
-  PerformanceScenarioCalculator.class,
-  StressScenarioCalculator.class,
-  ScenarioPresentation.class,
-  CostsOverTimeCalculator.class,
-  KidFiguresServiceIT.DayAfterTheSeptemberPeriodEnds.class
-})
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class KidFiguresServiceIT {
 
   private static final BigDecimal ONGOING_CHARGES = new BigDecimal("0.005");
 
   @Autowired private KidFiguresService service;
   @Autowired private JdbcFundValueRepository fundValues;
+  @Autowired private SettableClock clock;
+
+  @BeforeEach
+  void dayAfterTheSeptemberPeriodEnds() {
+    clock.fixAt(Instant.parse("2026-10-22T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @Test
   void calculatesTheFiguresTheTeamsSqlGivesOnTheSameSeriesWhenItFollowsThePlansReading() {
@@ -264,19 +265,5 @@ class KidFiguresServiceIT {
 
     assertThatThrownBy(() -> service.figures(TUK75, ONGOING_CHARGES))
         .isInstanceOf(KidCalculationRefusedException.class);
-  }
-
-  @TestConfiguration
-  static class DayAfterTheSeptemberPeriodEnds {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-10-22T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
-
-    @Bean
-    RiskIndicatorProperties riskIndicatorProperties() {
-      return new RiskIndicatorProperties(
-          Map.of(TKF100, List.of(new SeriesSegment("MSCI_ACWI", null))));
-    }
   }
 }

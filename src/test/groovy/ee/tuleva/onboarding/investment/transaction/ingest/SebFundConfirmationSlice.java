@@ -10,14 +10,12 @@ import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
 import ee.tuleva.onboarding.investment.report.InvestmentReportService;
-import ee.tuleva.onboarding.time.ClockConfig;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
 @TestConfiguration
 @Import({
-  ClockConfig.class,
   InvestmentReportService.class,
   CsvToJsonConverter.class,
   SebPendingTransactionExtractor.class,
@@ -38,4 +36,4 @@ import org.springframework.context.annotation.Import;
                 "ee\\.tuleva\\.onboarding\\.instrument\\.(InstrumentReferenceService"
                     + "|InstrumentSnapshotLoader|BenchmarkCategoryProxyRepository"
                     + "|BenchmarkProxyPeriodRepository)"))
-class SebFundConfirmationSlice {}
+public class SebFundConfirmationSlice {}

@@ -8,12 +8,9 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.NavFeeAccrualLedger;
-import ee.tuleva.onboarding.ledger.NavLedgerRepository;
-import ee.tuleva.onboarding.ledger.SavingsFundLedgerStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -27,15 +24,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  SavingsFundLedgerStackConfiguration.class,
-  FundBankLedger.class,
-  NavFeeAccrualLedger.class,
-  NavLedgerRepository.class,
-  InvestmentParameterRepository.class,
-  PublicHolidays.class,
-  BlackrockAdjustmentAfterRebateChecker.class
-})
+@Import(InvestmentStackConfiguration.class)
 class BlackrockAdjustmentAfterRebateCheckerIT {
 
   private static final LocalDate FRIDAY_BEFORE = LocalDate.of(2026, 5, 29);

@@ -8,8 +8,8 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.TRACKIN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.stream.Stream;
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({TrackingDifferenceCalculator.class, InvestmentParameterRepository.class})
+@Import(InvestmentStackConfiguration.class)
 class TrackingDifferenceCalculatorBreachThresholdIT {
 
   private static final LocalDate TRACKING_BREACH_THRESHOLD_EFFECTIVE_DATE =

@@ -19,22 +19,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
-import ee.tuleva.onboarding.deadline.BusinessDays;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.cashbuffer.FundReviewOutcome.NotRun;
 import ee.tuleva.onboarding.investment.cashbuffer.FundReviewOutcome.Reviewed;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
-import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.fees.FeeAccrual;
 import ee.tuleva.onboarding.investment.fees.FeeAccrualRepository;
-import ee.tuleva.onboarding.investment.fees.FeeChargedToFundPolicy;
 import ee.tuleva.onboarding.investment.fees.FeeType;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,28 +41,11 @@ import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguratio
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  CashBufferReviewServiceIT.LedgerWriting.class,
-  ClockConfig.class,
-  PublicHolidays.class,
-  BusinessDays.class,
-  InvestmentParameterRepository.class,
-  FeeAccrualRepository.class,
-  FeeChargedToFundPolicy.class,
-  FlowWindowReader.class,
-  CashBufferParameters.class,
-  ChargedFeeAccruals.class,
-  CashBufferReviewRepository.class,
-  CashBufferReviewNotifier.class,
-  CashBufferReviewService.class
-})
+@Import(InvestmentStackConfiguration.class)
 class CashBufferReviewServiceIT {
 
   private static final RecursiveComparisonConfiguration AMOUNTS_BY_VALUE =
@@ -91,20 +69,7 @@ class CashBufferReviewServiceIT {
   private static final String SYNTHETIC_CONTRIBUTION = "Synthetic registrar contribution";
   private static final String SYNTHETIC_PERSONAL_CODE = "38888888888";
 
-  @TestConfiguration
-  @ComponentScan(
-      basePackages = "ee.tuleva.onboarding.ledger",
-      useDefaultFilters = false,
-      includeFilters =
-          @ComponentScan.Filter(
-              type = REGEX,
-              pattern =
-                  "ee\\.tuleva\\.onboarding\\.ledger\\.(FundBankLedger|LedgerAccountService"
-                      + "|LedgerTransactionService|UserUnitBalanceGuard"
-                      + "|RegistrarCashFlowRepository)"))
-  static class LedgerWriting {}
-
-  @MockitoBean private OperationsNotificationService notificationService;
+  @Autowired private OperationsNotificationService notificationService;
 
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private FeeAccrualRepository feeAccrualRepository;

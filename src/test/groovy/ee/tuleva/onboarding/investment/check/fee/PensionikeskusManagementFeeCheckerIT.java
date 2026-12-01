@@ -8,8 +8,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.fees.FeeRateRepository;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,7 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({FeeRateRepository.class, PublicHolidays.class, PensionikeskusManagementFeeChecker.class})
+@Import(InvestmentStackConfiguration.class)
 class PensionikeskusManagementFeeCheckerIT {
 
   private static final LocalDate EFFECTIVE_THURSDAY = LocalDate.of(2026, 10, 29);

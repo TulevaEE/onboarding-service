@@ -3,19 +3,18 @@ package ee.tuleva.onboarding.investment.check.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.instrument.BenchmarkProxy;
-import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
-import ee.tuleva.onboarding.time.ClockConfig;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
-@ComponentScan(basePackageClasses = InstrumentReferenceService.class)
-@Import({ClockConfig.class, BenchmarkLegResolver.class})
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class BenchmarkLegResolverTest {
 
   private static final LocalDate LAST_DAY_OF_A_PAST_PERIOD = LocalDate.parse("2026-10-21");

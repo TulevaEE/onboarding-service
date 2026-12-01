@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationBasis.MONTH
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
-@Import({OcfPublicationRepository.class, OcfSnapshotRepository.class})
+@Import(InvestmentStackConfiguration.class)
 class OcfPublicationRepositoryTest {
 
   private static final LocalDate MARCH = LocalDate.of(2026, 3, 1);

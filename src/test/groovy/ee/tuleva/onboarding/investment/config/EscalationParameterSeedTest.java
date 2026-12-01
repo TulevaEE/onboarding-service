@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.ESCALAT
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.ESCALATION_THRESHOLD_DAYS;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(InvestmentParameterRepository.class)
+@Import(InvestmentStackConfiguration.class)
 class EscalationParameterSeedTest {
 
   private static final LocalDate AFTER_LATEST_SEED = LocalDate.of(2030, 1, 1);

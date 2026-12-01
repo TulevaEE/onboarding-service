@@ -10,33 +10,41 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.EquityCap;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
+import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 
 @DataJpaTest
-@Import({
-  JdbcFundValueRepository.class,
-  PastPerformanceConfiguration.class,
-  PastPerformanceService.class,
-  PastPerformanceServiceIT.DayAfterTheLastNav.class
-})
+@TestPropertySource(properties = "investment.kid.digest.enabled=true")
+@Import(MarketDataStackConfiguration.class)
 class PastPerformanceServiceIT {
 
   private static final LocalDate AS_OF = LocalDate.of(2026, 10, 21);
 
   @Autowired private PastPerformanceService service;
   @Autowired private JdbcFundValueRepository fundValues;
+  @Autowired private SettableClock clock;
+
+  @BeforeEach
+  void dayAfterTheLastNav() {
+    clock.fixAt(Instant.parse("2026-10-22T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @BeforeEach
   void storeTheSeries() {
@@ -127,13 +135,5 @@ class PastPerformanceServiceIT {
 
   private static YearReturn year(int year, String fund, boolean partialYear, boolean yearToDate) {
     return new YearReturn(year, new BigDecimal(fund), null, partialYear, yearToDate);
-  }
-
-  @TestConfiguration
-  static class DayAfterTheLastNav {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-10-22T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
   }
 }

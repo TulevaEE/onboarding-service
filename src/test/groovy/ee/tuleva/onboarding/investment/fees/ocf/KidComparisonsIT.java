@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -16,12 +17,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  KidComparisons.class,
-  OcfKidReviewRepository.class,
-  OcfPublicationRepository.class,
-  OcfSnapshotRepository.class
-})
+@Import(InvestmentStackConfiguration.class)
 class KidComparisonsIT {
 
   private static final LocalDate APRIL = LocalDate.of(2026, 4, 1);

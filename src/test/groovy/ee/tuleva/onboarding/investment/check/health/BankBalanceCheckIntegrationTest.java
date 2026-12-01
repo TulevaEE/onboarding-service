@@ -16,9 +16,7 @@ import static org.mockito.BDDMockito.given;
 import ee.tuleva.onboarding.banking.BankAccount;
 import ee.tuleva.onboarding.banking.BankAccounts;
 import ee.tuleva.onboarding.banking.message.BankMessageType;
-import ee.tuleva.onboarding.banking.message.BookedBalanceReader;
-import ee.tuleva.onboarding.banking.statement.BankStatementExtractor;
-import ee.tuleva.onboarding.banking.xml.Iso20022Marshaller;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -34,15 +32,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({
-  BankBalanceChecker.class,
-  BookedBalanceReader.class,
-  BankStatementExtractor.class,
-  Iso20022Marshaller.class
-})
+@Import(InvestmentStackConfiguration.class)
 class BankBalanceCheckIntegrationTest {
 
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 10, 23);
@@ -54,7 +46,7 @@ class BankBalanceCheckIntegrationTest {
 
   @Autowired BankBalanceChecker checker;
   @Autowired JdbcClient jdbcClient;
-  @MockitoBean BankAccounts bankAccounts;
+  @Autowired BankAccounts bankAccounts;
 
   @BeforeEach
   void fundAccounts() {

@@ -11,12 +11,12 @@ import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACT
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.parser.SebFundPositionParser;
-import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
-import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.report.SebReportAsOfDate;
 import ee.tuleva.onboarding.investment.transaction.OpenTradeSource;
 import java.math.BigDecimal;
@@ -28,23 +28,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  InvestmentReportService.class,
-  CsvToJsonConverter.class,
-  QuantityChangeChecker.class,
-  NavUnitImpactChecker.class,
-  TradeListChangesIntegrationTest.SebTradeListReading.class
-})
+@Import(InvestmentStackConfiguration.class)
 class TradeListChangesIntegrationTest {
 
   private static final LocalDate PREVIOUS_NAV_DATE = LocalDate.of(2026, 10, 19);
@@ -55,9 +47,20 @@ class TradeListChangesIntegrationTest {
   @Autowired OpenTradeSource openTradeSource;
   @Autowired QuantityChangeChecker quantityChangeChecker;
   @Autowired NavUnitImpactChecker navUnitImpactChecker;
+  @Autowired SettableClock clock;
 
   private final SebFundPositionParser parser =
       new SebFundPositionParser(Clock.systemUTC(), new SebReportAsOfDate());
+
+  @BeforeEach
+  void theMorningAfterTheNavDate() {
+    clock.fixAt(Instant.parse("2026-10-21T07:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @Test
   void aQuantityChangeThatATradeNewOnSebsTradeListExplainsIsNotReported() {
@@ -218,23 +221,5 @@ class TradeListChangesIntegrationTest {
     row.put("Trade date", "2026-10-16T09:37:55Z");
     row.put("Settlement date", "2026-10-22");
     return row;
-  }
-
-  @TestConfiguration
-  @ComponentScan(
-      basePackageClasses = OpenTradeSource.class,
-      useDefaultFilters = false,
-      includeFilters =
-          @ComponentScan.Filter(
-              type = FilterType.REGEX,
-              pattern =
-                  "ee\\.tuleva\\.onboarding\\.investment\\.transaction\\.ingest\\."
-                      + "(SebOpenTradeSource|SebTradeListLookup|SebPendingTransactionExtractor"
-                      + "|SebClientNameToFundResolver)"))
-  static class SebTradeListReading {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-10-21T07:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
   }
 }

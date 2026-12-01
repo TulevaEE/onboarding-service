@@ -13,59 +13,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
-import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
-import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
-import ee.tuleva.onboarding.investment.epis.parser.R16ReportParser;
-import ee.tuleva.onboarding.investment.epis.parser.R17ReportParser;
-import ee.tuleva.onboarding.investment.epis.parser.R21ReportParser;
-import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
+@Import(EpisReportStackConfiguration.class)
 @RecordApplicationEvents
-@Import({
-  EpisReportIngestionService.class,
-  R45ReportService.class,
-  OwnFundNavProvider.class,
-  PevaRavaPeriodService.class,
-  Target2Calendar.class,
-  EpisCsvParser.class,
-  R16ReportParser.class,
-  R17ReportParser.class,
-  R21ReportParser.class,
-  R45ReportParser.class,
-  EpisReportIngestionServiceTest.FixedClockConfiguration.class
-})
 class EpisReportIngestionServiceTest {
 
   private static final LocalDate TODAY = LocalDate.of(2026, 8, 14);
-
-  @TestConfiguration
-  static class FixedClockConfiguration {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-08-14T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
-  }
 
   @Autowired private EpisReportIngestionService service;
   @Autowired private InvestmentReportRepository reportRepository;
@@ -73,10 +46,22 @@ class EpisReportIngestionServiceTest {
   @Autowired private PevaRavaCycleRepository cycleRepository;
   @Autowired private ApplicationEvents events;
 
-  @MockitoBean private FundNavQueryService fundNavQueryService;
+  @Autowired private FundNavQueryService fundNavQueryService;
 
-  @MockitoBean
+  @Autowired
   private ee.tuleva.onboarding.notification.OperationsNotificationService notificationService;
+
+  @Autowired private SettableClock clock;
+
+  @BeforeEach
+  void fixTheClock() {
+    clock.fixAt(Instant.parse("2026-08-14T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   private static final String R17_CSV =
       """

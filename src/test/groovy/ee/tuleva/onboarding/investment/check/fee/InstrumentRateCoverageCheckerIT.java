@@ -8,12 +8,9 @@ import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.INSTRUMENT_
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.fees.rate.InstrumentOcfService;
-import ee.tuleva.onboarding.savings.FundNavQueryService;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
 import java.math.BigDecimal;
@@ -24,47 +21,18 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import tools.jackson.databind.json.JsonMapper;
 
 @DataJpaTest
-@Import({
-  InstrumentRateCoverageCheckerIT.RateService.class,
-  InstrumentRateCoverageChecker.class,
-  FundNavQueryService.class,
-  PublicHolidays.class
-})
+@Import(InvestmentStackConfiguration.class)
 class InstrumentRateCoverageCheckerIT {
 
   private static final LocalDate CHECK_DATE = LocalDate.of(2026, 9, 28);
   private static final String HELD = "ZZ0000000001";
   private static final String MODELLED_ONLY = "ZZ0000000002";
 
-  @TestConfiguration
-  @ComponentScan(
-      basePackageClasses = InstrumentOcfService.class,
-      useDefaultFilters = false,
-      includeFilters =
-          @ComponentScan.Filter(
-              type = REGEX,
-              pattern =
-                  "ee\\.tuleva\\.onboarding\\.investment\\.fees\\.rate\\.(InstrumentOcfService"
-                      + "|AgreementRates"
-                      + "|InstrumentFeeAgreementRepository|InstrumentFeeRateRepository"
-                      + "|MonthVolumeReader|RebateCalculator)"))
-  static class RateService {
-    @Bean
-    JsonMapper jsonMapper() {
-      return JsonMapper.builder().build();
-    }
-  }
-
-  @MockitoBean private FundValueProvider fundValueProvider;
+  @Autowired private FundValueProvider fundValueProvider;
 
   @Autowired private InstrumentRateCoverageChecker checker;
   @Autowired private NavReportRepository navReportRepository;

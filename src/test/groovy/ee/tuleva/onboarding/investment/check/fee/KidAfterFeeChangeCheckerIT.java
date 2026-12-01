@@ -11,12 +11,8 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
-import static org.springframework.context.annotation.FilterType.ASSIGNABLE_TYPE;
-import static org.springframework.context.annotation.FilterType.REGEX;
 
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.fees.FeeRateRepository;
-import ee.tuleva.onboarding.investment.fees.ocf.KidsInForce;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -27,18 +23,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  FeeRateRepository.class,
-  PublicHolidays.class,
-  KidAfterFeeChangeChecker.class,
-  KidAfterFeeChangeCheckerIT.KidRecord.class
-})
+@Import(InvestmentStackConfiguration.class)
 class KidAfterFeeChangeCheckerIT {
 
   private static final String SUNDAY_FEE_RISE = "2026-12-06";
@@ -46,16 +35,6 @@ class KidAfterFeeChangeCheckerIT {
   private static final LocalDate TEN_WORKING_DAYS_BEFORE_THE_RISE = LocalDate.parse("2026-11-23");
   private static final LocalDate THE_MONDAY_AFTER_THE_RISE = LocalDate.parse("2026-12-07");
   private static final LocalDate THE_WEDNESDAY_AFTER_THE_RISE = LocalDate.parse("2026-12-09");
-
-  @TestConfiguration
-  @ComponentScan(
-      basePackages = "ee.tuleva.onboarding.investment.fees.ocf",
-      useDefaultFilters = false,
-      includeFilters = {
-        @ComponentScan.Filter(type = ASSIGNABLE_TYPE, classes = KidsInForce.class),
-        @ComponentScan.Filter(type = REGEX, pattern = ".*\\.OcfPublicationRepository")
-      })
-  static class KidRecord {}
 
   @Autowired private KidAfterFeeChangeChecker checker;
   @Autowired private JdbcClient jdbcClient;

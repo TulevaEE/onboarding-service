@@ -9,14 +9,13 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
-import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.transaction.OpenTrade;
 import ee.tuleva.onboarding.investment.transaction.OpenTrades;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -25,23 +24,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  InvestmentReportService.class,
-  CsvToJsonConverter.class,
-  SebTradeListLookup.class,
-  SebPendingTransactionExtractor.class,
-  SebClientNameToFundResolver.class,
-  SebOpenTradeSource.class,
-  SebOpenTradeSourceIntegrationTest.FixedClock.class
-})
+@Import(InvestmentStackConfiguration.class)
 class SebOpenTradeSourceIntegrationTest {
 
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 10, 20);
@@ -49,6 +40,17 @@ class SebOpenTradeSourceIntegrationTest {
 
   @Autowired InvestmentReportRepository reportRepository;
   @Autowired SebOpenTradeSource source;
+  @Autowired SettableClock clock;
+
+  @BeforeEach
+  void theMorningAfterTheNavDate() {
+    clock.fixAt(Instant.parse("2026-10-21T07:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  }
+
+  @AfterEach
+  void resetTheClock() {
+    clock.reset();
+  }
 
   @Test
   void readsEachFundsOpenTradesFromTheTradeListThatDescribesTheNavDate() {
@@ -191,13 +193,5 @@ class SebOpenTradeSourceIntegrationTest {
     row.put("Trade date", TRADE_TIME.toString());
     row.put("Settlement date", settlementDate);
     return row;
-  }
-
-  @TestConfiguration
-  static class FixedClock {
-    @Bean
-    Clock clock() {
-      return Clock.fixed(Instant.parse("2026-10-21T07:00:00Z"), ZoneId.of("Europe/Tallinn"));
-    }
   }
 }

@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -16,13 +17,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  FeeRateRepository.class,
-  DepotFeeTierRepository.class,
-  FeeAccrualRepository.class,
-  FeeChargedToFundPolicy.class,
-  ManagementFeeRateTable.class
-})
+@Import(InvestmentStackConfiguration.class)
 class ManagementFeeRateTableIntegrationTest {
 
   @Autowired private JdbcClient jdbcClient;

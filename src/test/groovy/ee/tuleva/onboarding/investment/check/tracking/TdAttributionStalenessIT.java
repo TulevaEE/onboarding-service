@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.TrackingCheckType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Instant;
@@ -22,7 +23,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(TdAttributionStaleness.class)
+@Import(InvestmentStackConfiguration.class)
 class TdAttributionStalenessIT {
 
   private static final YearMonth JUNE = YearMonth.of(2026, 6);

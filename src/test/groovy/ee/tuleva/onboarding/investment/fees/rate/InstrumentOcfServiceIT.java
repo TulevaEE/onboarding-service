@@ -21,8 +21,7 @@ import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.savings.FundNavQueryService;
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -38,28 +37,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import tools.jackson.databind.json.JsonMapper;
 
 @DataJpaTest
-@Import({
-  InstrumentOcfServiceIT.Json.class,
-  InstrumentOcfService.class,
-  AgreementRates.class,
-  AccrualRates.class,
-  InstrumentFeeAgreementRepository.class,
-  InstrumentFeeRateRepository.class,
-  MonthVolumeReader.class,
-  RebateCalculator.class,
-  FundNavQueryService.class,
-  PublicHolidays.class
-})
+@Import(InvestmentStackConfiguration.class)
 class InstrumentOcfServiceIT {
 
   private static final String ISIN = "ZZ0000000001";
@@ -94,15 +78,7 @@ class InstrumentOcfServiceIT {
       "{\"net\":\"0.00050000\",\"minimum\":\"50000000.00\",\"minimumCurrency\":\"EUR\","
           + "\"funds\":[\"TUK75\",\"TUV100\"]}";
 
-  @TestConfiguration
-  static class Json {
-    @Bean
-    JsonMapper jsonMapper() {
-      return JsonMapper.builder().build();
-    }
-  }
-
-  @MockitoBean private FundValueProvider fundValueProvider;
+  @Autowired private FundValueProvider fundValueProvider;
 
   @Autowired private InstrumentOcfService service;
   @Autowired private AccrualRates accrualRates;

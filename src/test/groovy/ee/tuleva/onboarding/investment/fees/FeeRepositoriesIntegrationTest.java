@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.InstanceOfAssertFactories.BIG_DECIMAL;
 
+import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -20,13 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  FeeRateRepository.class,
-  DepotFeeTierRepository.class,
-  FeeAccrualRepository.class,
-  FeeChargedToFundPolicy.class,
-  ManagementFeeRateTable.class
-})
+@Import(InvestmentStackConfiguration.class)
 class FeeRepositoriesIntegrationTest {
 
   @Autowired private JdbcClient jdbcClient;

@@ -240,6 +240,66 @@ class SebFundConfirmationBackfillJobIT {
   }
 
   @Test
+  void
+      backfill_keepsAStoredCorrectionAndItsNavDateWhenTheTradesNewestPdfCannotBeDownloadedOnARerun() {
+    TransactionExecution execution = backfillACorrectedTrade();
+    given(s3Client.getObjectAsBytes(requestFor(RESENT_UPLOAD)))
+        .willThrow(SdkClientException.create("S3 unavailable"));
+
+    assertThatThrownBy(job::backfill)
+        .isInstanceOfSatisfying(
+            SebFundConfirmationBackfillIncompleteException.class,
+            failure ->
+                assertThat(failure.leftOut())
+                    .isEqualTo(new LeftOut(List.of(), List.of(RESENT_UPLOAD))));
+
+    assertTheCorrectionIsKept(execution);
+  }
+
+  @Test
+  void backfill_keepsAStoredCorrectionAndItsNavDateWhenTheTradesNewestPdfCannotBeReadOnARerun() {
+    TransactionExecution execution = backfillACorrectedTrade();
+    given(s3Client.getObjectAsBytes(requestFor(RESENT_UPLOAD)))
+        .willReturn(
+            ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[] {1, 2, 3}));
+
+    assertThatThrownBy(job::backfill)
+        .isInstanceOfSatisfying(
+            SebFundConfirmationBackfillIncompleteException.class,
+            failure ->
+                assertThat(failure.leftOut())
+                    .isEqualTo(new LeftOut(List.of(RESENT_UPLOAD), List.of())));
+
+    assertTheCorrectionIsKept(execution);
+  }
+
+  private TransactionExecution backfillACorrectedTrade() {
+    s3Holds(
+        Map.of(
+            FIRST_UPLOAD, pdf("DLA0000001", "06/01/26"),
+            RESENT_UPLOAD, pdf("DLA0000001", "07/01/26")),
+        FIRST_UPLOAD,
+        RESENT_UPLOAD);
+    TransactionExecution execution = registerExecution("DLA0000001");
+    job.backfill();
+    assertThat(reloaded(execution).getNavDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+    return execution;
+  }
+
+  private void assertTheCorrectionIsKept(TransactionExecution execution) {
+    assertThat(recorded("DLA0000001"))
+        .hasValueSatisfying(
+            confirmation -> {
+              assertThat(confirmation.pricingDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+              assertThat(confirmation.sourceFileKey()).isEqualTo(RESENT_UPLOAD);
+            });
+    assertThat(reloaded(execution).getNavDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+    assertThat(auditEventRepository.findByEventTypeAndDedupKey(NAV_DATE_SET, "DLA0000001"))
+        .hasSize(1);
+    assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, "DLA0000001")).isEmpty();
+  }
+
+  @Test
   void backfill_datesTheOtherTradesAndThenFailsTheTriggerNamingAPdfWhoseTradeCouldNotBeDated() {
     s3Holds(
         Map.of(

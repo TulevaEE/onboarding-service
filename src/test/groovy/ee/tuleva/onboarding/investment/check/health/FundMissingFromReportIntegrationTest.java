@@ -387,6 +387,60 @@ class FundMissingFromReportIntegrationTest {
   }
 
   @Test
+  void aPostWhoseRecordingFailsIsPostedAgainBeforeTheClearedLineThatFollowsIt() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+    raiseAlerts("2026-10-31T07:00:10Z", complete(TUK75, TUK00, TUV100, TKF100));
+    willThrow(new DataAccessResourceFailureException("database down"))
+        .willCallRealMethod()
+        .given(alertRepository)
+        .markPosted(anyLong(), any());
+
+    runJobAt("2026-10-31T07:00:30Z");
+
+    assertThat(alertRows()).containsExactly("NOT_POSTED, attempts 1", "NOT_POSTED, attempts 0");
+
+    runJobAt("2026-10-31T07:01:30Z");
+
+    var inOrder = inOrder(notificationService);
+    inOrder
+        .verify(notificationService, times(2))
+        .sendMessage(
+            startsWith("Import warning: SEB 2026-10-30 — TUV100 not imported\n"), eq(INVESTMENT));
+    inOrder
+        .verify(notificationService)
+        .sendMessage(startsWith("✅ Import cleared: SEB 2026-10-30\n"), eq(INVESTMENT));
+    verifyNoMoreInteractions(notificationService);
+    assertThat(alertRows()).containsExactly("POSTED, attempts 2", "POSTED, attempts 1");
+  }
+
+  @Test
+  void anAlertWaitingForItsGapDoesNotHoldUpAnAlertAboutAnotherReport() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+    willThrow(
+            new ResourceAccessException(
+                "I/O error on POST request: Read timed out",
+                new SocketTimeoutException("Read timed out")))
+        .given(notificationService)
+        .sendMessage(startsWith("Import warning: SEB 2026-10-30"), eq(INVESTMENT));
+    runJobAt("2026-10-31T07:00:30Z");
+    alertRepository.recordNotPosted(
+        SEB,
+        NAV_DATE.minusDays(1),
+        "Import warning: SEB 2026-10-29 — TUK75 not imported",
+        Instant.parse("2026-10-31T07:00:40Z"));
+
+    runJobAt("2026-10-31T07:01:05Z");
+
+    verify(notificationService)
+        .sendMessage(startsWith("Import warning: SEB 2026-10-30"), eq(INVESTMENT));
+    verify(notificationService)
+        .sendMessage("Import warning: SEB 2026-10-29 — TUK75 not imported", INVESTMENT);
+    assertThat(alertRows()).containsExactly("NOT_POSTED, attempts 1", "POSTED, attempts 1");
+  }
+
+  @Test
   void anAlertNotPostedWithinADayOfItsStateBeingFoundIsGivenUpAndNeverPosted() {
     importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
     raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.check.health;
 
 import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
+import static ee.tuleva.onboarding.investment.report.ReportProvider.SWEDBANK;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.ZoneOffset.UTC;
@@ -65,6 +66,13 @@ import org.springframework.web.client.RestClientException;
 class HealthCheckAlertPostingJobTest {
 
   private static final LocalDate REPORT_DATE = LocalDate.of(2026, 10, 30);
+  private static final LocalDate EARLIER_REPORT_DATE = LocalDate.of(2026, 10, 29);
+  private static final String EARLIER_REPORT_MESSAGE =
+      "Import warning: SEB 2026-10-29 — TUK75 not imported";
+  private static final String CLEARED_MESSAGE =
+      "✅ Import cleared: SEB 2026-10-30\n"
+          + "Funds: TUK75 imported, TUK00 imported, TUV100 imported, TKF100 imported\n"
+          + "\n[CLEARED] FUND_IN_REPORT TUV100";
   private static final Instant FOUND_AT = Instant.parse("2026-10-31T07:00:00Z");
   private static final Instant NOW = Instant.parse("2026-10-31T07:00:30Z");
   private static final Instant FOUND_TWO_HOURS_AGO = NOW.minus(Duration.ofHours(2));
@@ -95,14 +103,32 @@ class HealthCheckAlertPostingJobTest {
   }
 
   @Test
-  void anAlertAnotherRunClaimedMeanwhileIsNotPostedAndStopsTheRun() {
-    givenNotPosted(waiting(1L, FOUND_AT), waiting(2L, FOUND_AT.plusSeconds(1)));
+  void anAlertAnotherRunClaimedMeanwhileIsNotPostedAndHoldsOnlyTheLaterAlertsAboutItsReport() {
+    givenNotPosted(
+        waiting(1L, FOUND_AT),
+        waiting(2L, FOUND_AT.plusSeconds(1)),
+        aboutTheEarlierReport(3L, FOUND_AT.plusSeconds(2)));
     given(alertRepository.claimAttempt(1L, 0, NOW)).willReturn(false);
 
     jobAt(NOW).postAlertsNotYetPosted();
 
-    then(notificationService).shouldHaveNoInteractions();
     then(alertRepository).should(never()).claimAttempt(eq(2L), anyInt(), any());
+    then(notificationService).should().sendMessage(EARLIER_REPORT_MESSAGE, INVESTMENT);
+    then(notificationService).shouldHaveNoMoreInteractions();
+    then(alertRepository).should().markPosted(3L, NOW);
+  }
+
+  @Test
+  void anAlertAboutTheSameReportDateFromAnotherProviderIsNotHeldBehindIt() {
+    var fromAnotherProvider =
+        new HealthCheckAlert(
+            2L, SWEDBANK, REPORT_DATE, EARLIER_REPORT_MESSAGE, FOUND_AT.plusSeconds(1), 0, null);
+    givenNotPosted(waiting(1L, FOUND_AT), fromAnotherProvider);
+    given(alertRepository.claimAttempt(1L, 0, NOW)).willReturn(false);
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(alertRepository).should().markPosted(2L, NOW);
   }
 
   @Test
@@ -156,13 +182,14 @@ class HealthCheckAlertPostingJobTest {
 
   @Test
   void anAlertWhoseAttemptCannotBeCountedIsNotPostedAndStopsTheRun() {
-    givenNotPosted(waiting(1L, FOUND_AT), waiting(2L, FOUND_AT.plusSeconds(1)));
+    givenNotPosted(waiting(1L, FOUND_AT), aboutTheEarlierReport(2L, FOUND_AT.plusSeconds(1)));
     given(alertRepository.claimAttempt(1L, 0, NOW))
         .willThrow(new DataAccessResourceFailureException("database down"));
 
     jobAt(NOW).postAlertsNotYetPosted();
 
     then(notificationService).shouldHaveNoInteractions();
+    then(alertRepository).should(never()).claimAttempt(eq(2L), anyInt(), any());
   }
 
   @ParameterizedTest
@@ -171,7 +198,7 @@ class HealthCheckAlertPostingJobTest {
       RuntimeException notSent) {
     var earlierAttempt = NOW.minus(Duration.ofMinutes(2));
     var refused = tried(1L, FOUND_AT, 2, earlierAttempt);
-    var later = waiting(2L, FOUND_AT.plusSeconds(1));
+    var later = aboutTheEarlierReport(2L, FOUND_AT.plusSeconds(1));
     givenNotPosted(refused, later);
     willThrow(notSent).given(notificationService).sendMessage(MESSAGE, INVESTMENT);
 
@@ -236,17 +263,23 @@ class HealthCheckAlertPostingJobTest {
 
   @ParameterizedTest
   @MethodSource("failuresSlackMayHaveReceived")
-  void anUncertainPostKeepsItsAttemptAndStopsTheRunSoNoLaterAlertOvertakesIt(
+  void anUncertainPostKeepsItsAttemptAndHoldsOnlyTheLaterAlertsAboutItsReport(
       RuntimeException uncertain) {
-    givenNotPosted(waiting(1L, FOUND_AT), waiting(2L, FOUND_AT.plusSeconds(1)));
+    givenNotPosted(
+        waiting(1L, FOUND_AT),
+        waiting(2L, FOUND_AT.plusSeconds(1)),
+        aboutTheEarlierReport(3L, FOUND_AT.plusSeconds(2)));
     willThrow(uncertain).given(notificationService).sendMessage(MESSAGE, INVESTMENT);
 
     jobAt(NOW).postAlertsNotYetPosted();
 
     then(alertRepository).should().findNotPosted();
     then(alertRepository).should().claimAttempt(1L, 0, NOW);
+    then(alertRepository).should().claimAttempt(3L, 0, NOW);
+    then(alertRepository).should().markPosted(3L, NOW);
     then(alertRepository).shouldHaveNoMoreInteractions();
-    then(notificationService).should(times(1)).sendMessage(anyString(), any());
+    then(notificationService).should(times(1)).sendMessage(MESSAGE, INVESTMENT);
+    then(notificationService).should().sendMessage(EARLIER_REPORT_MESSAGE, INVESTMENT);
   }
 
   static Stream<RuntimeException> failuresSlackMayHaveReceived() {
@@ -274,15 +307,35 @@ class HealthCheckAlertPostingJobTest {
 
   @ParameterizedTest
   @CsvSource({"1, 1", "2, 2", "3, 4", "4, 8", "5, 16", "6, 32", "7, 60", "12, 60"})
-  void anAlertWhoseGapHasNotPassedIsNotTriedAndNoLaterAlertOvertakesIt(
+  void anAlertWhoseGapHasNotPassedIsNotTriedAndHoldsOnlyTheLaterAlertsAboutItsReport(
       int attempts, int gapMinutes) {
     var lastAttempt = NOW.minus(Duration.ofMinutes(gapMinutes)).plusSeconds(1);
-    givenNotPosted(tried(1L, FOUND_TWO_HOURS_AGO, attempts, lastAttempt), waiting(2L, FOUND_AT));
+    givenNotPosted(
+        tried(1L, FOUND_TWO_HOURS_AGO, attempts, lastAttempt),
+        waiting(2L, FOUND_AT),
+        aboutTheEarlierReport(3L, FOUND_AT.plusSeconds(1)));
 
     jobAt(NOW).postAlertsNotYetPosted();
 
-    then(alertRepository).should(never()).claimAttempt(anyLong(), anyInt(), any());
-    then(notificationService).shouldHaveNoInteractions();
+    then(alertRepository).should(never()).claimAttempt(eq(1L), anyInt(), any());
+    then(alertRepository).should(never()).claimAttempt(eq(2L), anyInt(), any());
+    then(notificationService).should().sendMessage(EARLIER_REPORT_MESSAGE, INVESTMENT);
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void anAlertWaitingForItsGapDoesNotUseUpOneOfTheFourPostsOfTheRun() {
+    var notDueForAnHour = tried(1L, FOUND_TWO_HOURS_AGO, 7, NOW);
+    givenNotPosted(
+        Stream.concat(
+                Stream.of(notDueForAnHour),
+                LongStream.rangeClosed(2, 5)
+                    .mapToObj(id -> aboutTheEarlierReport(id, FOUND_AT.plusSeconds(id))))
+            .toArray(HealthCheckAlert[]::new));
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(notificationService).should(times(4)).sendMessage(EARLIER_REPORT_MESSAGE, INVESTMENT);
   }
 
   @Test
@@ -319,9 +372,65 @@ class HealthCheckAlertPostingJobTest {
   }
 
   @Test
-  void aPostedAlertThatCannotBeMarkedPostedDoesNotStopTheRun() {
-    givenNotPosted(waiting(1L, FOUND_AT), waiting(2L, FOUND_AT.plusSeconds(1)));
+  void aPostedAlertThatCannotBeMarkedPostedHoldsOnlyTheLaterAlertsAboutItsReport() {
+    givenNotPosted(
+        waiting(1L, FOUND_AT),
+        waiting(2L, FOUND_AT.plusSeconds(1)),
+        aboutTheEarlierReport(3L, FOUND_AT.plusSeconds(2)));
     given(alertRepository.markPosted(1L, NOW))
+        .willThrow(new DataAccessResourceFailureException("database down"));
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(alertRepository).should(never()).claimAttempt(eq(2L), anyInt(), any());
+    then(alertRepository).should().markPosted(3L, NOW);
+  }
+
+  @Test
+  void aPostedAlertThatCannotBeMarkedPostedIsPostedAgainBeforeTheClearedLineAfterIt() {
+    var warning = waiting(1L, FOUND_AT);
+    var cleared =
+        new HealthCheckAlert(
+            2L, SEB, REPORT_DATE, CLEARED_MESSAGE, FOUND_AT.plusSeconds(10), 0, null);
+    var warningAfterItsFirstPost = tried(1L, FOUND_AT, 1, NOW);
+    given(alertRepository.findNotPosted())
+        .willReturn(List.of(warning, cleared), List.of(warningAfterItsFirstPost, cleared));
+    willThrow(new DataAccessResourceFailureException("database down"))
+        .willReturn(true)
+        .given(alertRepository)
+        .markPosted(eq(1L), any());
+    var oneGapLater = NOW.plus(Duration.ofMinutes(1));
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(notificationService).should(never()).sendMessage(CLEARED_MESSAGE, INVESTMENT);
+
+    jobAt(oneGapLater).postAlertsNotYetPosted();
+
+    var order = inOrder(notificationService);
+    order.verify(notificationService, times(2)).sendMessage(MESSAGE, INVESTMENT);
+    order.verify(notificationService).sendMessage(CLEARED_MESSAGE, INVESTMENT);
+    order.verifyNoMoreInteractions();
+  }
+
+  @Test
+  void anAlertMarkedPostedOrGivenUpByAnotherRunMeanwhileDoesNotHoldItsReport() {
+    givenNotPosted(waiting(1L, FOUND_AT), waiting(2L, FOUND_AT.plusSeconds(1)));
+    given(alertRepository.markPosted(1L, NOW)).willReturn(false);
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(alertRepository).should().markPosted(2L, NOW);
+  }
+
+  @Test
+  void anAlertWhosePayloadIsRefusedButCannotBeMarkedGivenUpDoesNotHoldItsReport() {
+    var next = new HealthCheckAlert(2L, SEB, REPORT_DATE, "next", FOUND_AT.plusSeconds(1), 0, null);
+    givenNotPosted(waiting(1L, FOUND_AT), next);
+    willThrow(slack(BAD_REQUEST, "invalid_payload"))
+        .given(notificationService)
+        .sendMessage(MESSAGE, INVESTMENT);
+    given(alertRepository.giveUp(1L))
         .willThrow(new DataAccessResourceFailureException("database down"));
 
     jobAt(NOW).postAlertsNotYetPosted();
@@ -356,6 +465,11 @@ class HealthCheckAlertPostingJobTest {
   private static HealthCheckAlert tried(
       long id, Instant foundAt, int attempts, @Nullable Instant lastAttemptAt) {
     return new HealthCheckAlert(id, SEB, REPORT_DATE, MESSAGE, foundAt, attempts, lastAttemptAt);
+  }
+
+  private static HealthCheckAlert aboutTheEarlierReport(long id, Instant foundAt) {
+    return new HealthCheckAlert(
+        id, SEB, EARLIER_REPORT_DATE, EARLIER_REPORT_MESSAGE, foundAt, 0, null);
   }
 
   private static ResourceAccessException io(IOException cause) {

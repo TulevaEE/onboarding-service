@@ -2,7 +2,10 @@ package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.SAVINGS;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
@@ -26,6 +29,9 @@ class HeldNavReminderJobIT {
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
   private static final Instant TUESDAY_AT_09_30 = Instant.parse("2026-12-01T07:30:00Z");
   private static final Instant CHRISTMAS_EVE_AT_09_30 = Instant.parse("2026-12-24T07:30:00Z");
+  private static final LocalDate ELEVENTH_WORKING_DAY_BEFORE_TODAY = LocalDate.of(2026, 11, 16);
+  private static final LocalDate TENTH_WORKING_DAY_BEFORE_TODAY = LocalDate.of(2026, 11, 17);
+  private static final LocalDate TUESDAY_BEFORE = LocalDate.of(2026, 11, 24);
   private static final LocalDate WEDNESDAY = LocalDate.of(2026, 11, 25);
   private static final LocalDate THURSDAY = LocalDate.of(2026, 11, 26);
   private static final LocalDate FRIDAY = LocalDate.of(2026, 11, 27);
@@ -36,7 +42,8 @@ class HeldNavReminderJobIT {
   @MockitoBean private OperationsNotificationService notificationService;
 
   @Test
-  void everyDateHeldOnAnEarlierDayNewerThanTheNavSebHas_isRemindedWithHowToReleaseIt() {
+  void everyDateOfTheLast10WorkingDaysThatSebHasNoNavOf_isRemindedWithHowToReleaseIt() {
+    calculation(TUK00, TENTH_WORKING_DAY_BEFORE_TODAY);
     sentToSeb(TUK75, WEDNESDAY);
     calculation(TUK75, THURSDAY);
     calculation(TUK75, FRIDAY);
@@ -59,6 +66,11 @@ class HeldNavReminderJobIT {
                Until agent-gateway has nav_release: GET /admin/nav/TKF100/2026-11-27 shows the \
             values to approve; POST navPerUnit, aum and approvedBy to \
             /admin/nav/TKF100/2026-11-27/release
+            fund=TUK00, navDate=2026-11-17
+               agent-gateway nav_release (two ✅): fund=TUK00, navDate=2026-11-17
+               Until agent-gateway has nav_release: GET /admin/nav/TUK00/2026-11-17 shows the \
+            values to approve; POST navPerUnit, aum and approvedBy to \
+            /admin/nav/TUK00/2026-11-17/release
             fund=TUK75, navDate=2026-11-26
                agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-26
                Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-26 shows the \
@@ -74,7 +86,7 @@ class HeldNavReminderJobIT {
   }
 
   @Test
-  void aReleasedDate_clearsTheReminder() {
+  void aReleasedDate_isNoLongerReminded() {
     sentToSeb(TUK75, THURSDAY);
     var held = calculation(TUK75, FRIDAY);
     navReportRepository.markAsPublished(held);
@@ -85,10 +97,21 @@ class HeldNavReminderJobIT {
   }
 
   @Test
-  void
-      aHeldDateIsNotReminded_onceSebHasALaterNavOfTheFund_sinceNoReaderUsesItAndNoRecalculationReplacesIt() {
-    calculation(TUK75, THURSDAY);
-    sentToSeb(TUK75, FRIDAY);
+  void aHeldDateIsStillReminded_afterSebHasReceivedTheFundsNextNav() {
+    calculation(TUK75, TUESDAY_BEFORE);
+    sentToSeb(TUK75, WEDNESDAY);
+
+    jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
+
+    then(notificationService)
+        .should()
+        .sendMessage(contains("\nfund=TUK75, navDate=2026-11-24\n"), eq(SAVINGS));
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void aHeldDateIsNoLongerReminded_after10WorkingDays_soAnAbandonedOneStopsByItself() {
+    calculation(TUK75, ELEVENTH_WORKING_DAY_BEFORE_TODAY);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 

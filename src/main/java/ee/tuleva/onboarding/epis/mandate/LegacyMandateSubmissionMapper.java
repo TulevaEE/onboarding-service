@@ -59,6 +59,10 @@ class LegacyMandateSubmissionMapper {
 
   private static MandateProcessOutcome toOutcome(ApplicationResponse response) {
     return new MandateProcessOutcome(
-        response.getProcessId(), response.isSuccessful(), response.getErrorCode());
+        response.getProcessId(),
+        response.isSuccessful(),
+        response.getErrorCode(),
+        response.getErrorMessage(),
+        response.getErrorMessageEst());
   }
 }

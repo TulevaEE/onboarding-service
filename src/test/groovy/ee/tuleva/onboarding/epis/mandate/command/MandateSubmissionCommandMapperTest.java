@@ -107,11 +107,12 @@ class MandateSubmissionCommandMapperTest {
 
   @Test
   void mapsSuccessfulResponseToProcessResult() {
-    MandateCommandResponse response = new MandateCommandResponse("processId1", true, null, null);
+    MandateCommandResponse response =
+        new MandateCommandResponse("processId1", true, null, null, null);
 
     MandateProcessResult expected =
         MandateProcessResult.builder()
-            .outcomes(List.of(new MandateProcessOutcome("processId1", true, null)))
+            .outcomes(List.of(new MandateProcessOutcome("processId1", true, null, null, null)))
             .build();
 
     assertThat(MandateSubmissionCommandMapper.toProcessResult(response))
@@ -121,13 +122,17 @@ class MandateSubmissionCommandMapperTest {
   }
 
   @Test
-  void mapsErrorResponseToProcessResult() {
+  void mapsErrorResponseWithTheEpisReasonInBothLanguagesToProcessResult() {
     MandateCommandResponse response =
-        new MandateCommandResponse("processId2", false, 7, "mandate rejected");
+        new MandateCommandResponse(
+            "processId2", false, 7, "mandate rejected", "avaldus tagasi lükatud");
 
     MandateProcessResult expected =
         MandateProcessResult.builder()
-            .outcomes(List.of(new MandateProcessOutcome("processId2", false, 7)))
+            .outcomes(
+                List.of(
+                    new MandateProcessOutcome(
+                        "processId2", false, 7, "mandate rejected", "avaldus tagasi lükatud")))
             .build();
 
     assertThat(MandateSubmissionCommandMapper.toProcessResult(response))

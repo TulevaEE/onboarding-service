@@ -8,5 +8,9 @@ import org.jspecify.annotations.Nullable;
 public record MandateProcessResult(List<MandateProcessOutcome> outcomes) {
 
   public record MandateProcessOutcome(
-      String processId, boolean successful, @Nullable Integer errorCode) {}
+      String processId,
+      boolean successful,
+      @Nullable Integer errorCode,
+      @Nullable String errorMessage,
+      @Nullable String errorMessageEst) {}
 }

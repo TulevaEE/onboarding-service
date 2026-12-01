@@ -39,6 +39,10 @@ public class MandateProcess {
 
   @Nullable private Integer errorCode;
 
+  @Nullable private String errorMessage;
+
+  @Nullable private String errorMessageEst;
+
   @NotNull private Instant createdDate;
 
   @PrePersist

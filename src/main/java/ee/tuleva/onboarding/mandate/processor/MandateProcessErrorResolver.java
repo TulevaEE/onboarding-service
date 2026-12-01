@@ -1,19 +1,47 @@
 package ee.tuleva.onboarding.mandate.processor;
 
+import static java.util.function.Predicate.not;
+
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
-import java.util.Arrays;
+import ee.tuleva.onboarding.locale.LocaleService;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class MandateProcessErrorResolver {
+
+  private static final String ESTONIAN = "et";
+
+  private static final Map<Integer, EpisError> CURATED_ERRORS =
+      Map.of(
+          0,
+          new EpisError(
+              "mandate.processing.error.epis.technical.error", "Technical error from EPIS"),
+          40551,
+          new EpisError(
+              "mandate.processing.error.epis.already.active.contributions.fund",
+              "Already active contributions fund"),
+          41255,
+          new EpisError(
+              "mandate.processing.error.epis.contributions.not.stopped.by.application",
+              "Contributions were not stopped by an application"));
+
+  private static final String REFUSED_ERROR_CODE = "mandate.processing.error.epis.refused";
+
+  private static final EpisError UNKNOWN_ERROR =
+      new EpisError("mandate.processing.error.epis.unknown", "Unknown error from EPIS");
+
+  private final LocaleService localeService;
+
+  private record EpisError(String code, String message) {}
 
   public ErrorsResponse getErrors(List<MandateProcess> processes) {
     if (processes.isEmpty()) {
@@ -25,53 +53,47 @@ public class MandateProcessErrorResolver {
         processes.stream()
             .filter(process -> !process.isSuccessful().orElse(true))
             .map(this::resolveErrorResponseFromProcess)
-            .collect(Collectors.toList()));
+            .toList());
   }
 
   private ErrorResponse resolveErrorResponseFromProcess(MandateProcess process) {
+    EpisError error =
+        curatedError(process)
+            .or(() -> refusalWithEpisReason(process))
+            .orElseGet(() -> unknownError(process));
     return ErrorResponse.builder()
-        .arguments(Arrays.asList(process.getType().toString()))
-        .code(resolveErrorCodeFromEpisCode(process.getErrorCode()))
-        .message(resolveErrorMessageFromEpisCode(process.getErrorCode()))
+        .arguments(List.of(process.getType().toString()))
+        .code(error.code())
+        .message(error.message())
         .build();
   }
 
-  private String resolveErrorCodeFromEpisCode(Optional<Integer> errorCode) {
-    String UNKNOWN_ERROR_CODE = "mandate.processing.error.epis.unknown";
-
-    return errorCode
-        .map(
-            code -> {
-              if (code == 0) {
-                return "mandate.processing.error.epis.technical.error";
-              } else if (code == 40551) {
-                return "mandate.processing.error.epis.already.active.contributions.fund";
-              } else if (code == 41255) {
-                return "mandate.processing.error.epis.contributions.not.stopped.by.application";
-              } else {
-                log.warn("Couldn't resolve EPIS error code {}", errorCode.toString());
-                return UNKNOWN_ERROR_CODE;
-              }
-            })
-        .orElse(UNKNOWN_ERROR_CODE);
+  private Optional<EpisError> curatedError(MandateProcess process) {
+    return process.getErrorCode().map(CURATED_ERRORS::get);
   }
 
-  private String resolveErrorMessageFromEpisCode(Optional<Integer> errorCode) {
-    String UNKNOWN_ERROR_MESSAGE = "Unknown error from EPIS";
+  private Optional<EpisError> refusalWithEpisReason(MandateProcess process) {
+    return episReasonInCurrentLanguage(process)
+        .map(reason -> new EpisError(REFUSED_ERROR_CODE, reason));
+  }
 
-    return errorCode
-        .map(
-            code -> {
-              if (code == 0) {
-                return "Technical error from EPIS";
-              } else if (code == 40551) {
-                return "Already active contributions fund";
-              } else if (code == 41255) {
-                return "Contributions were not stopped by an application";
-              } else {
-                return UNKNOWN_ERROR_MESSAGE;
-              }
-            })
-        .orElse(UNKNOWN_ERROR_MESSAGE);
+  private Optional<String> episReasonInCurrentLanguage(MandateProcess process) {
+    Optional<String> estonian = present(process.getErrorMessageEst());
+    Optional<String> english = present(process.getErrorMessage());
+    return ESTONIAN.equals(localeService.getCurrentLanguage())
+        ? estonian.or(() -> english)
+        : english.or(() -> estonian);
+  }
+
+  private static Optional<String> present(@Nullable String text) {
+    return Optional.ofNullable(text).filter(not(String::isBlank));
+  }
+
+  private EpisError unknownError(MandateProcess process) {
+    log.warn(
+        "Couldn't resolve EPIS error: processId={}, errorCode={}",
+        process.getProcessId(),
+        process.getErrorCode().orElse(null));
+    return UNKNOWN_ERROR;
   }
 }

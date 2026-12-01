@@ -39,7 +39,7 @@ class MandateProcessorServiceSpec extends Specification {
     mandate.pillar = pillar
     mandate.address = address
     mandate.user = sampleUser
-    def outcome = new MandateProcessResult.MandateProcessOutcome("processId1", true, null)
+    def outcome = new MandateProcessResult.MandateProcessOutcome("processId1", true, null, null, null)
     def mandateResult = MandateProcessResult.builder().outcomes([outcome]).build()
     1 * mandateProcessRepository.findOneByProcessId(_) >> new MandateProcess()
     when:
@@ -64,7 +64,7 @@ class MandateProcessorServiceSpec extends Specification {
     Mandate mandate = sampleMandate()
     mandate.paymentRate = BigDecimal.valueOf(4)
     mandate.user = user
-    def outcome = new MandateProcessResult.MandateProcessOutcome("processId1", true, null)
+    def outcome = new MandateProcessResult.MandateProcessOutcome("processId1", true, null, null, null)
     def mandateResult = MandateProcessResult.builder().outcomes([outcome]).build()
     mandateProcessRepository.save(_) >> { args -> args[0] }
     mandateProcessRepository.findOneByProcessId(_) >> new MandateProcess()
@@ -90,13 +90,14 @@ class MandateProcessorServiceSpec extends Specification {
     null                 | null
   }
 
-  def "Start: persists the outcome success flag and error code onto the matching mandate process"() {
+  def "Start: persists the outcome success flag, error code and the EPIS reason in both languages onto the matching mandate process"() {
     given:
     Mandate mandate = sampleWithdrawalCancellationMandate()
     MandateProcess process = new MandateProcess()
     mandateRepository.findById(mandate.id) >> Optional.of(mandate)
     mandateProcessRepository.findOneByProcessId(_) >> process
-    def outcome = new MandateProcessResult.MandateProcessOutcome("1", false, 40551)
+    def outcome = new MandateProcessResult.MandateProcessOutcome(
+        "1", false, 41265, "A retired person cannot submit this application.", "Pensionär ei saa seda avaldust esitada.")
     def response = MandateProcessResult.builder().outcomes([outcome]).build()
     when:
     service.start(sampleUser, mandate)
@@ -105,7 +106,9 @@ class MandateProcessorServiceSpec extends Specification {
     // one save() for the newly created MandateProcess, one for the finalized outcome below
     2 * mandateProcessRepository.save(_) >> { args -> args[0] }
     process.getSuccessful() == Optional.of(false)
-    process.getErrorCode() == Optional.of(40551)
+    process.getErrorCode() == Optional.of(41265)
+    process.errorMessage == "A retired person cannot submit this application."
+    process.errorMessageEst == "Pensionär ei saa seda avaldust esitada."
   }
 
   def "Start: a failed call to EPIS leaves the outcome unknown, so no process is recorded as rejected and the failure reaches the caller"() {
@@ -160,7 +163,7 @@ class MandateProcessorServiceSpec extends Specification {
     mandate.address = countryFixture().build()
     mandate.user = sampleUser
     def response = MandateProcessResult.builder()
-        .outcomes([new MandateProcessResult.MandateProcessOutcome("1", true, null)])
+        .outcomes([new MandateProcessResult.MandateProcessOutcome("1", true, null, null, null)])
         .build()
     1 * mandateProcessRepository.findOneByProcessId(_) >> new MandateProcess()
     1 * mandateRepository.findById(mandate.id) >> Optional.ofNullable(mandate)
@@ -182,7 +185,7 @@ class MandateProcessorServiceSpec extends Specification {
     mandate.address = countryFixture().build()
     mandate.user = user
     def response = MandateProcessResult.builder()
-        .outcomes([new MandateProcessResult.MandateProcessOutcome("1", true, null)])
+        .outcomes([new MandateProcessResult.MandateProcessOutcome("1", true, null, null, null)])
         .build()
     1 * mandateProcessRepository.findOneByProcessId(_) >> new MandateProcess()
     1 * mandateRepository.findById(mandate.id) >> Optional.ofNullable(mandate)

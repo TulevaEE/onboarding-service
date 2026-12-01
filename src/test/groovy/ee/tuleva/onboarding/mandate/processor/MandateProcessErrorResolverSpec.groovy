@@ -1,14 +1,23 @@
 package ee.tuleva.onboarding.mandate.processor
 
+import ee.tuleva.onboarding.error.response.ErrorResponse
 import ee.tuleva.onboarding.error.response.ErrorsResponse
+import ee.tuleva.onboarding.locale.LocaleService
 import spock.lang.Specification
+import spock.lang.Unroll
 
+import static ee.tuleva.onboarding.applicationtype.ApplicationType.REJOIN
 import static ee.tuleva.onboarding.applicationtype.ApplicationType.SELECTION
 import static ee.tuleva.onboarding.applicationtype.ApplicationType.TRANSFER
 
 class MandateProcessErrorResolverSpec extends Specification {
 
-    MandateProcessErrorResolver service = new MandateProcessErrorResolver()
+    static final String RETIRED_ENG = "A retired person cannot submit this application."
+    static final String RETIRED_EST = "Pensionär ei saa seda avaldust esitada."
+
+    LocaleService localeService = Stub(LocaleService)
+
+    MandateProcessErrorResolver service = new MandateProcessErrorResolver(localeService)
 
     def "getErrors: get errors response, dropping successful and unreported-status processes"() {
         when:
@@ -37,6 +46,81 @@ class MandateProcessErrorResolverSpec extends Specification {
         ErrorsResponse errors = service.getErrors([])
         then:
         errors == ErrorsResponse.ofSingleError("mandate.processing.error.not.sent", "Mandate was not sent to EPIS")
+    }
+
+    @Unroll
+    def "getErrors: a refusal outside the curated codes shows the EPIS reason in #language when the texts are #errorMessage and #errorMessageEst"() {
+        given:
+        localeService.getCurrentLanguage() >> language
+        def process = failedRejoin(errorCode, errorMessage, errorMessageEst)
+        when:
+        ErrorsResponse errors = service.getErrors([process])
+        then:
+        errors == ErrorsResponse.ofSingleError(ErrorResponse.builder()
+            .code("mandate.processing.error.epis.refused")
+            .message(expectedMessage)
+            .arguments(["REJOIN"])
+            .build())
+        where:
+        language | errorCode | errorMessage | errorMessageEst || expectedMessage
+        "et"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_EST
+        "en"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_ENG
+        "ru"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_ENG
+        "et"     | 41265     | RETIRED_ENG  | null            || RETIRED_ENG
+        "et"     | 41265     | RETIRED_ENG  | " "             || RETIRED_ENG
+        "en"     | 41265     | null         | RETIRED_EST     || RETIRED_EST
+        "en"     | 41265     | ""           | RETIRED_EST     || RETIRED_EST
+        "et"     | null      | RETIRED_ENG  | RETIRED_EST     || RETIRED_EST
+    }
+
+    @Unroll
+    def "getErrors: curated EPIS code #errorCode keeps its own error even when EPIS sends a reason"() {
+        given:
+        localeService.getCurrentLanguage() >> "et"
+        def process = failedRejoin(errorCode, RETIRED_ENG, RETIRED_EST)
+        when:
+        ErrorsResponse errors = service.getErrors([process])
+        then:
+        errors == ErrorsResponse.ofSingleError(ErrorResponse.builder()
+            .code(expectedCode)
+            .message(expectedMessage)
+            .arguments(["REJOIN"])
+            .build())
+        where:
+        errorCode || expectedCode                                                             | expectedMessage
+        0         || "mandate.processing.error.epis.technical.error"                          | "Technical error from EPIS"
+        40551     || "mandate.processing.error.epis.already.active.contributions.fund"        | "Already active contributions fund"
+        41255     || "mandate.processing.error.epis.contributions.not.stopped.by.application" | "Contributions were not stopped by an application"
+    }
+
+    @Unroll
+    def "getErrors: a refusal with #errorMessage and #errorMessageEst as the EPIS reason is still an unknown EPIS error"() {
+        given:
+        localeService.getCurrentLanguage() >> "et"
+        def process = failedRejoin(41265, errorMessage, errorMessageEst)
+        when:
+        ErrorsResponse errors = service.getErrors([process])
+        then:
+        errors == ErrorsResponse.ofSingleError(ErrorResponse.builder()
+            .code("mandate.processing.error.epis.unknown")
+            .message("Unknown error from EPIS")
+            .arguments(["REJOIN"])
+            .build())
+        where:
+        errorMessage | errorMessageEst
+        null         | null
+        ""           | " "
+    }
+
+    private static MandateProcess failedRejoin(Integer errorCode, String errorMessage, String errorMessageEst) {
+        MandateProcess.builder()
+            .successful(false)
+            .type(REJOIN)
+            .errorCode(errorCode)
+            .errorMessage(errorMessage)
+            .errorMessageEst(errorMessageEst)
+            .processId("123")
+            .build()
     }
 
     List<MandateProcess> sampleProcesses = [

@@ -372,7 +372,7 @@ class EpisServiceTest {
     // given
     setupUserAuthentication();
     var sampleCancellation = sampleWithdrawalCancellation();
-    var mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null);
+    var mandateCommandResponse = sampleMandateCommandResponse("1", true, null, null, null);
 
     doAnswer(
             invocation -> {

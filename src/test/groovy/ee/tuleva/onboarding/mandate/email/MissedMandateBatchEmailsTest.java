@@ -16,6 +16,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 
+import ee.tuleva.onboarding.locale.LocaleService;
 import ee.tuleva.onboarding.mandate.Mandate;
 import ee.tuleva.onboarding.mandate.MandateGateway;
 import ee.tuleva.onboarding.mandate.batch.MandateBatch;
@@ -50,6 +51,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
   EmailPersistenceService.class,
   MandateProcessorService.class,
   MandateProcessErrorResolver.class,
+  LocaleService.class,
   MissedMandateBatchEmailsTest.FixedClock.class
 })
 class MissedMandateBatchEmailsTest {

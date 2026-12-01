@@ -51,7 +51,9 @@ public class StuckPaymentAlertJob {
   private void alertUnreservedPayments(Instant stuckSince) {
     var cutoff = reservationFilter.latestCutoff(stuckSince);
     paymentRepository.findPaymentsWithStatus(VERIFIED).stream()
-        .filter(payment -> isLeftUnreserved(payment, cutoff, stuckSince))
+        .filter(
+            payment ->
+                payment.isDueForReservationBy(cutoff) && payment.hasKeptStatusSince(stuckSince))
         .forEach(
             payment -> alertIsolated(payment, unreserved -> alertNotReserved(unreserved, cutoff)));
   }
@@ -70,17 +72,6 @@ public class StuckPaymentAlertJob {
     } catch (RuntimeException e) {
       log.error("Stuck payment alert failed: paymentId={}", payment.getId(), e);
     }
-  }
-
-  private static boolean isLeftUnreserved(
-      SavingFundPayment payment, Instant cutoff, Instant stuckSince) {
-    var receivedBefore = payment.getReceivedBefore();
-    var statusChangedAt = payment.getStatusChangedAt();
-    return payment.getCancelledAt() == null
-        && receivedBefore != null
-        && receivedBefore.isBefore(cutoff)
-        && statusChangedAt != null
-        && statusChangedAt.isBefore(stuckSince);
   }
 
   @Scheduled(cron = "0 5 9 * * *", zone = "Europe/Tallinn")

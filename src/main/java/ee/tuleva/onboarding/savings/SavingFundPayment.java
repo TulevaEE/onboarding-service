@@ -63,6 +63,14 @@ public class SavingFundPayment {
     return requireNonNull(bookingDate(), "Missing receivedBefore: paymentId=" + id);
   }
 
+  public boolean isDueForReservationBy(Instant cutoff) {
+    return cancelledAt == null && receivedBefore != null && receivedBefore.isBefore(cutoff);
+  }
+
+  public boolean hasKeptStatusSince(Instant moment) {
+    return statusChangedAt != null && statusChangedAt.isBefore(moment);
+  }
+
   public boolean isUnconfirmedSince(Instant cutoff) {
     return status == CREATED && createdAt.isBefore(cutoff);
   }

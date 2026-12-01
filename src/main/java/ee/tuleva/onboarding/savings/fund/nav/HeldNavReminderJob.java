@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 public class HeldNavReminderJob {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+  private static final int HELD_NAV_REMINDER_WORKING_DAYS = 10;
 
   private final NavReportRepository navReportRepository;
   private final OperationsNotificationService notificationService;
@@ -36,12 +38,19 @@ public class HeldNavReminderJob {
       return;
     }
     List<HeldNav> held =
-        navReportRepository.findHeldNavsNewerThanTheNavSebHasBefore(
-            publicHolidays.previousWorkingDay(today));
+        navReportRepository.findNavsSebDoesNotHaveBetween(
+            firstNavDateReminded(today), publicHolidays.previousWorkingDay(today));
     if (held.isEmpty()) {
       return;
     }
     log.warn("NAV still held for review, not sent to SEB: held={}", held);
     notificationService.sendMessage(NavReviewMessages.stillHeld(held), SAVINGS);
+  }
+
+  private LocalDate firstNavDateReminded(LocalDate today) {
+    return Stream.iterate(today, publicHolidays::previousWorkingDay)
+        .skip(HELD_NAV_REMINDER_WORKING_DAYS)
+        .findFirst()
+        .orElseThrow();
   }
 }

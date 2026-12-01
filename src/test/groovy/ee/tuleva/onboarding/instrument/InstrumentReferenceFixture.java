@@ -67,6 +67,18 @@ public class InstrumentReferenceFixture {
     return set("fundCurrency", fundCurrency);
   }
 
+  public InstrumentReferenceFixture officialNavSource(OfficialNavSource officialNavSource) {
+    return set("officialNavSource", officialNavSource);
+  }
+
+  public InstrumentReferenceFixture officialNavSourceId(String officialNavSourceId) {
+    return set("officialNavSourceId", officialNavSourceId);
+  }
+
+  public InstrumentReferenceFixture officialNavCurrency(String officialNavCurrency) {
+    return set("officialNavCurrency", officialNavCurrency);
+  }
+
   public InstrumentReferenceFixture bloombergTicker(String bloombergTicker) {
     return set("bloombergTicker", bloombergTicker);
   }

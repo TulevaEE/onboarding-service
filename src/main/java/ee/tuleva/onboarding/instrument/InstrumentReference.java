@@ -1,8 +1,10 @@
 package ee.tuleva.onboarding.instrument;
 
+import static jakarta.persistence.EnumType.STRING;
 import static jakarta.persistence.GenerationType.IDENTITY;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -32,6 +34,12 @@ public class InstrumentReference {
   private @Nullable String yahooTicker;
   private @Nullable String eodhdTicker;
   private @Nullable String fundCurrency;
+
+  @Enumerated(STRING)
+  private @Nullable OfficialNavSource officialNavSource;
+
+  private @Nullable String officialNavSourceId;
+  private @Nullable String officialNavCurrency;
   private @Nullable String bloombergTicker;
   private @Nullable String ric;
   private @Nullable String morningstarId;
@@ -113,6 +121,14 @@ public class InstrumentReference {
     }
     var exchangeSuffix = ticker.indexOf('.');
     return exchangeSuffix > 0 ? ticker.substring(0, exchangeSuffix) : ticker;
+  }
+
+  public Optional<OfficialNavFeed> officialNavFeed() {
+    if (officialNavSource == null || officialNavCurrency == null) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new OfficialNavFeed(isin, officialNavSource, officialNavSourceId, officialNavCurrency));
   }
 
   public Optional<SettlementTerms> settlementTerms() {

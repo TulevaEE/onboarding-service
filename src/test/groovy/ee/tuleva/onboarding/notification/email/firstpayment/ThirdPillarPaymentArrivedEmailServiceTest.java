@@ -4,8 +4,10 @@ import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.notification.email.EmailType.THIRD_PILLAR_PAYMENT_ARRIVED;
 import static ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler.Trigger.PAYMENT_ARRIVED;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +33,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class ThirdPillarPaymentArrivedEmailServiceTest {
 
@@ -62,11 +66,11 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     given(claims.claim(PERSONAL_CODE)).willReturn(true);
     given(emailService.newMandrillMessage(any(), any(), any(), any()))
         .willReturn(new MandrillMessage());
-    given(emailService.send(any(), any(), any())).willReturn(Optional.empty());
+    given(emailService.sendFromBackgroundJob(any(), any(), any())).willReturn(Optional.empty());
     given(userService.findByPersonalCode(PERSONAL_CODE)).willReturn(Optional.of(user));
   }
 
-  private static FirstThirdPillarPayment payment(boolean hasTulevaUser) {
+  private static FirstThirdPillarPayment accountHolderPayment() {
     return new FirstThirdPillarPayment(
         PERSONAL_CODE,
         "First",
@@ -75,15 +79,38 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
         "EST",
         new BigDecimal("100.00"),
         PAYMENT_DATE,
-        hasTulevaUser);
+        true);
   }
 
-  private static Map<String, Object> baseMergeVars(boolean hasTulevaUser) {
+  private static FirstThirdPillarPayment registryOnlyPayment() {
+    return new FirstThirdPillarPayment(
+        PERSONAL_CODE,
+        "First",
+        "Last",
+        "first.last@example.com",
+        "EST",
+        new BigDecimal("100.00"),
+        PAYMENT_DATE,
+        false);
+  }
+
+  private static Map<String, Object> accountHolderMergeVars() {
+    Map<String, Object> vars = nameAndPaymentDateMergeVars();
+    vars.put("hasTulevaUser", true);
+    return vars;
+  }
+
+  private static Map<String, Object> registryOnlyMergeVars() {
+    Map<String, Object> vars = nameAndPaymentDateMergeVars();
+    vars.put("hasTulevaUser", false);
+    return vars;
+  }
+
+  private static Map<String, Object> nameAndPaymentDateMergeVars() {
     Map<String, Object> vars = new HashMap<>();
     vars.put("fname", "First");
     vars.put("lname", "Last");
     vars.put("paymentDate", "16.08.2026");
-    vars.put("hasTulevaUser", hasTulevaUser);
     return vars;
   }
 
@@ -94,8 +121,9 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     var response = mock(MandrillMessageStatus.class);
     given(response.getId()).willReturn("mandrill-id");
     given(response.getStatus()).willReturn("sent");
-    given(emailService.send(any(), any(), any())).willReturn(Optional.of(response));
-    var payment = payment(true);
+    given(emailService.sendFromBackgroundJob(any(), any(), any()))
+        .willReturn(Optional.of(response));
+    var payment = accountHolderPayment();
 
     boolean result = service.send(payment);
 
@@ -109,10 +137,10 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     acceptedByMandrill();
     given(nudgeDecisionService.decideOffline(user, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
         .willReturn(NudgeDecision.of(NudgeKey.NONE));
-    Map<String, Object> expected = baseMergeVars(true);
+    Map<String, Object> expected = accountHolderMergeVars();
     expected.putAll(NudgeDecision.of(NudgeKey.NONE).mergeVars(Locale.of("et")));
 
-    service.send(payment(true));
+    service.send(accountHolderPayment());
 
     verify(emailService)
         .newMandrillMessage(
@@ -121,7 +149,7 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
             expected,
             List.of("third_pillar_payment_arrived"));
     verify(emailPersistenceService)
-        .save(payment(true), "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", null);
+        .save(accountHolderPayment(), "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", null);
   }
 
   @Test
@@ -129,7 +157,7 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     given(nudgeDecisionService.decideOffline(any(), any()))
         .willReturn(NudgeDecision.of(NudgeKey.NONE));
 
-    boolean result = service.send(payment(true));
+    boolean result = service.send(accountHolderPayment());
 
     assertThat(result).isFalse();
     verifyNoInteractions(emailPersistenceService);
@@ -139,7 +167,7 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
   void doesNotSendWhenTheClaimIsAlreadyTaken() {
     given(claims.claim(PERSONAL_CODE)).willReturn(false);
 
-    assertThat(service.send(payment(true))).isFalse();
+    assertThat(service.send(accountHolderPayment())).isFalse();
     verifyNoInteractions(emailService, nudgeDecisionService);
   }
 
@@ -147,10 +175,10 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
   void rendersTheDecidedNudgeForAnAccountHolder() {
     given(nudgeDecisionService.decideOffline(user, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
         .willReturn(NudgeDecision.of(NudgeKey.SECOND_PILLAR_TRANSFER));
-    Map<String, Object> expected = baseMergeVars(true);
+    Map<String, Object> expected = accountHolderMergeVars();
     expected.putAll(NudgeDecision.of(NudgeKey.SECOND_PILLAR_TRANSFER).mergeVars(Locale.of("et")));
 
-    service.send(payment(true));
+    service.send(accountHolderPayment());
 
     verify(emailService)
         .newMandrillMessage(
@@ -161,29 +189,59 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
   }
 
   @Test
-  void asksThePersonWithoutAnAccountToLogInInstead() {
-    service.send(payment(false));
+  void asksAPayerWithoutAnAccountWhoseSecondPillarIsElsewhereToCheckTheirFees() {
+    acceptedByMandrill();
+    var payment = registryOnlyPayment();
+    given(
+            nudgeDecisionService.decideForRegistryOnly(
+                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
+        .willReturn(NudgeDecision.secondPillarTransfer(null));
+    Map<String, Object> expected = registryOnlyMergeVars();
+    expected.putAll(NudgeDecision.secondPillarTransfer(null).mergeVars(Locale.of("et")));
+
+    service.send(payment);
 
     verify(emailService)
         .newMandrillMessage(
             "first.last@example.com",
             "third_pillar_payment_arrived_et",
-            baseMergeVars(false),
+            expected,
+            List.of("third_pillar_payment_arrived", "nudge_second_pillar"));
+    verify(emailPersistenceService)
+        .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_second_pillar");
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = NudgeKey.class, mode = EXCLUDE, names = "SECOND_PILLAR_TRANSFER")
+  void asksAPayerWithoutAnAccountOnlyToLogInWhenTheirSecondPillarIsNotElsewhere(NudgeKey key) {
+    var payment = registryOnlyPayment();
+    given(
+            nudgeDecisionService.decideForRegistryOnly(
+                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
+        .willReturn(NudgeDecision.of(key));
+
+    service.send(payment);
+
+    verify(emailService)
+        .newMandrillMessage(
+            "first.last@example.com",
+            "third_pillar_payment_arrived_et",
+            registryOnlyMergeVars(),
             List.of("third_pillar_payment_arrived", "nudge_log_in"));
-    verifyNoInteractions(nudgeDecisionService);
   }
 
   private void acceptedByMandrill() {
     var response = mock(MandrillMessageStatus.class);
     given(response.getId()).willReturn("mandrill-id");
     given(response.getStatus()).willReturn("sent");
-    given(emailService.send(any(), any(), any())).willReturn(Optional.of(response));
+    given(emailService.sendFromBackgroundJob(any(), any(), any()))
+        .willReturn(Optional.of(response));
   }
 
   @Test
   void handsARegistryOnlyPayerWhoseSecondPillarIsElsewhereToTheLetterScheduler() {
     acceptedByMandrill();
-    var payment = payment(false);
+    var payment = registryOnlyPayment();
     given(
             nudgeDecisionService.decideForRegistryOnly(
                 payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
@@ -197,7 +255,7 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
   @Test
   void doesNotScheduleTheSecondPillarLetterForARegistryOnlyPayerWhoHasNoSecondPillar() {
     acceptedByMandrill();
-    var payment = payment(false);
+    var payment = registryOnlyPayment();
     given(
             nudgeDecisionService.decideForRegistryOnly(
                 payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
@@ -214,37 +272,73 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     given(nudgeDecisionService.decideOffline(user, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
         .willReturn(NudgeDecision.of(NudgeKey.NONE));
 
-    service.send(payment(true));
+    service.send(accountHolderPayment());
 
     verify(nudgeDecisionService, never()).decideForRegistryOnly(any(), any());
     verifyNoInteractions(secondPillarLetter);
   }
 
   @Test
-  void stillReportsTheArrivedEmailAsSentWhenTheLetterDecisionFails() {
+  void sendsTheLogInVersionWithoutTheLetterWhenTheRegistryDecisionFails() {
     acceptedByMandrill();
-    var payment = payment(false);
+    var payment = registryOnlyPayment();
     given(
             nudgeDecisionService.decideForRegistryOnly(
                 payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
         .willThrow(new IllegalStateException("registry unavailable"));
 
     assertThat(service.send(payment)).isTrue();
+    verify(emailService)
+        .newMandrillMessage(
+            "first.last@example.com",
+            "third_pillar_payment_arrived_et",
+            registryOnlyMergeVars(),
+            List.of("third_pillar_payment_arrived", "nudge_log_in"));
     verify(emailPersistenceService)
         .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_log_in");
+    verifyNoInteractions(secondPillarLetter);
+  }
+
+  @Test
+  void stillReportsTheArrivedEmailAsSentWhenTheLetterFailsToSchedule() {
+    acceptedByMandrill();
+    var payment = registryOnlyPayment();
+    given(
+            nudgeDecisionService.decideForRegistryOnly(
+                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
+        .willReturn(NudgeDecision.secondPillarTransfer(null));
+    willThrow(new IllegalStateException("Mandrill unavailable"))
+        .given(secondPillarLetter)
+        .schedule(payment, Locale.of("et"), PAYMENT_ARRIVED);
+
+    assertThat(service.send(payment)).isTrue();
+    verify(emailPersistenceService)
+        .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_second_pillar");
+  }
+
+  @Test
+  void doesNotScheduleTheLetterWhenTheArrivedEmailFailsToSend() {
+    var payment = registryOnlyPayment();
+    given(
+            nudgeDecisionService.decideForRegistryOnly(
+                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
+        .willReturn(NudgeDecision.secondPillarTransfer(null));
+
+    assertThat(service.send(payment)).isFalse();
+    verifyNoInteractions(secondPillarLetter);
   }
 
   @Test
   void sendsWithoutANudgeWhenTheAccountCannotBeLoaded() {
     given(userService.findByPersonalCode(PERSONAL_CODE)).willReturn(Optional.empty());
 
-    service.send(payment(true));
+    service.send(accountHolderPayment());
 
     verify(emailService)
         .newMandrillMessage(
             "first.last@example.com",
             "third_pillar_payment_arrived_et",
-            baseMergeVars(true),
+            accountHolderMergeVars(),
             List.of("third_pillar_payment_arrived"));
   }
 
@@ -253,13 +347,13 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
     given(nudgeDecisionService.decideOffline(user, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
         .willThrow(new IllegalStateException("EPIS down"));
 
-    service.send(payment(true));
+    service.send(accountHolderPayment());
 
     verify(emailService)
         .newMandrillMessage(
             "first.last@example.com",
             "third_pillar_payment_arrived_et",
-            baseMergeVars(true),
+            accountHolderMergeVars(),
             List.of("third_pillar_payment_arrived"));
   }
 }

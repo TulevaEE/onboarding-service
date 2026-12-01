@@ -42,6 +42,7 @@ final class RetriggerHint {
       case PipelineStep.REPORT_IMPORT -> "ReportImportJob";
       case PipelineStep.POSITION_IMPORT -> "FundPositionImportJob";
       case PipelineStep.FEE_ACCRUAL_SYNC -> "FeeAccrualPositionSyncJob";
+      case PipelineStep.INSTRUMENT_FEE_ACCRUAL -> "InstrumentFeeAccrualJob";
       case PipelineStep.LIMIT_CHECK -> "LimitCheckJob";
       case PipelineStep.FEE_CHECK -> "FeeCheckJob";
       case PipelineStep.HEALTH_CHECK -> "FundPositionImportJob";

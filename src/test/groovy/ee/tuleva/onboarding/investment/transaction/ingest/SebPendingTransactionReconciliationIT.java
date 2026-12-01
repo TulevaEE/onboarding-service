@@ -143,6 +143,7 @@ class SebPendingTransactionReconciliationIT {
     confirmationRecorder.record(
         new SebFundConfirmationUpload(
             "seb-confirmations/DLA0000000-001.pdf",
+            Instant.parse("2026-02-11T16:00:00Z"),
             new SebFundConfirmation(
                 TKF100,
                 "DLA0000000",

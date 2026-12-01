@@ -15,7 +15,8 @@ record RecordedSebFundConfirmation(
     TransactionType side,
     Instant orderReceivedAt,
     LocalDate pricingDate,
-    String sourceFileKey) {
+    String sourceFileKey,
+    Instant sourceUploadedAt) {
 
   static RecordedSebFundConfirmation of(SebFundConfirmationUpload upload) {
     SebFundConfirmation confirmation = upload.confirmation();
@@ -26,7 +27,8 @@ record RecordedSebFundConfirmation(
         confirmation.side(),
         confirmation.orderReceivedAt(),
         confirmation.pricingDate(),
-        upload.key());
+        upload.key(),
+        upload.uploadedAt());
   }
 
   boolean isTheTradeOf(TransactionOrder order) {
@@ -43,5 +45,12 @@ record RecordedSebFundConfirmation(
         && side == other.side
         && orderReceivedAt.equals(other.orderReceivedAt)
         && pricingDate.equals(other.pricingDate);
+  }
+
+  boolean isALaterUploadOf(RecordedSebFundConfirmation recorded) {
+    return tradeReference.equals(recorded.tradeReference)
+        && (sourceUploadedAt.isAfter(recorded.sourceUploadedAt)
+            || sourceUploadedAt.equals(recorded.sourceUploadedAt)
+                && sourceFileKey.compareTo(recorded.sourceFileKey) > 0);
   }
 }

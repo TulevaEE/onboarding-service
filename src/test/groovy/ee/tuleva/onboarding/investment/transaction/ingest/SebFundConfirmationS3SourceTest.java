@@ -37,7 +37,10 @@ class SebFundConfirmationS3SourceTest {
   }
 
   @Test
-  void recentKeys_listsThePdfsUploadedWithinTheLookbackOldestFirstAcrossEveryPage() {
+  void recentPdfs_listsThePdfsUploadedWithinTheLookbackOldestFirstAcrossEveryPage() {
+    S3Object lastHour = object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600));
+    S3Object thirteenDaysAgo =
+        object("seb-confirmations/DLA0000003-002.pdf", NOW.minusSeconds(86_400 * 13L));
     given(
             s3Client.listObjectsV2(
                 ListObjectsV2Request.builder()
@@ -46,9 +49,7 @@ class SebFundConfirmationS3SourceTest {
                     .build()))
         .willReturn(
             ListObjectsV2Response.builder()
-                .contents(
-                    object("seb-confirmations/", NOW),
-                    object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600)))
+                .contents(object("seb-confirmations/", NOW), lastHour)
                 .isTruncated(true)
                 .nextContinuationToken("next")
                 .build());
@@ -63,30 +64,26 @@ class SebFundConfirmationS3SourceTest {
             ListObjectsV2Response.builder()
                 .contents(
                     object("seb-confirmations/DLA0000002-001.pdf", NOW.minusSeconds(86_400 * 15L)),
-                    object("seb-confirmations/DLA0000003-002.pdf", NOW.minusSeconds(86_400 * 13L)))
+                    thirteenDaysAgo)
                 .isTruncated(false)
                 .build());
 
-    assertThat(source.recentKeys())
-        .containsExactly(
-            "seb-confirmations/DLA0000003-002.pdf", "seb-confirmations/DLA0000001-001.pdf");
+    assertThat(source.recentPdfs()).containsExactly(thirteenDaysAgo, lastHour);
   }
 
   @Test
-  void allKeys_listsEveryPdfWhateverItsAgeOldestFirst() {
+  void allPdfs_listsEveryPdfWhateverItsAgeOldestFirst() {
+    S3Object lastHour = object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600));
+    S3Object lastSpring =
+        object("seb-confirmations/DLA0000002-001.pdf", NOW.minusSeconds(86_400 * 290L));
     given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
         .willReturn(
             ListObjectsV2Response.builder()
-                .contents(
-                    object("seb-confirmations/", NOW),
-                    object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600)),
-                    object("seb-confirmations/DLA0000002-001.pdf", NOW.minusSeconds(86_400 * 290L)))
+                .contents(object("seb-confirmations/", NOW), lastHour, lastSpring)
                 .isTruncated(false)
                 .build());
 
-    assertThat(source.allKeys())
-        .containsExactly(
-            "seb-confirmations/DLA0000002-001.pdf", "seb-confirmations/DLA0000001-001.pdf");
+    assertThat(source.allPdfs()).containsExactly(lastSpring, lastHour);
   }
 
   @Test

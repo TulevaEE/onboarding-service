@@ -455,7 +455,8 @@ class SebFundConfirmationImportJobIT {
                 BUY,
                 Instant.parse("2026-01-05T09:48:17Z"),
                 LocalDate.of(2026, 1, 6),
-                "seb-confirmations/DLA0000001-001.pdf"));
+                "seb-confirmations/DLA0000001-001.pdf",
+                NOW.minusSeconds(3600)));
   }
 
   @Test

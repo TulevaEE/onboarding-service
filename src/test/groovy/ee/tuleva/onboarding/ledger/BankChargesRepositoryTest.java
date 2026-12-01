@@ -1,7 +1,9 @@
 package ee.tuleva.onboarding.ledger;
 
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
+import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INTEREST_INCOME;
+import static ee.tuleva.onboarding.ledger.SystemAccount.PAYOUTS_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.UUID.randomUUID;
@@ -12,6 +14,7 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -31,6 +34,8 @@ class BankChargesRepositoryTest {
 
   private static final LocalDate MARCH_FIRST = LocalDate.of(2026, 3, 1);
   private static final LocalDate MARCH_LAST = LocalDate.of(2026, 3, 31);
+  private static final List<SystemAccount> SEB_ACCOUNTS =
+      List.of(INCOMING_PAYMENTS_CLEARING, PAYOUTS_CASH_CLEARING, FUND_INVESTMENT_CASH_CLEARING);
 
   @Autowired FundBankLedger fundBankLedger;
   @Autowired BankChargesRepository repository;
@@ -140,14 +145,16 @@ class BankChargesRepositoryTest {
     bankStatementInterest(TUK75, "0.50", LocalDate.of(2026, 2, 27));
     bankStatementFee(TUK75, "-0.06", LocalDate.of(2026, 3, 2));
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
+    assertThat(repository.statementsInLedgerFrom(TUK75, SEB_ACCOUNTS))
+        .contains(LocalDate.of(2026, 1, 1));
   }
 
   @Test
   void statementsWithoutAnyBankFeeOrInterestLineStillPutTheFundInTheLedger() {
     registrarContribution(TUK75, LocalDate.of(2026, 1, 20));
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
+    assertThat(repository.statementsInLedgerFrom(TUK75, SEB_ACCOUNTS))
+        .contains(LocalDate.of(2026, 1, 1));
   }
 
   @Test
@@ -156,14 +163,38 @@ class BankChargesRepositoryTest {
         TUK75, new BigDecimal("1000.00"), LocalDate.of(2026, 3, 1));
     registrarContribution(TUK75, LocalDate.of(2026, 4, 7));
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 3, 1));
+    assertThat(repository.statementsInLedgerFrom(TUK75, SEB_ACCOUNTS))
+        .contains(LocalDate.of(2026, 3, 1));
+  }
+
+  @Test
+  void aFeeOnTheDepositAccountBeforeTheFirstInvestmentAccountLinePutsTheFundInTheLedger() {
+    fundBankLedger.recordBankFee(
+        TKF100,
+        new BigDecimal("-0.06"),
+        randomUUID(),
+        INCOMING_PAYMENTS_CLEARING,
+        LocalDate.of(2026, 2, 10));
+    registrarContribution(TKF100, LocalDate.of(2026, 3, 4));
+
+    assertThat(repository.statementsInLedgerFrom(TKF100, SEB_ACCOUNTS))
+        .contains(LocalDate.of(2026, 2, 1));
+  }
+
+  @Test
+  void anAccountOutsideTheOnesAskedForDoesNotPutTheFundInTheLedger() {
+    registrarContribution(TKF100, LocalDate.of(2026, 1, 20));
+
+    assertThat(repository.statementsInLedgerFrom(TKF100, List.of(INCOMING_PAYMENTS_CLEARING)))
+        .isEmpty();
   }
 
   @Test
   void aLineBookedOnTheLastDayOfAMonthBelongsToThatMonth() {
     registrarContribution(TUK75, LocalDate.of(2026, 1, 31));
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).contains(LocalDate.of(2026, 1, 1));
+    assertThat(repository.statementsInLedgerFrom(TUK75, SEB_ACCOUNTS))
+        .contains(LocalDate.of(2026, 1, 1));
   }
 
   @Test
@@ -172,7 +203,7 @@ class BankChargesRepositoryTest {
     new BankStatementLedgerLines(jdbcClient)
         .book(TUK75, "JOURNAL_ENTRY", LocalDateTime.of(2026, 1, 10, 8, 0), INTEREST_INCOME, "1.00");
 
-    assertThat(repository.statementsInLedgerFrom(TUK75)).isEmpty();
+    assertThat(repository.statementsInLedgerFrom(TUK75, SEB_ACCOUNTS)).isEmpty();
   }
 
   private void bankStatementFee(TulevaFund fund, String statementAmount, LocalDate bookingDate) {

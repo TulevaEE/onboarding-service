@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.rate;
 
+import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.PUBLISHED_FALLBACK;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.PROVISIONAL;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.RESOLVED;
 
@@ -13,7 +14,12 @@ public record AccrualRate(
     RateStatus status,
     @Nullable Long instrumentFeeRateId,
     BigDecimal rebateRate,
-    BigDecimal invoicedFeeRate) {
+    BigDecimal invoicedFeeRate,
+    RateBasis rateBasis) {
+
+  public boolean fellBackToThePublishedOcf() {
+    return rateBasis == PUBLISHED_FALLBACK;
+  }
 
   static AccrualRate resolved(
       InstrumentFeeAgreement agreement, long providerAgreementId, ResolvedRate rate) {
@@ -24,7 +30,8 @@ public record AccrualRate(
         RESOLVED,
         rate.id(),
         rate.rebateRate(),
-        rate.invoicedFeeRate());
+        rate.invoicedFeeRate(),
+        rate.rateBasis());
   }
 
   static AccrualRate provisional(
@@ -36,6 +43,7 @@ public record AccrualRate(
         PROVISIONAL,
         null,
         rate.rebateRate(),
-        rate.invoicedFeeRate());
+        rate.invoicedFeeRate(),
+        rate.rateBasis());
   }
 }

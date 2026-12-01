@@ -667,7 +667,8 @@ class InstrumentOcfServiceIT {
                 RESOLVED,
                 rateId,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO));
+                BigDecimal.ZERO,
+                AGREEMENT));
     assertThat(accrualRates.isinsWithoutAProviderAgreementOn(APRIL_29)).isEmpty();
   }
 
@@ -686,7 +687,8 @@ class InstrumentOcfServiceIT {
                 PROVISIONAL,
                 null,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO));
+                BigDecimal.ZERO,
+                AGREEMENT));
     assertThat(storedRates()).isZero();
   }
 
@@ -725,6 +727,44 @@ class InstrumentOcfServiceIT {
             rate -> {
               assertThat(rate.status()).isEqualTo(PROVISIONAL);
               assertThat(rate.rebateRate()).isEqualByComparingTo("0.000225");
+            });
+  }
+
+  @Test
+  void aProvisionalTieredRateWithoutANavInTheMonthOrThePreviousOneFallsBackToThePublishedOcf() {
+    givenAnAgreement(
+        "TIERED_VOLUME",
+        "{\"threshold\":\"50000000\",\"currency\":\"EUR\",\"rateBelow\":\"0.0003\","
+            + "\"rateAbove\":\"0.0001\",\"funds\":[\"TUK75\"]}");
+    linkedToAProviderAgreement();
+
+    assertThat(accrualRates.on(APRIL_29))
+        .singleElement()
+        .satisfies(
+            rate -> {
+              assertThat(rate.status()).isEqualTo(PROVISIONAL);
+              assertThat(rate.rateBasis()).isEqualTo(PUBLISHED_FALLBACK);
+            });
+  }
+
+  @Test
+  void aResolvedRateCarriesTheBasisItWasStoredOn() {
+    givenAnAgreement(
+        "TIERED_VOLUME",
+        "{\"threshold\":\"50000000\",\"currency\":\"EUR\",\"rateBelow\":\"0.0003\","
+            + "\"rateAbove\":\"0.0001\",\"funds\":[\"TUK75\"]}");
+    linkedToAProviderAgreement();
+    service.resolve(APRIL);
+    jdbcClient
+        .sql("UPDATE investment_instrument_fee_rate SET rate_basis = 'PUBLISHED_FALLBACK'")
+        .update();
+
+    assertThat(accrualRates.on(APRIL_29))
+        .singleElement()
+        .satisfies(
+            rate -> {
+              assertThat(rate.status()).isEqualTo(RESOLVED);
+              assertThat(rate.rateBasis()).isEqualTo(PUBLISHED_FALLBACK);
             });
   }
 

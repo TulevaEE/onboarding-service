@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.fees.instrument;
 
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS;
+import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
+import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.PUBLISHED_FALLBACK;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.PROVISIONAL;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.RESOLVED;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
@@ -18,6 +20,7 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.fees.rate.AccrualRate;
 import ee.tuleva.onboarding.investment.fees.rate.AccrualRates;
+import ee.tuleva.onboarding.investment.fees.rate.RateBasis;
 import ee.tuleva.onboarding.investment.fees.rate.RateStatus;
 import ee.tuleva.onboarding.investment.officialnav.OfficialNav;
 import ee.tuleva.onboarding.investment.officialnav.OfficialNavs;
@@ -477,6 +480,23 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
+  void aHeldInstrumentWhoseRateFellBackToThePublishedOcfFailsItsFundsDayAndKeepsItsStoredRows() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
+    givenTheRate(RESOLVED, resolvedRateId);
+    navOn(FRIDAY, "1000.000", "12.00");
+    ownPrice("12.34");
+    service.accrueSince(SUNDAY);
+    givenTheRate(PROVISIONAL, null, PUBLISHED_FALLBACK);
+
+    var run = service.accrueSince(SUNDAY);
+
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored())
+        .singleElement()
+        .satisfies(accrual -> assertThat(accrual.rateStatus()).isEqualTo("RESOLVED"));
+  }
+
+  @Test
   void theRunNamesTheAgreementsWithoutAProviderAgreement() {
     given(accrualRates.isinsWithoutAProviderAgreementOn(SUNDAY))
         .willReturn(new TreeSet<>(Set.of("ZZ0000000009")));
@@ -505,6 +525,10 @@ class InstrumentFeeAccrualIT {
   }
 
   private void givenTheRate(RateStatus status, @Nullable Long rateId) {
+    givenTheRate(status, rateId, AGREEMENT);
+  }
+
+  private void givenTheRate(RateStatus status, @Nullable Long rateId, RateBasis basis) {
     given(accrualRates.on(any()))
         .willReturn(
             List.of(
@@ -515,7 +539,8 @@ class InstrumentFeeAccrualIT {
                     status,
                     rateId,
                     REBATE_RATE,
-                    INVOICED_FEE_RATE)));
+                    INVOICED_FEE_RATE,
+                    basis)));
   }
 
   private void exchangeTraded() {

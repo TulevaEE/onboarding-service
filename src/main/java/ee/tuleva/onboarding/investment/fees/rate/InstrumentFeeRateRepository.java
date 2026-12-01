@@ -137,7 +137,8 @@ class InstrumentFeeRateRepository {
                     new ResolvedRate(
                         rs.getLong("id"),
                         rs.getBigDecimal("rebate_rate"),
-                        rs.getBigDecimal("invoiced_fee_rate"))))
+                        rs.getBigDecimal("invoiced_fee_rate"),
+                        RateBasis.valueOf(rs.getString("rate_basis")))))
         .list()
         .stream()
         .collect(toMap(Map.Entry::getKey, Map.Entry::getValue));

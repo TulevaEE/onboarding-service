@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.auth;
 
 import static ch.qos.logback.classic.Level.WARN;
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Logger;
@@ -64,7 +65,7 @@ class ClientConnectionTest {
 
   @Test
   void isEmptyOutsideOfARequest() {
-    assertThat(clientConnection.origin()).isEqualTo(new ClientOrigin(null, null, null));
+    assertThat(clientConnection.origin()).isEqualTo(UNKNOWN);
   }
 
   @Test

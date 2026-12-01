@@ -25,7 +25,7 @@ public class AppConnectedBroadcaster {
     Map<String, @Nullable Object> data = new HashMap<>();
     data.put("clientId", event.clientId());
     data.put("scopes", event.scopes());
-    data.putAll(RequestOrigin.readOnTheRequestThread(clientConnection));
-    eventPublisher.publishEvent(new TrackableEvent(event.person(), APP_CONNECTED, data));
+    eventPublisher.publishEvent(
+        new TrackableEvent(event.person(), APP_CONNECTED, data, clientConnection.origin()));
   }
 }

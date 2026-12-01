@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.auth;
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static org.springframework.http.HttpHeaders.USER_AGENT;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,12 +25,11 @@ public class ClientConnection {
   private static final String VISITOR_COUNTRY_HEADER = "X-Tuleva-Client-Country";
   private static final Pattern CLOUDFLARE_COUNTRY_CODE = Pattern.compile("[A-Z0-9]{2}");
   private static final int MAX_USER_AGENT_LENGTH = 200;
-  private static final ClientOrigin OUTSIDE_OF_A_REQUEST = new ClientOrigin(null, null, null);
 
   private final CloudflareProperties cloudflare;
 
   public ClientOrigin origin() {
-    return currentRequest().map(this::originOf).orElse(OUTSIDE_OF_A_REQUEST);
+    return currentRequest().map(this::originOf).orElse(UNKNOWN);
   }
 
   private ClientOrigin originOf(HttpServletRequest request) {

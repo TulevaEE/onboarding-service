@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.event.broadcasting;
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUserNonMember;
 import static ee.tuleva.onboarding.event.TrackableEventType.CONTACT_DETAILS_CHANGE;
 import static ee.tuleva.onboarding.user.ContactChangeSource.SELF_SERVICE;
@@ -63,7 +64,7 @@ class ContactDetailsChangedBroadcasterTest {
   @Test
   void broadcastsWithoutAnOriginWhenNotOnARequestThread() {
     var user = sampleUserNonMember().build();
-    given(clientConnection.origin()).willReturn(new ClientOrigin(null, null, null));
+    given(clientConnection.origin()).willReturn(UNKNOWN);
 
     broadcaster.onContactDetailsChanged(
         new ContactDetailsChanged(

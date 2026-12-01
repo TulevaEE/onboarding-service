@@ -6,13 +6,16 @@ import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_WITHO
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
 
+import ee.tuleva.onboarding.banking.BankAccountType;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfCalculationService.TransactionCost;
 import ee.tuleva.onboarding.ledger.BankCharges;
 import ee.tuleva.onboarding.ledger.BankChargesRepository;
+import ee.tuleva.onboarding.ledger.SystemAccount;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +28,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class BankChargesCalculator {
 
+  private static final List<SystemAccount> ACCOUNTS_BANK_STATEMENTS_BOOK_TO =
+      Arrays.stream(BankAccountType.values()).map(BankAccountType::getLedgerAccount).toList();
+
   private final BankChargesRepository bankChargesRepository;
   private final FundNavQueryService fundNavQueryService;
 
@@ -36,7 +42,7 @@ class BankChargesCalculator {
     }
     var coveredFrom =
         bankChargesRepository
-            .statementsInLedgerFrom(fund)
+            .statementsInLedgerFrom(fund, ACCOUNTS_BANK_STATEMENTS_BOOK_TO)
             .map(firstStatementMonth -> laterOf(firstStatementMonth, windowStart))
             .filter(start -> !start.isAfter(windowEnd));
     if (coveredFrom.isEmpty()) {

@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.ledger;
 
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
-import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INTEREST_INCOME;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -9,6 +8,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -82,7 +82,8 @@ public class BankChargesRepository {
         .single();
   }
 
-  public Optional<LocalDate> statementsInLedgerFrom(TulevaFund fund) {
+  public Optional<LocalDate> statementsInLedgerFrom(
+      TulevaFund fund, List<SystemAccount> accountsBankStatementsBookTo) {
     return jdbcClient
         .sql(
             """
@@ -90,12 +91,16 @@ public class BankChargesRepository {
             FROM ledger.entry e
             JOIN ledger.account a ON e.account_id = a.id
             JOIN ledger.transaction t ON e.transaction_id = t.id
-            WHERE a.name = :sebAccount
+            WHERE a.name IN (:sebAccounts)
               AND a.purpose = 'SYSTEM_ACCOUNT'
             ORDER BY t.transaction_date
             LIMIT 1
             """)
-        .param("sebAccount", FUND_INVESTMENT_CASH_CLEARING.getAccountName(fund))
+        .param(
+            "sebAccounts",
+            accountsBankStatementsBookTo.stream()
+                .map(account -> account.getAccountName(fund))
+                .toList())
         .query((rs, rowNum) -> rs.getTimestamp("transaction_date"))
         .optional()
         .map(firstLine -> firstLine.toInstant().atZone(ESTONIAN_ZONE).toLocalDate())

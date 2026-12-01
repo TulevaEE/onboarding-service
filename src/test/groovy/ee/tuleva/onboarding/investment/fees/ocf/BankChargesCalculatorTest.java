@@ -2,6 +2,9 @@ package ee.tuleva.onboarding.investment.fees.ocf;
 
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_NOT_IN_LEDGER;
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_WITHOUT_AVERAGE_AUM;
+import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
+import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
+import static ee.tuleva.onboarding.ledger.SystemAccount.PAYOUTS_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
@@ -15,6 +18,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfCalculationService.TransactionCost;
 import ee.tuleva.onboarding.ledger.BankCharges;
 import ee.tuleva.onboarding.ledger.BankChargesRepository;
+import ee.tuleva.onboarding.ledger.SystemAccount;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -33,6 +37,8 @@ class BankChargesCalculatorTest {
   private static final LocalDate TRAILING_YEAR_START = LocalDate.of(2025, 12, 1);
   private static final LocalDate SEB_DEPOT_START = LocalDate.of(2026, 3, 1);
   private static final BigDecimal TRANSACTION_WINDOW_AVERAGE_AUM = new BigDecimal("1000000");
+  private static final List<SystemAccount> ACCOUNTS_BANK_STATEMENTS_BOOK_TO =
+      List.of(INCOMING_PAYMENTS_CLEARING, PAYOUTS_CASH_CLEARING, FUND_INVESTMENT_CASH_CLEARING);
 
   @Mock private BankChargesRepository bankChargesRepository;
   @Mock private FundNavQueryService fundNavQueryService;
@@ -41,7 +47,7 @@ class BankChargesCalculatorTest {
 
   @Test
   void theChargesOfAWholeTrailingYearAreTakenAtTheirObservedRateOnTheTransactionWindowsAum() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(LocalDate.of(2025, 6, 1)));
     given(bankChargesRepository.chargedBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
         .willReturn(new BankCharges(new BigDecimal("100"), new BigDecimal("20")));
@@ -66,7 +72,7 @@ class BankChargesCalculatorTest {
     var navDates =
         List.of(
             TRAILING_YEAR_START, LocalDate.of(2026, 2, 27), LocalDate.of(2026, 3, 2), MONTH_END);
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(SEB_DEPOT_START));
     given(bankChargesRepository.chargedBetween(TUK75, SEB_DEPOT_START, MONTH_END))
         .willReturn(new BankCharges(new BigDecimal("55"), ZERO));
@@ -91,7 +97,8 @@ class BankChargesCalculatorTest {
 
   @Test
   void withoutAnyOfTheFundsBankStatementsInTheLedgerItsBankChargesAreUnknown() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75)).willReturn(Optional.empty());
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
+        .willReturn(Optional.empty());
 
     var cost =
         calculator.costOver(TUK75, transactionWindow(TRAILING_YEAR_START, MONTH_END, List.of()));
@@ -102,7 +109,7 @@ class BankChargesCalculatorTest {
 
   @Test
   void aWindowThatEndsBeforeTheLedgersFirstStatementHasUnknownBankCharges() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(MONTH_END.plusDays(1)));
 
     var cost =
@@ -110,7 +117,9 @@ class BankChargesCalculatorTest {
 
     assertThat(cost)
         .isEqualTo(new BankChargesCost(ZERO, null, null, List.of(BANK_CHARGES_NOT_IN_LEDGER)));
-    then(bankChargesRepository).should().statementsInLedgerFrom(TUK75);
+    then(bankChargesRepository)
+        .should()
+        .statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO);
     then(bankChargesRepository).shouldHaveNoMoreInteractions();
   }
 
@@ -130,7 +139,7 @@ class BankChargesCalculatorTest {
 
   @Test
   void aWindowWithoutChargesHasAZeroRateEvenWithoutAnAverageAum() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(TRAILING_YEAR_START));
     given(bankChargesRepository.chargedBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
         .willReturn(new BankCharges(ZERO, ZERO));
@@ -146,7 +155,7 @@ class BankChargesCalculatorTest {
 
   @Test
   void chargesWithoutAnAverageAumToDivideByLeaveTheRateUnknownUntilANavIsPublished() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(TRAILING_YEAR_START));
     var charges = new BankCharges(new BigDecimal("10"), ZERO);
     given(bankChargesRepository.chargedBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
@@ -164,7 +173,7 @@ class BankChargesCalculatorTest {
 
   @Test
   void aLedgerStartingInsideTheWindowWithNoPublishedNavSinceLeavesTheRateUnknown() {
-    given(bankChargesRepository.statementsInLedgerFrom(TUK75))
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
         .willReturn(Optional.of(SEB_DEPOT_START));
     var charges = new BankCharges(new BigDecimal("10"), ZERO);
     given(bankChargesRepository.chargedBetween(TUK75, SEB_DEPOT_START, MONTH_END))

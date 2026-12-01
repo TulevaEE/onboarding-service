@@ -31,6 +31,7 @@ import ee.tuleva.onboarding.banking.message.BankingMessage;
 import ee.tuleva.onboarding.banking.message.BankingMessageRepository;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.currency.Currency;
 import ee.tuleva.onboarding.ledger.LedgerAccount;
 import ee.tuleva.onboarding.ledger.LedgerEntry;
@@ -68,6 +69,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = PepAndSanctionCheckService.class)
 @Transactional
 class SavingsFundPaymentIntegrationTest {
 
@@ -89,7 +92,7 @@ class SavingsFundPaymentIntegrationTest {
   @Autowired private UnattributedPaymentAttributionService attributionService;
   @Autowired private ParentChildLinkRepository parentChildLinkRepository;
 
-  @MockitoBean private PepAndSanctionCheckService pepAndSanctionCheckService;
+  @Autowired private PepAndSanctionCheckService pepAndSanctionCheckService;
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 

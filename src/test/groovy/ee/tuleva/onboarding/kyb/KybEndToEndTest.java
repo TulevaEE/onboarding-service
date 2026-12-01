@@ -18,6 +18,7 @@ import ee.tuleva.onboarding.aml.AmlCheckRepository;
 import ee.tuleva.onboarding.aml.AmlCheckType;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,13 +32,15 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = PepAndSanctionCheckService.class)
 @Transactional
 class KybEndToEndTest {
 
   @Autowired private KybScreeningService kybScreeningService;
   @Autowired private AmlCheckRepository amlCheckRepository;
   @Autowired private JsonMapper objectMapper;
-  @MockitoBean private PepAndSanctionCheckService sanctionCheckService;
+  @Autowired private PepAndSanctionCheckService sanctionCheckService;
 
   @BeforeEach
   void setUp() {

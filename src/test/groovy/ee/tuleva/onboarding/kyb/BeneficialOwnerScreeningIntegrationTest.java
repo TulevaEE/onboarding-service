@@ -14,6 +14,7 @@ import ee.tuleva.onboarding.ariregister.BeneficialOwner;
 import ee.tuleva.onboarding.ariregister.BeneficialOwners;
 import ee.tuleva.onboarding.ariregister.CompanyRelationship;
 import ee.tuleva.onboarding.ariregister.Shareholding;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = {AriregisterClient.class, PepAndSanctionCheckService.class})
 @Transactional
 class BeneficialOwnerScreeningIntegrationTest {
 
@@ -35,8 +38,8 @@ class BeneficialOwnerScreeningIntegrationTest {
 
   @Autowired private LegalEntityScreener screener;
   @Autowired private JsonMapper objectMapper;
-  @MockitoBean private AriregisterClient ariregisterClient;
-  @MockitoBean private PepAndSanctionCheckService sanctionCheckService;
+  @Autowired private AriregisterClient ariregisterClient;
+  @Autowired private PepAndSanctionCheckService sanctionCheckService;
 
   @BeforeEach
   void setUp() {

@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.nudge.ExperimentArm.CONTROL;
 import static ee.tuleva.onboarding.nudge.ExperimentArm.TREATMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
@@ -16,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
 class NudgeExposureRepositoryTest {
 

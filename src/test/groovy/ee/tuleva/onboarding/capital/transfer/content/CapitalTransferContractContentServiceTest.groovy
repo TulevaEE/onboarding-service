@@ -4,6 +4,7 @@ import au.com.origin.snapshots.Expect
 import au.com.origin.snapshots.annotations.SnapshotName
 import au.com.origin.snapshots.spock.EnableSnapshots
 import ee.tuleva.onboarding.capital.transfer.CapitalTransferContract
+import ee.tuleva.onboarding.config.SharedIntegrationContext
 import ee.tuleva.onboarding.time.ClockHolder
 import ee.tuleva.onboarding.time.TestClockHolder
 import ee.tuleva.onboarding.user.User
@@ -24,6 +25,7 @@ import static ee.tuleva.onboarding.user.MemberFixture.memberFixture
 import static org.mockito.Mockito.doNothing
 
 @SpringBootTest
+@SharedIntegrationContext
 @EnableSnapshots
 class CapitalTransferContractContentServiceTest extends Specification {
 

@@ -23,6 +23,7 @@ import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.auth.principal.Person;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.notification.email.EmailService;
@@ -51,6 +52,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = PepAndSanctionCheckService.class)
 class PaymentVerificationNotificationIntegrationTest {
 
   private static final String REMITTER_CODE = "48808080880";
@@ -73,8 +76,8 @@ class PaymentVerificationNotificationIntegrationTest {
   @Autowired private ParentChildLinkService parentChildLinkService;
 
   @MockitoBean private EmailService emailService;
-  @MockitoBean private OperationsNotificationService notificationService;
-  @MockitoBean private PepAndSanctionCheckService pepAndSanctionCheckService;
+  @Autowired private OperationsNotificationService notificationService;
+  @Autowired private PepAndSanctionCheckService pepAndSanctionCheckService;
 
   private final List<UUID> createdPaymentIds = new ArrayList<>();
 

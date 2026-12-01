@@ -5,12 +5,10 @@ import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_STRUCTURE;
 import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.SUBMISSION;
 import static ee.tuleva.onboarding.kyb.KybTestFixtures.boardMemberOwner;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
-import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.company.CompanyRepository;
-import ee.tuleva.onboarding.conversion.UserConversionService;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.kyb.CompanyDto;
 import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.KybCheckPerformedEvent;
@@ -24,29 +22,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@SharedIntegrationContext
 public class AmlKybCheckCompanyAttributionIntegrationTest {
-
-  @TestConfiguration
-  static class TestConfig {
-    @Bean
-    @Primary
-    public PepAndSanctionCheckService pepAndSanctionCheckService() {
-      return mock(PepAndSanctionCheckService.class);
-    }
-
-    @Bean
-    @Primary
-    public UserConversionService userConversionService() {
-      return mock(UserConversionService.class);
-    }
-  }
 
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private AmlCheckRepository amlCheckRepository;

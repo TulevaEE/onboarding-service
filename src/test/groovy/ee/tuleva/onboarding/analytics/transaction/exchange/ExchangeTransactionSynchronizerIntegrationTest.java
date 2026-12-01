@@ -3,7 +3,7 @@ package ee.tuleva.onboarding.analytics.transaction.exchange;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.auth.jwt.JwtTokenUtil;
-import ee.tuleva.onboarding.epis.EnableEpisServiceHolder;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.epis.EnableEpisServiceHolder.EpisServiceHolder;
 import ee.tuleva.onboarding.epis.EpisRequestHeaders;
 import ee.tuleva.onboarding.epis.EpisService;
@@ -26,8 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
-@EnableEpisServiceHolder
 class ExchangeTransactionSynchronizerIntegrationTest {
 
   private static final LocalDate SYNC_REPORTING_DATE = LocalDate.of(2025, 1, 15);

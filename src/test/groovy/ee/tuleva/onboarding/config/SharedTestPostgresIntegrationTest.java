@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 
 @SpringBootTest
+@SharedIntegrationContext
 class SharedTestPostgresIntegrationTest {
 
   private static final String POSTGRES_ONLY =

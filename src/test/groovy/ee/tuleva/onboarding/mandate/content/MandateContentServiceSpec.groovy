@@ -4,6 +4,7 @@ import ee.tuleva.onboarding.applicationtype.ApplicationType
 import au.com.origin.snapshots.Expect
 import au.com.origin.snapshots.annotations.SnapshotName
 import au.com.origin.snapshots.spock.EnableSnapshots
+import ee.tuleva.onboarding.config.SharedIntegrationContext
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import spock.lang.Specification
@@ -16,6 +17,7 @@ import static ee.tuleva.onboarding.mandate.MandateFixture.thirdPillarMandate
 import static ee.tuleva.onboarding.applicationtype.ApplicationType.TRANSFER
 
 @SpringBootTest
+@SharedIntegrationContext
 @EnableSnapshots
 class MandateContentServiceSpec extends Specification {
 

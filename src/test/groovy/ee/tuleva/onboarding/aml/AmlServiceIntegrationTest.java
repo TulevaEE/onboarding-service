@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.conversion.UserConversionService;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.country.Country;
@@ -27,31 +28,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest
+@SharedIntegrationContext
+@MockitoBean(types = {PepAndSanctionCheckService.class, UserConversionService.class})
 public class AmlServiceIntegrationTest {
-
-  @TestConfiguration
-  static class AmlServiceTestConfiguration {
-    @Bean
-    @Primary
-    public PepAndSanctionCheckService pepAndSanctionCheckService() {
-      return mock(PepAndSanctionCheckService.class);
-    }
-
-    @Bean
-    @Primary
-    public UserConversionService userConversionService() {
-      return mock(UserConversionService.class);
-    }
-  }
 
   @Autowired private AmlService amlService;
   @Autowired private SanctionAndPepScreener sanctionAndPepScreener;

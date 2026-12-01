@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisService;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
@@ -26,7 +27,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -38,16 +38,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
-@ActiveProfiles("test")
+@SharedIntegrationContext
 @Transactional
-@Import(PortfolioReconciliationIT.TestEventRecorder.class)
+@RecordApplicationEvents
 class PortfolioReconciliationIT {
 
   private static final String ISIN_A = "IE00BFG1TM61";
@@ -57,7 +56,7 @@ class PortfolioReconciliationIT {
   @Autowired private PortfolioReconciliationService service;
   @Autowired private PortfolioCostBasisRepository costBasisRepository;
   @Autowired private JdbcClient jdbcClient;
-  @Autowired private TestEventRecorder recorder;
+  @Autowired private ApplicationEvents applicationEvents;
   @Autowired private PortfolioCostBasisService costBasisService;
   @Autowired private PortfolioBaselineRepository baselineRepository;
   @Autowired private TransactionBatchRepository batchRepository;
@@ -65,9 +64,7 @@ class PortfolioReconciliationIT {
   @Autowired private TransactionExecutionRepository executionRepository;
 
   @BeforeEach
-  void cleanRecorderAndData() {
-    recorder.events.clear();
-    recorder.skippedEvents.clear();
+  void cleanData() {
     deleteNavRows();
     deleteCostBasisRows();
   }
@@ -85,7 +82,7 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).isEmpty();
+    assertThat(mismatchEvents()).isEmpty();
   }
 
   @Test
@@ -95,8 +92,8 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).hasSize(1);
-    PortfolioReconciliationMismatchEvent event = recorder.events.get(0);
+    assertThat(mismatchEvents()).hasSize(1);
+    PortfolioReconciliationMismatchEvent event = mismatchEvents().get(0);
     assertThat(event.fund()).isEqualTo(TUK75);
     assertThat(event.asOfDate()).isEqualTo(AS_OF);
     assertThat(event.mismatches()).hasSize(1);
@@ -115,9 +112,9 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).hasSize(1);
-    assertThat(recorder.events.get(0).mismatches()).hasSize(1);
-    MismatchEntry entry = recorder.events.get(0).mismatches().get(0);
+    assertThat(mismatchEvents()).hasSize(1);
+    assertThat(mismatchEvents().get(0).mismatches()).hasSize(1);
+    MismatchEntry entry = mismatchEvents().get(0).mismatches().get(0);
     assertThat(entry.isin()).isEqualTo(ISIN_A);
     assertThat(entry.ourQuantity()).isEqualByComparingTo("10005.0000");
     assertThat(entry.theirQuantity()).isNull();
@@ -132,9 +129,9 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).hasSize(1);
-    assertThat(recorder.events.get(0).mismatches()).hasSize(1);
-    MismatchEntry entry = recorder.events.get(0).mismatches().get(0);
+    assertThat(mismatchEvents()).hasSize(1);
+    assertThat(mismatchEvents().get(0).mismatches()).hasSize(1);
+    MismatchEntry entry = mismatchEvents().get(0).mismatches().get(0);
     assertThat(entry.isin()).isEqualTo(ISIN_B);
     assertThat(entry.ourQuantity()).isNull();
     assertThat(entry.theirQuantity()).isEqualByComparingTo("250.0000");
@@ -148,8 +145,8 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).isEmpty();
-    assertThat(recorder.skippedEvents).isEmpty();
+    assertThat(mismatchEvents()).isEmpty();
+    assertThat(skippedEvents()).isEmpty();
   }
 
   @Test
@@ -160,8 +157,8 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).isEmpty();
-    assertThat(recorder.skippedEvents).isEmpty();
+    assertThat(mismatchEvents()).isEmpty();
+    assertThat(skippedEvents()).isEmpty();
   }
 
   @Test
@@ -176,7 +173,7 @@ class PortfolioReconciliationIT {
     service.reconcile(TUK75, AS_OF, refresh);
 
     assertThat(refresh).isEqualTo(CostBasisRefresh.refreshed());
-    assertThat(recorder.events)
+    assertThat(mismatchEvents())
         .singleElement()
         .satisfies(
             storedLedgerEvent ->
@@ -195,9 +192,9 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).isEmpty();
-    assertThat(recorder.skippedEvents).hasSize(1);
-    var skipped = recorder.skippedEvents.get(0);
+    assertThat(mismatchEvents()).isEmpty();
+    assertThat(skippedEvents()).hasSize(1);
+    var skipped = skippedEvents().get(0);
     assertThat(skipped.fund()).isEqualTo(TUK75);
     assertThat(skipped.asOfDate()).isEqualTo(AS_OF);
     assertThat(skipped.ourQuantities()).isEmpty();
@@ -213,9 +210,9 @@ class PortfolioReconciliationIT {
 
     service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
 
-    assertThat(recorder.events).isEmpty();
-    assertThat(recorder.skippedEvents).hasSize(1);
-    var skipped = recorder.skippedEvents.get(0);
+    assertThat(mismatchEvents()).isEmpty();
+    assertThat(skippedEvents()).hasSize(1);
+    var skipped = skippedEvents().get(0);
     assertThat(skipped.theirQuantities()).isEmpty();
     assertThat(skipped.ourQuantities()).containsOnlyKeys(ISIN_A, ISIN_B);
   }
@@ -331,18 +328,11 @@ class PortfolioReconciliationIT {
         .update();
   }
 
-  public static class TestEventRecorder {
-    final List<PortfolioReconciliationMismatchEvent> events = new ArrayList<>();
-    final List<PortfolioReconciliationSkippedEvent> skippedEvents = new ArrayList<>();
+  private List<PortfolioReconciliationMismatchEvent> mismatchEvents() {
+    return applicationEvents.stream(PortfolioReconciliationMismatchEvent.class).toList();
+  }
 
-    @EventListener
-    void onMismatch(PortfolioReconciliationMismatchEvent event) {
-      events.add(event);
-    }
-
-    @EventListener
-    void onSkipped(PortfolioReconciliationSkippedEvent event) {
-      skippedEvents.add(event);
-    }
+  private List<PortfolioReconciliationSkippedEvent> skippedEvents() {
+    return applicationEvents.stream(PortfolioReconciliationSkippedEvent.class).toList();
   }
 }

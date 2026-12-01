@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
@@ -48,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  */
 @SpringBootTest
+@SharedIntegrationContext
 @Transactional
 class LimitCheckIntegrationTest {
 

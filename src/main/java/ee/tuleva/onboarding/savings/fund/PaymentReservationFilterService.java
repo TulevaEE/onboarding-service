@@ -25,15 +25,7 @@ public class PaymentReservationFilterService {
     var previousCutoffTime = latestCutoff(cutoffTime.minusSeconds(1));
 
     var paymentsToReserve =
-        payments.stream()
-            .filter(
-                payment -> {
-                  var receivedBefore = payment.getReceivedBefore();
-                  return receivedBefore != null
-                      && receivedBefore.isBefore(cutoffTime)
-                      && payment.getCancelledAt() == null;
-                })
-            .toList();
+        payments.stream().filter(payment -> payment.isDueForReservationBy(cutoffTime)).toList();
 
     paymentsToReserve.forEach(
         payment -> {
@@ -43,10 +35,10 @@ public class PaymentReservationFilterService {
                   "Missing receivedBefore: paymentId=" + payment.getId());
           if (receivedBefore.isBefore(previousCutoffTime)) {
             log.error(
-                "Old payment detected: payment {} was received at {} which is before the previous cutoff time {}",
+                "Old payment detected: paymentId={}, receivedBefore={}, previousCutoff={}",
                 payment.getId(),
                 receivedBefore,
-                cutoffTime);
+                previousCutoffTime);
           }
         });
 

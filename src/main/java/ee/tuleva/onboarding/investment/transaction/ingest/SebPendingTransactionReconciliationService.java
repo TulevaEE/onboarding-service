@@ -39,8 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class SebPendingTransactionReconciliationService {
 
-  static final double TRUNCATION_ROW_DROP_RATIO = 0.5;
-
   private final SebPendingTransactionExtractor extractor;
   private final QuantityAmountValidator quantityAmountValidator;
   private final ReportedQuantityNormalizer quantityNormalizer;
@@ -129,6 +127,9 @@ public class SebPendingTransactionReconciliationService {
     if (!stillHoldsTheLock.getAsBoolean()) {
       throw new SebReconciliationLockLostException(reportDate);
     }
+    extraction
+        .trustedAsOfDate(report)
+        .ifPresent(trusted -> auditRecorder.recordReportReconciled(reportDate, trusted));
     run.listings().addListedBy(rows, asOfDate);
     return check;
   }
@@ -160,9 +161,6 @@ public class SebPendingTransactionReconciliationService {
     if (run.mode() == ReconciliationMode.LIVE && !isLatestReport(reportDate)) {
       log.info("Skipping settlement detection on non-latest report: reportDate={}", reportDate);
       return SettlementCheck.SKIPPED_NOT_LATEST_REPORT;
-    }
-    if (isPossibleTruncation(reportDate, rowCount, run)) {
-      return SettlementCheck.SKIPPED_POSSIBLE_TRUNCATION;
     }
     Instant since = reportDate.minusDays(scanLookbackDays).atStartOfDay(ZoneOffset.UTC).toInstant();
     orderRepository
@@ -268,36 +266,6 @@ public class SebPendingTransactionReconciliationService {
         .map(InvestmentReport::getReportDate)
         .map(latest -> !reportDate.isBefore(latest))
         .orElse(true);
-  }
-
-  private boolean isPossibleTruncation(
-      LocalDate reportDate, int rowCount, ReconciliationAlerts alerts) {
-    Optional<InvestmentReport> priorReport =
-        reportService.getPriorReport(SEB, PENDING_TRANSACTIONS, reportDate);
-    if (priorReport.isEmpty()) {
-      log.info(
-          "Skipping truncation comparison, no prior SEB pending report found: reportDate={}",
-          reportDate);
-      return false;
-    }
-    int priorRowCount = extractor.extractWithDiagnostics(priorReport.get()).rows().size();
-    boolean truncated = rowCount < priorRowCount * (1 - TRUNCATION_ROW_DROP_RATIO);
-    if (!truncated) {
-      return false;
-    }
-    LocalDate priorReportDate = priorReport.get().getReportDate();
-    log.warn(
-        "Possible SEB pending report truncation, skipping settlement by absence: reportDate={},"
-            + " rowCount={}, priorReportDate={}, priorRowCount={}",
-        reportDate,
-        rowCount,
-        priorReportDate,
-        priorRowCount);
-    auditRecorder.recordPossibleReportTruncation(
-        reportDate, rowCount, priorReportDate, priorRowCount);
-    alerts.raise(
-        new PossibleReportTruncationEvent(reportDate, rowCount, priorReportDate, priorRowCount));
-    return true;
   }
 
   private boolean executedBefore(

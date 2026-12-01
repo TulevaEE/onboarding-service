@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 
 public record NavAccountLine(
@@ -9,7 +10,8 @@ public record NavAccountLine(
     @Nullable String accountId,
     @Nullable BigDecimal quantity,
     @Nullable BigDecimal marketPrice,
-    @Nullable BigDecimal marketValue) {
+    @Nullable BigDecimal marketValue,
+    @Nullable LocalDate priceDate) {
 
   public BigDecimal value() {
     return marketValue == null ? BigDecimal.ZERO : marketValue;

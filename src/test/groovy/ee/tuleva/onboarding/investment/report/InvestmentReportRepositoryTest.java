@@ -41,6 +41,21 @@ class InvestmentReportRepositoryTest {
   }
 
   @Test
+  void
+      findLatestReportDateBefore_returnsOnlyTheDateOfTheNewestEarlierReportOfThatProviderAndType() {
+    save(SEB, POSITIONS, LocalDate.of(2026, 1, 12));
+    save(SEB, POSITIONS, LocalDate.of(2026, 1, 14));
+    save(SEB, POSITIONS, LocalDate.of(2026, 1, 15));
+    save(SEB, PENDING_TRANSACTIONS, LocalDate.of(2026, 1, 14));
+    save(SWEDBANK, POSITIONS, LocalDate.of(2026, 1, 14));
+
+    assertThat(repository.findLatestReportDateBefore(SEB, POSITIONS, LocalDate.of(2026, 1, 15)))
+        .contains(LocalDate.of(2026, 1, 14));
+    assertThat(repository.findLatestReportDateBefore(SEB, POSITIONS, LocalDate.of(2026, 1, 12)))
+        .isEmpty();
+  }
+
+  @Test
   void existsByProviderAndReportTypeAndReportDate_returnsTrueWhenExists() {
     repository.save(
         InvestmentReport.builder()
@@ -103,60 +118,6 @@ class InvestmentReportRepositoryTest {
   }
 
   @Test
-  void
-      findTopByProviderAndReportTypeAndReportDateLessThanOrderByReportDateDesc_returnsMostRecentPriorReport() {
-    repository.save(
-        InvestmentReport.builder()
-            .provider(SWEDBANK)
-            .reportType(POSITIONS)
-            .reportDate(LocalDate.of(2026, 1, 10))
-            .rawData(List.of(Map.of("test", "old")))
-            .createdAt(Instant.now())
-            .build());
-    repository.save(
-        InvestmentReport.builder()
-            .provider(SWEDBANK)
-            .reportType(POSITIONS)
-            .reportDate(LocalDate.of(2026, 1, 14))
-            .rawData(List.of(Map.of("test", "closest")))
-            .createdAt(Instant.now())
-            .build());
-    repository.save(
-        InvestmentReport.builder()
-            .provider(SWEDBANK)
-            .reportType(POSITIONS)
-            .reportDate(LocalDate.of(2026, 1, 15))
-            .rawData(List.of(Map.of("test", "sameDayExcluded")))
-            .createdAt(Instant.now())
-            .build());
-
-    Optional<InvestmentReport> result =
-        repository.findTopByProviderAndReportTypeAndReportDateLessThanOrderByReportDateDesc(
-            SWEDBANK, POSITIONS, LocalDate.of(2026, 1, 15));
-
-    assertThat(result).isPresent();
-    assertThat(result.get().getReportDate()).isEqualTo(LocalDate.of(2026, 1, 14));
-  }
-
-  @Test
-  void
-      findTopByProviderAndReportTypeAndReportDateLessThanOrderByReportDateDesc_returnsEmptyWhenNoPriorReport() {
-    repository.save(
-        InvestmentReport.builder()
-            .provider(SWEDBANK)
-            .reportType(POSITIONS)
-            .reportDate(LocalDate.of(2026, 1, 15))
-            .createdAt(Instant.now())
-            .build());
-
-    Optional<InvestmentReport> result =
-        repository.findTopByProviderAndReportTypeAndReportDateLessThanOrderByReportDateDesc(
-            SWEDBANK, POSITIONS, LocalDate.of(2026, 1, 15));
-
-    assertThat(result).isEmpty();
-  }
-
-  @Test
   void findById_readsBackAHistoricalSwedbankPositionsReport() {
     InvestmentReport stored =
         repository.save(
@@ -194,5 +155,15 @@ class InvestmentReportRepositoryTest {
     List<InvestmentReport> result = repository.findAll();
 
     assertThat(result).extracting(InvestmentReport::getProvider).containsExactly(SWEDBANK, SEB);
+  }
+
+  private void save(ReportProvider provider, ReportType reportType, LocalDate reportDate) {
+    repository.save(
+        InvestmentReport.builder()
+            .provider(provider)
+            .reportType(reportType)
+            .reportDate(reportDate)
+            .createdAt(Instant.now())
+            .build());
   }
 }

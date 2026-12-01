@@ -3,11 +3,14 @@ package ee.tuleva.onboarding.investment.check.fee;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckSeverity.NOT_RUN;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckSeverity.PASS;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.BLACKROCK_ADJUSTMENT_AFTER_REBATE;
+import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.CASH_SETTLEMENT_OBSERVED;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.CUSTODIAN_POSITION_COMPLETENESS;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.FEE_BASE_COMPLETENESS;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.INSTRUMENT_RATE_COVERAGE;
+import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.KID_AFTER_FEE_CHANGE;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.LEDGER_ACCRUAL_CONSISTENCY;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.PENSIONIKESKUS_MANAGEMENT_FEE;
+import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.PENSIONIKESKUS_ONGOING_CHARGES;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,6 +46,8 @@ class FeeCheckServiceTest {
   @Mock private CashSettlementChecker cashSettlementChecker;
   @Mock private InstrumentRateCoverageChecker instrumentRateCoverageChecker;
   @Mock private PensionikeskusManagementFeeChecker pensionikeskusManagementFeeChecker;
+  @Mock private PensionikeskusOngoingChargesChecker pensionikeskusOngoingChargesChecker;
+  @Mock private KidAfterFeeChangeChecker kidAfterFeeChangeChecker;
   @Mock private FeeCheckEventRepository eventRepository;
   @Mock private FeeCheckNotifier notifier;
 
@@ -60,6 +65,8 @@ class FeeCheckServiceTest {
             cashSettlementChecker,
             instrumentRateCoverageChecker,
             pensionikeskusManagementFeeChecker,
+            pensionikeskusOngoingChargesChecker,
+            kidAfterFeeChangeChecker,
             eventRepository,
             notifier,
             35);
@@ -83,7 +90,25 @@ class FeeCheckServiceTest {
                 BLACKROCK_ADJUSTMENT_AFTER_REBATE, FeeCheckScope.ALL),
             org.assertj.core.groups.Tuple.tuple(INSTRUMENT_RATE_COVERAGE, FeeCheckScope.ALL),
             org.assertj.core.groups.Tuple.tuple(
-                PENSIONIKESKUS_MANAGEMENT_FEE, FeeCheckScope.MANAGEMENT));
+                PENSIONIKESKUS_MANAGEMENT_FEE, FeeCheckScope.MANAGEMENT),
+            org.assertj.core.groups.Tuple.tuple(PENSIONIKESKUS_ONGOING_CHARGES, FeeCheckScope.ALL),
+            org.assertj.core.groups.Tuple.tuple(KID_AFTER_FEE_CHANGE, FeeCheckScope.MANAGEMENT),
+            org.assertj.core.groups.Tuple.tuple(
+                CASH_SETTLEMENT_OBSERVED, FeeCheckScope.MANAGEMENT));
+  }
+
+  @Test
+  void aKidAfterFeeChangeCheckThatCannotRunIsNotRunForTheManagementFee() {
+    willThrow(new IllegalStateException("boom"))
+        .given(kidAfterFeeChangeChecker)
+        .check(any(), any());
+
+    service.runDailyChecks(List.of(TUK75), CHECK_DATE);
+
+    assertThat(savedEvents())
+        .filteredOn(event -> event.getCheckType() == KID_AFTER_FEE_CHANGE)
+        .extracting(FeeCheckEvent::getFeeScope, FeeCheckEvent::getSeverity)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(FeeCheckScope.MANAGEMENT, NOT_RUN));
   }
 
   @Test
@@ -191,6 +216,12 @@ class FeeCheckServiceTest {
         .willReturn(List.of(passFinding(INSTRUMENT_RATE_COVERAGE, FeeCheckScope.ALL)));
     given(pensionikeskusManagementFeeChecker.check(any(), any()))
         .willReturn(List.of(passFinding(PENSIONIKESKUS_MANAGEMENT_FEE, FeeCheckScope.MANAGEMENT)));
+    given(pensionikeskusOngoingChargesChecker.check(any(), any()))
+        .willReturn(List.of(passFinding(PENSIONIKESKUS_ONGOING_CHARGES, FeeCheckScope.ALL)));
+    given(kidAfterFeeChangeChecker.check(any(), any()))
+        .willReturn(List.of(passFinding(KID_AFTER_FEE_CHANGE, FeeCheckScope.MANAGEMENT)));
+    given(cashSettlementChecker.check(any(), any()))
+        .willReturn(List.of(passFinding(CASH_SETTLEMENT_OBSERVED, FeeCheckScope.MANAGEMENT)));
   }
 
   private void givenCustodianCheckerPasses() {

@@ -24,6 +24,12 @@ public final class JobRunSchedule {
   public static final String R16_FLOW_RECALC = "0 30 17 * * MON-FRI";
 
   public static final String RISK_INDICATOR_DAILY = "0 30 9 * * MON-FRI";
+  public static final String KID_CALCULATION_EACH_WORKING_DAY = "0 30 10 * * MON-FRI";
+  public static final String INSTRUMENT_FEE_ACCRUAL = "0 0 20 * * *";
+
+  public static final String MODEL_REBALANCE_CHECK = "0 15 9 * * MON-FRI";
+
+  public static final String OFFICIAL_NAV_FETCH = "0 0 8-19 * * *";
 
   public static final String INVESTMENT_REPORT_PUBLICATION_CHECK = "0 0 9 * * *";
   public static final String FUND_PAGE_DISCLOSURE_CHECK = "0 5 9 * * *";

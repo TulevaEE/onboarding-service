@@ -189,6 +189,12 @@ public class InstrumentReferenceService {
     return activeInstruments().stream().filter(i -> i.getBlackrockProductId() != null).toList();
   }
 
+  public List<OfficialNavFeed> officialNavFeeds() {
+    return instruments.stream()
+        .flatMap(instrument -> instrument.officialNavFeed().stream())
+        .toList();
+  }
+
   public List<InstrumentReference> getMorningstarFunds() {
     return activeInstruments().stream().filter(i -> i.getMorningstarId() != null).toList();
   }

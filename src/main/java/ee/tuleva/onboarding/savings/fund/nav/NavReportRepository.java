@@ -182,7 +182,8 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
   @Query(
       """
       SELECT new ee.tuleva.onboarding.savings.fund.nav.NavAccountLine(
-        row.accountType, row.accountName, row.accountId, row.quantity, row.marketPrice, row.marketValue)
+        row.accountType, row.accountName, row.accountId, row.quantity, row.marketPrice, row.marketValue,
+        row.priceDate)
       FROM NavReportRow row
       WHERE row.fundCode = :fundCode AND row.navDate = :navDate
         AND row.calculationId = :calculationId

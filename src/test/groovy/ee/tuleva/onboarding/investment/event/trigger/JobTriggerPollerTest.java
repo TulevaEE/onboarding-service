@@ -17,6 +17,8 @@ import static org.mockito.Mockito.never;
 import ee.tuleva.onboarding.investment.event.JobBusyException;
 import ee.tuleva.onboarding.investment.event.RunFeeCheckRequested;
 import ee.tuleva.onboarding.investment.event.RunFeeSettlementCheckRequested;
+import ee.tuleva.onboarding.investment.event.RunInstrumentFeeAccrualBackfillRequested;
+import ee.tuleva.onboarding.investment.event.RunInstrumentFeeAccrualRequested;
 import ee.tuleva.onboarding.investment.event.RunLimitCheckRequested;
 import ee.tuleva.onboarding.investment.event.RunOverdueSettlementRequested;
 import ee.tuleva.onboarding.investment.event.RunPevaRavaFlowRecalcRequested;
@@ -26,6 +28,7 @@ import ee.tuleva.onboarding.investment.event.RunR16FlowRecalcRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReconciliationBackfillRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReconciliationRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReportReconciliationRequested;
+import ee.tuleva.onboarding.investment.event.RunSebTradeListingCheckRequested;
 import ee.tuleva.onboarding.investment.event.RunSettlementFromBankRequested;
 import ee.tuleva.onboarding.investment.event.RunTrackingDifferenceBackfillRequested;
 import ee.tuleva.onboarding.investment.event.RunTrackingDifferenceCheckRequested;
@@ -110,6 +113,17 @@ class JobTriggerPollerTest {
   }
 
   @Test
+  void aSebTradeListingCheckTriggerRunsTheCheck() {
+    var trigger = JobTrigger.builder().jobName("SebTradeListingCheckJob").status("PENDING").build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(eventPublisher).should().publishEvent(new RunSebTradeListingCheckRequested());
+    thenCompleted(trigger);
+  }
+
+  @Test
   void marksFailedForUnknownJob() {
     var trigger = JobTrigger.builder().jobName("NonExistentJob").status("PENDING").build();
     givenPending(trigger);
@@ -164,6 +178,34 @@ class JobTriggerPollerTest {
         .should()
         .publishEvent(
             new RunSebPendingTransactionReconciliationBackfillRequested(LocalDate.of(2026, 5, 8)));
+    thenCompleted(trigger);
+  }
+
+  @Test
+  void anInstrumentFeeAccrualBackfillTriggerAccruesFromTheDateItNames() {
+    var trigger =
+        JobTrigger.builder()
+            .jobName("InstrumentFeeAccrualBackfillJob:2026-03-01")
+            .status("PENDING")
+            .build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(eventPublisher)
+        .should()
+        .publishEvent(new RunInstrumentFeeAccrualBackfillRequested(LocalDate.of(2026, 3, 1)));
+    thenCompleted(trigger);
+  }
+
+  @Test
+  void anInstrumentFeeAccrualTriggerRecalculatesTheRecentDays() {
+    var trigger = JobTrigger.builder().jobName("InstrumentFeeAccrualJob").status("PENDING").build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(eventPublisher).should().publishEvent(new RunInstrumentFeeAccrualRequested());
     thenCompleted(trigger);
   }
 

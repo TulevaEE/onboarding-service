@@ -13,15 +13,19 @@ class CostsOverTimeCalculatorTest {
 
   @Test
   void
-      theFirstYearAssumesTheInvestorGetsBackWhatTheyInvestedAfterCostsInWholeEurosAndTenthsOfAPercent() {
+      theFirstYearAssumesTheInvestorGetsBackWhatTheyInvestedAfterCostsInWholeEurosAndHundredthsOfAPercent() {
     assertThat(calculator.firstYearAtZeroNetReturn(0.005))
         .isEqualTo(
             new KidCost(
                 1,
                 new BigDecimal("50"),
-                new BigDecimal("0.005"),
-                new BigDecimal("0.005"),
-                new BigDecimal("0.000")));
+                new BigDecimal("0.0050"),
+                new BigDecimal("0.0050"),
+                new BigDecimal("0.0000"),
+                new BigDecimal("50.25125628"),
+                new BigDecimal("0.00502513"),
+                new BigDecimal("0.00502513"),
+                new BigDecimal("0.00000000")));
   }
 
   @Test
@@ -31,9 +35,13 @@ class CostsOverTimeCalculatorTest {
             new KidCost(
                 1,
                 new BigDecimal("417"),
-                new BigDecimal("0.042"),
-                new BigDecimal("0.042"),
-                new BigDecimal("0.000")));
+                new BigDecimal("0.0417"),
+                new BigDecimal("0.0417"),
+                new BigDecimal("0.0000"),
+                new BigDecimal("416.66666667"),
+                new BigDecimal("0.04166667"),
+                new BigDecimal("0.04166667"),
+                new BigDecimal("0.00000000")));
   }
 
   @Test
@@ -51,9 +59,13 @@ class CostsOverTimeCalculatorTest {
             new KidCost(
                 5,
                 new BigDecimal("273"),
-                new BigDecimal("0.005"),
-                new BigDecimal("0.033"),
-                new BigDecimal("0.028")));
+                new BigDecimal("0.0052"),
+                new BigDecimal("0.0332"),
+                new BigDecimal("0.0281"),
+                new BigDecimal("273.22744679"),
+                new BigDecimal("0.00516621"),
+                new BigDecimal("0.03324129"),
+                new BigDecimal("0.02807509")));
   }
 
   @Test
@@ -71,8 +83,12 @@ class CostsOverTimeCalculatorTest {
             new KidCost(
                 5,
                 new BigDecimal("350"),
-                new BigDecimal("0.006"),
-                new BigDecimal("0.118"),
-                new BigDecimal("0.112")));
+                new BigDecimal("0.0056"),
+                new BigDecimal("0.1178"),
+                new BigDecimal("0.1122"),
+                new BigDecimal("349.60570134"),
+                new BigDecimal("0.00558900"),
+                new BigDecimal("0.11780000"),
+                new BigDecimal("0.11221100")));
   }
 }

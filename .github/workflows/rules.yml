@@ -47,6 +47,11 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/Deviation.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/NavWeights.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceRules.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceWindow.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceWindows.java
     src/main/java/ee/tuleva/onboarding/investment/check/tracking/ConsecutiveBreachTracker.java
     src/main/java/ee/tuleva/onboarding/investment/check/tracking/EscalationRule.java
     src/main/java/ee/tuleva/onboarding/investment/check/tracking/NavReportHold.java
@@ -57,10 +62,12 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeAccrualBuilder.java
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeChargedToFundPolicy.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ManagementFeeCalculator.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionInputService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnitReceivableReader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnsettledTradeReader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TwoConfirmationsRule.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java

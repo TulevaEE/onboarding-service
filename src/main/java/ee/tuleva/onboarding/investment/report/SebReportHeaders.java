@@ -33,6 +33,11 @@ public final class SebReportHeaders {
     return headerDate(metadata, SENT_METADATA_KEY, rawData, SENT_LABEL);
   }
 
+  public static boolean isHeaderLabelRow(Map<String, Object> row) {
+    var label = string(row.get(LABEL_COLUMN));
+    return AS_OF_LABEL.equals(label) || SENT_LABEL.equals(label);
+  }
+
   public static @Nullable String unreadableAsOfValue(
       Map<String, Object> metadata, List<Map<String, Object>> rawData) {
     if (asOfDate(metadata, rawData) != null) {

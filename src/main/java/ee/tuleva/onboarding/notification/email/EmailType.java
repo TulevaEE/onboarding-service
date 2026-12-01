@@ -25,6 +25,9 @@ public enum EmailType {
 
   WITHDRAWAL_BATCH("withdrawal_batch"),
 
+  CONTACT_DETAILS_CHANGED("contact_details_changed"),
+  PREVIOUS_CONTACT_ACTIVITY("previous_contact_activity"),
+
   LISTING_REPLY_TO_SELLER("listing_reply_to_seller"),
   LISTING_EXPIRES("listing_expires"),
   LISTING_REPLY_TO_BUYER("listing_reply_to_buyer"),
@@ -48,12 +51,13 @@ public enum EmailType {
   SAVINGS_FUND_PAYMENT_FAIL("savings_fund_payment_failed"),
   SAVINGS_FUND_COMPANY_ONBOARDED("savings_fund_company_onboarded"),
   SAVINGS_FUND_COMPANY_WAITING_RELATED("savings_fund_company_waiting_related"),
+  SAVINGS_FUND_REDEMPTION_PERSON("savings_fund_redemption_person"),
+  SAVINGS_FUND_REDEMPTION_CHILD("savings_fund_redemption_child"),
+  SAVINGS_FUND_REDEMPTION_COMPANY("savings_fund_redemption_company"),
 
   MAILCHIMP_CAMPAIGN("mailchimp_campaign"),
 
   HACKATHON_REGISTRATION("hackathon_registration"),
-
-  INSURANCE_TRANSFER_FORM("insurance_transfer_form"),
   ;
 
   private final String templateName;

@@ -100,9 +100,7 @@ class OcfCalculationServiceTest {
   void noKidIsRecordedByDefault() {
     given(kidComparisons.atTheMonthEndOf(any(), any()))
         .willAnswer(
-            invocation ->
-                new KidComparison(
-                    PublishedPrecision.of(invocation.getArgument(0)), null, null, false));
+            invocation -> new KidComparison(PublishedPrecision.forANewKid(), null, null, false));
   }
 
   @BeforeEach
@@ -192,11 +190,11 @@ class OcfCalculationServiceTest {
       new BankChargesCost(ZERO, TRAILING_YEAR_START, new BankCharges(ZERO, ZERO), List.of());
 
   private static NavAccountLine securityLine(String isin, BigDecimal marketValue) {
-    return new NavAccountLine("SECURITY", isin, isin, null, null, marketValue);
+    return new NavAccountLine("SECURITY", isin, isin, null, null, marketValue, null);
   }
 
   private static NavAccountLine unitsLine(BigDecimal marketValue) {
-    return new NavAccountLine("UNITS", "UNITS", null, null, null, marketValue);
+    return new NavAccountLine("UNITS", "UNITS", null, null, null, marketValue, null);
   }
 
   private void givenRate(BigDecimal netOcf) {
@@ -557,7 +555,7 @@ class OcfCalculationServiceTest {
     givenPublishedCalculation(
         TUK75,
         securityLine(ISIN, new BigDecimal("500000")),
-        new NavAccountLine("SECURITY", "?", null, null, null, new BigDecimal("500000")),
+        new NavAccountLine("SECURITY", "?", null, null, null, new BigDecimal("500000"), null),
         unitsLine(new BigDecimal("1000000")));
 
     assertThatThrownBy(() -> service.getUnderlyingFundCost(TUK75, MONTH_END).rate())

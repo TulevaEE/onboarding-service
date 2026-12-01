@@ -11,8 +11,10 @@ import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.CASH_SETTLE
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.CUSTODIAN_POSITION_COMPLETENESS;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.FEE_BASE_COMPLETENESS;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.INSTRUMENT_RATE_COVERAGE;
+import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.KID_AFTER_FEE_CHANGE;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.LEDGER_ACCRUAL_CONSISTENCY;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.PENSIONIKESKUS_MANAGEMENT_FEE;
+import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.PENSIONIKESKUS_ONGOING_CHARGES;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckType.SETTLEMENT_COMPLETENESS;
 
 import ee.tuleva.onboarding.investment.fees.FeeType;
@@ -45,6 +47,8 @@ class FeeCheckService {
   private final CashSettlementChecker cashSettlementChecker;
   private final InstrumentRateCoverageChecker instrumentRateCoverageChecker;
   private final PensionikeskusManagementFeeChecker pensionikeskusManagementFeeChecker;
+  private final PensionikeskusOngoingChargesChecker pensionikeskusOngoingChargesChecker;
+  private final KidAfterFeeChangeChecker kidAfterFeeChangeChecker;
   private final FeeCheckEventRepository eventRepository;
   private final FeeCheckNotifier notifier;
   private final int lookbackDays;
@@ -58,6 +62,8 @@ class FeeCheckService {
       CashSettlementChecker cashSettlementChecker,
       InstrumentRateCoverageChecker instrumentRateCoverageChecker,
       PensionikeskusManagementFeeChecker pensionikeskusManagementFeeChecker,
+      PensionikeskusOngoingChargesChecker pensionikeskusOngoingChargesChecker,
+      KidAfterFeeChangeChecker kidAfterFeeChangeChecker,
       FeeCheckEventRepository eventRepository,
       FeeCheckNotifier notifier,
       @Value("${investment.fee-check.daily-check-lookback-days:35}") int lookbackDays) {
@@ -69,6 +75,8 @@ class FeeCheckService {
     this.cashSettlementChecker = cashSettlementChecker;
     this.instrumentRateCoverageChecker = instrumentRateCoverageChecker;
     this.pensionikeskusManagementFeeChecker = pensionikeskusManagementFeeChecker;
+    this.pensionikeskusOngoingChargesChecker = pensionikeskusOngoingChargesChecker;
+    this.kidAfterFeeChangeChecker = kidAfterFeeChangeChecker;
     this.eventRepository = eventRepository;
     this.notifier = notifier;
     this.lookbackDays = lookbackDays;
@@ -96,19 +104,15 @@ class FeeCheckService {
 
   @Transactional
   List<FeeCheckResult> runMonthlyChecks(
-      List<TulevaFund> funds, LocalDate settlementMonth, LocalDate cashMonth, LocalDate checkDate) {
+      List<TulevaFund> funds, List<LocalDate> feeMonths, LocalDate checkDate) {
     var saved = new ArrayList<FeeCheckEvent>();
     var results = new ArrayList<FeeCheckResult>();
-    for (var fund : funds) {
-      results.add(
-          resultFor(
-              fund,
-              checkDate,
-              settlementMonth,
-              monthlyFindings(fund, settlementMonth, checkDate),
-              saved));
-      results.add(
-          resultFor(fund, checkDate, cashMonth, cashFindings(fund, cashMonth, checkDate), saved));
+    for (var feeMonth : feeMonths) {
+      for (var fund : funds) {
+        results.add(
+            resultFor(
+                fund, checkDate, feeMonth, monthlyFindings(fund, feeMonth, checkDate), saved));
+      }
     }
     notifyAndRecordDelivery(results, saved);
     return results;
@@ -145,15 +149,6 @@ class FeeCheckService {
     var result = new FeeCheckResult(fund, checkDate, feeMonth, findings);
     saved.addAll(saveEvents(result));
     return result;
-  }
-
-  private List<FeeCheckFinding> cashFindings(
-      TulevaFund fund, LocalDate cashMonth, LocalDate checkDate) {
-    return runChecker(
-        fund,
-        CASH_SETTLEMENT_OBSERVED,
-        List.of(MANAGEMENT),
-        () -> cashSettlementChecker.check(fund, cashMonth, checkDate));
   }
 
   private List<FeeCheckFinding> dailyFindings(
@@ -197,6 +192,24 @@ class FeeCheckService {
             PENSIONIKESKUS_MANAGEMENT_FEE,
             List.of(MANAGEMENT),
             () -> pensionikeskusManagementFeeChecker.check(fund, checkDate)));
+    findings.addAll(
+        runChecker(
+            fund,
+            PENSIONIKESKUS_ONGOING_CHARGES,
+            List.of(ALL),
+            () -> pensionikeskusOngoingChargesChecker.check(fund, checkDate)));
+    findings.addAll(
+        runChecker(
+            fund,
+            KID_AFTER_FEE_CHANGE,
+            List.of(MANAGEMENT),
+            () -> kidAfterFeeChangeChecker.check(fund, checkDate)));
+    findings.addAll(
+        runChecker(
+            fund,
+            CASH_SETTLEMENT_OBSERVED,
+            List.of(MANAGEMENT),
+            () -> cashSettlementChecker.check(fund, checkDate)));
     return findings;
   }
 

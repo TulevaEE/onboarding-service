@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.TRADE_D
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT_SEB_REPORTS_INCOMPLETE;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.NAV_REPORT_WITHOUT_SEB_REPORTS;
+import static ee.tuleva.onboarding.investment.fees.instrument.UnitsSource.SEB_POSITION_REPORT;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
@@ -14,7 +15,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 
 import ee.tuleva.onboarding.investment.position.FundPosition;
@@ -157,7 +157,7 @@ class DayHoldingsTest {
   }
 
   @Test
-  void aFundWhoseLastNavIsOverAWeekOldHasUnknownHoldingsRatherThanNone() {
+  void aFundWithANavOverAWeekOldAndNoSebPositionReportHasUnknownHoldings() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.of(SUNDAY.minusDays(8)));
 
@@ -166,7 +166,7 @@ class DayHoldingsTest {
   }
 
   @Test
-  void aStartedFundWithoutAnyPublishedNavHasUnknownHoldingsOnEitherBasis() {
+  void aStartedFundWithoutAnyPublishedNavOrSebPositionReportHasUnknownHoldingsOnEitherBasis() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.empty());
 
@@ -177,15 +177,54 @@ class DayHoldingsTest {
   }
 
   @Test
-  void settledUnitsFromFreshSebReportsStillNeedAPublishedNavInTheWeek() {
+  void withoutARecentNavTradeDateUnitsComeFromSebsLatestPositionReport() {
+    sebPositionOn(FRIDAY, "1000.000");
+
+    assertThat(holdings.of(TUK75, ISIN, TRADE_DATE))
+        .contains(new Holding(new BigDecimal("1000.000"), FRIDAY, SEB_POSITION_REPORT, null));
+  }
+
+  @Test
+  void withoutARecentNavSettledUnitsComeFromSebsPositionAndPendingReports() {
     given(navQueries.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), SUNDAY))
         .willReturn(Optional.of(SUNDAY.minusDays(8)));
-    lenient()
-        .when(positions.findLatestNavDateByFundAndAsOfDate(TUK75, SUNDAY))
-        .thenReturn(Optional.of(FRIDAY));
-    lenient()
-        .when(openTradeSource.openTrades(FRIDAY))
-        .thenReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(buy("120.000")), Set.of(), List.of())));
+
+    assertThat(holdings.of(TUK75, ISIN, SETTLED))
+        .contains(new Holding(new BigDecimal("880.000"), FRIDAY, UnitsSource.SETTLED, null));
+  }
+
+  @Test
+  void withoutARecentNavAnInstrumentSebNeitherReportsNorTradesIsNotHeldOnEitherBasis() {
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+
+    assertThat(holdings.of(TUK75, "ZZ0000000002", TRADE_DATE))
+        .hasValueSatisfying(holding -> assertThat(holding.units()).isEqualByComparingTo("0"));
+    assertThat(holdings.of(TUK75, "ZZ0000000002", SETTLED))
+        .hasValueSatisfying(holding -> assertThat(holding.units()).isEqualByComparingTo("0"));
+  }
+
+  @Test
+  void withoutARecentNavAnInstrumentReportedWithoutAQuantityHasUnknownHoldingsOnEitherBasis() {
+    sebPositionRowsOn(FRIDAY, Arrays.asList((BigDecimal) null));
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, TRADE_DATE))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> holdings.of(TUK75, ISIN, SETTLED))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void withoutARecentNavAPendingReportWithTheFundsRowsUnreadLeavesSettledUnitsUnknown() {
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(TUK75), List.of())));
 
     assertThatThrownBy(() -> holdings.of(TUK75, ISIN, SETTLED))
         .isInstanceOf(IllegalStateException.class);
@@ -200,6 +239,7 @@ class DayHoldingsTest {
     assertThat(holdingsBeforeInception.of(TKF100, ISIN, TRADE_DATE)).isEmpty();
     assertThat(holdingsBeforeInception.of(TKF100, ISIN, SETTLED)).isEmpty();
     then(navQueries).shouldHaveNoInteractions();
+    then(positions).shouldHaveNoInteractions();
   }
 
   @Test

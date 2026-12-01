@@ -34,7 +34,7 @@ public class InvestmentReportDataService {
   private final PortfolioCostBasisService costBasisService;
   private final InvestmentReportRowsBuilder rowsBuilder;
 
-  public Map<String, LocalDate> findNavDates(List<TulevaFund> funds, YearMonth month) {
+  public Map<String, LocalDate> findNavDates(final List<TulevaFund> funds, final YearMonth month) {
     var startDate = month.atDay(1);
     var endDate = month.atEndOfMonth();
     var result = new LinkedHashMap<String, LocalDate>();

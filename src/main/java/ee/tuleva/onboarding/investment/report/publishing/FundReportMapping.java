@@ -112,7 +112,7 @@ public enum FundReportMapping {
     return ESTONIAN_MONTHS[month - 1];
   }
 
-  public Optional<YearMonth> reportPeriodLinkedBy(String reportUrl) {
+  public Optional<YearMonth> reportPeriodLinkedBy(final String reportUrl) {
     return reportPeriodNamedBy(filenameIn(reportUrl));
   }
 

@@ -291,7 +291,8 @@ public class InvestmentAdminController {
   private static Set<String> unrecognisedFilesToReplace(@Nullable Set<String> replaceUnrecognised) {
     var files = requireNonNullElse(replaceUnrecognised, Set.<String>of());
     if (!files.stream().allMatch(file -> file.matches("https?://\\S+"))) {
-      throw new ResponseStatusException(BAD_REQUEST, "replaceUnrecognised takes URLs: " + files);
+      throw new ResponseStatusException(
+          BAD_REQUEST, "replaceUnrecognised takes URLs: replaceUnrecognised=" + files);
     }
     return files;
   }

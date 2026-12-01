@@ -89,10 +89,10 @@ public class WordPressMediaClient {
   }
 
   public void updateAcfReportField(
-      String pageSlug,
-      int attachmentId,
-      BooleanSupplier publishLockStillHeld,
-      Supplier<List<String>> reasonsNotToRepoint) {
+      final String pageSlug,
+      final int attachmentId,
+      final BooleanSupplier publishLockStillHeld,
+      final Supplier<List<String>> reasonsNotToRepoint) {
     refuseWhenUnconfigured();
     var pageId = findPageIdBySlug(pageSlug);
 

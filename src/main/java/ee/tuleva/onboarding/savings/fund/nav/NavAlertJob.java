@@ -11,7 +11,9 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.partitioningBy;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -25,6 +27,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -86,10 +89,8 @@ public class NavAlertJob {
       log.error("{}", message);
       notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    if (!late.held().isEmpty()) {
-      String message =
-          "URGENT: NAV HELD for review past the deadline %s Tallinn, NOT sent to SEB: funds=%s. Release it to send it to SEB:\n%s"
-              .formatted(deadline, codesOf(late.held()), howToRelease(late.held(), today));
+    if (!late.notSent().isEmpty()) {
+      String message = NavReviewMessages.notSentToSebPastTheDeadline(late.notSent(), deadline);
       log.error("{}", message);
       notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
@@ -116,32 +117,27 @@ public class NavAlertJob {
       log.warn("{}", message);
       notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    if (!late.held().isEmpty()) {
-      String message =
-          "🔴 NAV HELD for review, NOT sent to SEB: funds=%s, checkedAt=%s Tallinn. Release it to send it to SEB:\n%s"
-              .formatted(codesOf(late.held()), checkedAt, howToRelease(late.held(), today));
+    if (!late.notSent().isEmpty()) {
+      String message = NavReviewMessages.notSentToSeb(late.notSent(), checkedAt);
       log.warn("{}", message);
       notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
   }
 
-  private record LateNavs(List<TulevaFund> notCalculated, List<TulevaFund> held) {}
+  private record LateNavs(List<TulevaFund> notCalculated, List<UnsentNav> notSent) {}
 
   private LateNavs lateNavs(List<TulevaFund> funds, LocalDate today) {
-    List<TulevaFund> late = lateFunds(funds, today);
+    Map<Boolean, List<TulevaFund>> byCalculated =
+        lateFunds(funds, today).stream().collect(partitioningBy(fund -> isCalculated(fund, today)));
     return new LateNavs(
-        late.stream().filter(fund -> !isCalculated(fund, today)).toList(),
-        late.stream().filter(fund -> isCalculated(fund, today)).toList());
+        requireNonNull(byCalculated.get(false)),
+        requireNonNull(byCalculated.get(true)).stream()
+            .map(fund -> new UnsentNav(fund.getCode(), navDateOf(fund, today)))
+            .toList());
   }
 
   private boolean isCalculated(TulevaFund fund, LocalDate today) {
     return navReportRepository.existsByFundCodeAndNavDate(fund.getCode(), navDateOf(fund, today));
-  }
-
-  private String howToRelease(List<TulevaFund> held, LocalDate today) {
-    return held.stream()
-        .map(fund -> NavReviewMessages.howToRelease(fund.getCode(), navDateOf(fund, today)))
-        .collect(joining("\n"));
   }
 
   private static String codesOf(List<TulevaFund> funds) {

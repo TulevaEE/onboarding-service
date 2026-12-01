@@ -13,14 +13,11 @@ import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -38,10 +35,17 @@ class NavAlertJobIT {
 
   @MockitoBean private OperationsNotificationService notificationService;
 
+  private NavReportFixture navReports;
+
+  @BeforeEach
+  void fixture() {
+    navReports = new NavReportFixture(navReportRepository);
+  }
+
   @Test
-  void aNavHeldForReview_firesTheHeldAlertThatSaysToReleaseIt() {
-    calculation(TUK75, FRIDAY);
-    sentToSeb(TUK00, FRIDAY);
+  void aNavCalculatedButNotSent_firesTheNotSentAlertThatSaysHowToReleaseIt() {
+    navReports.calculation(TUK75, FRIDAY);
+    navReports.sentToSeb(TUK00, FRIDAY);
 
     jobAt(MONDAY_AT_11_06).alertPillar2IfMissing();
 
@@ -49,8 +53,12 @@ class NavAlertJobIT {
         .should()
         .sendMessage(
             """
-            🔴 NAV HELD for review, NOT sent to SEB: funds=[TUK75], checkedAt=11:06 Tallinn. \
-            Release it to send it to SEB:
+            🔴 NAV calculated but NOT sent to SEB: funds=[TUK75], checkedAt=11:06 Tallinn.
+            Either it is held for review (see the 🔴 HELD message in #nav-teated, and the \
+            funds@tuleva.ee review email if one was sent), or the email to SEB failed or is still \
+            being sent. Check #nav-teated for which.
+            A release sends it either way (two approvers). Until 17:45 a recalculation that \
+            passes the check also sends it.
                agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20
                Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-20 shows the \
             values to approve; POST navPerUnit, aum and approvedBy to \
@@ -62,7 +70,7 @@ class NavAlertJobIT {
 
   @Test
   void aNavNotCalculated_firesTheMissingAlertThatWaitsForTheRetries() {
-    sentToSeb(TUK00, FRIDAY);
+    navReports.sentToSeb(TUK00, FRIDAY);
 
     jobAt(MONDAY_AT_11_06).alertPillar2IfMissing();
 
@@ -77,8 +85,8 @@ class NavAlertJobIT {
   }
 
   @Test
-  void aHeldNavAndOneNotCalculated_fireOneAlertEach() {
-    calculation(TUK75, FRIDAY);
+  void aNavNotSentAndOneNotCalculated_fireOneAlertEach() {
+    navReports.calculation(TUK75, FRIDAY);
 
     jobAt(MONDAY_AT_11_06).alertPillar2IfMissing();
 
@@ -92,16 +100,16 @@ class NavAlertJobIT {
     then(notificationService)
         .should()
         .sendMessage(
-            startsWith("🔴 NAV HELD for review, NOT sent to SEB: funds=[TUK75]"),
+            startsWith("🔴 NAV calculated but NOT sent to SEB: funds=[TUK75],"),
             eq(INVESTMENT),
             eq(ERROR));
     then(notificationService).shouldHaveNoMoreInteractions();
   }
 
   @Test
-  void aHeldNavPastItsDeadline_escalatesAsHeldAndSaysToReleaseIt() {
-    calculation(TUK75, FRIDAY);
-    sentToSeb(TUK00, FRIDAY);
+  void aNavNotSentPastItsDeadline_escalatesAsNotSentAndSaysHowToReleaseIt() {
+    navReports.calculation(TUK75, FRIDAY);
+    navReports.sentToSeb(TUK00, FRIDAY);
 
     jobAt(MONDAY_AT_11_35).escalatePillar2IfStillMissing();
 
@@ -109,8 +117,13 @@ class NavAlertJobIT {
         .should()
         .sendMessage(
             """
-            URGENT: NAV HELD for review past the deadline 11:30 Tallinn, NOT sent to SEB: \
-            funds=[TUK75]. Release it to send it to SEB:
+            URGENT: NAV calculated but NOT sent to SEB, deadline was 11:30 Tallinn: \
+            funds=[TUK75].
+            Either it is held for review (see the 🔴 HELD message in #nav-teated, and the \
+            funds@tuleva.ee review email if one was sent), or the email to SEB failed or is still \
+            being sent. Check #nav-teated for which.
+            A release sends it either way (two approvers). Until 17:45 a recalculation that \
+            passes the check also sends it.
                agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20
                Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-20 shows the \
             values to approve; POST navPerUnit, aum and approvedBy to \
@@ -122,7 +135,7 @@ class NavAlertJobIT {
 
   @Test
   void aNavNotCalculatedPastItsDeadline_escalatesAsMissingUntilTheRetriesEnd() {
-    sentToSeb(TUK00, FRIDAY);
+    navReports.sentToSeb(TUK00, FRIDAY);
 
     jobAt(MONDAY_AT_11_35).escalatePillar2IfStillMissing();
 
@@ -138,8 +151,8 @@ class NavAlertJobIT {
 
   @Test
   void aReleasedNav_clearsBothAlerts() {
-    var held = calculation(TUK75, FRIDAY);
-    sentToSeb(TUK00, FRIDAY);
+    var held = navReports.calculation(TUK75, FRIDAY);
+    navReports.sentToSeb(TUK00, FRIDAY);
     navReportRepository.markAsPublished(held);
 
     jobAt(MONDAY_AT_11_06).alertPillar2IfMissing();
@@ -151,26 +164,5 @@ class NavAlertJobIT {
   private NavAlertJob jobAt(Instant now) {
     return new NavAlertJob(
         navReportRepository, notificationService, new PublicHolidays(), Clock.fixed(now, TALLINN));
-  }
-
-  private void sentToSeb(TulevaFund fund, LocalDate navDate) {
-    navReportRepository.markAsPublished(calculation(fund, navDate));
-  }
-
-  private UUID calculation(TulevaFund fund, LocalDate navDate) {
-    var calculationId = UUID.randomUUID();
-    navReportRepository.saveAll(
-        List.of(
-            NavReportRow.builder()
-                .navDate(navDate)
-                .fundCode(fund.getCode())
-                .accountType("NAV")
-                .accountName("Net Asset Value")
-                .quantity(BigDecimal.ONE)
-                .marketPrice(new BigDecimal("1.20000"))
-                .marketValue(new BigDecimal("1.20000"))
-                .calculationId(calculationId)
-                .build()));
-    return calculationId;
   }
 }

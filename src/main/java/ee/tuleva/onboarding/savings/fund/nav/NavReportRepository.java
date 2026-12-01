@@ -212,7 +212,7 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
 
   @Query(
       """
-      SELECT DISTINCT new ee.tuleva.onboarding.savings.fund.nav.HeldNav(row.fundCode, row.navDate)
+      SELECT DISTINCT new ee.tuleva.onboarding.savings.fund.nav.UnsentNav(row.fundCode, row.navDate)
       FROM NavReportRow row
       WHERE row.navDate >= :from AND row.navDate < :todaysNavDate
         AND NOT EXISTS (
@@ -222,7 +222,7 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
             AND sent.publishedAt IS NOT NULL)
       ORDER BY row.fundCode, row.navDate
       """)
-  List<HeldNav> findNavsSebDoesNotHaveBetween(
+  List<UnsentNav> findNavsSebDoesNotHaveBetween(
       @Param("from") LocalDate from, @Param("todaysNavDate") LocalDate todaysNavDate);
 
   default boolean isOvertakenOnceTheDateIsLocked(

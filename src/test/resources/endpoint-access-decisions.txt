@@ -92,6 +92,7 @@ LOGGED_IN_CALLER GET /v1/second-pillar-assets
 ANYONE GET /v1/smart-id/login/qr-code
 ANYONE GET /v1/smart-id/login/remembered-account
 ANYONE GET /v1/statistics/investor-count
+ANYONE GET /v1/status
 LOGGED_IN_CALLER GET /v1/transactions
 LOGGED_IN_CALLER GET /v1/withdrawals/eligibility
 LOGGED_IN_CALLER GET /v1/withdrawals/fund-pension-status

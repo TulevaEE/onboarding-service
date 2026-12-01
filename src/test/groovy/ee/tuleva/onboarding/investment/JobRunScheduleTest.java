@@ -192,6 +192,27 @@ class JobRunScheduleTest {
   }
 
   @Test
+  void instrumentFeeAccrual_firesEveryCalendarDayAfterTheDaysImportsNavsAndIssuerNavs() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-11-16T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(JobRunSchedule.INSTRUMENT_FEE_ACCRUAL, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(7);
+    assertThat(fires)
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(20, 0));
+              assertThat(
+                      firesBetween(
+                          JobRunSchedule.OFFICIAL_NAV_FETCH,
+                          fire.toLocalDate().atStartOfDay(TALLINN),
+                          fire.toLocalDate().plusDays(1).atStartOfDay(TALLINN)))
+                  .isNotEmpty()
+                  .allSatisfy(officialNavFetch -> assertThat(officialNavFetch).isBefore(fire));
+            });
+  }
+
+  @Test
   void modelRebalanceCheck_firesOncePerWeekdayMorningBeforeTheTradingDay() {
     ZonedDateTime weekStart = LocalDateTime.parse("2026-11-16T00:00:00").atZone(TALLINN);
     List<ZonedDateTime> fires =
@@ -203,6 +224,22 @@ class JobRunScheduleTest {
             fire -> {
               assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(9, 15));
               assertThat(fire.getDayOfWeek().getValue()).isLessThanOrEqualTo(5);
+            });
+  }
+
+  @Test
+  void
+      officialNavFetch_firesHourlyFromEightToSevenEveryDaySoANavIsStoredWithinAnHourOfItsRelease() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-11-30T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(JobRunSchedule.OFFICIAL_NAV_FETCH, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(7 * 12);
+    assertThat(fires)
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.getMinute()).isZero();
+              assertThat(fire.getHour()).isBetween(8, 19);
             });
   }
 
@@ -230,8 +267,11 @@ class JobRunScheduleTest {
         JobRunSchedule.RISK_INDICATOR_DAILY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     MODEL_REBALANCE_CHECK(
         JobRunSchedule.MODEL_REBALANCE_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    OFFICIAL_NAV_FETCH(JobRunSchedule.OFFICIAL_NAV_FETCH, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     KID_CALCULATION_EACH_WORKING_DAY(
         JobRunSchedule.KID_CALCULATION_EACH_WORKING_DAY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    INSTRUMENT_FEE_ACCRUAL(
+        JobRunSchedule.INSTRUMENT_FEE_ACCRUAL, STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),
     INVESTMENT_REPORT_PUBLICATION_CHECK(
         JobRunSchedule.INVESTMENT_REPORT_PUBLICATION_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     FUND_PAGE_DISCLOSURE_CHECK(

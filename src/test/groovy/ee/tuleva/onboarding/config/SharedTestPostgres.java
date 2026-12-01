@@ -26,7 +26,8 @@ final class SharedTestPostgres {
     Bootstrap bootstrap = bootstrap(environment);
     String template = template(bootstrap, environment);
     String database = "onboarding_test_w" + WORKER_ID + "_" + DATABASE_SEQUENCE.incrementAndGet();
-    execute(bootstrap, "CREATE DATABASE " + database + " TEMPLATE " + template);
+    execute(
+        bootstrap, "CREATE DATABASE " + database + " TEMPLATE " + template + " STRATEGY FILE_COPY");
     return new TestDatabase(bootstrap.urlFor(database), bootstrap.username(), bootstrap.password());
   }
 
@@ -113,7 +114,17 @@ final class SharedTestPostgres {
     static final PostgreSQLContainer INSTANCE =
         new PostgreSQLContainer(DockerImageName.parse("postgres:18-alpine"))
             .withCommand(
-                "postgres", "-c", "timezone=UTC", "-c", "fsync=off", "-c", "max_connections=300");
+                "postgres",
+                "-c",
+                "timezone=UTC",
+                "-c",
+                "fsync=off",
+                "-c",
+                "synchronous_commit=off",
+                "-c",
+                "full_page_writes=off",
+                "-c",
+                "max_connections=300");
 
     static {
       INSTANCE.start();

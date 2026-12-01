@@ -179,11 +179,11 @@ class OcfCalculationServiceTest {
   private static final LocalDate FIRST_NAV_DATE_IN_WINDOW = MONTH_END.minusMonths(3);
 
   private static NavAccountLine securityLine(String isin, BigDecimal marketValue) {
-    return new NavAccountLine("SECURITY", isin, isin, null, null, marketValue);
+    return new NavAccountLine("SECURITY", isin, isin, null, null, marketValue, null);
   }
 
   private static NavAccountLine unitsLine(BigDecimal marketValue) {
-    return new NavAccountLine("UNITS", "UNITS", null, null, null, marketValue);
+    return new NavAccountLine("UNITS", "UNITS", null, null, null, marketValue, null);
   }
 
   private void givenRate(BigDecimal netOcf) {
@@ -531,7 +531,7 @@ class OcfCalculationServiceTest {
     givenPublishedCalculation(
         TUK75,
         securityLine(ISIN, new BigDecimal("500000")),
-        new NavAccountLine("SECURITY", "?", null, null, null, new BigDecimal("500000")),
+        new NavAccountLine("SECURITY", "?", null, null, null, new BigDecimal("500000"), null),
         unitsLine(new BigDecimal("1000000")));
 
     assertThatThrownBy(() -> service.getUnderlyingFundCost(TUK75, MONTH_END).rate())

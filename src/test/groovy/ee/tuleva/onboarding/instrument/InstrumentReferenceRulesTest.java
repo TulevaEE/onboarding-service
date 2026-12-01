@@ -1,5 +1,11 @@
 package ee.tuleva.onboarding.instrument;
 
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.AMUNDI;
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.BNP_PARIBAS;
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS;
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.INVESCO;
+import static ee.tuleva.onboarding.instrument.OfficialNavSource.VANGUARD;
+import static java.util.Arrays.stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -72,6 +78,100 @@ class InstrumentReferenceRulesTest {
             .list();
 
     assertThat(orphans).isEmpty();
+  }
+
+  @Test
+  void everyOfficialNavSourceIsOneWeFetch() {
+    var sources =
+        jdbcClient
+            .sql(
+                "SELECT DISTINCT official_nav_source FROM instrument_reference"
+                    + " WHERE official_nav_source IS NOT NULL")
+            .query(String.class)
+            .list();
+
+    assertThat(sources)
+        .isNotEmpty()
+        .allSatisfy(
+            source ->
+                assertThat(source)
+                    .isIn(stream(OfficialNavSource.values()).map(Enum::name).toList()));
+  }
+
+  @Test
+  void everyInstrumentWithAnOfficialNavSourceNamesTheCurrencyOfItsNav() {
+    var halfConfigured =
+        jdbcClient
+            .sql(
+                """
+                SELECT isin FROM instrument_reference
+                WHERE (official_nav_source IS NULL AND official_nav_currency IS NOT NULL)
+                   OR (official_nav_source IS NOT NULL AND official_nav_currency IS NULL)
+                """)
+            .query(String.class)
+            .list();
+
+    assertThat(halfConfigured).isEmpty();
+  }
+
+  @Test
+  void everyOfficialNavIsInEuroOrInDollarsBecauseOnlyTheDollarHasALondonFixingToConvertIt() {
+    var otherCurrencies =
+        jdbcClient
+            .sql(
+                "SELECT isin FROM instrument_reference"
+                    + " WHERE official_nav_currency IS NOT NULL"
+                    + " AND official_nav_currency NOT IN ('EUR', 'USD')")
+            .query(String.class)
+            .list();
+
+    assertThat(otherCurrencies).isEmpty();
+  }
+
+  @Test
+  void everyVanguardOfficialNavSourceNamesTheFundIdItsNavsAreListedUnder() {
+    var withoutFundId =
+        jdbcClient
+            .sql(
+                "SELECT isin FROM instrument_reference"
+                    + " WHERE official_nav_source = 'VANGUARD' AND official_nav_source_id IS NULL")
+            .query(String.class)
+            .list();
+
+    assertThat(withoutFundId).isEmpty();
+  }
+
+  @Test
+  void theModelEtfsReadTheirOfficialNavFromTheirIssuerInTheCurrencyItPublishes() {
+    var feeds =
+        jdbcClient
+            .sql(
+                """
+                SELECT isin, official_nav_source, official_nav_source_id, official_nav_currency
+                FROM instrument_reference
+                WHERE official_nav_source IS NOT NULL
+                """)
+            .query(
+                (row, rowNum) ->
+                    new OfficialNavFeed(
+                        row.getString("isin"),
+                        OfficialNavSource.valueOf(row.getString("official_nav_source")),
+                        row.getString("official_nav_source_id"),
+                        row.getString("official_nav_currency")))
+            .list();
+
+    assertThat(feeds)
+        .containsExactlyInAnyOrder(
+            new OfficialNavFeed("LU1291099718", BNP_PARIBAS, null, "EUR"),
+            new OfficialNavFeed("LU1291102447", BNP_PARIBAS, null, "EUR"),
+            new OfficialNavFeed("LU1291106356", BNP_PARIBAS, null, "EUR"),
+            new OfficialNavFeed("IE00BJZ2DC62", DWS, null, "USD"),
+            new OfficialNavFeed("LU0476289540", DWS, null, "USD"),
+            new OfficialNavFeed("IE000I9HGDZ3", DWS, null, "USD"),
+            new OfficialNavFeed("IE000QWCYQT0", AMUNDI, null, "USD"),
+            new OfficialNavFeed("IE000F60HVH9", AMUNDI, null, "USD"),
+            new OfficialNavFeed("IE00BMDBMY19", INVESCO, null, "USD"),
+            new OfficialNavFeed("IE000O58J820", VANGUARD, "E040", "USD"));
   }
 
   @Test

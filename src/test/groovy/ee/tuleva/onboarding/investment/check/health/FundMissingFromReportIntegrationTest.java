@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalMatchers.and;
@@ -27,9 +28,11 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
@@ -64,9 +67,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 
@@ -412,6 +417,38 @@ class FundMissingFromReportIntegrationTest {
         .sendMessage(startsWith("✅ Import cleared: SEB 2026-10-30\n"), eq(INVESTMENT));
     verifyNoMoreInteractions(notificationService);
     assertThat(alertRows()).containsExactly("POSTED, attempts 2", "POSTED, attempts 1");
+  }
+
+  @Test
+  void aRefusedPostWhoseGiveUpFailsHoldsTheClearedLineUntilItIsGivenUp() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+    raiseAlerts("2026-10-31T07:00:10Z", complete(TUK75, TUK00, TUV100, TKF100));
+    willThrow(
+            HttpClientErrorException.create(
+                BAD_REQUEST,
+                "Bad Request",
+                HttpHeaders.EMPTY,
+                "invalid_payload".getBytes(UTF_8),
+                UTF_8))
+        .given(notificationService)
+        .sendMessage(startsWith("Import warning: SEB 2026-10-30"), eq(INVESTMENT));
+    willThrow(new DataAccessResourceFailureException("database down"))
+        .willCallRealMethod()
+        .given(alertRepository)
+        .giveUp(anyLong());
+
+    runJobAt("2026-10-31T07:00:30Z");
+
+    verify(notificationService, never())
+        .sendMessage(startsWith("✅ Import cleared"), eq(INVESTMENT));
+    assertThat(alertRows()).containsExactly("NOT_POSTED, attempts 1", "NOT_POSTED, attempts 0");
+
+    runJobAt("2026-10-31T07:01:30Z");
+
+    verify(notificationService)
+        .sendMessage(startsWith("✅ Import cleared: SEB 2026-10-30\n"), eq(INVESTMENT));
+    assertThat(alertRows()).containsExactly("GIVEN_UP, attempts 2", "POSTED, attempts 1");
   }
 
   @Test

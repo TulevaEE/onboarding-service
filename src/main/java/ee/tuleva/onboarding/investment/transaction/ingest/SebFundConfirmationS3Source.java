@@ -7,13 +7,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -32,15 +35,15 @@ class SebFundConfirmationS3Source {
   private final S3Client s3Client;
   private final Clock clock;
 
-  List<S3Object> recentPdfs() {
-    return pdfsUploadedAfter(clock.instant().minus(LOOKBACK));
+  List<String> recentKeys() {
+    return keysUploadedAfter(clock.instant().minus(LOOKBACK));
   }
 
-  List<S3Object> allPdfs() {
-    return pdfsUploadedAfter(Instant.EPOCH);
+  List<String> allKeys() {
+    return keysUploadedAfter(Instant.EPOCH);
   }
 
-  private List<S3Object> pdfsUploadedAfter(Instant uploadedAfter) {
+  private List<String> keysUploadedAfter(Instant uploadedAfter) {
     List<S3Object> objects = new ArrayList<>();
     @Nullable String continuationToken = null;
     do {
@@ -52,21 +55,26 @@ class SebFundConfirmationS3Source {
       continuationToken =
           Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
     } while (continuationToken != null);
-    List<S3Object> pdfs = objects.stream().sorted(comparing(S3Object::lastModified)).toList();
+    List<String> keys =
+        objects.stream().sorted(comparing(S3Object::lastModified)).map(S3Object::key).toList();
     log.info(
         "Listed SEB fund confirmation PDFs: bucket={}, prefix={}, count={}",
         BUCKET,
         PREFIX,
-        pdfs.size());
-    return pdfs;
+        keys.size());
+    return keys;
   }
 
-  Optional<byte[]> get(String key) {
+  Optional<DownloadedSebFundConfirmation> get(String key) {
     try {
+      ResponseBytes<GetObjectResponse> revision =
+          s3Client.getObjectAsBytes(GetObjectRequest.builder().bucket(BUCKET).key(key).build());
       return Optional.of(
-          s3Client
-              .getObjectAsBytes(GetObjectRequest.builder().bucket(BUCKET).key(key).build())
-              .asByteArray());
+          new DownloadedSebFundConfirmation(
+              revision.asByteArray(),
+              Objects.requireNonNull(
+                  revision.response().lastModified(),
+                  "SEB fund confirmation revision has no Last-Modified: key=" + key)));
     } catch (NoSuchKeyException e) {
       log.info("SEB fund confirmation PDF not found: bucket={}, key={}", BUCKET, key);
       return Optional.empty();

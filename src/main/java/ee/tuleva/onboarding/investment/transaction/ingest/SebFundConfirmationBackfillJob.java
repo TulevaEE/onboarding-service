@@ -20,7 +20,6 @@ import net.javacrumbs.shedlock.core.SimpleLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import software.amazon.awssdk.services.s3.model.S3Object;
 
 @Slf4j
 @Component
@@ -60,14 +59,16 @@ class SebFundConfirmationBackfillJob {
   }
 
   private void recordEveryConfirmationInS3() {
-    List<S3Object> pdfs = s3Source.allPdfs();
-    List<String> keys = pdfs.stream().map(S3Object::key).toList();
+    List<String> keys = s3Source.allKeys();
     LeftOutKeys leftOut = new LeftOutKeys();
     Map<String, SebFundConfirmationUpload> latestByReference = new LinkedHashMap<>();
-    pdfs.forEach(
-        pdf ->
-            read(pdf, leftOut)
-                .ifPresent(upload -> latestByReference.put(upload.tradeReference(), upload)));
+    keys.forEach(
+        key ->
+            read(key, leftOut)
+                .ifPresent(
+                    upload ->
+                        latestByReference.merge(
+                            upload.tradeReference(), upload, SebFundConfirmationUpload::later)));
     Map<String, String> recordedReferenceByKey = new HashMap<>();
     latestByReference
         .values()
@@ -94,23 +95,23 @@ class SebFundConfirmationBackfillJob {
     }
   }
 
-  private Optional<SebFundConfirmationUpload> read(S3Object pdf, LeftOutKeys leftOut) {
-    String key = pdf.key();
-    Optional<byte[]> bytes;
+  private Optional<SebFundConfirmationUpload> read(String key, LeftOutKeys leftOut) {
+    Optional<DownloadedSebFundConfirmation> downloaded;
     try {
-      bytes = s3Source.get(key);
+      downloaded = s3Source.get(key);
     } catch (RuntimeException e) {
       log.error("SEB fund confirmation backfill could not download: key={}", key, e);
       leftOut.failed().add(key);
       return Optional.empty();
     }
-    if (bytes.isEmpty()) {
+    if (downloaded.isEmpty()) {
       leftOut.vanished().add(key);
       return Optional.empty();
     }
     try {
       return Optional.of(
-          new SebFundConfirmationUpload(key, pdf.lastModified(), parser.parse(bytes.get())));
+          new SebFundConfirmationUpload(
+              key, downloaded.get().uploadedAt(), parser.parse(downloaded.get().pdf())));
     } catch (RuntimeException e) {
       log.error("SEB fund confirmation backfill could not read: key={}", key, e);
       leftOut.unreadable().add(key);

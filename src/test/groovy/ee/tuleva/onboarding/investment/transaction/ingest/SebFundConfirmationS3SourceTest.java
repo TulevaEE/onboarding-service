@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 
@@ -37,7 +38,7 @@ class SebFundConfirmationS3SourceTest {
   }
 
   @Test
-  void recentPdfs_listsThePdfsUploadedWithinTheLookbackOldestFirstAcrossEveryPage() {
+  void recentKeys_listsThePdfsUploadedWithinTheLookbackOldestFirstAcrossEveryPage() {
     S3Object lastHour = object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600));
     S3Object thirteenDaysAgo =
         object("seb-confirmations/DLA0000003-002.pdf", NOW.minusSeconds(86_400 * 13L));
@@ -68,11 +69,11 @@ class SebFundConfirmationS3SourceTest {
                 .isTruncated(false)
                 .build());
 
-    assertThat(source.recentPdfs()).containsExactly(thirteenDaysAgo, lastHour);
+    assertThat(source.recentKeys()).containsExactly(thirteenDaysAgo.key(), lastHour.key());
   }
 
   @Test
-  void allPdfs_listsEveryPdfWhateverItsAgeOldestFirst() {
+  void allKeys_listsEveryPdfWhateverItsAgeOldestFirst() {
     S3Object lastHour = object("seb-confirmations/DLA0000001-001.pdf", NOW.minusSeconds(3600));
     S3Object lastSpring =
         object("seb-confirmations/DLA0000002-001.pdf", NOW.minusSeconds(86_400 * 290L));
@@ -83,16 +84,38 @@ class SebFundConfirmationS3SourceTest {
                 .isTruncated(false)
                 .build());
 
-    assertThat(source.allPdfs()).containsExactly(lastSpring, lastHour);
+    assertThat(source.allKeys()).containsExactly(lastSpring.key(), lastHour.key());
   }
 
   @Test
-  void get_returnsTheObjectBytes() {
+  void get_returnsTheObjectBytesWithTheUploadTimeOfTheRevisionItDownloaded() {
+    Instant uploadedAt = NOW.minusSeconds(60);
+    given(
+            s3Client.getObjectAsBytes(
+                GetObjectRequest.builder()
+                    .bucket("tuleva-investment-reports")
+                    .key("seb-confirmations/DLA0000001-001.pdf")
+                    .build()))
+        .willReturn(
+            ResponseBytes.fromByteArray(
+                GetObjectResponse.builder().lastModified(uploadedAt).build(), new byte[] {1, 2}));
+
+    assertThat(source.get("seb-confirmations/DLA0000001-001.pdf"))
+        .hasValueSatisfying(
+            downloaded -> {
+              assertThat(downloaded.pdf()).containsExactly(1, 2);
+              assertThat(downloaded.uploadedAt()).isEqualTo(uploadedAt);
+            });
+  }
+
+  @Test
+  void get_failsWhenS3DoesNotSayWhenTheRevisionItReturnedWasUploaded() {
     given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
         .willReturn(
             ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[] {1, 2}));
 
-    assertThat(source.get("seb-confirmations/DLA0000001-001.pdf")).contains(new byte[] {1, 2});
+    assertThatThrownBy(() -> source.get("seb-confirmations/DLA0000001-001.pdf"))
+        .isInstanceOf(NullPointerException.class);
   }
 
   @Test

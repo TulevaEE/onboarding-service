@@ -384,7 +384,7 @@ class NavPublisherTest {
       🔴 NAV report HELD for review — NOT sent to SEB.
       TD breach: fund=TUK75, MODEL_PORTFOLIO TD=0.015
       The CSV report was emailed to funds@tuleva.ee.
-      Until it is released or passes the check, the NAV is recalculated every 5–15 minutes and this message repeats.
+      Until 17:45 today, unless it is released or passes the check first, the NAV is recalculated every 5–15 minutes and this message repeats. After 17:45 nothing repeats it.
 
       What to do now:
       1. Verify the NAV in the "TUK75 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.

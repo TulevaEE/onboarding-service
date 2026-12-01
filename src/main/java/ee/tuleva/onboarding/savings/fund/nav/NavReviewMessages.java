@@ -11,7 +11,7 @@ final class NavReviewMessages {
         🔴 NAV report HELD for review — NOT sent to SEB.
         %s
         %s
-        Until it is released or passes the check, the NAV is recalculated every 5–15 minutes and this message repeats.
+        Until 17:45 today, unless it is released or passes the check first, the NAV is recalculated every 5–15 minutes and this message repeats. After 17:45 nothing repeats it.
 
         What to do now:
         1. Verify the NAV in the "%s NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
@@ -29,7 +29,7 @@ final class NavReviewMessages {
         %s
         %s
         Issuing and redemptions price at the public NAV in index_values, which is append-only.
-        Until it is corrected or released, the NAV is recalculated every 5–15 minutes and this message repeats.
+        Until 17:45 today, unless it is corrected or released first, the NAV is recalculated every 5–15 minutes and this message repeats. After 17:45 nothing repeats it.
 
         What to do now:
         1. Check the recalculated NAV against the SEB custodian report.

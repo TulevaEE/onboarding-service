@@ -8,10 +8,12 @@ import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURN
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
 
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
+import ee.tuleva.onboarding.banking.check.payment.PaymentCheckType;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -30,16 +32,44 @@ public class StuckPaymentAlertJob {
   private final PaymentReservationFilterService reservationFilter;
   private final Clock clock;
 
+  private static final Duration STUCK_THRESHOLD = Duration.ofMinutes(30);
+
   @Scheduled(cron = "0 */15 * * * *", zone = "Europe/Tallinn")
   @SchedulerLock(name = "StuckPaymentAlertJob_runJob", lockAtMostFor = "5m", lockAtLeastFor = "1m")
   public void runJob() {
-    final Duration STUCK_THRESHOLD = Duration.ofMinutes(30);
     var stuckSince = Instant.now(clock).minus(STUCK_THRESHOLD);
-    paymentRepository.findStuckPayments(stuckSince, RECEIVED, TO_BE_RETURNED).forEach(this::alert);
+    runIsolated(PAYMENT_STUCK, () -> alertStuckPayments(stuckSince));
+    runIsolated(PAYMENT_NOT_RESERVED, () -> alertUnreservedPayments(stuckSince));
+  }
+
+  private void alertStuckPayments(Instant stuckSince) {
+    paymentRepository
+        .findStuckPayments(stuckSince, RECEIVED, TO_BE_RETURNED)
+        .forEach(payment -> alertIsolated(payment, this::alert));
+  }
+
+  private void alertUnreservedPayments(Instant stuckSince) {
     var cutoff = reservationFilter.latestCutoff(stuckSince);
     paymentRepository.findPaymentsWithStatus(VERIFIED).stream()
         .filter(payment -> isLeftUnreserved(payment, cutoff, stuckSince))
-        .forEach(payment -> alertNotReserved(payment, cutoff));
+        .forEach(
+            payment -> alertIsolated(payment, unreserved -> alertNotReserved(unreserved, cutoff)));
+  }
+
+  private void runIsolated(PaymentCheckType checkType, Runnable check) {
+    try {
+      check.run();
+    } catch (RuntimeException e) {
+      log.error("Stuck payment check could not run: checkType={}", checkType, e);
+    }
+  }
+
+  private void alertIsolated(SavingFundPayment payment, Consumer<SavingFundPayment> alert) {
+    try {
+      alert.accept(payment);
+    } catch (RuntimeException e) {
+      log.error("Stuck payment alert failed: paymentId={}", payment.getId(), e);
+    }
   }
 
   private static boolean isLeftUnreserved(

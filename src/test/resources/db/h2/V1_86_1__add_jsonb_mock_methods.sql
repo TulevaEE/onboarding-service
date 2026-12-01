@@ -1,7 +1,3 @@
-CREATE ALIAS jsonb_set AS 'String jsonbSet(String value, String path, String newValue) {
-    return "stubbed";
-}';
+CREATE ALIAS jsonb_set FOR "ee.tuleva.onboarding.testsupport.H2JsonFunctions.jsonbSet";
 
-CREATE ALIAS to_jsonb AS 'String toJsonb(String value) {
-    return "stubbed";
-}';
+CREATE ALIAS to_jsonb FOR "ee.tuleva.onboarding.testsupport.H2JsonFunctions.toJsonb";

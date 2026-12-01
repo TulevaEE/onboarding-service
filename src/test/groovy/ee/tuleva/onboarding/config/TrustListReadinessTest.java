@@ -9,6 +9,7 @@ import static org.springframework.boot.availability.ReadinessState.ACCEPTING_TRA
 import static org.springframework.boot.health.contributor.Status.OUT_OF_SERVICE;
 import static org.springframework.boot.health.contributor.Status.UP;
 
+import java.time.Duration;
 import org.digidoc4j.Configuration;
 import org.digidoc4j.TSLCertificateSource;
 import org.digidoc4j.exceptions.TslRefreshException;
@@ -133,7 +134,7 @@ class TrustListReadinessTest {
     DigiDocTslRefreshJob job =
         new DigiDocTslRefreshJob(
             digiDocConfiguration, context.getBean(TrustListHealthIndicator.class));
-    job.backoffBaseSeconds = 0;
+    job.backoffBase = Duration.ZERO;
     return job;
   }
 

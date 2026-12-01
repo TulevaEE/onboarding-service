@@ -3,16 +3,16 @@ package db.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
-import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import tools.jackson.core.type.TypeReference;
@@ -20,12 +20,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 class V1_300InstrumentFeeAgreementsAndRatesTest {
 
-  private static final String URL =
-      "jdbc:h2:mem:instrumentfeeagreementmigration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
-  private static final String[] FLYWAY_LOCATIONS = {
-    "classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2"
-  };
   private static final String JUST_BEFORE_THE_AGREEMENTS = "1.299?";
   private static final String THE_AGREEMENTS = "1.300";
 
@@ -36,20 +30,27 @@ class V1_300InstrumentFeeAgreementsAndRatesTest {
   private static final LocalDate VALID_TO = LocalDate.of(2026, 3, 31);
   private static final TypeReference<Map<String, Object>> TERMS = new TypeReference<>() {};
 
+  private static H2MigrationSnapshot justBeforeTheAgreements;
+
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnceUpToJustBeforeTheAgreements() {
+    justBeforeTheAgreements =
+        H2MigrationSnapshot.migratedTo(
+            "instrumentfeeagreementmigration", JUST_BEFORE_THE_AGREEMENTS);
+  }
+
   @BeforeEach
-  void migrateAFreshDatabaseUpToJustBeforeTheAgreements() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    migrateTo(JUST_BEFORE_THE_AGREEMENTS);
+  void restoreTheDatabaseAsItWasJustBeforeTheAgreements() {
+    dataSource = justBeforeTheAgreements.restore();
     jdbcClient = JdbcClient.create(dataSource);
   }
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test
@@ -164,13 +165,7 @@ class V1_300InstrumentFeeAgreementsAndRatesTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations(FLYWAY_LOCATIONS)
-        .baselineOnMigrate(true)
-        .target(version)
-        .load()
-        .migrate();
+    H2MigrationSnapshot.migrate(dataSource, version);
   }
 
   private void givenARateBeforeTheAgreements(

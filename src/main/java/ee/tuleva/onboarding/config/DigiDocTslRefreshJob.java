@@ -3,10 +3,10 @@ package ee.tuleva.onboarding.config;
 import static ee.tuleva.onboarding.config.DigiDocTslRefreshJob.Trigger.SCHEDULED;
 import static ee.tuleva.onboarding.config.DigiDocTslRefreshJob.Trigger.STARTUP;
 import static java.lang.Thread.currentThread;
-import static java.util.concurrent.TimeUnit.SECONDS;
 
 import io.sentry.Sentry;
 import io.sentry.SentryLevel;
+import java.time.Duration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 public class DigiDocTslRefreshJob {
 
   private static final int MAX_ATTEMPTS = 8;
+  private static final Duration LONGEST_BACKOFF = Duration.ofSeconds(60);
   private static final String NO_TRUST_LIST_CONSEQUENCE =
       ": this task has no valid trust list, so it cannot finalize signatures until a refresh"
           + " succeeds. The scheduled refresh retries every 30 minutes, and a new ECS deployment"
@@ -35,7 +36,7 @@ public class DigiDocTslRefreshJob {
   private final Configuration digiDocConfiguration;
   private final TrustListHealthIndicator trustList;
 
-  long backoffBaseSeconds = 10;
+  Duration backoffBase = Duration.ofSeconds(10);
 
   enum Trigger {
     STARTUP("startup", "TSL refresh failed on startup"),
@@ -72,13 +73,13 @@ public class DigiDocTslRefreshJob {
         return;
       } catch (Exception e) {
         if (attempt < MAX_ATTEMPTS) {
-          long sleepSeconds = Math.min(60L, backoffBaseSeconds * (long) Math.pow(3, attempt - 1));
+          Duration backoff = backoffAfter(attempt);
           log.warn(
               "TSL refresh failed: attempt={}, error={}, retrying in {}s",
               attempt,
               e.getMessage(),
-              sleepSeconds);
-          sleep(sleepSeconds);
+              backoff.toSeconds());
+          sleep(backoff);
         } else {
           log.error(
               "TSL refresh failed after all retries: attempts={}, trigger={}",
@@ -112,9 +113,14 @@ public class DigiDocTslRefreshJob {
         });
   }
 
-  private void sleep(long seconds) {
+  private Duration backoffAfter(int attempt) {
+    Duration backoff = backoffBase.multipliedBy((long) Math.pow(3, attempt - 1));
+    return backoff.compareTo(LONGEST_BACKOFF) < 0 ? backoff : LONGEST_BACKOFF;
+  }
+
+  private void sleep(Duration duration) {
     try {
-      SECONDS.sleep(seconds);
+      Thread.sleep(duration);
     } catch (InterruptedException e) {
       currentThread().interrupt();
     }

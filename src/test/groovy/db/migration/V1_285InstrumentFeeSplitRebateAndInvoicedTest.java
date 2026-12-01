@@ -2,27 +2,21 @@ package db.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 class V1_285InstrumentFeeSplitRebateAndInvoicedTest {
 
-  private static final String URL =
-      "jdbc:h2:mem:instrumentfeesplitmigration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
-  private static final String[] FLYWAY_LOCATIONS = {
-    "classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2"
-  };
   private static final String JUST_BEFORE_THE_SPLIT_EVEN_IF_NO_MIGRATION_HOLDS_IT = "1.284?";
   private static final String THE_SPLIT = "1.285";
 
@@ -30,20 +24,27 @@ class V1_285InstrumentFeeSplitRebateAndInvoicedTest {
   private static final String INVOICED_FEE_ISIN = "XX0000000002";
   private static final String NO_AGREEMENT_ISIN = "XX0000000003";
 
+  private static H2MigrationSnapshot justBeforeTheSplit;
+
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnceUpToJustBeforeTheSplit() {
+    justBeforeTheSplit =
+        H2MigrationSnapshot.migratedTo(
+            "instrumentfeesplitmigration", JUST_BEFORE_THE_SPLIT_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  }
+
   @BeforeEach
-  void migrateAFreshDatabaseUpToJustBeforeTheSplit() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    migrateTo(JUST_BEFORE_THE_SPLIT_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  void restoreTheDatabaseAsItWasJustBeforeTheSplit() {
+    dataSource = justBeforeTheSplit.restore();
     jdbcClient = JdbcClient.create(dataSource);
   }
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test
@@ -104,13 +105,7 @@ class V1_285InstrumentFeeSplitRebateAndInvoicedTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations(FLYWAY_LOCATIONS)
-        .baselineOnMigrate(true)
-        .target(version)
-        .load()
-        .migrate();
+    H2MigrationSnapshot.migrate(dataSource, version);
   }
 
   private List<Long> givenEachKindOfSignedRateBeforeTheSplit() {

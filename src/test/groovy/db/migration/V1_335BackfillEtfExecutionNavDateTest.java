@@ -2,39 +2,40 @@ package db.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
-import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 class V1_335BackfillEtfExecutionNavDateTest {
 
-  private static final String URL =
-      "jdbc:h2:mem:etfexecutionnavdatemigration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
-  private static final String[] FLYWAY_LOCATIONS = {
-    "classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2"
-  };
   private static final String JUST_BEFORE_THE_BACKFILL = "1.334";
   private static final String THE_BACKFILL = "1.335";
 
   private static final OffsetDateTime TRADED_AT_TALLINN_MIDNIGHT =
       OffsetDateTime.parse("2026-05-11T00:00:00+03:00");
 
+  private static H2MigrationSnapshot justBeforeTheBackfill;
+
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnceUpToJustBeforeTheBackfill() {
+    justBeforeTheBackfill =
+        H2MigrationSnapshot.migratedTo("etfexecutionnavdatemigration", JUST_BEFORE_THE_BACKFILL);
+  }
+
   @BeforeEach
-  void migrateAFreshDatabaseUpToJustBeforeTheBackfill() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    migrateTo(JUST_BEFORE_THE_BACKFILL);
+  void restoreTheDatabaseAsItWasJustBeforeTheBackfill() {
+    dataSource = justBeforeTheBackfill.restore();
     jdbcClient = JdbcClient.create(dataSource);
     jdbcClient
         .sql(
@@ -45,8 +46,7 @@ class V1_335BackfillEtfExecutionNavDateTest {
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test
@@ -114,12 +114,6 @@ class V1_335BackfillEtfExecutionNavDateTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations(FLYWAY_LOCATIONS)
-        .baselineOnMigrate(true)
-        .target(version)
-        .load()
-        .migrate();
+    H2MigrationSnapshot.migrate(dataSource, version);
   }
 }

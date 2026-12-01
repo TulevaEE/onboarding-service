@@ -30,9 +30,10 @@ class ModuleMetricsTest {
   private final List<String> violationMessages =
       modules.detectViolations().getMessages().stream().sorted().toList();
 
+  private final Map<String, TreeSet<String>> dependencies = directDependenciesByModule();
+
   @Test
   void emitsModuleMetrics() throws IOException {
-    Map<String, TreeSet<String>> dependencies = directDependenciesByModule();
     Map<String, TreeSet<String>> dependents = invert(dependencies);
     List<List<String>> cycles = mutualCycles(dependencies);
 
@@ -74,7 +75,7 @@ class ModuleMetricsTest {
             "Modulith violations must never exceed the committed ratchet: baseline=%s",
             allowedViolations)
         .isLessThanOrEqualTo(allowedViolations);
-    assertThat(mutualCycles(directDependenciesByModule()).size())
+    assertThat(mutualCycles(dependencies).size())
         .as("Module cycles must never exceed the committed ratchet: baseline=%s", allowedCycles)
         .isLessThanOrEqualTo(allowedCycles);
   }

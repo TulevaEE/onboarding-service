@@ -1,6 +1,14 @@
 package ee.tuleva.onboarding.testsupport;
 
 public class H2JsonFunctions {
+  public static String jsonbSet(String value, String path, String newValue) {
+    return "stubbed";
+  }
+
+  public static String toJsonb(String value) {
+    return "stubbed";
+  }
+
   public static String jsonBuildObject(String... args) {
     if (args == null || args.length == 0) {
       return "{}";

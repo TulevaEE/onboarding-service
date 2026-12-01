@@ -2,15 +2,15 @@ package ee.tuleva.onboarding.instrument;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.sql.SQLException;
 import java.util.List;
-import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -19,33 +19,30 @@ class ReferenceDataMigrationIdempotencyTest {
 
   private static final String MIGRATION_SCRIPT =
       "db/migration/V1_249__constrain_instrument_reference.sql";
-  private static final String URL =
-      "jdbc:h2:mem:referencedatamigration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
 
   private static final String GLOBAL_BOND_PROXY_AFTER_REPOINTING = "LU1708330318";
+
+  private static H2MigrationSnapshot fullyMigrated;
 
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnce() {
+    fullyMigrated = H2MigrationSnapshot.migratedTo("referencedatamigration", "latest");
+  }
+
   // One connection throughout: H2 rejects every row a table's check constraints guard once the
   // session that created the table has closed.
   @BeforeEach
-  void migrateAFreshDatabase() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations("classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2")
-        .baselineOnMigrate(true)
-        .load()
-        .migrate();
+  void restoreAFreshlyMigratedDatabase() {
+    dataSource = fullyMigrated.restore();
     jdbcClient = JdbcClient.create(dataSource);
   }
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test

@@ -12,8 +12,9 @@ import static ee.tuleva.onboarding.applicationtype.ApplicationType.TRANSFER
 
 class MandateProcessErrorResolverSpec extends Specification {
 
-    static final String RETIRED_ENG = "A retired person cannot submit this application."
-    static final String RETIRED_EST = "Pensionär ei saa seda avaldust esitada."
+    static final int NO_PENSION_ACCOUNT = 40635
+    static final String REASON_ENG = "The person has no pension account."
+    static final String REASON_EST = "Isikul puudub pensionikonto."
 
     LocaleService localeService = Stub(LocaleService)
 
@@ -63,21 +64,21 @@ class MandateProcessErrorResolverSpec extends Specification {
             .build())
         where:
         language | errorCode | errorMessage | errorMessageEst || expectedMessage
-        "et"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_EST
-        "en"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_ENG
-        "ru"     | 41265     | RETIRED_ENG  | RETIRED_EST     || RETIRED_ENG
-        "et"     | 41265     | RETIRED_ENG  | null            || RETIRED_ENG
-        "et"     | 41265     | RETIRED_ENG  | " "             || RETIRED_ENG
-        "en"     | 41265     | null         | RETIRED_EST     || RETIRED_EST
-        "en"     | 41265     | ""           | RETIRED_EST     || RETIRED_EST
-        "et"     | null      | RETIRED_ENG  | RETIRED_EST     || RETIRED_EST
+        "et"     | NO_PENSION_ACCOUNT | REASON_ENG   | REASON_EST      || REASON_EST
+        "en"     | NO_PENSION_ACCOUNT | REASON_ENG   | REASON_EST      || REASON_ENG
+        "ru"     | NO_PENSION_ACCOUNT | REASON_ENG   | REASON_EST      || REASON_ENG
+        "et"     | NO_PENSION_ACCOUNT | REASON_ENG   | null            || REASON_ENG
+        "et"     | NO_PENSION_ACCOUNT | REASON_ENG   | " "             || REASON_ENG
+        "en"     | NO_PENSION_ACCOUNT | null         | REASON_EST      || REASON_EST
+        "en"     | NO_PENSION_ACCOUNT | ""           | REASON_EST      || REASON_EST
+        "et"     | null               | REASON_ENG   | REASON_EST      || REASON_EST
     }
 
     @Unroll
     def "getErrors: curated EPIS code #errorCode keeps its own error even when EPIS sends a reason"() {
         given:
         localeService.getCurrentLanguage() >> "et"
-        def process = failedRejoin(errorCode, RETIRED_ENG, RETIRED_EST)
+        def process = failedRejoin(errorCode, REASON_ENG, REASON_EST)
         when:
         ErrorsResponse errors = service.getErrors([process])
         then:
@@ -91,13 +92,14 @@ class MandateProcessErrorResolverSpec extends Specification {
         0         || "mandate.processing.error.epis.technical.error"                          | "Technical error from EPIS"
         40551     || "mandate.processing.error.epis.already.active.contributions.fund"        | "Already active contributions fund"
         41255     || "mandate.processing.error.epis.contributions.not.stopped.by.application" | "Contributions were not stopped by an application"
+        41265     || "mandate.processing.error.epis.receives.pension"                         | "Pensionikeskus records the person as receiving a pension"
     }
 
     @Unroll
     def "getErrors: a refusal with #errorMessage and #errorMessageEst as the EPIS reason is still an unknown EPIS error"() {
         given:
         localeService.getCurrentLanguage() >> "et"
-        def process = failedRejoin(41265, errorMessage, errorMessageEst)
+        def process = failedRejoin(NO_PENSION_ACCOUNT, errorMessage, errorMessageEst)
         when:
         ErrorsResponse errors = service.getErrors([process])
         then:

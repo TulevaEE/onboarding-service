@@ -424,14 +424,31 @@ class HealthCheckAlertPostingJobTest {
   }
 
   @Test
-  void anAlertWhosePayloadIsRefusedButCannotBeMarkedGivenUpDoesNotHoldItsReport() {
-    var next = new HealthCheckAlert(2L, SEB, REPORT_DATE, "next", FOUND_AT.plusSeconds(1), 0, null);
-    givenNotPosted(waiting(1L, FOUND_AT), next);
+  void anAlertWhosePayloadIsRefusedButCannotBeMarkedGivenUpHoldsOnlyTheLaterAlertsAboutItsReport() {
+    givenNotPosted(
+        waiting(1L, FOUND_AT),
+        waiting(2L, FOUND_AT.plusSeconds(1)),
+        aboutTheEarlierReport(3L, FOUND_AT.plusSeconds(2)));
     willThrow(slack(BAD_REQUEST, "invalid_payload"))
         .given(notificationService)
         .sendMessage(MESSAGE, INVESTMENT);
     given(alertRepository.giveUp(1L))
         .willThrow(new DataAccessResourceFailureException("database down"));
+
+    jobAt(NOW).postAlertsNotYetPosted();
+
+    then(alertRepository).should(never()).claimAttempt(eq(2L), anyInt(), any());
+    then(alertRepository).should().markPosted(3L, NOW);
+  }
+
+  @Test
+  void anAlertWhosePayloadIsRefusedButAlreadyGivenUpByAnotherRunDoesNotHoldItsReport() {
+    var next = new HealthCheckAlert(2L, SEB, REPORT_DATE, "next", FOUND_AT.plusSeconds(1), 0, null);
+    givenNotPosted(waiting(1L, FOUND_AT), next);
+    willThrow(slack(BAD_REQUEST, "invalid_payload"))
+        .given(notificationService)
+        .sendMessage(MESSAGE, INVESTMENT);
+    given(alertRepository.giveUp(1L)).willReturn(false);
 
     jobAt(NOW).postAlertsNotYetPosted();
 

@@ -31,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class TransactionCommandController {
 
   private final TransactionAdminService adminService;
+  private final TransactionCommandRunner commandRunner;
   private final AdminTokenAuthenticator authenticator;
 
   @PostMapping("/transaction-commands")
@@ -47,7 +48,7 @@ public class TransactionCommandController {
         request.asOfDate(),
         actor);
 
-    return adminService.createAndProcess(request, actor);
+    return commandRunner.createAndProcess(request, actor);
   }
 
   @PostMapping("/transaction-commands/batch")
@@ -64,7 +65,7 @@ public class TransactionCommandController {
         request.asOfDate(),
         actor);
 
-    return adminService.createAndProcessAll(
+    return commandRunner.createAndProcessAll(
         request.funds(),
         request.mode(),
         request.asOfDate(),
@@ -97,15 +98,30 @@ public class TransactionCommandController {
             () -> new ResponseStatusException(NOT_FOUND, "Transaction batch not found: id=" + id));
   }
 
+  @PostMapping("/transaction-batches/{id}/first-confirmation")
+  public TransactionBatchResponse giveFirstConfirmation(
+      @RequestHeader("X-Admin-Token") String token,
+      @PathVariable Long id,
+      @Valid @RequestBody ConfirmTransactionBatchRequest request) {
+
+    var actor = authenticator.resolveActor(token);
+
+    log.info("Admin triggered transaction batch first confirmation: id={}, actor={}", id, actor);
+
+    return adminService.giveFirstConfirmation(id, request.version(), actor);
+  }
+
   @PostMapping("/transaction-batches/{id}/confirm")
   public TransactionBatchResponse confirmBatch(
-      @RequestHeader("X-Admin-Token") String token, @PathVariable Long id) {
+      @RequestHeader("X-Admin-Token") String token,
+      @PathVariable Long id,
+      @Valid @RequestBody ConfirmTransactionBatchRequest request) {
 
     var actor = authenticator.resolveActor(token);
 
     log.info("Admin triggered transaction batch confirmation: id={}, actor={}", id, actor);
 
-    return adminService.confirmAndFinalize(id, actor);
+    return adminService.confirmAndFinalize(id, request.version(), actor);
   }
 
   @PostMapping("/transaction-batches/{id}/cancel")

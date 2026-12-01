@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ee.tuleva.onboarding.admin.AdminTokenValidator;
+import ee.tuleva.onboarding.investment.series.SeriesSegment;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -56,9 +57,10 @@ class KidAdminControllerTest {
                     """
                     {
                       "fund": "TKF100",
-                      "seriesKey": "MSCI_ACWI",
+                      "series": [{ "key": "MSCI_ACWI", "from": null }],
                       "periodStart": "2016-09-30",
                       "periodEnd": "2026-09-30",
+                      "lastPriceDate": "2026-09-30",
                       "ongoingCharges": 0.005,
                       "recommendedHoldingPeriodYears": 5,
                       "exampleInvestmentEur": 10000,
@@ -71,16 +73,22 @@ class KidAdminControllerTest {
                           "periodStart": "2025-09-30",
                           "periodEnd": "2026-09-30",
                           "window": "SHORTER",
-                          "windowMonths": 12
+                          "windowMonths": 12,
+                          "unroundedAmountEur": 8618.55797059,
+                          "printedAverageReturnPerYear": -0.0293
                         }
                       ],
                       "costs": [
                         {
                           "horizonYears": 1,
                           "totalCostsEur": 50,
-                          "annualCostImpact": 0.005,
-                          "returnPerYearBeforeCosts": 0.005,
-                          "returnPerYearAfterCosts": 0.000
+                          "annualCostImpact": 0.0050,
+                          "returnPerYearBeforeCosts": 0.0050,
+                          "returnPerYearAfterCosts": 0.0000,
+                          "unroundedTotalCostsEur": 50.25125628,
+                          "unroundedAnnualCostImpact": 0.00502513,
+                          "unroundedReturnPerYearBeforeCosts": 0.00502513,
+                          "unroundedReturnPerYearAfterCosts": 0.00000000
                         }
                       ]
                     }
@@ -155,8 +163,9 @@ class KidAdminControllerTest {
   private static KidFigures figures() {
     return new KidFigures(
         TKF100,
-        "MSCI_ACWI",
+        List.of(new SeriesSegment("MSCI_ACWI", null)),
         LocalDate.of(2016, 9, 30),
+        LocalDate.of(2026, 9, 30),
         LocalDate.of(2026, 9, 30),
         ONGOING_CHARGES,
         5,
@@ -170,13 +179,19 @@ class KidAdminControllerTest {
                 LocalDate.of(2025, 9, 30),
                 LocalDate.of(2026, 9, 30),
                 SHORTER,
-                12)),
+                12,
+                new BigDecimal("8618.55797059"),
+                new BigDecimal("-0.0293"))),
         List.of(
             new KidCost(
                 1,
                 new BigDecimal("50"),
-                new BigDecimal("0.005"),
-                new BigDecimal("0.005"),
-                new BigDecimal("0.000"))));
+                new BigDecimal("0.0050"),
+                new BigDecimal("0.0050"),
+                new BigDecimal("0.0000"),
+                new BigDecimal("50.25125628"),
+                new BigDecimal("0.00502513"),
+                new BigDecimal("0.00502513"),
+                new BigDecimal("0.00000000"))));
   }
 }

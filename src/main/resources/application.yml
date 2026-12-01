@@ -84,6 +84,9 @@ aml-service:
 eodhd:
   api-token: ${EODHD_API_TOKEN:}
 
+official-nav:
+  history-from: "2026-01-01"
+
 admin:
   api-token: ${ADMIN_API_TOKEN:}
   ops-token: ${ADMIN_OPS_TOKEN:}
@@ -346,6 +349,26 @@ payment-provider:
       access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
       secret-key: ${PAYMENT_SECRET_COOP}
       bic: EKRDEE22
+    citadele:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: PARXEE22
+    revolut:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: RVUALT2V
+    wise:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: TRWIGB2L
+    n26:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: NTSBDEB1
+    bigbank:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: BIGKEE2B
     tulundusuhistu:
       access-key: 912e0403-62ad-4b0c-a91c-129f64f7a3ea
       secret-key: ${PAYMENT_SECRET_TULUNDUSUHISTU}
@@ -359,6 +382,21 @@ investment:
     s3:
       access-key: ${ADMINISTRATION_ANALYTICS_KEY:administration-analytics-key}
       secret-key: ${ADMINISTRATION_ANALYTICS_SECRET:administration-analytics-secret}
+  risk:
+    sources:
+      TKF100:
+        - key: MSCI_ACWI
+        - key: EE0000003283
+          from: 2026-03-01
+      TUK75:
+        - key: EE3600109435
+      TUK00:
+        - key: EE3600109443
+      TUV100:
+        - key: EE3600001707
+  kid:
+    digest:
+      enabled: false
 
 ledger:
   unit-balance-guard:
@@ -516,22 +554,6 @@ investment-report-publishing:
     username: ${WP_USERNAME:}
     app-password: ${WP_APP_PASSWORD:}
 
-investment:
-  risk:
-    sources:
-      TKF100:
-        - key: MSCI_ACWI
-      TUK75:
-        - key: EE3600109435
-      TUK00:
-        - key: EE3600109443
-      TUV100:
-        - key: EE3600001707
-    proxy-review:
-      TKF100:
-        own-history-key: EE0000003283
-        required-years: 2
-
 #Sentry environment configuration
 ---
 spring:
@@ -609,6 +631,16 @@ payment-provider:
       access-key: 955bc96c-aa71-4ff3-bea9-c8a429168c1d
     coop:
       access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    citadele:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    revolut:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    wise:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    n26:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    bigbank:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
     tulundusuhistu:
       access-key: 02f596e6-d6b6-43a8-83ac-53d33cc1f13d
 
@@ -629,3 +661,8 @@ third-pillar-payment-arrived:
 transaction-registry:
   ft-confirmation:
     registry-authoritative: ${TRANSACTION_REGISTRY_FT_CONFIRMATION_REGISTRY_AUTHORITATIVE:true}
+
+investment:
+  kid:
+    digest:
+      enabled: true

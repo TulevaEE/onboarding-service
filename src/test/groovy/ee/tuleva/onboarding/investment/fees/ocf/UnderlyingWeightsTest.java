@@ -71,9 +71,10 @@ class UnderlyingWeightsTest {
                             security.getKey(),
                             null,
                             null,
-                            new BigDecimal(security.getValue())))
+                            new BigDecimal(security.getValue()),
+                            null))
                 .toList());
-    lines.add(new NavAccountLine("UNITS", "UNITS", null, null, null, new BigDecimal(aum)));
+    lines.add(new NavAccountLine("UNITS", "UNITS", null, null, null, new BigDecimal(aum), null));
     return new NavCalculation(UUID.randomUUID(), Instant.EPOCH, List.copyOf(lines));
   }
 

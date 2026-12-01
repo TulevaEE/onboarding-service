@@ -114,7 +114,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_rebalanceMode_createsExpectedOrders() {
     var command = createCommand(REBALANCE);
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
 
     assertThat(result).isNotNull();
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
@@ -146,7 +146,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_buyMode_producesNoOrdersWhenCashBelowReserve() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
 
     assertThat(result).isNotNull();
     List<TransactionOrder> orders = result.orders();
@@ -183,7 +183,7 @@ class TransactionPipelineIntegrationTest {
   @Test
   void finalizeConfirmedBatch_generatesExportsAndSetsStatusToSent() {
     var command = createCommand(REBALANCE);
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
 
     var batch = result.batch();
@@ -297,9 +297,7 @@ class TransactionPipelineIntegrationTest {
       Map<String, Row> rowsByIsin = new java.util.HashMap<>();
       for (int i = 1; i <= sheet.getLastRowNum(); i++) {
         Row row = sheet.getRow(i);
-        if (row != null
-            && row.getCell(6) != null
-            && !row.getCell(6).getStringCellValue().isEmpty()) {
+        if (row != null && row.getCell(1) != null) {
           rowsByIsin.put(row.getCell(6).getStringCellValue(), row);
         }
       }
@@ -329,6 +327,12 @@ class TransactionPipelineIntegrationTest {
         totalAmount = totalAmount.add(BigDecimal.valueOf(row.getCell(7).getNumericCellValue()));
       }
       assertThat(totalAmount).isCloseTo(EXPECTED_FT_TOTAL, within(BigDecimal.ONE));
+
+      Row totalRow = sheet.getRow(sheet.getLastRowNum());
+      assertThat(totalRow.getCell(6).getStringCellValue())
+          .isEqualTo("Approximate total order size:");
+      assertThat(BigDecimal.valueOf(totalRow.getCell(7).getNumericCellValue()))
+          .isCloseTo(EXPECTED_FT_TOTAL, within(BigDecimal.ONE));
     }
   }
 
@@ -377,7 +381,7 @@ class TransactionPipelineIntegrationTest {
 
   private TransactionBatch runFullPipeline() {
     var command = createCommand(REBALANCE);
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
 
     var batch = result.batch();
@@ -394,7 +398,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_withACashOverride_storesItsCommentOnTheCommandAndInTheCompletedAuditEvent() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
     entityManager.clear();
 
@@ -412,9 +416,11 @@ class TransactionPipelineIntegrationTest {
   @Test
   void
       processCommand_rebalanceWithAnInstrumentExcluded_givesItsShareToTheOthersAndTradesTheSameNet() {
-    var withoutExclusion = preparationService.processCommand(createCommand(REBALANCE));
+    var withoutExclusion =
+        (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
     var withExclusion =
-        preparationService.processCommand(createCommand(REBALANCE, Set.of(EXCLUDED_ISIN)));
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE, Set.of(EXCLUDED_ISIN)));
 
     assertThat(withoutExclusion).isNotNull();
     assertThat(withExclusion).isNotNull();
@@ -433,7 +439,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_withAnInstrumentExcluded_storesItOnTheCommandAndInTheCompletedAuditEvent() {
     var command = createCommand(REBALANCE, Set.of(EXCLUDED_ISIN));
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
     entityManager.clear();
 
@@ -464,7 +470,7 @@ class TransactionPipelineIntegrationTest {
 
     var result = preparationService.processCommand(command);
 
-    assertThat(result).isNull();
+    assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
     assertThat(command.getBatchId()).isNull();
     assertThat(auditEventRepository.findAll())

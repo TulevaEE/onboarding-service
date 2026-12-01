@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -128,6 +129,32 @@ class SebOpenTradeSourceIntegrationTest {
         List.of(trade(TUK75, "DLA1", "IE00BFG1TM61", "Buy", "100.00", "2026-10-22")));
 
     assertThat(source.openTrades(NAV_DATE)).isEmpty();
+  }
+
+  @Test
+  void aTradeListWhoseRowsCannotBeReadAtAllLeavesEveryFundsOpenTradesIncomplete() {
+    saveTradeList(
+        NAV_DATE,
+        NAV_DATE,
+        List.of(
+            Map.of("Fund Management Company:", "Client ref", "Tuleva Fondid AS", "Our ref"),
+            Map.of("Fund Management Company:", "DLA1", "Tuleva Fondid AS", "IE00BFG1TM61")));
+
+    assertThat(source.openTrades(NAV_DATE))
+        .hasValueSatisfying(
+            openTrades -> {
+              assertThat(openTrades.trades()).isEmpty();
+              assertThat(openTrades.fundsWithIncompleteRows())
+                  .containsExactlyInAnyOrder(TulevaFund.values());
+            });
+  }
+
+  @Test
+  void aTradeListWithoutTradeRowsHasNoOpenTradesAndNothingIncomplete() {
+    saveTradeList(NAV_DATE, NAV_DATE, List.of());
+
+    assertThat(source.openTrades(NAV_DATE))
+        .contains(new OpenTrades(List.of(), Set.of(), List.of()));
   }
 
   private void saveTradeList(

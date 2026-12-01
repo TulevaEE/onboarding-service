@@ -32,8 +32,31 @@ class UnattributedPaymentLedgerRecorder {
   @Transactional
   LedgerTransaction recordUnattributedPayment(
       BigDecimal amount, UUID externalReference, LocalDate bookingDate) {
-    LedgerAccount unreconciledAccount = accounts.getUnreconciledBankReceiptsAccount();
-    LedgerAccount incomingPaymentsAccount = accounts.getIncomingPaymentsClearingAccount();
+    return recordUnattributedPayment(
+        amount,
+        externalReference,
+        bookingDate,
+        accounts.getIncomingPaymentsClearingAccount(),
+        accounts.getUnreconciledBankReceiptsAccount());
+  }
+
+  @Transactional
+  LedgerTransaction recordUnattributedPayoutAccountReceipt(
+      BigDecimal amount, UUID externalReference, LocalDate bookingDate) {
+    return recordUnattributedPayment(
+        amount,
+        externalReference,
+        bookingDate,
+        accounts.getPayoutsCashClearingAccount(),
+        accounts.getUnreconciledPayoutAccountReceiptsAccount());
+  }
+
+  private LedgerTransaction recordUnattributedPayment(
+      BigDecimal amount,
+      UUID externalReference,
+      LocalDate bookingDate,
+      LedgerAccount receivingCashAccount,
+      LedgerAccount unreconciledAccount) {
 
     Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), UNATTRIBUTED_PAYMENT.name());
 
@@ -42,12 +65,40 @@ class UnattributedPaymentLedgerRecorder {
         accounts.transactionDate(bookingDate),
         externalReference,
         metadata,
-        accounts.entry(incomingPaymentsAccount, amount),
+        accounts.entry(receivingCashAccount, amount),
         accounts.entry(unreconciledAccount, amount.negate()));
   }
 
   @Transactional
   LedgerTransaction bounceBackUnattributedPayment(BigDecimal amount, UUID externalReference) {
+    return bounceBackUnattributedPayment(
+        amount,
+        externalReference,
+        LocalDate.now(clock),
+        Instant.now(clock),
+        accounts.getIncomingPaymentsClearingAccount(),
+        accounts.getUnreconciledBankReceiptsAccount());
+  }
+
+  @Transactional
+  LedgerTransaction bounceBackUnattributedPayoutAccountReceipt(
+      BigDecimal amount, UUID externalReference, LocalDate bookingDate) {
+    return bounceBackUnattributedPayment(
+        amount,
+        externalReference,
+        bookingDate,
+        accounts.transactionDate(bookingDate),
+        accounts.getPayoutsCashClearingAccount(),
+        accounts.getUnreconciledPayoutAccountReceiptsAccount());
+  }
+
+  private LedgerTransaction bounceBackUnattributedPayment(
+      BigDecimal amount,
+      UUID externalReference,
+      LocalDate bookingDate,
+      Instant transactionDate,
+      LedgerAccount receivingCashAccount,
+      LedgerAccount unreconciledAccount) {
     var existing =
         ledgerTransactionService.findByExternalReferenceAndTransactionType(
             externalReference, PAYMENT_BOUNCE_BACK);
@@ -59,28 +110,41 @@ class UnattributedPaymentLedgerRecorder {
       return existing.get();
     }
 
-    ensureUnattributedPaymentRecorded(amount, externalReference);
-
-    LedgerAccount unreconciledAccount = accounts.getUnreconciledBankReceiptsAccount();
-    LedgerAccount incomingPaymentsAccount = accounts.getIncomingPaymentsClearingAccount();
+    ensureUnattributedPaymentRecorded(
+        amount, externalReference, bookingDate, receivingCashAccount, unreconciledAccount);
 
     Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), PAYMENT_BOUNCE_BACK.name());
 
     return ledgerTransactionService.createTransaction(
         PAYMENT_BOUNCE_BACK,
-        Instant.now(clock),
+        transactionDate,
         externalReference,
         metadata,
         accounts.entry(unreconciledAccount, amount),
-        accounts.entry(incomingPaymentsAccount, amount.negate()));
+        accounts.entry(receivingCashAccount, amount.negate()));
   }
 
   void ensureUnattributedPaymentRecorded(BigDecimal amount, UUID externalReference) {
+    ensureUnattributedPaymentRecorded(
+        amount,
+        externalReference,
+        LocalDate.now(clock),
+        accounts.getIncomingPaymentsClearingAccount(),
+        accounts.getUnreconciledBankReceiptsAccount());
+  }
+
+  private void ensureUnattributedPaymentRecorded(
+      BigDecimal amount,
+      UUID externalReference,
+      LocalDate bookingDate,
+      LedgerAccount receivingCashAccount,
+      LedgerAccount unreconciledAccount) {
     boolean alreadyRecorded =
         ledgerTransactionService.existsByExternalReferenceAndTransactionType(
             externalReference, UNATTRIBUTED_PAYMENT);
     if (!alreadyRecorded) {
-      recordUnattributedPayment(amount, externalReference);
+      recordUnattributedPayment(
+          amount, externalReference, bookingDate, receivingCashAccount, unreconciledAccount);
     }
   }
 }

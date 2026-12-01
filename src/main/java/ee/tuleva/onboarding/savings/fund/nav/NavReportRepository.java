@@ -208,6 +208,8 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
 
   boolean existsByCalculationIdAndPublishedAtIsNotNull(UUID calculationId);
 
+  boolean existsByFundCodeAndNavDate(String fundCode, LocalDate navDate);
+
   default boolean isOvertakenOnceTheDateIsLocked(
       String fundCode, LocalDate navDate, UUID calculationId) {
     findTheDatesRowsForUpdate(fundCode, navDate);

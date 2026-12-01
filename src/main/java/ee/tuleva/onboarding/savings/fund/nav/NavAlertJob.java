@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.util.stream.Collectors.joining;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -24,7 +25,6 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -74,20 +74,25 @@ public class NavAlertJob {
   }
 
   private void escalateIfStillMissing(List<TulevaFund> funds, LocalTime deadline) {
-    List<TulevaFund> missing = lateFunds(funds);
-    if (missing.isEmpty()) {
-      return;
+    LocalDate today = today();
+    LateNavs late = lateNavs(funds, today);
+    if (!late.notCalculated().isEmpty()) {
+      String message =
+          "URGENT: NAV still missing, deadline was "
+              + deadline
+              + " Tallinn: funds="
+              + codesOf(late.notCalculated())
+              + ", autoRetriesContinueUntil=17:45 Tallinn";
+      log.error("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    String missingCodes =
-        missing.stream().map(TulevaFund::getCode).collect(Collectors.joining(", ", "[", "]"));
-    String message =
-        "URGENT: NAV still missing, deadline was "
-            + deadline
-            + " Tallinn: funds="
-            + missingCodes
-            + ", autoRetriesContinueUntil=17:45 Tallinn";
-    log.error("{}", message);
-    notificationService.sendMessage(message, INVESTMENT, ERROR);
+    if (!late.held().isEmpty()) {
+      String message =
+          "URGENT: NAV HELD for review past the deadline %s Tallinn, NOT sent to SEB: funds=%s. Release it to send it to SEB:\n%s"
+              .formatted(deadline, codesOf(late.held()), howToRelease(late.held(), today));
+      log.error("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
+    }
   }
 
   private void alertIfMissing(
@@ -95,28 +100,59 @@ public class NavAlertJob {
       String cronFireTime,
       String checkedAt,
       String autoRetriesContinueUntil) {
-    List<TulevaFund> missing = lateFunds(funds);
-    if (missing.isEmpty()) {
-      return;
+    LocalDate today = today();
+    LateNavs late = lateNavs(funds, today);
+    if (!late.notCalculated().isEmpty()) {
+      String message =
+          "NAV publish still missing: funds="
+              + codesOf(late.notCalculated())
+              + ", cronFireTime="
+              + cronFireTime
+              + ", checkedAt="
+              + checkedAt
+              + ", autoRetriesContinueUntil="
+              + autoRetriesContinueUntil
+              + " Tallinn";
+      log.warn("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    String missingCodes =
-        missing.stream().map(TulevaFund::getCode).collect(Collectors.joining(", ", "[", "]"));
-    String message =
-        "NAV publish still missing: funds="
-            + missingCodes
-            + ", cronFireTime="
-            + cronFireTime
-            + ", checkedAt="
-            + checkedAt
-            + ", autoRetriesContinueUntil="
-            + autoRetriesContinueUntil
-            + " Tallinn";
-    log.warn("{}", message);
-    notificationService.sendMessage(message, INVESTMENT, ERROR);
+    if (!late.held().isEmpty()) {
+      String message =
+          "🔴 NAV HELD for review, NOT sent to SEB: funds=%s, checkedAt=%s Tallinn. Release it to send it to SEB:\n%s"
+              .formatted(codesOf(late.held()), checkedAt, howToRelease(late.held(), today));
+      log.warn("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
+    }
   }
 
-  private List<TulevaFund> lateFunds(List<TulevaFund> funds) {
-    LocalDate today = ZonedDateTime.now(clock).withZoneSameInstant(TALLINN).toLocalDate();
+  private record LateNavs(List<TulevaFund> notCalculated, List<TulevaFund> held) {}
+
+  private LateNavs lateNavs(List<TulevaFund> funds, LocalDate today) {
+    List<TulevaFund> late = lateFunds(funds, today);
+    return new LateNavs(
+        late.stream().filter(fund -> !isCalculated(fund, today)).toList(),
+        late.stream().filter(fund -> isCalculated(fund, today)).toList());
+  }
+
+  private boolean isCalculated(TulevaFund fund, LocalDate today) {
+    return navReportRepository.existsByFundCodeAndNavDate(fund.getCode(), navDateOf(fund, today));
+  }
+
+  private String howToRelease(List<TulevaFund> held, LocalDate today) {
+    return held.stream()
+        .map(fund -> NavReviewMessages.howToRelease(fund.getCode(), navDateOf(fund, today)))
+        .collect(joining("\n"));
+  }
+
+  private static String codesOf(List<TulevaFund> funds) {
+    return funds.stream().map(TulevaFund::getCode).collect(joining(", ", "[", "]"));
+  }
+
+  private LocalDate today() {
+    return ZonedDateTime.now(clock).withZoneSameInstant(TALLINN).toLocalDate();
+  }
+
+  private List<TulevaFund> lateFunds(List<TulevaFund> funds, LocalDate today) {
     Day day = publicHolidays.isWorkingDay(today) ? WORKING_DAY : DAY_OFF;
     return funds.stream()
         .filter(TulevaFund::hasNavCalculation)
@@ -132,9 +168,11 @@ public class NavAlertJob {
   }
 
   private boolean isNavMissingForToday(TulevaFund fund, LocalDate today) {
-    LocalDate expectedNavDate =
-        NavCalculationService.expectedPositionReportDate(fund, today, publicHolidays);
     return !navReportRepository.existsPublishedByNavDateAndFundCode(
-        expectedNavDate, fund.getCode());
+        navDateOf(fund, today), fund.getCode());
+  }
+
+  private LocalDate navDateOf(TulevaFund fund, LocalDate today) {
+    return NavCalculationService.expectedPositionReportDate(fund, today, publicHolidays);
   }
 }

@@ -135,6 +135,14 @@ class IssueRedemptionPriceCheckIT {
   }
 
   @Test
+  void theNextRunStartsTheDayAfterTheLatestCheckedDay() {
+    recordCheckedDays("2026-11-26", "2026-11-30");
+    recordCheckedDays("2026-11-30", "2026-12-02");
+
+    assertThat(check.run(THURSDAY).orElseThrow().days().describe()).isEqualTo("2026-12-02");
+  }
+
+  @Test
   void daysAlreadyCheckedAreNotCheckedAgain() {
     publishNav(TUESDAY_NAV, "1.1000");
     bookAt("2026-12-02T14:05:00Z");
@@ -148,6 +156,15 @@ class IssueRedemptionPriceCheckIT {
   void readsTheSeededThresholdForTheRunDay() {
     assertThat(check.run(THURSDAY).orElseThrow().deviationThreshold())
         .isEqualByComparingTo(new BigDecimal("0.001"));
+  }
+
+  private void recordCheckedDays(String first, String runDay) {
+    check.recordChecked(
+        new PriceCheckRun(
+            new BookingDays(LocalDate.parse(first), LocalDate.parse(runDay)),
+            new BigDecimal("0.001"),
+            List.of()),
+        LocalDate.parse(runDay).atTime(6, 0).toInstant(ZoneOffset.UTC));
   }
 
   private static Map<UUID, DealingPriceVerdict> verdictsByTransaction(PriceCheckRun run) {

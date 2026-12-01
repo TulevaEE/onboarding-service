@@ -50,6 +50,14 @@ class DealingPriceTest {
   }
 
   @Test
+  void aDeviationOfExactlyTheThresholdDeviates() {
+    var price =
+        new DealingPrice(dealing(REDEMPTION_REQUEST, "100.00000", "110.11", NAV, NAV_DATE), NAV);
+
+    assertThat(price.verdict(THRESHOLD)).isEqualTo(PRICE_DEVIATES);
+  }
+
+  @Test
   void aRedemptionPaidMoreThanTheThresholdAboveTheNavDeviates() {
     var price =
         new DealingPrice(dealing(REDEMPTION_REQUEST, "100.00000", "110.12", NAV, NAV_DATE), NAV);
@@ -77,6 +85,22 @@ class DealingPriceTest {
   void aRedemptionRoundedTheWrongWayAtAHalfCentDeviates() {
     var price =
         new DealingPrice(dealing(REDEMPTION_REQUEST, "4.45000", "4.89", NAV, NAV_DATE), NAV);
+
+    assertThat(price.verdict(THRESHOLD)).isEqualTo(PRICE_DEVIATES);
+  }
+
+  @Test
+  void aTinySubscriptionWhoseUnitsWereRoundedDownAtAHalfIsOnlyRounding() {
+    var nav = new BigDecimal("3.2000");
+    var price = new DealingPrice(dealing(FUND_SUBSCRIPTION, "0.00312", "0.01", nav, NAV_DATE), nav);
+
+    assertThat(price.verdict(THRESHOLD)).isEqualTo(ROUNDING_ONLY);
+  }
+
+  @Test
+  void aTinySubscriptionWhoseUnitsWereRoundedUpAtAHalfDeviates() {
+    var nav = new BigDecimal("3.2000");
+    var price = new DealingPrice(dealing(FUND_SUBSCRIPTION, "0.00313", "0.01", nav, NAV_DATE), nav);
 
     assertThat(price.verdict(THRESHOLD)).isEqualTo(PRICE_DEVIATES);
   }

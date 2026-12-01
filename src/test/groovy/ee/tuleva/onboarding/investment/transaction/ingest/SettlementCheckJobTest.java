@@ -42,8 +42,10 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -57,6 +59,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.support.CronExpression;
 
 @ExtendWith(MockitoExtension.class)
 class SettlementCheckJobTest {
@@ -137,6 +141,27 @@ class SettlementCheckJobTest {
     jobOnTheRealCalendarsRunningOn(closedDay).runScheduled();
 
     then(notificationService).shouldHaveNoInteractions();
+  }
+
+  private static final LocalTime LATEST_SEB_PENDING_REPORT_ARRIVAL_SINCE_MARCH_2026 =
+      LocalTime.of(10, 55);
+  private static final Duration REPORT_IMPORT_POLL_INTERVAL = Duration.ofMinutes(5);
+
+  @Test
+  void scheduledRun_firesAfterTheLatestSebPendingReportArrivalHasBeenImported() throws Exception {
+    var cron =
+        CronExpression.parse(
+            SettlementCheckJob.class
+                .getMethod("runScheduled")
+                .getAnnotation(Scheduled.class)
+                .cron());
+    var dayStart = LocalDateTime.of(2026, 12, 2, 0, 0);
+    var latestImport =
+        dayStart
+            .with(LATEST_SEB_PENDING_REPORT_ARRIVAL_SINCE_MARCH_2026)
+            .plus(REPORT_IMPORT_POLL_INTERVAL);
+
+    assertThat(cron.next(dayStart)).isAfter(latestImport);
   }
 
   @Test

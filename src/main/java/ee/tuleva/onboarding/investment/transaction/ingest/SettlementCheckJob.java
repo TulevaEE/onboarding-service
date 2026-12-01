@@ -68,7 +68,7 @@ class SettlementCheckJob {
   @Value("${transaction-registry.settlement-check.registry-comparisons-enabled:false}")
   private final boolean registryComparisonsEnabled;
 
-  @Scheduled(cron = "0 0 10 * * *", zone = TIMEZONE)
+  @Scheduled(cron = "0 15 11 * * *", zone = TIMEZONE)
   @SchedulerLock(name = "SettlementCheckJob", lockAtMostFor = "10m", lockAtLeastFor = "1m")
   public void runScheduled() {
     LocalDate today = LocalDate.now(clock);

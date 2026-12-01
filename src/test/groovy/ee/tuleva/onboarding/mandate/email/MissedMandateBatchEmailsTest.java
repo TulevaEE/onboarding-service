@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.mandate.MandateFixture.samplePartialWithdrawa
 import static ee.tuleva.onboarding.mandate.batch.MandateBatchStatus.INITIALIZED;
 import static ee.tuleva.onboarding.mandate.batch.MandateBatchStatus.SIGNED;
 import static ee.tuleva.onboarding.notification.email.EmailType.WITHDRAWAL_BATCH;
+import static ee.tuleva.onboarding.user.UserContactDetailsTestFixture.withContactDetails;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -131,6 +132,14 @@ class MissedMandateBatchEmailsTest {
   @Test
   void skipsASignedBatchThatNeverReachedPensionikeskus() {
     signedBatchNeverSubmitted(TWO_DAYS_AGO);
+
+    assertThat(missedMandateBatchEmails.find(7)).isEmpty();
+  }
+
+  @Test
+  void skipsABatchWhoseOwnerHasNoEmailToSendItTo() {
+    owner = entityManager.merge(withContactDetails(owner, null, owner.getPhoneNumber()));
+    batch(SIGNED, TWO_DAYS_AGO, true);
 
     assertThat(missedMandateBatchEmails.find(7)).isEmpty();
   }

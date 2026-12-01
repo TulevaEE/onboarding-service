@@ -57,6 +57,19 @@ class SebFundPositionParserTest {
   }
 
   @Test
+  void parse_parsesTheCashRowAsCashAfterTheCustodianRenamesItWithoutTheBank() {
+    List<Map<String, Object>> rawData =
+        List.of(createDataRow("TKF100", "Cash account", "5302814.90"));
+
+    List<FundPosition> positions = parseWithAsOfMetadata(rawData);
+
+    assertThat(positions)
+        .singleElement()
+        .returns(CASH, FundPosition::getAccountType)
+        .returns("Cash account", FundPosition::getAccountName);
+  }
+
+  @Test
   void parse_extractsDatesFromHeaders() {
     Map<String, Object> sentRow = new HashMap<>();
     sentRow.put("Tuleva Fondid AS", "2026-01-26");
@@ -304,6 +317,20 @@ class SebFundPositionParserTest {
 
     assertThat(positions).isEmpty();
   }
+
+  @Test
+  void positionRows_countsRowsShapedLikePositionsWhetherOrNotTheyNameAFund() {
+    assertThat(parser.positionRows(HEADER_TITLE_AND_POSITION_ROWS)).isEqualTo(3);
+  }
+
+  private static final List<Map<String, Object>> HEADER_TITLE_AND_POSITION_ROWS =
+      List.of(
+          Map.of("Fund Management Company:", "As of:", "Tuleva Fondid AS", "2026-01-25"),
+          Map.of("Client name", "", "Account", ""),
+          Map.of("Client name", "Some Other Fund", "Name", "Cash account in SEB Pank"),
+          Map.of("Client name", "TKF100", "Account", "EE861010220306591229", "Currency", "EUR"),
+          Map.of("Client name", "TUV100", "Name", "Cash account in SEB Pank"),
+          Map.of("Client name", "TUK00", "Account", "Total", "Market Value (EUR)", "100"));
 
   @Test
   void parse_skipsRowsWithoutName() {

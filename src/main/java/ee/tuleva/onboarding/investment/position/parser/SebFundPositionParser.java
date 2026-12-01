@@ -50,8 +50,7 @@ public class SebFundPositionParser implements FundPositionParser {
       return List.of();
     }
 
-    LocalDate navDate =
-        asOfDate.resolveOrFallBackToReportDate(POSITIONS, reportDate, metadata, rawData);
+    LocalDate navDate = navDate(rawData, reportDate, metadata);
     LocalDate sentDate = SebReportHeaders.sentDate(metadata, rawData);
 
     if (sentDate == null) {
@@ -65,6 +64,19 @@ public class SebFundPositionParser implements FundPositionParser {
         .map(row -> parseRow(row, effectiveNavDate, effectiveReportDate))
         .flatMap(Optional::stream)
         .toList();
+  }
+
+  public int positionRows(List<Map<String, Object>> rawData) {
+    return (int) rawData.stream().filter(this::isPositionRow).count();
+  }
+
+  private boolean isPositionRow(Map<String, Object> row) {
+    return isTotalRow(getString(row, "Account")) || getString(row, "Name") != null;
+  }
+
+  public LocalDate navDate(
+      List<Map<String, Object>> rawData, LocalDate reportDate, Map<String, Object> metadata) {
+    return asOfDate.resolveOrFallBackToReportDate(POSITIONS, reportDate, metadata, rawData);
   }
 
   private Optional<FundPosition> parseRow(

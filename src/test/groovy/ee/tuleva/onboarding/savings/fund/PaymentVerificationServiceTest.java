@@ -1,18 +1,31 @@
 package ee.tuleva.onboarding.savings.fund;
 
+import static ee.tuleva.onboarding.aml.ScreeningOutcome.CLEAR;
+import static ee.tuleva.onboarding.aml.ScreeningOutcome.PEP_HIT;
+import static ee.tuleva.onboarding.aml.ScreeningOutcome.SANCTION_HIT;
+import static ee.tuleva.onboarding.aml.ScreeningOutcome.UNAVAILABLE;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
+import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.FROZEN;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
+import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
+import ee.tuleva.onboarding.auth.principal.Person;
+import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.company.CompanyRepository;
+import ee.tuleva.onboarding.country.Country;
 import ee.tuleva.onboarding.event.TrackableEventType;
 import ee.tuleva.onboarding.event.TrackableSystemEvent;
+import ee.tuleva.onboarding.kyb.CompanySanctionCheck;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import ee.tuleva.onboarding.party.Party;
@@ -22,6 +35,7 @@ import ee.tuleva.onboarding.party.PartyResolver;
 import ee.tuleva.onboarding.payment.event.SavingsPaymentFailedEvent;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
 import ee.tuleva.onboarding.savings.SavingsFundOnboardingService;
+import ee.tuleva.onboarding.savings.fund.notification.SanctionedPaymentFrozenEvent;
 import ee.tuleva.onboarding.savings.fund.notification.UnattributedPaymentEvent;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
@@ -32,6 +46,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -58,17 +74,509 @@ class PaymentVerificationServiceTest {
                           .map(user -> new NamedParty(user.code(), user.name()))),
               new PartyLookup(LEGAL_ENTITY, companyRepository::findByRegistryCode)));
   ParentChildLinkService parentChildLinkService = mock(ParentChildLinkService.class);
+  SanctionAndPepScreener sanctionAndPepScreener = mock(SanctionAndPepScreener.class);
+  CompanySanctionCheck companySanctionCheck = mock(CompanySanctionCheck.class);
 
   PaymentVerificationService service =
       new PaymentVerificationService(
           savingFundPaymentRepository,
           userRepository,
-          savingsFundOnboardingService,
           savingsFundLedger,
           applicationEventPublisher,
-          new NameMatcher(),
-          partyResolver,
-          parentChildLinkService);
+          new PaymentFactsCollector(
+              savingsFundOnboardingService,
+              new NameMatcher(),
+              partyResolver,
+              parentChildLinkService,
+              new PaymentPartyScreener(
+                  sanctionAndPepScreener, companySanctionCheck, userRepository)));
+
+  @BeforeEach
+  void everyoneScreensClear() {
+    given(sanctionAndPepScreener.screeningOutcome(any(User.class))).willReturn(CLEAR);
+    given(sanctionAndPepScreener.screeningOutcome(any(Person.class), anySet())).willReturn(CLEAR);
+    given(companySanctionCheck.screeningOutcome(anyString(), any())).willReturn(CLEAR);
+    given(sanctionAndPepScreener.nameScreeningOutcome(anyString())).willReturn(CLEAR);
+  }
+
+  @Test
+  void process_payerWithoutACodeNamedUnlikeTheClient_isScreenedByNameAsAThirdParty() {
+    var payment = createPayment(null, "61506150006, 1759300000, ABCDEF");
+    givenAnOnboardedChild("61506150006");
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener).nameScreeningOutcome("PÄRT ÕLEKÕRS");
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+  }
+
+  @Test
+  void process_sanctionedPayerWithoutACode_payingIntoAChildsAccount_isFrozenForTheChild() {
+    var payment = createPayment(null, "61506150006, 1759300000, ABCDEF");
+    givenAnOnboardedChild("61506150006");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, "61506150006"), null);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+    verify(applicationEventPublisher)
+        .publishEvent(new SanctionedPaymentFrozenEvent(payment.getId(), payment.getAmount()));
+  }
+
+  @Test
+  void process_sanctionedPayerWithoutACodeNamedUnlikeTheAdultClient_isFrozenInsteadOfReturned() {
+    var payment =
+        createPayment(null, "for user 48806046007").toBuilder().remitterName("IVAN IVANOV").build();
+    givenAnOnboardedUser("48806046007");
+    given(sanctionAndPepScreener.nameScreeningOutcome("IVAN IVANOV")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void
+      process_sanctionedCompanyNamedPayerWithoutACode_payingIntoAPersonsAccount_isFrozenInsteadOfReturned() {
+    var payment =
+        createPayment(null, "for user 48806046007").toBuilder().remitterName("MAASIKAS OÜ").build();
+    givenAnOnboardedUser("48806046007");
+    given(sanctionAndPepScreener.nameScreeningOutcome("MAASIKAS OÜ")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void
+      process_sanctionedPayerWithoutACodePayingForSomeoneWhoIsNotAClient_isFrozenInsteadOfReturned() {
+    var payment = createPayment(null, "for user 48806046007");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_politicallyExposedPayerWithoutACode_isRecordedOnThePaymentWhichIsVerified() {
+    var payment = createPayment(null, "61506150006, 1759300000, ABCDEF");
+    givenAnOnboardedChild("61506150006");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(PEP_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.PEP_HIT);
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, "61506150006"), null);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_nameScreeningUnavailable_paymentStaysReceivedWithNothingRecorded() {
+    var payment = createPayment(null, "61506150006, 1759300000, ABCDEF");
+    givenAnOnboardedChild("61506150006");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(UNAVAILABLE);
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_payerWithoutACodeNamedAsTheClientWithoutDiacritics_isScreenedOnceAsTheClient() {
+    var payment =
+        createPayment(null, "to user 37508295796").toBuilder().remitterName("Part Olekors").build();
+    var user = givenAnOnboardedUser("37508295796");
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener).screeningOutcome(user);
+    verifyNoMoreInteractions(sanctionAndPepScreener);
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, "37508295796"), false);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_payerWithoutACodeNamedNinetyPercentLikeTheClient_isScreenedAsTheClientNotByName() {
+    var payment =
+        createPayment(null, "to user 37508295796").toBuilder()
+            .remitterName("PART OLEKORSS")
+            .build();
+    var user = givenAnOnboardedUser("37508295796");
+    given(sanctionAndPepScreener.screeningOutcome(user)).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener).screeningOutcome(user);
+    verifyNoMoreInteractions(sanctionAndPepScreener);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_payerWithoutACodeOrAName_isNotScreened() {
+    var payment =
+        createPayment(null, "61506150006, 1759300000, ABCDEF").toBuilder()
+            .remitterName(null)
+            .build();
+    givenAnOnboardedChild("61506150006");
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener, never()).nameScreeningOutcome(anyString());
+    verify(savingFundPaymentRepository, never()).recordPayerNameScreening(any(), any());
+  }
+
+  @Test
+  void process_sanctionedUnitHolder_paymentIsFrozenInsteadOfVerified() {
+    var payment = createPayment("37508295796", "to user 37508295796");
+    var user = givenAnOnboardedUser("37508295796");
+    given(sanctionAndPepScreener.screeningOutcome(user)).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    var inOrder = inOrder(savingFundPaymentRepository);
+    inOrder
+        .verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, "37508295796"), false);
+    inOrder.verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+    verify(savingsFundLedger)
+        .recordUnattributedPayment(payment.getAmount(), payment.getId(), LocalDate.of(2025, 10, 1));
+    verifyNoMoreInteractions(savingsFundLedger);
+    verify(applicationEventPublisher)
+        .publishEvent(new SanctionedPaymentFrozenEvent(payment.getId(), payment.getAmount()));
+    verifyNoMoreInteractions(applicationEventPublisher);
+  }
+
+  @Test
+  void process_screeningUnavailable_paymentStaysReceivedForTheNextRun() {
+    var payment = createPayment("37508295796", "to user 37508295796");
+    var user = givenAnOnboardedUser("37508295796");
+    given(sanctionAndPepScreener.screeningOutcome(user)).willReturn(UNAVAILABLE);
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_politicallyExposedUnitHolder_paymentIsVerified() {
+    var payment = createPayment("37508295796", "to user 37508295796");
+    var user = givenAnOnboardedUser("37508295796");
+    given(sanctionAndPepScreener.screeningOutcome(user)).willReturn(PEP_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+  }
+
+  @Test
+  void process_guardianPayingForAChild_screensTheChildWhoseUnitsWouldBeIssued() {
+    var parentCode = "38812121215";
+    var childCode = "61506150006";
+    var payment = createPayment(parentCode, "for child " + childCode);
+    var child = givenAnOnboardedUser(childCode);
+    given(parentChildLinkService.hasRestrictedLegalCapacity(childCode, LocalDate.of(2025, 10, 1)))
+        .willReturn(true);
+    given(parentChildLinkService.isGuardian(parentCode, childCode)).willReturn(true);
+    given(sanctionAndPepScreener.screeningOutcome(child)).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, childCode), true);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_onboardedCompanyPayingIntoItsOwnAccount_isScreenedByItsRegisteredNameAndVerified() {
+    var payment = givenAnOnboardedCompanyPayingIntoItsOwnAccount();
+
+    service.process(payment);
+
+    verify(companySanctionCheck).screeningOutcome("14118923", "Tuleva AS");
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+    verifyNoInteractions(sanctionAndPepScreener);
+  }
+
+  @Test
+  void process_sanctionedCompanyPayingIntoItsOwnAccount_isFrozenInsteadOfVerified() {
+    var payment = givenAnOnboardedCompanyPayingIntoItsOwnAccount();
+    given(companySanctionCheck.screeningOutcome("14118923", "Tuleva AS")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(LEGAL_ENTITY, "14118923"), false);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+    verify(savingsFundLedger)
+        .recordUnattributedPayment(payment.getAmount(), payment.getId(), LocalDate.of(2025, 10, 1));
+    verifyNoMoreInteractions(savingsFundLedger);
+    verify(applicationEventPublisher)
+        .publishEvent(new SanctionedPaymentFrozenEvent(payment.getId(), payment.getAmount()));
+    verifyNoMoreInteractions(applicationEventPublisher);
+  }
+
+  @Test
+  void process_politicallyExposedCompanyPayingIntoItsOwnAccount_isVerified() {
+    var payment = givenAnOnboardedCompanyPayingIntoItsOwnAccount();
+    given(companySanctionCheck.screeningOutcome("14118923", "Tuleva AS")).willReturn(PEP_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+  }
+
+  @Test
+  void process_companyScreeningUnavailable_paymentStaysReceivedForTheNextRun() {
+    var payment = givenAnOnboardedCompanyPayingIntoItsOwnAccount();
+    given(companySanctionCheck.screeningOutcome("14118923", "Tuleva AS")).willReturn(UNAVAILABLE);
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_sanctionedCompanyPayingWithoutItsCodeIntoItsOwnAccount_isFrozen() {
+    var payment =
+        createPayment(null, "company 12345678").toBuilder().remitterName("MAASIKAS OÜ").build();
+    var company = Company.builder().registryCode("12345678").name("Maasikas OÜ").build();
+    given(companyRepository.findByRegistryCode("12345678")).willReturn(Optional.of(company));
+    given(savingsFundOnboardingService.isOnboardingCompleted(new PartyId(LEGAL_ENTITY, "12345678")))
+        .willReturn(true);
+    given(companySanctionCheck.screeningOutcome("12345678", "Maasikas OÜ"))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(LEGAL_ENTITY, "12345678"), false);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_sanctionedCompanyPayingIntoAPersonsAccount_isFrozenInsteadOfReturned() {
+    var payment =
+        createPayment("12345678", "for user 48806046007").toBuilder()
+            .remitterName("MAASIKAS OÜ")
+            .build();
+    given(companySanctionCheck.screeningOutcome("12345678", "MAASIKAS OÜ"))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_sanctionedPersonPayingIntoAnotherAdultsAccount_isFrozenInsteadOfReturned() {
+    var payment = createPayment("37508295796", "for user 48806046007");
+    given(
+            sanctionAndPepScreener.screeningOutcome(
+                new PersonImpl("37508295796", "PÄRT", "ÕLEKÕRS"), Set.of()))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_sanctionedPayerWhoIsNotAClient_isFrozenInsteadOfReturned() {
+    var payment = createPayment("37508295796", "to user 37508295796");
+    given(
+            sanctionAndPepScreener.screeningOutcome(
+                new PersonImpl("37508295796", "PÄRT", "ÕLEKÕRS"), Set.of()))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_payerScreeningUnavailableForAPaymentThatWouldBeReturned_paymentStaysReceived() {
+    var payment = createPayment("37508295796", "for user 48806046007");
+    given(sanctionAndPepScreener.screeningOutcome(any(Person.class), anySet()))
+        .willReturn(UNAVAILABLE);
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_payerScreenedWithTheCitizenshipsRecordedForThem() {
+    var payer = new PersonImpl("37508295796", "PÄRT", "ÕLEKÕRS");
+    var payment = createPayment("37508295796", "for user 48806046007");
+    var citizenships = Set.of(Country.builder().countryCode("FI").build());
+    given(sanctionAndPepScreener.recordedCitizenships(payer)).willReturn(citizenships);
+    given(sanctionAndPepScreener.screeningOutcome(payer, citizenships)).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+  }
+
+  @Test
+  void process_payerWhoIsNotAUserIsScreenedByAllButTheLastWordOfTheirNameAsTheFirstName() {
+    var payment =
+        createPayment("37508295796", "for user 48806046007").toBuilder()
+            .remitterName(" MARI  ANN MAASIKAS ")
+            .build();
+    given(
+            sanctionAndPepScreener.screeningOutcome(
+                new PersonImpl("37508295796", "MARI ANN", "MAASIKAS"), Set.of()))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+  }
+
+  @Test
+  void process_payerWhoIsNotAUserNamedSurnameFirstWithAComma_isScreenedByTheWordsOfTheName() {
+    var payment =
+        createPayment("37508295796", "for user 48806046007").toBuilder()
+            .remitterName("ÕLEKÕRS, PÄRT")
+            .build();
+    given(
+            sanctionAndPepScreener.screeningOutcome(
+                new PersonImpl("37508295796", "ÕLEKÕRS", "PÄRT"), Set.of()))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+  }
+
+  @Test
+  void process_payerWhoIsNotAUserWithoutAFirstAndLastName_paymentStaysReceived() {
+    var payment =
+        createPayment("37508295796", "for user 48806046007").toBuilder()
+            .remitterName("ÕLEKÕRS")
+            .build();
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener, never()).screeningOutcome(any(Person.class), anySet());
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_payerWhoIsNotAUserWithoutAName_paymentStaysReceived() {
+    var payment =
+        createPayment("37508295796", "for user 48806046007").toBuilder().remitterName(null).build();
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_sanctionedUnrelatedAdultPayingIntoAChildsAccount_isFrozenForTheChild() {
+    var payment = createPayment("37508295796", "for user 61506150006");
+    givenAnOnboardedChild("61506150006");
+    given(
+            sanctionAndPepScreener.screeningOutcome(
+                new PersonImpl("37508295796", "PÄRT", "ÕLEKÕRS"), Set.of()))
+        .willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, "61506150006"), true);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_sanctionedGuardianPayingForAChild_isFrozenForTheChild() {
+    var guardianCode = "38812121215";
+    var childCode = "61506150006";
+    var payment = createPayment(guardianCode, "for child " + childCode);
+    var guardian = givenAnOnboardedUser(guardianCode);
+    givenAnOnboardedChild(childCode);
+    given(parentChildLinkService.isGuardian(guardianCode, childCode)).willReturn(true);
+    given(sanctionAndPepScreener.screeningOutcome(guardian)).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .attachParty(payment.getId(), new PartyId(PERSON, childCode), true);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_holderPayingIntoTheirOwnAccount_isScreenedOnceAsThePayer() {
+    var payment = createPayment("37508295796", "to user 37508295796");
+    var user = givenAnOnboardedUser("37508295796");
+
+    service.process(payment);
+
+    verify(sanctionAndPepScreener).screeningOutcome(user);
+    verify(sanctionAndPepScreener, never()).screeningOutcome(any(Person.class), anySet());
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+  }
+
+  private SavingFundPayment givenAnOnboardedCompanyPayingIntoItsOwnAccount() {
+    var company = Company.builder().registryCode("14118923").name("Tuleva AS").build();
+    given(companyRepository.findByRegistryCode("14118923")).willReturn(Optional.of(company));
+    given(savingsFundOnboardingService.isOnboardingCompleted(new PartyId(LEGAL_ENTITY, "14118923")))
+        .willReturn(true);
+    return createPayment("14118923", "company 14118923").toBuilder()
+        .remitterName("TULEVA AS")
+        .build();
+  }
+
+  private void assertFrozenWithoutAnAccountInsteadOfReturned(SavingFundPayment payment) {
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), FROZEN);
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+    verify(savingsFundLedger)
+        .recordUnattributedPayment(payment.getAmount(), payment.getId(), LocalDate.of(2025, 10, 1));
+    verifyNoMoreInteractions(savingsFundLedger);
+    verify(applicationEventPublisher)
+        .publishEvent(new SanctionedPaymentFrozenEvent(payment.getId(), payment.getAmount()));
+    verifyNoMoreInteractions(applicationEventPublisher);
+  }
+
+  private User givenAnOnboardedUser(String personalCode) {
+    var user =
+        User.builder()
+            .id(123L)
+            .personalCode(personalCode)
+            .firstName("PÄRT")
+            .lastName("ÕLEKÕRS")
+            .build();
+    given(userRepository.findByPersonalCode(personalCode)).willReturn(Optional.of(user));
+    given(savingsFundOnboardingService.isOnboardingCompleted(new PartyId(PERSON, personalCode)))
+        .willReturn(true);
+    return user;
+  }
 
   @Test
   void process_returnsPaymentWhenNoCodeAnywhere() {
@@ -105,7 +613,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -230,6 +737,8 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     assertReturnedBecauseACompanyCanOnlyPayIntoItsOwnAccount(payment);
   }
 
@@ -243,6 +752,8 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     assertReturnedBecauseACompanyCanOnlyPayIntoItsOwnAccount(payment);
   }
 
@@ -256,6 +767,8 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     assertReturnedBecauseACompanyCanOnlyPayIntoItsOwnAccount(payment);
   }
 
@@ -266,6 +779,8 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     assertReturnedBecauseACompanyCanOnlyPayIntoItsOwnAccount(payment);
   }
 
@@ -283,6 +798,8 @@ class PaymentVerificationServiceTest {
     verify(savingFundPaymentRepository)
         .attachParty(payment.getId(), new PartyId(PERSON, "61506150006"), null);
     verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     verifyNoMoreInteractions(savingFundPaymentRepository);
   }
 
@@ -423,10 +940,11 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("61506150006");
     verify(savingFundPaymentRepository)
         .attachParty(payment.getId(), new PartyId(PERSON, "61506150006"), null);
     verify(savingFundPaymentRepository).changeStatus(payment.getId(), VERIFIED);
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     verifyNoMoreInteractions(savingFundPaymentRepository);
     verify(applicationEventPublisher, never()).publishEvent(any(UnattributedPaymentEvent.class));
   }
@@ -446,7 +964,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -477,7 +994,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -506,7 +1022,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -545,7 +1060,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -574,7 +1088,6 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
-    verify(userRepository).findByPersonalCode("37508295796");
     verify(savingsFundOnboardingService).isOnboardingCompleted(new PartyId(PERSON, "37508295796"));
     verify(savingsFundLedger)
         .recordPaymentReceived(
@@ -872,8 +1385,105 @@ class PaymentVerificationServiceTest {
         .publishEvent(
             argThat(
                 (SavingsPaymentFailedEvent e) ->
-                    e.getUser().equals(parent) && e.getLocale().equals(Locale.of("et"))));
+                    e.getUser().equals(parent)
+                        && e.getLocale().equals(Locale.of("et"))
+                        && e.getRecipient().equals(new PartyId(PERSON, childCode))));
     verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void identityCheckFailure_namesTheChildInTheDescriptionEvenThoughNoPartyIsAttachedYet() {
+    var parentCode = "38812121215";
+    var childCode = "61506150006";
+    var parent = User.builder().id(123L).personalCode(parentCode).firstName("JAAN").build();
+    var child = User.builder().id(456L).personalCode(childCode).firstName("MARI").build();
+    var payment = createPayment(parentCode, "for child " + childCode);
+    given(userRepository.findByPersonalCode(parentCode)).willReturn(Optional.of(parent));
+    given(userRepository.findByPersonalCode(childCode)).willReturn(Optional.of(child));
+    given(parentChildLinkService.hasRestrictedLegalCapacity(childCode, LocalDate.of(2025, 10, 1)))
+        .willReturn(true);
+
+    service.process(payment);
+
+    verify(applicationEventPublisher)
+        .publishEvent(
+            argThat(
+                (SavingsPaymentFailedEvent e) ->
+                    e.getUser().equals(parent)
+                        && e.getRecipient().equals(new PartyId(PERSON, childCode))));
+  }
+
+  @Test
+  void identityCheckFailure_namesTheCompanyInTheDescriptionWhenPaidFromAPersonalAccount() {
+    var boardMemberCode = "38812121215";
+    var registryCode = "12345678";
+    var boardMember =
+        User.builder().id(123L).personalCode(boardMemberCode).firstName("JAAN").build();
+    var payment = createPayment(boardMemberCode, "for company " + registryCode);
+    given(userRepository.findByPersonalCode(boardMemberCode)).willReturn(Optional.of(boardMember));
+
+    service.process(payment);
+
+    verify(applicationEventPublisher)
+        .publishEvent(
+            argThat(
+                (SavingsPaymentFailedEvent e) ->
+                    e.getUser().equals(boardMember)
+                        && e.getRecipient().equals(new PartyId(LEGAL_ENTITY, registryCode))));
+  }
+
+  @Test
+  void identityCheckFailure_namesTheCompanyForAnAppPaymentMadeFromAPersonalAccount() {
+    var boardMemberCode = "38812121215";
+    var company = new PartyId(LEGAL_ENTITY, "12345678");
+    var boardMember =
+        User.builder().id(123L).personalCode(boardMemberCode).firstName("JAAN").build();
+    var payment =
+        createPayment(boardMemberCode, company.code() + ", 1761900000").toBuilder()
+            .partyId(company)
+            .build();
+    given(userRepository.findByPersonalCode(boardMemberCode)).willReturn(Optional.of(boardMember));
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .addReturnReason(
+            payment.getId(), "selgituses olev registrikood ei klapi maksja registrikoodiga");
+    verify(applicationEventPublisher)
+        .publishEvent(
+            argThat(
+                (SavingsPaymentFailedEvent e) ->
+                    e.getUser().equals(boardMember) && e.getRecipient().equals(company)));
+  }
+
+  @Test
+  void identityCheckFailure_publishesNoFailedEventWhenACompanysOwnAccountPaidWithoutAnIdCode() {
+    var company = new PartyId(LEGAL_ENTITY, "12345678");
+    var payment =
+        createPayment(null, company.code() + ", 1761900000").toBuilder().partyId(company).build();
+
+    service.process(payment);
+
+    verify(applicationEventPublisher, never()).publishEvent(any(SavingsPaymentFailedEvent.class));
+  }
+
+  @Test
+  void identityCheckFailure_namesThePayersOwnAccountWhenThePaymentNamesNoAccount() {
+    var user = User.builder().id(123L).personalCode("37508295796").firstName("PÄRT").build();
+    var payment =
+        createPayment(null, "no personal code here").toBuilder()
+            .partyId(new PartyId(PERSON, user.getPersonalCode()))
+            .build();
+    given(userRepository.findByPersonalCode(user.getPersonalCode())).willReturn(Optional.of(user));
+
+    service.process(payment);
+
+    verify(applicationEventPublisher)
+        .publishEvent(
+            argThat(
+                (SavingsPaymentFailedEvent e) ->
+                    e.getUser().equals(user)
+                        && e.getRecipient().equals(new PartyId(PERSON, user.getPersonalCode()))));
   }
 
   @Test

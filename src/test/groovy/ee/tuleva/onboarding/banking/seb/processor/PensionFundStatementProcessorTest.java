@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_CREDIT;
+import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_DEBIT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -24,6 +25,8 @@ import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.StatementPeriod;
 import ee.tuleva.onboarding.banking.statement.TransactionType;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.TradeSettlementDetails;
+import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -124,9 +127,12 @@ class PensionFundStatementProcessorTest {
         .thenReturn(
             new PensionFundEntryClassifier.TradeSettlement(
                 new TradeSettlementInfo(
-                    "IE00BFG1TM61",
-                    "BDWTEIA",
-                    "iShares Developed World Screened Index Fund",
+                    new TradeSettlementDetails(
+                        "DLA1",
+                        "IE00BFG1TM61",
+                        "BDWTEIA",
+                        "iShares Developed World Screened Index Fund",
+                        new BigDecimal("34.477")),
                     new BigDecimal("1450.25"))));
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
@@ -138,9 +144,13 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("-1450.25000")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq("IE00BFG1TM61"),
-            eq("BDWTEIA"),
-            eq("iShares Developed World Screened Index Fund"),
+            eq(
+                new TradeSettlementDetails(
+                    "DLA1",
+                    "IE00BFG1TM61",
+                    "BDWTEIA",
+                    "iShares Developed World Screened Index Fund",
+                    new BigDecimal("34.477"))),
             eq(LocalDate.of(2025, 10, 1)));
   }
 
@@ -162,7 +172,7 @@ class PensionFundStatementProcessorTest {
             eq(FUND_INVESTMENT_CASH_CLEARING),
             eq(LocalDate.of(2025, 10, 1)),
             eq(
-                new FundBankLedger.UnclassifiedEntryDetails(
+                new UnclassifiedEntryDetails(
                     "Mystery OU", "EE001234567890123499", "selgituseta", "OTHR")));
     var externalReference = UUID.nameUUIDFromBytes((TUK75_IBAN + ":entry-ref-1").getBytes(UTF_8));
     verify(paymentCheckService)
@@ -210,7 +220,7 @@ class PensionFundStatementProcessorTest {
             eq(FUND_INVESTMENT_CASH_CLEARING),
             eq(LocalDate.of(2025, 10, 1)),
             eq(
-                new FundBankLedger.UnclassifiedEntryDetails(
+                new UnclassifiedEntryDetails(
                     "Tuleva Fondid AS", "EE001234567890123488", "muu ülekanne", "RCDT")));
     var externalReference = UUID.nameUUIDFromBytes((TUK75_IBAN + ":entry-ref-1").getBytes(UTF_8));
     verify(paymentCheckService)
@@ -219,6 +229,42 @@ class PensionFundStatementProcessorTest {
             WARNING,
             externalReference.toString(),
             "credit not stated as a rebate or kickback is held in suspense, book it with a ledger adjustment: fund=TUK75, amount=100.00, bookingDate=2025-10-01, externalReference="
+                + externalReference);
+  }
+
+  @Test
+  void
+      managementCompanyDebitNotStatedAsAManagementFee_landsInSuspenseAndIsRecordedAsAFindingToBookByHand() {
+    var entry =
+        entryWithCounterparty(
+            new BigDecimal("-50.00"),
+            "BR tasud TUK75",
+            "Tuleva Fondid AS",
+            "EE001234567890123488",
+            "ICDT");
+    given(classifier.classify(entry))
+        .willReturn(new PensionFundEntryClassifier.UnrecognisedManagementCompanyDebit());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordUnclassifiedBankEntry(
+            eq(TUK75),
+            eq(new BigDecimal("-50.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq(
+                new UnclassifiedEntryDetails(
+                    "Tuleva Fondid AS", "EE001234567890123488", "BR tasud TUK75", "ICDT")));
+    verify(fundBankLedger, never()).recordManagementFeePayment(any(), any(), any(), any(), any());
+    var externalReference = UUID.nameUUIDFromBytes((TUK75_IBAN + ":entry-ref-1").getBytes(UTF_8));
+    verify(paymentCheckService)
+        .record(
+            UNRECOGNISED_MANAGEMENT_COMPANY_DEBIT,
+            WARNING,
+            externalReference.toString(),
+            "debit not stated as a management fee is held in suspense, book it with a ledger adjustment: fund=TUK75, amount=-50.00, bookingDate=2025-10-01, externalReference="
                 + externalReference);
   }
 
@@ -279,9 +325,12 @@ class PensionFundStatementProcessorTest {
         .thenReturn(
             new PensionFundEntryClassifier.TradeSettlement(
                 new TradeSettlementInfo(
-                    "IE00BFG1TM61",
-                    "BDWTEIA",
-                    "iShares Developed World Screened Index Fund",
+                    new TradeSettlementDetails(
+                        "DLA1",
+                        "IE00BFG1TM61",
+                        "BDWTEIA",
+                        "iShares Developed World Screened Index Fund",
+                        new BigDecimal("34.448")),
                     new BigDecimal("29000"))));
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
@@ -293,9 +342,13 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("29000.00000")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq("IE00BFG1TM61"),
-            eq("BDWTEIA"),
-            eq("iShares Developed World Screened Index Fund"),
+            eq(
+                new TradeSettlementDetails(
+                    "DLA1",
+                    "IE00BFG1TM61",
+                    "BDWTEIA",
+                    "iShares Developed World Screened Index Fund",
+                    new BigDecimal("34.448"))),
             eq(LocalDate.of(2025, 10, 1)));
   }
 
@@ -373,9 +426,12 @@ class PensionFundStatementProcessorTest {
         .thenReturn(
             new PensionFundEntryClassifier.TradeSettlement(
                 new TradeSettlementInfo(
-                    "IE00BFG1TM61",
-                    "BDWTEIA",
-                    "iShares Developed World Screened Index Fund",
+                    new TradeSettlementDetails(
+                        "DLA1",
+                        "IE00BFG1TM61",
+                        "BDWTEIA",
+                        "iShares Developed World Screened Index Fund",
+                        new BigDecimal("34.477")),
                     new BigDecimal("1450.25"))));
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
@@ -387,9 +443,13 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("1450.25000")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq("IE00BFG1TM61"),
-            eq("BDWTEIA"),
-            eq("iShares Developed World Screened Index Fund"),
+            eq(
+                new TradeSettlementDetails(
+                    "DLA1",
+                    "IE00BFG1TM61",
+                    "BDWTEIA",
+                    "iShares Developed World Screened Index Fund",
+                    new BigDecimal("34.477"))),
             eq(LocalDate.of(2025, 10, 1)));
   }
 

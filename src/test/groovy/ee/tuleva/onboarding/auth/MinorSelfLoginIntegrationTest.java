@@ -39,6 +39,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -64,7 +64,6 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "mock"})
-@TestPropertySource(properties = "minor-self-service.enabled=true")
 @Import(MinorSelfLoginIntegrationTest.SmartIdTestConfig.class)
 @Transactional
 class MinorSelfLoginIntegrationTest {
@@ -294,6 +293,8 @@ class MinorSelfLoginIntegrationTest {
         .claim("firstName", "Mari")
         .claim("lastName", "Maasikas")
         .issuer("PARTNER AS")
+        .claim("cid", "TULEVA")
+        .id(UUID.randomUUID().toString())
         .claim("authenticationMethod", "SMART_ID")
         .claim("signingMethod", "SMART_ID")
         .claim("phoneNumber", "+37255555555")

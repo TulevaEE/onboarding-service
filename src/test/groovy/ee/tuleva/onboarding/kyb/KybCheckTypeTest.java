@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.kyb;
 import static ee.tuleva.onboarding.kyb.KybCheckType.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 class KybCheckTypeTest {
@@ -11,6 +12,9 @@ class KybCheckTypeTest {
   void riskSignalChecksDoNotGateOnboarding() {
     assertThat(COMPANY_AGE.isOnboardingGate()).isFalse();
     assertThat(DATA_CHANGED.isOnboardingGate()).isFalse();
+    assertThat(COMPANY_PARTIES.isOnboardingGate()).isFalse();
+    assertThat(OWNERSHIP_HISTORY.isOnboardingGate()).isFalse();
+    assertThat(ANNUAL_REPORTS.isOnboardingGate()).isFalse();
   }
 
   @Test
@@ -27,5 +31,22 @@ class KybCheckTypeTest {
     assertThat(HIGH_RISK_NACE.isManuallyForceable()).isTrue();
     assertThat(SINGLE_BOARD_MEMBER_OWNERSHIP.isManuallyForceable()).isTrue();
     assertThat(COMPANY_SANCTION.isManuallyForceable()).isFalse();
+    assertThat(COMPANY_PARTIES.isManuallyForceable()).isFalse();
+    assertThat(OWNERSHIP_HISTORY.isManuallyForceable()).isFalse();
+    assertThat(ANNUAL_REPORTS.isManuallyForceable()).isFalse();
+  }
+
+  @Test
+  void aHighRiskIndicatorHoldsAnOnboardingForReviewWhereAnEligibilityFailureRejectsIt() {
+    assertThat(
+            Arrays.stream(KybCheckType.values()).filter(KybCheckType::isHighRiskIndicator).toList())
+        .containsExactly(
+            SOLE_MEMBER_OWNERSHIP,
+            DUAL_MEMBER_OWNERSHIP,
+            SINGLE_BOARD_MEMBER_OWNERSHIP,
+            COMPANY_ACTIVE,
+            COMPANY_SANCTION,
+            COMPANY_PEP,
+            HIGH_RISK_NACE);
   }
 }

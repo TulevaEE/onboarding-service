@@ -33,9 +33,10 @@ class KybCompanyDataMapper {
   KybCompanyData toKybCompanyData(
       CompanyDetail detail,
       PersonalCode personalCode,
-      List<CompanyRelationship> relationships,
+      CompanyRelationships registered,
       BeneficialOwners beneficialOwners,
       @Nullable SelfCertification selfCertification) {
+    var relationships = registered.active();
 
     var status =
         detail
@@ -117,7 +118,9 @@ class KybCompanyDataMapper {
         countryCode,
         fullAddress,
         foundingDate,
-        representationRights);
+        representationRights,
+        new RegisterHistory(
+            registered.ownerships(), detail.getFinancialYears(), detail.getAnnualReports()));
   }
 
   private static BigDecimal totalOwnership(

@@ -309,21 +309,6 @@ class SecurityConfigurationSpec extends Specification {
     decisionFor(authenticationOf(accessToken), POST, "/v1/mandates") instanceof WardIsReadOnly
   }
 
-  def "with minor self-service disabled a minor's partner handover still reads while their access token reads as expired"() {
-    given:
-    ClockHolder.setClock(Clock.fixed(WHILE_THE_MINOR_IS_ELEVEN, ZoneOffset.UTC))
-
-    expect:
-    mvc.perform(get("/v1/me")
-        .header("Authorization", "Bearer " + generateJwtToken(MINOR_CHILD, tokenType, authorities)))
-        .andExpect(status)
-
-    where:
-    tokenType | authorities   | status
-    HANDOVER  | [PARTNER]     | status().isOk()
-    ACCESS    | [USER, WARD]  | status().isUnauthorized()
-  }
-
   def "telemetry still needs a USER token"() {
     given:
     def partnerToken = generateJwtToken(samplePerson, HANDOVER, [PARTNER])
@@ -413,6 +398,14 @@ class SecurityConfigurationSpec extends Specification {
 
     where:
     url << ["/v1/listings", "/v1/hackathon-registration"]
+  }
+
+  def "a stranger reads a fund's NAV and KID scenario history without a token"() {
+    expect:
+    isPublic(GET, pattern)
+
+    where:
+    pattern << ["/v1/funds/{isin}/nav", "/v1/funds/{isin}/kid-scenarios"]
   }
 
   def "a stranger reaches the gift link routes without a token"() {

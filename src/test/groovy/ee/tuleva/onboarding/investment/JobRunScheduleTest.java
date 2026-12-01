@@ -137,6 +137,43 @@ class JobRunScheduleTest {
   }
 
   @Test
+  void fundPageDisclosureCheck_firesEveryMorningFiveMinutesAfterTheReportPublicationCheck() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-10-12T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(JobRunSchedule.FUND_PAGE_DISCLOSURE_CHECK, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(7);
+    assertThat(fires)
+        .allSatisfy(
+            fire ->
+                assertThat(fire)
+                    .isEqualTo(
+                        CronExpression.parse(JobRunSchedule.INVESTMENT_REPORT_PUBLICATION_CHECK)
+                            .next(fire.toLocalDate().atStartOfDay(TALLINN))
+                            .plusMinutes(5)));
+  }
+
+  @Test
+  void kidCalculation_firesOncePerWorkingDayAnHourAfterTheRiskIndicatorReadsTheSameSeries() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-11-30T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(
+            JobRunSchedule.KID_CALCULATION_EACH_WORKING_DAY, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(5);
+    assertThat(fires)
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.getDayOfWeek().getValue()).isLessThanOrEqualTo(5);
+              assertThat(fire)
+                  .isEqualTo(
+                      CronExpression.parse(JobRunSchedule.RISK_INDICATOR_DAILY)
+                          .next(fire.toLocalDate().atStartOfDay(TALLINN))
+                          .plusHours(1));
+            });
+  }
+
+  @Test
   void tdAttributionSelfHeal_firesOncePerBusinessDayAfterTheInstrumentRetirement() {
     ZonedDateTime weekStart = LocalDateTime.parse("2026-04-13T00:00:00").atZone(TALLINN);
     List<ZonedDateTime> fires =
@@ -151,6 +188,21 @@ class JobRunScheduleTest {
                   .isAfter(
                       CronExpression.parse(JobRunSchedule.INSTRUMENT_RETIREMENT)
                           .next(fire.toLocalDate().atStartOfDay(TALLINN)));
+            });
+  }
+
+  @Test
+  void modelRebalanceCheck_firesOncePerWeekdayMorningBeforeTheTradingDay() {
+    ZonedDateTime weekStart = LocalDateTime.parse("2026-11-16T00:00:00").atZone(TALLINN);
+    List<ZonedDateTime> fires =
+        firesBetween(JobRunSchedule.MODEL_REBALANCE_CHECK, weekStart, weekStart.plusDays(7));
+
+    assertThat(fires).hasSize(5);
+    assertThat(fires)
+        .allSatisfy(
+            fire -> {
+              assertThat(fire.toLocalTime()).isEqualTo(LocalTime.of(9, 15));
+              assertThat(fire.getDayOfWeek().getValue()).isLessThanOrEqualTo(5);
             });
   }
 
@@ -176,8 +228,14 @@ class JobRunScheduleTest {
     R16_FLOW_RECALC(JobRunSchedule.R16_FLOW_RECALC, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     RISK_INDICATOR_DAILY(
         JobRunSchedule.RISK_INDICATOR_DAILY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    MODEL_REBALANCE_CHECK(
+        JobRunSchedule.MODEL_REBALANCE_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    KID_CALCULATION_EACH_WORKING_DAY(
+        JobRunSchedule.KID_CALCULATION_EACH_WORKING_DAY, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     INVESTMENT_REPORT_PUBLICATION_CHECK(
         JobRunSchedule.INVESTMENT_REPORT_PUBLICATION_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
+    FUND_PAGE_DISCLOSURE_CHECK(
+        JobRunSchedule.FUND_PAGE_DISCLOSURE_CHECK, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
     CASH_BUFFER_REVIEW_BEFORE_THE_MORNING_IMPORTS(
         JobRunSchedule.CASH_BUFFER_REVIEW_BEFORE_THE_MORNING_IMPORTS,
         STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),

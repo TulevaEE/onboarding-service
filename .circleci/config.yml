@@ -84,6 +84,7 @@ jobs:
     docker:
       - image: cimg/openjdk:25.0
       - image: postgres:18-alpine
+        command: [ postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off ]
         environment:
           POSTGRES_DB: testdb
           POSTGRES_USER: test
@@ -201,8 +202,7 @@ jobs:
           name: Check added lines for personal data
           command: |
             git fetch --no-tags origin master
-            BASE=$(git merge-base FETCH_HEAD HEAD)
-            git diff "$BASE"..HEAD | .githooks/pii-scan
+            .githooks/scan-patch published HEAD --not FETCH_HEAD | .githooks/pii-scan
 
   migration-order:
     docker:
@@ -458,6 +458,7 @@ workflows:
           tag: 'latest,ecs-latest,${CIRCLE_SHA1}'
           attach_workspace: true
           workspace_root: .
+          extra_build_args: --pull
           filters:
             branches:
               only: master

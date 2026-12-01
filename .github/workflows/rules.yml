@@ -1,0 +1,189 @@
+name: rules
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  merge_group:
+
+env:
+  WATCHED: |
+    src/main/java/ee/tuleva/onboarding/accounting/GeneralLedgerSync.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccount.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccountMapper.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoBook.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoClient.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoFields.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoPartMapper.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoProperties.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoRow.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoTransaction.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/Document.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/DocumentRow.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/ObjectCatalog.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/PayrollProtection.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/PayrollSummary.java
+    src/main/java/ee/tuleva/onboarding/accounting/directo/PersonalCodeChecksum.java
+    src/main/java/ee/tuleva/onboarding/aml/AmlBatchScreener.java
+    src/main/java/ee/tuleva/onboarding/aml/AmlCheckType.java
+    src/main/java/ee/tuleva/onboarding/aml/AmlService.java
+    src/main/java/ee/tuleva/onboarding/aml/MandateAmlGate.java
+    src/main/java/ee/tuleva/onboarding/aml/OnboardingReview.java
+    src/main/java/ee/tuleva/onboarding/aml/SanctionAndPepScreener.java
+    src/main/java/ee/tuleva/onboarding/aml/ScheduledAmlCheckJob.java
+    src/main/java/ee/tuleva/onboarding/aml/alert/TkfVolumeEvaluator.java
+    src/main/java/ee/tuleva/onboarding/aml/alert/TkfVolumeReader.java
+    src/main/java/ee/tuleva/onboarding/auth/idcard/IdDocumentType.java
+    src/main/java/ee/tuleva/onboarding/auth/idcard/IdDocumentTypeExtractor.java
+    src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/BankReconciliation.java
+    src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/SebReconciliator.java
+    src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/PriorityPriceProvider.java
+    src/main/java/ee/tuleva/onboarding/country/EuropeanEconomicArea.java
+    src/main/java/ee/tuleva/onboarding/investment/CashKnownToArrive.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/BreachSeverity.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckService.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitSeverity.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/Deviation.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/NavWeights.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceRules.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceWindow.java
+    src/main/java/ee/tuleva/onboarding/investment/check/rebalance/RebalanceWindows.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/ConsecutiveBreachTracker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/EscalationRule.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/NavReportHold.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/NavTrackingDifferenceGate.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/TdEscalation.java
+    src/main/java/ee/tuleva/onboarding/investment/check/tracking/TrackingDifferenceNotifier.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/DepotFeeCalculator.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/FeeAccrualBuilder.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/FeeChargedToFundPolicy.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ManagementFeeCalculator.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionInputService.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/UnitReceivableReader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/UnsettledTradeReader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TwoConfirmationsRule.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
+    src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java
+    src/main/java/ee/tuleva/onboarding/kyc/KycCheck.java
+    src/main/java/ee/tuleva/onboarding/ledger/GeneralLedger.java
+    src/main/java/ee/tuleva/onboarding/ledger/GeneralLedgerAccount.java
+    src/main/java/ee/tuleva/onboarding/ledger/JournalEntryLine.java
+    src/main/java/ee/tuleva/onboarding/ledger/JournalEntryPart.java
+    src/main/java/ee/tuleva/onboarding/ledger/NavFeeAccrualLedger.java
+    src/main/java/ee/tuleva/onboarding/ledger/NavPositionLedger.java
+    src/main/java/ee/tuleva/onboarding/savings/FundNavProvider.java
+    src/main/java/ee/tuleva/onboarding/savings/NavPublication.java
+    src/main/java/ee/tuleva/onboarding/savings/SavingFundDeadlinesService.java
+    src/main/java/ee/tuleva/onboarding/savings/SavingsFundOnboardingService.java
+    src/main/java/ee/tuleva/onboarding/savings/SavingsFundOnboardingStatus.java
+    src/main/java/ee/tuleva/onboarding/savings/TkfOnboardingDecision.java
+    src/main/java/ee/tuleva/onboarding/savings/TradeDay.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/OnboardingReviewJob.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/PaymentAcceptance.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/PaymentFactsCollector.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/PaymentVerificationService.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/SavingFundPaymentCancellationService.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/issuing/IssuingJob.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavAlertJob.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavDeadline.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavPublisher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavRevision.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionHoldReason.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionPayoutValidator.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerdict.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerificationService.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportCsvGenerator.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportRow.java
+    src/main/resources/db/migration/V1_243__depot_fee_policy_and_tier_cutover.sql
+    build.gradle.kts
+    .github/workflows/rules.yml
+
+jobs:
+  rules:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      HAS_APP_KEY: ${{ secrets.RULES_APP_PRIVATE_KEY != '' }}
+    steps:
+      - name: Find whether a watched file changed
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename') ;;
+            push) files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$SHA" --jq '.files[].filename') ;;
+            *) files="" ;;
+          esac
+          if printf '%s\n' "$files" | grep -qxFf <(printf '%s' "$WATCHED" | sed '/^$/d'); then
+            echo "watched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No watched file changed; nothing to check"
+          fi
+
+      - name: Skip without the rules app
+        if: steps.changed.outputs.watched == 'true' && (env.HAS_APP_KEY != 'true' || vars.RULES_APP_ID == '')
+        run: echo "Rules app not configured; skipping"
+
+      - name: Mint a token for the rules repository
+        id: token
+        if: steps.changed.outputs.watched == 'true' && env.HAS_APP_KEY == 'true' && vars.RULES_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RULES_APP_ID }}
+          private-key: ${{ secrets.RULES_APP_PRIVATE_KEY }}
+          owner: TulevaEE
+          repositories: auto-generated-rules
+
+      - name: Check the rules against this commit
+        if: steps.token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PUBLISH: ${{ github.event_name == 'push' }}
+          BRANCH: ${{ github.head_ref }}
+          REPO: TulevaEE/auto-generated-rules
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          request="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ -z "$BRANCH" ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            BRANCH=$(GH_TOKEN="$READ_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null) | .head.ref] | first // empty') || BRANCH=""
+          fi
+          ref=main
+          if [ -n "$BRANCH" ] && gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
+            ref="$BRANCH"
+          fi
+          if [ "$ref" != main ] && [ "$PUBLISH" = true ]; then
+            PUBLISH=false
+            echo "::warning::The rules branch $ref is not merged into main yet; merging it there publishes the docs"
+          fi
+          echo "Checking against the rules branch $ref"
+          gh api -X POST "repos/$REPO/actions/workflows/generate.yml/dispatches" \
+            -f "ref=$ref" -f "inputs[onboarding_sha]=$SHA" -f "inputs[publish]=$PUBLISH" -f "inputs[request_id]=$request" >/dev/null
+          run=""
+          for _ in $(seq 1 30); do
+            run=$(gh run list -R "$REPO" -w generate.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle \
+              --jq ".[] | select(.displayTitle | endswith(\"$request\")) | .databaseId" | head -n1)
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
+          if gh run watch "$run" -R "$REPO" --exit-status --interval 30 >/dev/null 2>&1; then
+            echo "Rules match this commit"
+          else
+            echo "Rules do not match this commit; see the private repository"
+            exit 1
+          fi

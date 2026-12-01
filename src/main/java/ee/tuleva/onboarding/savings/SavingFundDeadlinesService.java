@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.savings;
 
+import static ee.tuleva.onboarding.savings.TradeDay.SISEKORD_16_P_1_1_3_ORDER_CUTOFF;
+
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest;
 import java.time.*;
@@ -14,17 +16,8 @@ public class SavingFundDeadlinesService {
   private final PublicHolidays publicHolidays;
   private final Clock estonianClock;
 
-  private static final LocalTime CUTOFF_TIME = LocalTime.of(16, 0);
   private static final LocalTime SCREENING_RETRY_CUTOFF_TIME = LocalTime.of(15, 0);
   private static final Duration MINIMUM_SCREENING_RETRY_WINDOW = Duration.ofMinutes(10);
-
-  private LocalDate firstWorkingDayOnOrAfter(LocalDate date) {
-    return publicHolidays.nextWorkingDay(date.minusDays(1));
-  }
-
-  private boolean missedTodaysCutoff(LocalDate date, LocalTime time, LocalDate firstWorkingDay) {
-    return date.equals(firstWorkingDay) && !time.isBefore(CUTOFF_TIME);
-  }
 
   public Instant getCancellationDeadline(RedemptionRequest redemptionRequest) {
     return getCancellationDeadlineFrom(redemptionRequest.getRequestedAt());
@@ -49,18 +42,15 @@ public class SavingFundDeadlinesService {
   }
 
   private Instant getCancellationDeadlineFrom(Instant eventInstant) {
-    return dealingDay(eventInstant).atTime(CUTOFF_TIME).atZone(estonianClock.getZone()).toInstant();
+    return dealingDay(eventInstant)
+        .atTime(SISEKORD_16_P_1_1_3_ORDER_CUTOFF)
+        .atZone(estonianClock.getZone())
+        .toInstant();
   }
 
   private LocalDate dealingDay(Instant eventInstant) {
     ZonedDateTime zdt = eventInstant.atZone(estonianClock.getZone());
-    LocalDate date = zdt.toLocalDate();
-    LocalTime time = zdt.toLocalTime();
-
-    LocalDate firstWorkingDay = firstWorkingDayOnOrAfter(date);
-    return missedTodaysCutoff(date, time, firstWorkingDay)
-        ? publicHolidays.nextWorkingDay(firstWorkingDay)
-        : firstWorkingDay;
+    return TradeDay.dealingDay(zdt.toLocalDate(), zdt.toLocalTime(), publicHolidays);
   }
 
   public Instant getFulfillmentDeadline(SavingFundPayment payment) {
@@ -79,6 +69,6 @@ public class SavingFundDeadlinesService {
     LocalDate date = zdt.toLocalDate();
 
     LocalDate nextWorkingDay = publicHolidays.addWorkingDays(date, 1);
-    return nextWorkingDay.atTime(CUTOFF_TIME).atZone(timeZone).toInstant();
+    return nextWorkingDay.atTime(SISEKORD_16_P_1_1_3_ORDER_CUTOFF).atZone(timeZone).toInstant();
   }
 }

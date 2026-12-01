@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.savings;
 
+import static ee.tuleva.onboarding.savings.NavPublication.shown;
+import static ee.tuleva.onboarding.savings.TradeDay.Day.DAY_OFF;
+import static ee.tuleva.onboarding.savings.TradeDay.Day.WORKING_DAY;
 import static java.math.RoundingMode.HALF_UP;
 import static java.math.RoundingMode.UNNECESSARY;
 
@@ -7,6 +10,7 @@ import ee.tuleva.onboarding.account.SavingsFundNav;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.savings.NavPublication.Moment;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -20,7 +24,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class FundNavProvider implements SavingsFundNav {
 
-  private static final LocalTime CUTOFF_TIME = LocalTime.of(16, 0);
   private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
   private static final BigDecimal MAX_DAILY_CHANGE = new BigDecimal("0.20");
 
@@ -118,12 +121,11 @@ public class FundNavProvider implements SavingsFundNav {
     LocalTime time = now.toLocalTime();
 
     LocalDate previousWorkingDay = publicHolidays.previousWorkingDay(today);
-
-    boolean afterCutoff = publicHolidays.isWorkingDay(today) && !time.isBefore(CUTOFF_TIME);
-    if (afterCutoff) {
-      return previousWorkingDay;
-    }
-
-    return publicHolidays.previousWorkingDay(previousWorkingDay);
+    var moment = new Moment(publicHolidays.isWorkingDay(today) ? WORKING_DAY : DAY_OFF, time);
+    return switch (shown(moment)) {
+      case PUBLISHED_TODAY -> previousWorkingDay;
+      case PUBLISHED_ON_THE_PREVIOUS_WORKING_DAY ->
+          publicHolidays.previousWorkingDay(previousWorkingDay);
+    };
   }
 }

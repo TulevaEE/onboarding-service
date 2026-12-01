@@ -22,6 +22,8 @@ public class ScheduledAmlHealthCheckJob {
   private static final Set<AmlCheckType> SKIPPED_CHECK_TYPES =
       Set.of(
           AmlCheckType.POLITICALLY_EXPOSED_PERSON_OVERRIDE,
+          AmlCheckType.RISK_LEVEL,
+          AmlCheckType.TKF_RISK_LEVEL,
           AmlCheckType.RISK_LEVEL_OVERRIDE,
           AmlCheckType.RISK_LEVEL_OVERRIDE_CONFIRMATION,
           AmlCheckType.TKF_RISK_LEVEL_OVERRIDE,
@@ -43,6 +45,9 @@ public class ScheduledAmlHealthCheckJob {
           AmlCheckType.KYB_COMPANY_LEGAL_FORM,
           AmlCheckType.KYB_COMPANY_REGISTERED_IN_ESTONIA,
           AmlCheckType.KYB_SELF_CERTIFICATION,
+          AmlCheckType.KYB_COMPANY_PARTIES,
+          AmlCheckType.KYB_OWNERSHIP_HISTORY,
+          AmlCheckType.KYB_ANNUAL_REPORTS,
           AmlCheckType.KYB_DATA_CHANGED);
 
   @Scheduled(cron = "0 0 * * * ?", zone = "Europe/Tallinn")

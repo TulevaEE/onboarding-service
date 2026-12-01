@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.investment.position.AccountType.LIABILITY;
 import static ee.tuleva.onboarding.investment.position.AccountType.RECEIVABLES;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,9 +47,14 @@ import ee.tuleva.onboarding.investment.position.AccountType;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.ledger.NavLedgerRepository;
+import ee.tuleva.onboarding.ledger.RegistrarCashFlowRepository;
+import ee.tuleva.onboarding.ledger.RegistrarContribution;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,6 +68,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class TransactionInputServiceTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.of(2026, 1, 15);
+  private static final LocalDate DAY_AFTER_THE_REPORT = AS_OF_DATE.plusDays(1);
 
   @Mock private FundPositionRepository fundPositionRepository;
   @Mock private FeeAccrualRepository feeAccrualRepository;
@@ -78,6 +85,7 @@ class TransactionInputServiceTest {
   @Mock private R16PhaseCalculator r16PhaseCalculator;
   @Mock private InvestmentParameterRepository investmentParameterRepository;
   @Mock private PendingOrderImpactService pendingOrderImpactService;
+  @Mock private RegistrarCashFlowRepository registrarCashFlowRepository;
 
   private TransactionInputService service;
 
@@ -101,12 +109,17 @@ class TransactionInputServiceTest {
             pevaRavaPeriodService,
             pevaRavaFlowService,
             r45ReportService,
-            r16FlowCalculationService,
-            r16PhaseCalculator,
-            investmentParameterRepository,
+            new R16OutflowReader(
+                r16FlowCalculationService, r16PhaseCalculator, investmentParameterRepository),
             pendingOrderImpactService,
             new PositionAssembler(fundPositionRepository),
             new UnsettledTradeReader(fundPositionRepository),
+            new UnitReceivableReader(
+                fundPositionRepository,
+                registrarCashFlowRepository,
+                Clock.fixed(
+                    DAY_AFTER_THE_REPORT.atStartOfDay(ZoneId.of("Europe/Tallinn")).toInstant(),
+                    ZoneId.of("Europe/Tallinn"))),
             new TransactionParameterLoader(
                 modelPortfolioAllocationRepository, fundLimitRepository, positionLimitRepository));
   }
@@ -165,8 +178,8 @@ class TransactionInputServiceTest {
         PositionLimit.builder()
             .fund(TUV100)
             .isin("IE00A")
-            .softLimitPercent(new BigDecimal("0.50"))
-            .hardLimitPercent(new BigDecimal("0.60"))
+            .softLimitPercent(new BigDecimal("50"))
+            .hardLimitPercent(new BigDecimal("60"))
             .build();
     when(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .thenReturn(List.of(positionLimit));
@@ -182,7 +195,8 @@ class TransactionInputServiceTest {
     assertThat(result.grossPortfolioValue()).isEqualByComparingTo(new BigDecimal("600000"));
     assertThat(result.cashBuffer()).isEqualByComparingTo(new BigDecimal("20000"));
     assertThat(result.minTransactionThreshold()).isEqualByComparingTo(new BigDecimal("5000"));
-    assertThat(result.positionLimits()).containsKey("IE00A");
+    assertThat(result.positionLimits().get("IE00A").softLimit()).isEqualByComparingTo("0.50");
+    assertThat(result.positionLimits().get("IE00A").hardLimit()).isEqualByComparingTo("0.60");
     assertThat(result.liabilities()).isEqualByComparingTo(new BigDecimal("5000"));
   }
 
@@ -211,7 +225,7 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(AS_OF_DATE)).willReturn(Map.of());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -241,7 +255,7 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(r45ReportService.getLatestFlows())
+    given(r45ReportService.getFlowsOn(AS_OF_DATE))
         .willReturn(
             Map.of(
                 TUV100,
@@ -257,7 +271,8 @@ class TransactionInputServiceTest {
                 positionDate, TUV100, RECEIVABLES))
         .willReturn(
             List.of(
-                custodianRow(RECEIVABLES, "Total receivables of unsettled transactions", "350")));
+                custodianRow(RECEIVABLES, "Total receivables of unsettled transactions", "350"),
+                fundIsinRow("Receivables of outstanding units", "450")));
 
     var result =
         service.gatherInput(
@@ -287,9 +302,9 @@ class TransactionInputServiceTest {
     BigDecimal receivableComponents =
         breakdown
             .incomingPaymentsClearing()
-            .add(ZERO.max(breakdown.r45Net()))
             .add(breakdown.pendingSells())
-            .add(breakdown.unsettledTradeReceivables());
+            .add(breakdown.unsettledTradeReceivables())
+            .add(breakdown.unitReceivable());
     assertThat(receivableComponents.add(new BigDecimal("250")))
         .isEqualByComparingTo(result.receivables());
   }
@@ -844,7 +859,7 @@ class TransactionInputServiceTest {
   @Test
   void gatherInput_r45NetOutflow_addsAbsoluteNetToLiabilities() {
     stubEmptyBaseline(TUV100);
-    given(r45ReportService.getLatestFlows())
+    given(r45ReportService.getFlowsOn(AS_OF_DATE))
         .willReturn(
             Map.of(
                 TUV100,
@@ -859,9 +874,9 @@ class TransactionInputServiceTest {
   }
 
   @Test
-  void gatherInput_r45NetInflow_addsNetToReceivables() {
+  void gatherInput_r45NetInflow_addsNothingToInvestableCash() {
     stubEmptyBaseline(TUV100);
-    given(r45ReportService.getLatestFlows())
+    given(r45ReportService.getFlowsOn(AS_OF_DATE))
         .willReturn(
             Map.of(
                 TUV100,
@@ -871,14 +886,14 @@ class TransactionInputServiceTest {
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
     assertThat(result.liabilities()).isEqualByComparingTo(ZERO);
-    assertThat(result.receivables()).isEqualByComparingTo(new BigDecimal("4000"));
-    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("4000"));
+    assertThat(result.receivables()).isEqualByComparingTo(ZERO);
+    assertThat(result.freeCash()).isEqualByComparingTo(ZERO);
   }
 
   @Test
   void gatherInput_r45DataMissingForFund_addsNothing() {
     stubEmptyBaseline(TUV100);
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(AS_OF_DATE)).willReturn(Map.of());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -889,7 +904,7 @@ class TransactionInputServiceTest {
   @Test
   void gatherInput_r45SummaryIncomplete_throwsToBlockTradeSizing() {
     stubEmptyBaseline(TUV100);
-    given(r45ReportService.getIncompleteFunds()).willReturn(List.of(TUV100));
+    given(r45ReportService.getIncompleteFundsOn(AS_OF_DATE)).willReturn(List.of(TUV100));
 
     assertThatThrownBy(() -> service.gatherInput(TUV100, AS_OF_DATE, Map.of()))
         .isInstanceOf(IllegalStateException.class)
@@ -899,7 +914,7 @@ class TransactionInputServiceTest {
   @Test
   void gatherInput_r45NetOutflowCombinesWithManualAdjustments() {
     stubEmptyBaseline(TUV100);
-    given(r45ReportService.getLatestFlows())
+    given(r45ReportService.getFlowsOn(AS_OF_DATE))
         .willReturn(
             Map.of(
                 TUV100,
@@ -915,9 +930,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16ActivePhase_addsTotalOutflowToLiabilities() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.ACTIVE);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.ACTIVE);
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -929,9 +945,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16BufferedPhase_addsBufferedRoundedOutflowToLiabilities() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.BUFFERED);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.BUFFERED);
     given(investmentParameterRepository.findLatestValue(R16_BUFFER_PERCENT, AS_OF_DATE))
         .willReturn(new BigDecimal("0.02"));
     given(investmentParameterRepository.findLatestValue(R16_ROUNDING_STEP, AS_OF_DATE))
@@ -947,9 +964,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16BufferedPhase_rejectsZeroRoundingStep() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.BUFFERED);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.BUFFERED);
     given(investmentParameterRepository.findLatestValue(R16_BUFFER_PERCENT, AS_OF_DATE))
         .willReturn(new BigDecimal("0.02"));
     given(investmentParameterRepository.findLatestValue(R16_ROUNDING_STEP, AS_OF_DATE))
@@ -965,9 +983,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16BufferedPhase_rejectsNegativeRoundingStep() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.BUFFERED);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.BUFFERED);
     given(investmentParameterRepository.findLatestValue(R16_BUFFER_PERCENT, AS_OF_DATE))
         .willReturn(new BigDecimal("0.02"));
     given(investmentParameterRepository.findLatestValue(R16_ROUNDING_STEP, AS_OF_DATE))
@@ -983,9 +1002,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16VisiblePhase_addsNothing() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.VISIBLE);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.VISIBLE);
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -997,9 +1017,10 @@ class TransactionInputServiceTest {
   void gatherInput_r16IgnorePhase_addsNothing() {
     stubEmptyBaseline(TUV100);
     var flow = r16Flow(TUV100, new BigDecimal("10500"));
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(flow));
-    given(r16PhaseCalculator.phaseFor(flow, AS_OF_DATE)).willReturn(R16Phase.IGNORE);
+    given(r16PhaseCalculator.tradePrepPhaseFor(TUV100, flow.paymentDates(), AS_OF_DATE))
+        .willReturn(R16Phase.IGNORE);
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -1009,7 +1030,7 @@ class TransactionInputServiceTest {
   @Test
   void gatherInput_r16DataMissing_addsNothingAndSkipsPhaseCalculation() {
     stubEmptyBaseline(TUV100);
-    given(r16FlowCalculationService.calculateFlows(TUV100, AS_OF_DATE))
+    given(r16FlowCalculationService.calculateThisMonthsFlows(TUV100, AS_OF_DATE))
         .willReturn(Optional.empty());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
@@ -1037,8 +1058,9 @@ class TransactionInputServiceTest {
   }
 
   @Test
-  void gatherInput_countsOnlyTradeReceivablesEvenWhenTheRowCarriesTheFundsOwnIsin() {
-    stubEmptyBaseline(TUV100);
+  void
+      gatherInput_keepsTheUnitReceivableOutOfTheTradeReceivablesEvenWhenBothCarryTheFundsOwnIsin() {
+    stubEmptyBaseline(TUV100, DAY_AFTER_THE_REPORT);
     given(fundPositionRepository.findByNavDateAndFundAndAccountType(AS_OF_DATE, TUV100, LIABILITY))
         .willReturn(List.of());
     given(
@@ -1049,14 +1071,93 @@ class TransactionInputServiceTest {
                 fundIsinRow("Total receivables of unsettled transactions", "20000"),
                 fundIsinRow("Receivables of outstanding units", "8000"),
                 custodianRow(RECEIVABLES, "Other receivables", "500")));
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(DAY_AFTER_THE_REPORT)).willReturn(Map.of());
+    givenRegistrarReceiptsAfterTheReport(TUV100, "8000");
 
-    var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
+    var result = service.gatherInput(TUV100, DAY_AFTER_THE_REPORT, Map.of());
 
     assertThat(result.liabilityBreakdown().unsettledTradeReceivables())
         .isEqualByComparingTo(new BigDecimal("20000"));
-    assertThat(result.receivables()).isEqualByComparingTo(new BigDecimal("20000"));
-    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("20000"));
+    assertThat(result.liabilityBreakdown().unitReceivable())
+        .isEqualByComparingTo(new BigDecimal("8000"));
+    assertThat(result.receivables()).isEqualByComparingTo(new BigDecimal("28000"));
+    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("28000"));
+  }
+
+  @Test
+  void gatherInput_onTheReportCash_forTheThirdPillarFundBefore2027_countsOnlyWhatHasArrived() {
+    stubEmptyBaseline(TUV100, DAY_AFTER_THE_REPORT);
+    givenTheReportCarriesOnlyAUnitReceivable(TUV100, "8000");
+    givenRegistrarReceiptsAfterTheReport(TUV100, "5000");
+
+    var result = service.gatherInput(TUV100, DAY_AFTER_THE_REPORT, Map.of());
+
+    assertThat(result.liabilityBreakdown().unitReceivableReported())
+        .isEqualByComparingTo(new BigDecimal("8000"));
+    assertThat(result.liabilityBreakdown().unitReceivableReceived())
+        .isEqualByComparingTo(new BigDecimal("5000"));
+    assertThat(result.liabilityBreakdown().unitReceivable())
+        .isEqualByComparingTo(new BigDecimal("5000"));
+    assertThat(result.receivables()).isEqualByComparingTo(new BigDecimal("5000"));
+    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("5000"));
+  }
+
+  @Test
+  void gatherInput_onTheReportCash_forASecondPillarFundBefore2027_countsOnlyWhatHasArrived() {
+    stubEmptyBaseline(TUK75, DAY_AFTER_THE_REPORT);
+    givenTheReportCarriesOnlyAUnitReceivable(TUK75, "8000");
+    givenRegistrarReceiptsAfterTheReport(TUK75, "5000");
+
+    var result = service.gatherInput(TUK75, DAY_AFTER_THE_REPORT, Map.of());
+
+    assertThat(result.liabilityBreakdown().unitReceivableReported())
+        .isEqualByComparingTo(new BigDecimal("8000"));
+    assertThat(result.liabilityBreakdown().unitReceivable())
+        .isEqualByComparingTo(new BigDecimal("5000"));
+    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("5000"));
+  }
+
+  @Test
+  void gatherInput_onTheOperatorsBankFigure_addsNoUnitReceivableBecauseTheFigureHoldsWhatArrived() {
+    stubEmptyBaseline(TUV100, DAY_AFTER_THE_REPORT);
+    givenTheReportCarriesOnlyAUnitReceivable(TUV100, "8000");
+    givenRegistrarReceiptsAfterTheReport(TUV100, "5000");
+
+    var result =
+        service.gatherInput(TUV100, DAY_AFTER_THE_REPORT, Map.of(), new BigDecimal("40000"));
+
+    assertThat(result.liabilityBreakdown().unitReceivableReported())
+        .isEqualByComparingTo(new BigDecimal("8000"));
+    assertThat(result.liabilityBreakdown().unitReceivable()).isEqualByComparingTo(ZERO);
+    assertThat(result.receivables()).isEqualByComparingTo(ZERO);
+    assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("40000"));
+  }
+
+  private void givenTheReportCarriesOnlyAUnitReceivable(TulevaFund fund, String marketValue) {
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(AS_OF_DATE, fund, LIABILITY))
+        .willReturn(List.of());
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(AS_OF_DATE, fund, RECEIVABLES))
+        .willReturn(
+            List.of(
+                FundPosition.builder()
+                    .fund(fund)
+                    .accountType(RECEIVABLES)
+                    .accountName("Receivables of outstanding units")
+                    .accountId(fund.getIsin())
+                    .marketValue(new BigDecimal(marketValue))
+                    .build()));
+  }
+
+  private void givenRegistrarReceiptsAfterTheReport(TulevaFund fund, String... amounts) {
+    given(
+            registrarCashFlowRepository.findContributions(
+                fund, DAY_AFTER_THE_REPORT, DAY_AFTER_THE_REPORT))
+        .willReturn(
+            Arrays.stream(amounts)
+                .map(
+                    amount ->
+                        new RegistrarContribution(DAY_AFTER_THE_REPORT, new BigDecimal(amount)))
+                .toList());
   }
 
   private static FundPosition fundIsinRow(String accountName, String marketValue) {
@@ -1101,7 +1202,11 @@ class TransactionInputServiceTest {
   }
 
   private void stubEmptyBaseline(TulevaFund fund) {
-    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, AS_OF_DATE))
+    stubEmptyBaseline(fund, AS_OF_DATE);
+  }
+
+  private void stubEmptyBaseline(TulevaFund fund, LocalDate asOfDate) {
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, asOfDate))
         .willReturn(Optional.of(AS_OF_DATE));
     given(fundPositionRepository.findByNavDateAndFundAndAccountType(AS_OF_DATE, fund, SECURITY))
         .willReturn(List.of());
@@ -1109,11 +1214,11 @@ class TransactionInputServiceTest {
         .willReturn(List.of());
     given(feeAccrualRepository.getAccruedFeesByDateForMonth(eq(fund), any(), any(), any()))
         .willReturn(Map.of());
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(fund, AS_OF_DATE))
+    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(fund, asOfDate))
         .willReturn(List.of());
-    given(fundLimitRepository.findLatestByFundAsOf(fund, AS_OF_DATE))
+    given(fundLimitRepository.findLatestByFundAsOf(fund, asOfDate))
         .willReturn(Optional.of(zeroFundLimit(fund)));
-    given(positionLimitRepository.findLatestByFundAsOf(fund, AS_OF_DATE)).willReturn(List.of());
+    given(positionLimitRepository.findLatestByFundAsOf(fund, asOfDate)).willReturn(List.of());
   }
 
   private static PevaRavaPeriod pevaRavaPeriod(
@@ -1315,7 +1420,7 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(AS_OF_DATE)).willReturn(Map.of());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -1363,7 +1468,7 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(AS_OF_DATE)).willReturn(Map.of());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 
@@ -1400,7 +1505,7 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(r45ReportService.getLatestFlows()).willReturn(Map.of());
+    given(r45ReportService.getFlowsOn(AS_OF_DATE)).willReturn(Map.of());
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of());
 

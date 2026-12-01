@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -36,6 +37,7 @@ class SavingsFundLedgerTest {
   @Autowired LedgerService ledgerService;
   @Autowired LedgerAccountService ledgerAccountService;
   @Autowired SavingsFundLedger savingsFundLedger;
+  @Autowired PayoutAccountReceiptLedger payoutAccountReceiptLedger;
 
   PartyRef testParty = new PartyRef(PERSON, "38001010001");
 
@@ -232,6 +234,71 @@ class SavingsFundLedgerTest {
     assertThat(deltaSince(clearingBefore, getIncomingPaymentsClearingAccount()))
         .isEqualByComparingTo(ZERO);
     verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void payoutAccountReceipt_parksCashThatLandedOnThePayoutAccount() {
+    var amount = new BigDecimal("1006.87");
+    var externalReference = randomUUID();
+    var unreconciledBefore = getUnreconciledPayoutAccountReceiptsAccount().getBalance();
+    var payoutsBefore = getPayoutsCashClearingAccount().getBalance();
+    var incomingBefore = getIncomingPaymentsClearingAccount().getBalance();
+    var depositParkingBefore = getUnreconciledBankReceiptsAccount().getBalance();
+
+    var transaction =
+        payoutAccountReceiptLedger.recordReceipt(
+            amount, externalReference, LocalDate.of(2026, 11, 19));
+
+    assertThat(transaction.getMetadata().get("operationType")).isEqualTo("UNATTRIBUTED_PAYMENT");
+    assertThat(deltaSince(unreconciledBefore, getUnreconciledPayoutAccountReceiptsAccount()))
+        .isEqualByComparingTo(amount.negate());
+    assertThat(deltaSince(payoutsBefore, getPayoutsCashClearingAccount()))
+        .isEqualByComparingTo(amount);
+    assertThat(deltaSince(incomingBefore, getIncomingPaymentsClearingAccount()))
+        .isEqualByComparingTo(ZERO);
+    assertThat(deltaSince(depositParkingBefore, getUnreconciledBankReceiptsAccount()))
+        .isEqualByComparingTo(ZERO);
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void payoutAccountReturn_takesTheCashBackOffThePayoutAccount() {
+    var amount = new BigDecimal("1006.87");
+    var externalReference = randomUUID();
+    var unreconciledBefore = getUnreconciledPayoutAccountReceiptsAccount().getBalance();
+    var payoutsBefore = getPayoutsCashClearingAccount().getBalance();
+    payoutAccountReceiptLedger.recordReceipt(amount, externalReference, LocalDate.of(2026, 11, 19));
+
+    var transaction =
+        payoutAccountReceiptLedger.recordReturn(
+            amount, externalReference, LocalDate.of(2026, 11, 20));
+
+    assertThat(transaction.getMetadata().get("operationType")).isEqualTo("PAYMENT_BOUNCE_BACK");
+    assertThat(transaction.getTransactionDate())
+        .isEqualTo(Instant.parse("2026-11-20T21:59:59.999999Z"));
+    assertThat(deltaSince(unreconciledBefore, getUnreconciledPayoutAccountReceiptsAccount()))
+        .isEqualByComparingTo(ZERO);
+    assertThat(deltaSince(payoutsBefore, getPayoutsCashClearingAccount()))
+        .isEqualByComparingTo(ZERO);
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void payoutAccountReturn_parksTheReceiptFirstWhenMissing() {
+    var amount = new BigDecimal("40.00");
+    var externalReference = randomUUID();
+    var unreconciledBefore = getUnreconciledPayoutAccountReceiptsAccount().getBalance();
+    var payoutsBefore = getPayoutsCashClearingAccount().getBalance();
+    var incomingBefore = getIncomingPaymentsClearingAccount().getBalance();
+
+    payoutAccountReceiptLedger.recordReturn(amount, externalReference, LocalDate.of(2026, 11, 20));
+
+    assertThat(deltaSince(unreconciledBefore, getUnreconciledPayoutAccountReceiptsAccount()))
+        .isEqualByComparingTo(ZERO);
+    assertThat(deltaSince(payoutsBefore, getPayoutsCashClearingAccount()))
+        .isEqualByComparingTo(ZERO);
+    assertThat(deltaSince(incomingBefore, getIncomingPaymentsClearingAccount()))
+        .isEqualByComparingTo(ZERO);
   }
 
   @Test
@@ -549,7 +616,8 @@ class SavingsFundLedgerTest {
             (PartyRef) null,
             amount,
             null,
-            "Test adjustment");
+            "Test adjustment",
+            "admin-token");
 
     assertThat(transaction.getMetadata().get("operationType")).isEqualTo("ADJUSTMENT");
     assertThat(transaction.getMetadata().get("description")).isEqualTo("Test adjustment");
@@ -557,6 +625,25 @@ class SavingsFundLedgerTest {
         .isEqualByComparingTo(amount);
     assertThat(deltaSince(bankAdjustmentBefore, getSystemAccount(BANK_ADJUSTMENT)))
         .isEqualByComparingTo(amount.negate());
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void recordAdjustment_recordsWhichCredentialPostedIt() {
+    var transaction =
+        savingsFundLedger.recordAdjustment(
+            "PAYOUTS_CASH_CLEARING",
+            (PartyRef) null,
+            "UNRECONCILED_PAYOUT_ACCOUNT_RECEIPTS",
+            (PartyRef) null,
+            new BigDecimal("10.00"),
+            null,
+            "Payment received on the payout account by mistake",
+            "ops-token");
+
+    assertThat(transaction.getMetadata().get("recordedWith")).isEqualTo("ops-token");
+    assertThat(transaction.getMetadata().get("description"))
+        .isEqualTo("Payment received on the payout account by mistake");
     verifyDoubleEntry(transaction);
   }
 
@@ -574,7 +661,8 @@ class SavingsFundLedgerTest {
             null,
             amount,
             null,
-            "User to system adjustment");
+            "User to system adjustment",
+            "admin-token");
 
     assertThat(transaction.getMetadata().get("operationType")).isEqualTo("ADJUSTMENT");
     verifyDoubleEntry(transaction);
@@ -614,7 +702,8 @@ class SavingsFundLedgerTest {
                     null,
                     new BigDecimal("150.00000"),
                     null,
-                    "Unit adjustment"))
+                    "Unit adjustment",
+                    "admin-token"))
         .isExactlyInstanceOf(IllegalStateException.class);
     assertThat(getUserUnitsAccount().getBalance())
         .isEqualByComparingTo(new BigDecimal("-100.00000"));
@@ -871,7 +960,8 @@ class SavingsFundLedgerTest {
                 otherParty,
                 new BigDecimal("10.00"),
                 null,
-                "Invalid cross-party"));
+                "Invalid cross-party",
+                "admin-token"));
   }
 
   @Test
@@ -888,7 +978,8 @@ class SavingsFundLedgerTest {
             testParty,
             new BigDecimal("10.00"),
             null,
-            "Reverse duplicate reservation");
+            "Reverse duplicate reservation",
+            "admin-token");
 
     assertThat(transaction.getMetadata().get("operationType")).isEqualTo("ADJUSTMENT");
     verifyDoubleEntry(transaction);
@@ -906,7 +997,8 @@ class SavingsFundLedgerTest {
             (PartyRef) null,
             units,
             null,
-            "Trade unit backfill");
+            "Trade unit backfill",
+            "admin-token");
 
     assertThat(transaction.getTransactionType())
         .isEqualTo(LedgerTransaction.TransactionType.ADJUSTMENT);
@@ -999,6 +1091,10 @@ class SavingsFundLedgerTest {
 
   private LedgerAccount getUnreconciledBankReceiptsAccount() {
     return getSystemAccount(UNRECONCILED_BANK_RECEIPTS);
+  }
+
+  private LedgerAccount getUnreconciledPayoutAccountReceiptsAccount() {
+    return getSystemAccount(UNRECONCILED_PAYOUT_ACCOUNT_RECEIPTS);
   }
 
   private LedgerAccount getFundInvestmentCashClearingAccount() {
@@ -1099,7 +1195,8 @@ class SavingsFundLedgerTest {
             testParty,
             amount,
             null,
-            "System to user adjustment");
+            "System to user adjustment",
+            "admin-token");
 
     assertThat(transaction.getMetadata().get("operationType")).isEqualTo("ADJUSTMENT");
     assertThat(deltaSince(clearingBefore, getIncomingPaymentsClearingAccount()))
@@ -1217,7 +1314,8 @@ class SavingsFundLedgerTest {
                 null,
                 new BigDecimal("10.00"),
                 null,
-                "Unknown party"));
+                "Unknown party",
+                "admin-token"));
   }
 
   private BigDecimal deltaSince(BigDecimal before, LedgerAccount account) {

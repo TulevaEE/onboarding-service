@@ -5,7 +5,7 @@
       "paymentDate": "12.08.2026",
       "hasTulevaUser": true,
       "suggestSecondPillarRejoin": true,
-      "secondPillarRejoinDeadline": "November 30, 2026",
+      "secondPillarRejoinDeadline": "November 30",
       "anyPillarSuggestion": true
     },
     "second pillar start suggestion": {
@@ -98,12 +98,17 @@
       "paymentDate": "12.08.2026",
       "hasTulevaUser": true
     },
-    "no account": {
+    "no account, second pillar elsewhere": {
       "FNAME": "Mari",
       "paymentDate": "12.08.2026",
       "hasTulevaUser": false,
       "suggestSecondPillar": true,
       "anyPillarSuggestion": true
+    },
+    "no account, second pillar not elsewhere (log in)": {
+      "FNAME": "Mari",
+      "paymentDate": "12.08.2026",
+      "hasTulevaUser": false
     }
   }
 }

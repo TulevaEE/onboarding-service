@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
+import com.microtripit.mandrillapp.lutung.view.MandrillScheduledMessageInfo;
 import ee.tuleva.onboarding.analytics.transaction.thirdpillar.AnalyticsThirdPillarTransactionRepository;
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwner;
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerRepository;
@@ -31,6 +32,7 @@ import ee.tuleva.onboarding.nudge.NudgeDecisionService;
 import ee.tuleva.onboarding.nudge.NudgeKey;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
+import ee.tuleva.onboarding.user.UserService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,6 +45,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @TestPropertySource(
@@ -72,6 +76,8 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   @Autowired private JdbcClient jdbcClient;
   @Autowired private ThirdPillarPaymentArrivedClaims claims;
   @Autowired private ThirdPillarPaymentArrivedEmailService paymentArrivedEmailService;
+  @Autowired private UserService userService;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private EmailService emailService;
   @MockitoBean private NudgeDecisionService nudgeDecisionService;
@@ -87,7 +93,8 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
     var response = org.mockito.Mockito.mock(MandrillMessageStatus.class);
     given(response.getId()).willReturn("mandrill-id");
     given(response.getStatus()).willReturn("sent");
-    given(emailService.send(any(Person.class), any(), any())).willReturn(Optional.of(response));
+    given(emailService.sendFromBackgroundJob(any(Person.class), any(), any()))
+        .willReturn(Optional.of(response));
     given(emailService.send(any(Person.class), any(), any(), any(Instant.class)))
         .willReturn(Optional.of(response));
   }
@@ -124,7 +131,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
                             .equals(mergeVars.get("paymentDate"))),
             any());
     verify(emailService, times(1))
-        .send(
+        .sendFromBackgroundJob(
             argThat((Person person) -> ACCOUNT_HOLDER.equals(person.getPersonalCode())),
             any(),
             eq("third_pillar_payment_arrived_et"));
@@ -140,7 +147,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
   }
 
   @Test
@@ -151,7 +158,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
     assertThat(claimCount()).isZero();
   }
 
@@ -163,7 +170,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
   }
 
   @Test
@@ -179,7 +186,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
   }
 
   @Test
@@ -199,7 +206,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
                         && Boolean.FALSE.equals(mergeVars.get("hasTulevaUser"))),
             any());
     verify(emailService, times(1))
-        .send(
+        .sendFromBackgroundJob(
             argThat((Person person) -> REGISTRY_ONLY.equals(person.getPersonalCode())),
             any(),
             eq("third_pillar_payment_arrived_en"));
@@ -217,7 +224,10 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     verify(emailService, times(1))
         .newMandrillMessage(
-            eq("registry.only@example.com"), eq("third_pillar_suggest_second_et"), any(), any());
+            eq("registry.only@example.com"),
+            eq("third_pillar_suggest_second_et"),
+            argThat(mergeVars -> Boolean.TRUE.equals(mergeVars.get("followsPaymentArrived"))),
+            any());
     verify(emailService, times(1))
         .send(
             argThat((Person person) -> REGISTRY_ONLY.equals(person.getPersonalCode())),
@@ -225,6 +235,96 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
             eq("third_pillar_suggest_second_et"),
             any(Instant.class));
     assertThat(letterNudges()).containsExactly("nudge_second_pillar");
+  }
+
+  @Test
+  void asksARegistryOnlyPayerWhoseSecondPillarIsElsewhereToCheckTheirFeesInTheArrivedEmail() {
+    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
+        .willReturn(NudgeDecision.secondPillarTransfer(null));
+    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
+    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
+
+    job.run();
+
+    verify(emailService, times(1))
+        .newMandrillMessage(
+            eq("registry.only@example.com"),
+            eq("third_pillar_payment_arrived_et"),
+            argThat(
+                mergeVars ->
+                    Boolean.TRUE.equals(mergeVars.get("suggestSecondPillar"))
+                        && Boolean.FALSE.equals(mergeVars.get("hasTulevaUser"))),
+            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_second_pillar")));
+    assertThat(arrivedNudges()).containsExactly("nudge_second_pillar");
+    assertThat(letterNudges()).containsExactly("nudge_second_pillar");
+  }
+
+  @Test
+  void cancelsTheSecondPillarLetterWhenARegistryOnlyPayerCreatesAnAccountBeforeItGoesOut() {
+    scheduleTheSecondPillarLetterForARegistryOnlyPayer();
+
+    userService.createNewUser(registryOnlyAccount());
+
+    verify(emailService).cancelScheduledEmail("letter-id");
+    assertThat(letterStatuses()).containsExactly(EmailStatus.CANCELLED.name());
+  }
+
+  @Test
+  void keepsTheSecondPillarLetterWhenCreatingTheAccountRollsBack() {
+    scheduleTheSecondPillarLetterForARegistryOnlyPayer();
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            transaction -> {
+              userService.createNewUser(registryOnlyAccount());
+              transaction.setRollbackOnly();
+            });
+
+    verify(emailService, never()).cancelScheduledEmail(any());
+    assertThat(letterStatuses()).containsExactly(EmailStatus.SCHEDULED.name());
+  }
+
+  private void scheduleTheSecondPillarLetterForARegistryOnlyPayer() {
+    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
+        .willReturn(NudgeDecision.secondPillarTransfer(null));
+    var scheduled = org.mockito.Mockito.mock(MandrillMessageStatus.class);
+    given(scheduled.getId()).willReturn("letter-id");
+    given(scheduled.getStatus()).willReturn("scheduled");
+    given(emailService.send(any(Person.class), any(), any(), any(Instant.class)))
+        .willReturn(Optional.of(scheduled));
+    given(emailService.cancelScheduledEmail("letter-id"))
+        .willReturn(Optional.of(new MandrillScheduledMessageInfo()));
+    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
+    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
+    job.run();
+  }
+
+  private static User registryOnlyAccount() {
+    return User.builder()
+        .firstName("Registry")
+        .lastName("Person")
+        .personalCode(REGISTRY_ONLY)
+        .active(true)
+        .build();
+  }
+
+  @Test
+  void asksARegistryOnlyPayerWithNoSecondPillarOnlyToLogInInTheArrivedEmail() {
+    saveUnitOwner(REGISTRY_ONLY, builder -> builder.email("no.second.pillar@example.com"));
+    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
+
+    job.run();
+
+    verify(emailService, times(1))
+        .newMandrillMessage(
+            eq("no.second.pillar@example.com"),
+            eq("third_pillar_payment_arrived_et"),
+            argThat(
+                mergeVars ->
+                    !mergeVars.containsKey("suggestSecondPillar")
+                        && !mergeVars.containsKey("suggestSecondPillarStart")),
+            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_log_in")));
+    assertThat(arrivedNudges()).containsExactly("nudge_log_in");
   }
 
   @Test
@@ -307,7 +407,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
     assertThat(claimCount()).isZero();
   }
 
@@ -327,7 +427,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
 
     job.run();
 
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
     assertThat(claimCount()).isZero();
   }
 
@@ -354,19 +454,20 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
                 false));
 
     assertThat(sent).isFalse();
-    verify(emailService, never()).send(any(Person.class), any(), any());
+    verify(emailService, never()).sendFromBackgroundJob(any(Person.class), any(), any());
   }
 
   @Test
   void keepsTheClaimAndSendsNothingLaterWhenMandrillFails() {
     saveUser(ACCOUNT_HOLDER, "account.holder@example.com");
     saveOwnPayment(ACCOUNT_HOLDER, LocalDate.now().minusDays(1), new BigDecimal("300.00"));
-    given(emailService.send(any(Person.class), any(), any())).willReturn(Optional.empty());
+    given(emailService.sendFromBackgroundJob(any(Person.class), any(), any()))
+        .willReturn(Optional.empty());
 
     job.run();
     job.run();
 
-    verify(emailService, times(1)).send(any(Person.class), any(), any());
+    verify(emailService, times(1)).sendFromBackgroundJob(any(Person.class), any(), any());
     assertThat(claimCount()).isEqualTo(1);
     assertThat(sentEmailCount()).isZero();
   }
@@ -450,6 +551,22 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
     return jdbcClient
         .sql("SELECT nudge FROM email WHERE type = :type")
         .param("type", THIRD_PILLAR_SUGGEST_SECOND.name())
+        .query(String.class)
+        .list();
+  }
+
+  private java.util.List<String> letterStatuses() {
+    return jdbcClient
+        .sql("SELECT status FROM email WHERE type = :type")
+        .param("type", THIRD_PILLAR_SUGGEST_SECOND.name())
+        .query(String.class)
+        .list();
+  }
+
+  private java.util.List<String> arrivedNudges() {
+    return jdbcClient
+        .sql("SELECT nudge FROM email WHERE type = :type")
+        .param("type", THIRD_PILLAR_PAYMENT_ARRIVED.name())
         .query(String.class)
         .list();
   }

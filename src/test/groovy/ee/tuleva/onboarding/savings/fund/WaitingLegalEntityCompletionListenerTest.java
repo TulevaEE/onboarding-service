@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.MEDIUM;
 import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.NONE;
 import static ee.tuleva.onboarding.kyc.KycSurveyPurpose.IDENTITY_ONLY;
 import static ee.tuleva.onboarding.kyc.KycSurveyPurpose.PERSONAL_ONBOARDING;
+import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -116,13 +117,13 @@ class WaitingLegalEntityCompletionListenerTest {
     verify(screener).screenLatest(FIRST_COMPANY);
   }
 
-  // Medium and high risk do not produce a successful aml_check, so nothing can have
-  // been unblocked and the registry must not be called.
   @Test
-  void doesNothingWhenTheRiskLevelIsMedium() {
+  void treatsMediumRiskAsVerified() {
+    when(repository.findPendingLegalEntityCodes()).thenReturn(List.of(FIRST_COMPANY));
+
     listener.onKycCheckPerformed(event(MEDIUM));
 
-    verifyNoInteractions(repository, screener, checkHistory);
+    verify(screener).screenLatest(FIRST_COMPANY);
   }
 
   @Test
@@ -170,6 +171,6 @@ class WaitingLegalEntityCompletionListenerTest {
 
     listener.onKycCheckPerformed(event(LOW));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 }

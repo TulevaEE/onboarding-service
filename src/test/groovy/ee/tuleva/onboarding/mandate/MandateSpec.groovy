@@ -79,6 +79,24 @@ class MandateSpec extends Specification {
     mandate.getPhoneNumber() == user.phoneNumber
   }
 
+  def "getEmail is null when the user has no email"() {
+    given:
+    Mandate mandate = sampleMandate()
+    mandate.user = sampleUser().email(null).build()
+
+    expect:
+    mandate.getEmail() == null
+  }
+
+  def "getPhoneNumber is null when the user has no phone number"() {
+    given:
+    Mandate mandate = sampleMandate()
+    mandate.user = sampleUser().phoneNumber(null).build()
+
+    expect:
+    mandate.getPhoneNumber() == null
+  }
+
   @Unroll
   def "Mandate payment rate validation for rate #rate"() {
     given:

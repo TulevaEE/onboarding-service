@@ -72,11 +72,14 @@ opensanctions:
   read-timeout: 30s
   retry-delay: 500ms
 aml-service:
-  enabled: ${AML_SERVICE_ENABLED:false}
   url: https://aml-service.tuleva.ee
   api-token: ${AML_SERVICE_API_TOKEN:}
   connect-timeout: 5s
   read-timeout: 60s
+  high-risk-connect-timeout: 1s
+  high-risk-read-timeout: 2s
+  kyc-onboarding-connect-timeout: 1s
+  kyc-onboarding-read-timeout: 3s
 
 eodhd:
   api-token: ${EODHD_API_TOKEN:}
@@ -251,9 +254,6 @@ async:
 savings-fund:
   isin: EE0000003283
 
-minor-self-service:
-  enabled: ${MINOR_SELF_SERVICE_ENABLED:false}
-
 fund-manager:
   registry-code: '14118923'
 
@@ -273,13 +273,36 @@ transaction-registry:
     # How far back the daily settlement check scans SENT/EXECUTED orders. Bounds the
     # scan because orders never transition to SETTLED, so the EXECUTED backlog grows.
     scan-lookback-days: 60
+  seb-fund-confirmation:
+    max-nav-dates-after-receipt: 2
+    business-days-to-wait: 3
+    alerts-from: 2026-10-01
+  seb-trade-listing-check:
+    alerts-from: 2026-11-23
   ft-confirmation:
-    # Whether onboarding-service is the authoritative FT-verification pipeline yet. While
-    # false (parallel run with GAS), the FT check runs in shadow mode: confirmations are
-    # verified and their outcomes recorded to the audit trail, but no alerts are sent —
-    # GAS remains the alerting authority. Flip to true at cutover (after retiring the GAS
-    # check) to start sending the Slack digest of ERROR/AMBIGUOUS/ORPHAN rows.
+    # Whether onboarding-service alerts on FT confirmations. When true, FtConfirmationDigest
+    # sends a Slack digest of ERROR/AMBIGUOUS/ORPHAN rows, of rows that could not be checked
+    # (UNCHECKED), of prices with no closing price of the trade date by the end of the next
+    # business day (PRICE_MISSING), of FT cancellations still without a new confirmation of
+    # the same quantity after the next business day (CANCELLED, or AMBIGUOUS when several
+    # orders match) and of trades SEB executed that still have no readable FT confirmation
+    # after the next business day, with SEB's price checked against the close instead
+    # (UNCONFIRMED), once per trade and result, and of FT PDFs that could not be read, once per
+    # PDF. When false (shadow mode), outcomes are only
+    # recorded to the audit trail. Off here: the production profile turns it on, staging stays
+    # in shadow mode.
     registry-authoritative: ${TRANSACTION_REGISTRY_FT_CONFIRMATION_REGISTRY_AUTHORITATIVE:false}
+    # Trades from this date on turn PRICE_MISSING once their closing price is overdue and
+    # UNCONFIRMED once their FT confirmation is. Earlier trades stay PENDING_NAV and are not
+    # looked for, so the checks do not alert on the backlog they were switched on over. An FT
+    # PDF that cannot be read is not warned about when S3 shows it was uploaded before this
+    # date (Tallinn time).
+    alerts-from: 2026-11-18
+    # How far back each run looks for SEB-executed FT trades without an FT confirmation. A trade
+    # is due a confirmation by the end of the next business day, so this leaves room for the
+    # longest TARGET2 closure and a few days without runs, while a PDF store that can no longer be
+    # read alerts at most this window of trades rather than every trade since alerts-from.
+    unconfirmed-lookback-days: 14
 
 payment-provider:
   url: https://sandbox-stargate.montonio.com/api
@@ -323,6 +346,26 @@ payment-provider:
       access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
       secret-key: ${PAYMENT_SECRET_COOP}
       bic: EKRDEE22
+    citadele:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: PARXEE22
+    revolut:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: RVUALT2V
+    wise:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: TRWIGB2L
+    n26:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: NTSBDEB1
+    bigbank:
+      access-key: 5aa7cf67-4a11-472f-a42e-aa7a5a389100
+      secret-key: ${PAYMENT_SECRET_COOP}
+      bic: BIGKEE2B
     tulundusuhistu:
       access-key: 912e0403-62ad-4b0c-a91c-129f64f7a3ea
       secret-key: ${PAYMENT_SECRET_TULUNDUSUHISTU}
@@ -336,10 +379,28 @@ investment:
     s3:
       access-key: ${ADMINISTRATION_ANALYTICS_KEY:administration-analytics-key}
       secret-key: ${ADMINISTRATION_ANALYTICS_SECRET:administration-analytics-secret}
+  risk:
+    sources:
+      TKF100:
+        - key: MSCI_ACWI
+        - key: EE0000003283
+          from: 2026-03-01
+      TUK75:
+        - key: EE3600109435
+      TUK00:
+        - key: EE3600109443
+      TUV100:
+        - key: EE3600001707
+  kid:
+    digest:
+      enabled: false
 
 ledger:
   unit-balance-guard:
     enforce: true
+
+contact-change:
+  replaced-email-notice-window: 28d
 ---
 spring:
   config:
@@ -476,6 +537,7 @@ slack:
     "capital_transfer": ${SLACK_CAPITAL_TRANSFER_WEBHOOK_URL}
     "investment": ${SLACK_INVESTMENT_WEBHOOK_URL:}
     "savings": ${SLACK_SAVINGS_WEBHOOK_URL:}
+    "trading": ${SLACK_TRADING_WEBHOOK_URL:}
 
 google-drive:
   enabled: ${GOOGLE_DRIVE_ENABLED:false}
@@ -489,22 +551,6 @@ investment-report-publishing:
     api-base: ${WP_API_BASE:https://tuleva.ee/wp-json/wp/v2}
     username: ${WP_USERNAME:}
     app-password: ${WP_APP_PASSWORD:}
-
-investment:
-  risk:
-    sources:
-      TKF100:
-        - key: MSCI_ACWI
-      TUK75:
-        - key: EE3600109435
-      TUK00:
-        - key: EE3600109443
-      TUV100:
-        - key: EE3600001707
-    proxy-review:
-      TKF100:
-        own-history-key: EE0000003283
-        required-years: 2
 
 #Sentry environment configuration
 ---
@@ -583,6 +629,16 @@ payment-provider:
       access-key: 955bc96c-aa71-4ff3-bea9-c8a429168c1d
     coop:
       access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    citadele:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    revolut:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    wise:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    n26:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
+    bigbank:
+      access-key: f5cd942d-5b23-4467-80ce-95cd67186c6f
     tulundusuhistu:
       access-key: 02f596e6-d6b6-43a8-83ac-53d33cc1f13d
 
@@ -599,3 +655,12 @@ third-pillar-payment-arrived:
   cron: "0 0 12 * * *"
   dry-run: false
   max-recipients: 200
+
+transaction-registry:
+  ft-confirmation:
+    registry-authoritative: ${TRANSACTION_REGISTRY_FT_CONFIRMATION_REGISTRY_AUTHORITATIVE:true}
+
+investment:
+  kid:
+    digest:
+      enabled: true

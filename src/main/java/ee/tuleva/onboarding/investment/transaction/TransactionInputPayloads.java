@@ -20,6 +20,13 @@ final class TransactionInputPayloads {
         input.positions().stream()
             .map(position -> serializePosition(position, input.grossPortfolioValue()))
             .toList());
+    if (!input.excludedPositions().isEmpty()) {
+      result.put(
+          "excludedPositions",
+          input.excludedPositions().stream()
+              .map(position -> serializePosition(position, input.grossPortfolioValue()))
+              .toList());
+    }
     putIfPresent(
         result,
         "modelWeights",
@@ -69,6 +76,9 @@ final class TransactionInputPayloads {
     putIfPresent(map, "unreconciledBankReceipts", plain(breakdown.unreconciledBankReceipts()));
     putIfPresent(map, "fundUnitsReservedValue", plain(breakdown.fundUnitsReservedValue()));
     putIfPresent(map, "incomingPaymentsClearing", plain(breakdown.incomingPaymentsClearing()));
+    putIfPresent(map, "unitReceivable", plain(breakdown.unitReceivable()));
+    putIfPresent(map, "unitReceivableReported", plain(breakdown.unitReceivableReported()));
+    putIfPresent(map, "unitReceivableReceived", plain(breakdown.unitReceivableReceived()));
     return map;
   }
 

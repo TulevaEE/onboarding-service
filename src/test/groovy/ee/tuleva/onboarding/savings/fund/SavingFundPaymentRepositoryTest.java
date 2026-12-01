@@ -162,14 +162,14 @@ class SavingFundPaymentRepositoryTest {
 
   @ParameterizedTest
   @CsvSource({
-    "CREATED, RECEIVED|PROCESSED",
+    "CREATED, RECEIVED|PROCESSED|TO_BE_RETURNED",
     "RECEIVED, VERIFIED|FROZEN|TO_BE_RETURNED",
     "VERIFIED, RESERVED|TO_BE_RETURNED",
     "RESERVED, ISSUED",
     "ISSUED, PROCESSED",
     "PROCESSED, -",
     "FROZEN, -",
-    "TO_BE_RETURNED, RETURNED",
+    "TO_BE_RETURNED, RETURNED|FROZEN",
     "RETURNED, -",
   })
   void permittedStatusChanges(Status initialStatus, String permittedNextStatusesString) {
@@ -480,6 +480,32 @@ class SavingFundPaymentRepositoryTest {
   }
 
   @Test
+  void recordPayerNameScreening_storesTheOutcomeOnThePayment() {
+    var id = repository.savePaymentData(createPayment().build());
+
+    repository.recordPayerNameScreening(id, PaymentAcceptance.Screening.PEP_HIT);
+
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "select payer_name_screening from saving_fund_payment where id=:id",
+                Map.of("id", id),
+                String.class))
+        .isEqualTo("PEP_HIT");
+  }
+
+  @Test
+  void payerNameScreening_isNullUntilThePayerIsScreenedByName() {
+    var id = repository.savePaymentData(createPayment().build());
+
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "select payer_name_screening from saving_fund_payment where id=:id",
+                Map.of("id", id),
+                String.class))
+        .isNull();
+  }
+
+  @Test
   void returnReason() {
     var id = repository.savePaymentData(createPayment().build());
 
@@ -644,6 +670,28 @@ class SavingFundPaymentRepositoryTest {
         .amount(new BigDecimal("1000.00"))
         .description(CALLBACK_DESCRIPTION)
         .build();
+  }
+
+  @Test
+  void findOriginalPaymentByIbanAndAmount_onlyMatchesPaymentsThatLandedOnTheGivenAccount() {
+    var onDepositAccount =
+        repository.savePaymentData(
+            createPayment().externalId("on-deposit").beneficiaryIban("DEPOSIT-IBAN").build());
+    var onPayoutAccount =
+        repository.savePaymentData(
+            createPayment().externalId("on-payout").beneficiaryIban("PAYOUT-IBAN").build());
+    updatePaymentStatus(onDepositAccount, TO_BE_RETURNED);
+    updatePaymentStatus(onPayoutAccount, TO_BE_RETURNED);
+
+    assertThat(
+            repository.findOriginalPaymentByIbanAndAmount(
+                "IBAN-1", new BigDecimal("-100.70"), "DEPOSIT-IBAN"))
+        .map(SavingFundPayment::getId)
+        .contains(onDepositAccount);
+    assertThat(
+            repository.findOriginalPaymentByIbanAndAmount(
+                "IBAN-1", new BigDecimal("-100.70"), "OTHER-IBAN"))
+        .isEmpty();
   }
 
   private SavingFundPayment.SavingFundPaymentBuilder createPayment() {

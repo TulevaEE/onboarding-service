@@ -60,6 +60,16 @@
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
+    "contact_details_changed_en": {
+      "subject": "Your Tuleva contact details changed",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "contact_details_changed_et": {
+      "subject": "Sinu Tuleva kontaktandmed muutusid",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
     "hackathon_registration_en": {
       "subject": "You’re registered for the Tuleva hackathon",
       "from_email": "tuleva@tuleva.ee",
@@ -120,6 +130,16 @@
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
+    "previous_contact_activity_en": {
+      "subject": "A payout application was submitted in your Tuleva account",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "previous_contact_activity_et": {
+      "subject": "Sinu Tuleva kontol esitati väljamakse avaldus",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
     "savings_fund_company_onboarded_en": {
       "subject": "Your company's Tuleva Additional Investment Fund account is open",
       "from_email": "tuleva@tuleva.ee",
@@ -177,11 +197,6 @@
     },
     "savings_fund_onboarding_abandonment_child_en": {
       "subject": "Continue opening your child's account",
-      "from_email": "tuleva@tuleva.ee",
-      "from_name": "Tuleva"
-    },
-    "savings_fund_onboarding_abandonment_company_et": {
-      "subject": "Ettevõtte Tuleva Kogumisfondi konto avamine jäi pooleli",
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
@@ -265,6 +280,36 @@
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
+    "savings_fund_redemption_child_en": {
+      "subject": "We received your request to redeem your child's fund units",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "savings_fund_redemption_child_et": {
+      "subject": "Saime kätte avalduse lapse osakute tagasivõtmiseks",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "savings_fund_redemption_company_en": {
+      "subject": "We received your request to redeem your company's fund units",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "savings_fund_redemption_company_et": {
+      "subject": "Saime kätte avalduse ettevõtte osakute tagasivõtmiseks",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "savings_fund_redemption_person_en": {
+      "subject": "We received your request to redeem fund units",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
+    "savings_fund_redemption_person_et": {
+      "subject": "Saime kätte sinu avalduse osakute tagasivõtmiseks",
+      "from_email": "tuleva@tuleva.ee",
+      "from_name": "Tuleva"
+    },
     "second_pillar_mandate_en": {
       "subject": "Important information about your 2nd pillar and a copy of the application",
       "from_email": "tuleva@tuleva.ee",
@@ -286,7 +331,7 @@
       "from_name": "Tuleva"
     },
     "second_pillar_rejoin_en": {
-      "subject": "Your II pillar applications",
+      "subject": "Your application to rejoin the second pillar has been submitted",
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
@@ -296,7 +341,7 @@
       "from_name": "Tuleva"
     },
     "second_pillar_rejoin_cancellation_en": {
-      "subject": "Your II pillar application for making contributions was canceled",
+      "subject": "Your application to rejoin the second pillar has been cancelled",
       "from_email": "tuleva@tuleva.ee",
       "from_name": "Tuleva"
     },
@@ -383,37 +428,41 @@
     "capital_transfer_confirmed_by_buyer": "Sent to the seller when the buyer confirms they have paid, asking the seller to confirm that the money arrived.",
     "capital_transfer_confirmed_by_seller": "Sent to the buyer when the seller confirms receiving the payment. The contract then goes to the board for approval.",
     "capital_transfer_seller_to_confirm": "Published in Mandrill but currently unused: no code path in the service sends this template. The confirmed_by_buyer email covers this step.",
+    "contact_details_changed": "Sent right after a person changes their email address or phone number in their Tuleva account, as a security notice. Goes to the email addresses they replaced within the configured window (contact-change.replaced-email-notice-window in onboarding-service), including the one just replaced, but never to a new email address. When only the phone number changed, it also goes to the current address. A change in letter case alone sends nothing. Says what changed (emailChanged, phoneChanged) and, to a replaced address, why it got the email (previousAddress), but never the old or new value, and asks them to contact us right away if it wasn't them.",
     "hackathon_registration": "Confirmation sent immediately after registering for the Tuleva hackathon.",
     "insurance_transfer_form": "Sent right after the person signs a request to end a third pillar insurance contract and move its money to Tuleva III Samba Pensionifond, with the signed request attached. Tuleva sends nothing to the insurer: the email asks the person to forward it to the insurer address it names.",
     "listing_expires": "Published in Mandrill but currently unused: no code path in the service sends this template yet.",
     "listing_reply_to_buyer": "Sent to the owner of a member capital buy listing when another member responds, with the responder's contact details.",
     "listing_reply_to_seller": "Sent to the owner of a member capital sell listing when another member responds, with the responder's contact details.",
     "membership": "Sent as soon as a person becomes a Tuleva member, right after the membership application is completed.",
+    "previous_contact_activity": "Sent as a security notice the moment a person signs a batch of applications that includes a withdrawal application, or requests a redemption from Tuleva Additional Investment Fund (for themselves, a child or a company), to the email addresses they replaced within the configured window (contact-change.replaced-email-notice-window in onboarding-service). A pension application batch is noticed when it is signed, whatever Pensionikeskus decides about it; a redemption once its request is saved. It names the person and says a payout application was submitted, without saying which, and asks them to contact us right away if it wasn't them.",
     "savings_fund_payment_cancelled": "Sent when a savings fund payment is cancelled before units are issued and the money is sent back to the payer.",
     "savings_fund_payment_failed": "Sent when a savings fund payment fails our checks and the money is returned to the payer.",
     "savings_fund_payment_success_child": "Sent to the parent when their bank transfer to a child's savings fund account is matched and units are issued.",
     "savings_fund_payment_success_company": "Sent to the representative when a bank transfer to a company's savings fund account is matched and units are issued.",
     "savings_fund_payment_success_person": "Sent when a bank transfer to the saver's own savings fund account is matched and units are issued.",
+    "savings_fund_redemption_child": "Sent to the person who requests a redemption from a child's savings fund account, right after the request is saved. Names the child (RECIPIENTNAME) when their name is on file, and gives the same request facts as savings_fund_redemption_person.",
+    "savings_fund_redemption_company": "Sent to the board member who requests a redemption from a company's savings fund account, right after the request is saved. Names the company (RECIPIENTNAME) when it is on file, and gives the same request facts as savings_fund_redemption_person.",
+    "savings_fund_redemption_person": "Sent right after a saver requests a redemption from their own savings fund account: the units to be redeemed (fundUnits), their approximate value (amount, the final sum depends on the NAV on the dealing day), the masked bank account it is paid to (iban), when it is expected to be paid (payoutDeadline; a payout held for review can be later) and until when the request can be cancelled in the Tuleva account (cancellationDeadline), both in Estonian time, and who to contact if it wasn't them.",
     "second_pillar_mandate": "Sent right after signing a second pillar fund transfer or fund selection application, with the signed application attached.",
     "second_pillar_payment_rate": "Sent right after signing a second pillar contribution rate change application, with the signed application attached.",
-    "second_pillar_rejoin": "Sent right after signing the II pillar rejoin (the application for making contributions, plus the contribution rate (paymentRateChange) and the fund selection (fundSelection) only when they change), with the signed applications attached, when contributions start and until when the rejoin can be canceled in the Tuleva account (cancellationDeadline, the end of its filing window). The Estonian email names where contributions go: the chosen Tuleva stock or bond fund (selectedTulevaStockFund, selectedTulevaBondFund), another manager's fund by name (selectedOtherFund, selectedFundName), or the Tuleva stock or bond fund already on file from the registry snapshot (keptTulevaStockFund, keptTulevaBondFund), else the old fund, and the contribution rate (paymentRate), worded as the saver's choice only when they filed a rate change.",
+    "second_pillar_rejoin": "Sent right after signing the II pillar rejoin (the application for making contributions, plus the contribution rate (paymentRateChange) and the fund selection (fundSelection) only when they change), with the signed applications attached, when contributions start and until when the rejoin can be canceled in the Tuleva account (cancellationDeadline, the end of its filing window). The email names where contributions go: the chosen Tuleva stock or bond fund (selectedTulevaStockFund, selectedTulevaBondFund), another manager's fund by name (selectedOtherFund, selectedFundName), or the Tuleva stock or bond fund already on file from the registry snapshot (keptTulevaStockFund, keptTulevaBondFund), else the old fund, and the contribution rate (paymentRate), worded as the saver's choice only when they filed a rate change.",
     "second_pillar_rejoin_cancellation": "Sent right after signing the application for exemption from contributions that cancels a pending II pillar rejoin before its filing window closes, with the signed application attached.",
     "second_pillar_transfer_cancellation": "Sent right after signing an application that cancels a pending second pillar fund transfer, with the signed application attached.",
     "second_pillar_withdrawal_cancellation": "Sent right after signing an application that cancels a pending second pillar withdrawal, with the signed application attached.",
     "third_pillar_payment_arrived": "Sent by the daily noon job to people whose first ever own contribution has reached the third pillar fund, including payers who have never logged in. Each person gets it once; capped at 200 recipients per day.",
     "third_pillar_payment_reminder_mandate": "Scheduled one hour after signing a third pillar mandate and cancelled if the payment arrives first, so it only reaches people who have not paid yet.",
     "third_pillar_payment_success_mandate": "Sent when the third pillar payment made inside the app is completed, with the signed mandate attached. Cancels the pending payment reminder. A gift into someone else’s third pillar (gift) thanks the giver and names the recipient’s identity code instead of telling them their own units are coming; it neither attaches the giver’s mandate nor cancels their reminder, since the giver has still not paid into their own third pillar.",
-    "third_pillar_suggest_second": "Scheduled three days after signing a third pillar mandate, or after the first bank payment of a saver without a Tuleva account, only for adults who have a second pillar that is not with Tuleva.",
+    "third_pillar_suggest_second": "Scheduled three days after signing a third pillar mandate, or after the first bank payment of a saver without a Tuleva account, only for adults who have a second pillar that is not with Tuleva. After the payment arrived email, which already made the second pillar ask, it is a short reminder (followsPaymentArrived) and is cancelled if the saver logs in for the first time before it goes out. Cancelled by a signed second pillar mandate.",
     "withdrawal_batch": "Sent right after signing a batch of withdrawal applications (fund pension or partial withdrawal), with the signed applications attached and the payout timing.",
     "savings_fund_onboarding_completed_person": "Sent once, at 9:00 Tallinn time the morning after an adult’s savings fund account opens, to the account holder. The first payment call and button show only while no payment has arrived (awaitingFirstPayment); once one has, a standing order button takes their place. Sent in English to holders who prefer English in the latest registry snapshot. Adults who still have an active guardian are left out.",
     "savings_fund_onboarding_completed_child": "Sent once, at 9:00 Tallinn time the morning after a minor’s savings fund account opens, to the parent who started it (the earliest active parent link, ahead of any ops-created guardian link). The first payment call and its button to the child’s payment page show only while no payment has arrived (awaitingFirstPayment); once one has, a standing order button to the child’s recurring payment page takes their place. When a co-parent captured from the population register is still waiting to confirm, it also tells the parent how to bring them in (hasCoParent). Sent in English to parents who prefer English in the latest registry snapshot.",
     "savings_fund_onboarding_abandonment_person": "Sent by a daily job at 12:45 Europe/Tallinn to an adult who opened the savings fund survey (/savings-fund/onboarding/person) and never submitted it, 3 to 30 days after their last visit to it. People with a savings fund account in any status, a submitted personal KYC survey or an active guardian are left out. Once per person. In Estonian or English by the saver’s language preference.",
     "savings_fund_onboarding_abandonment_child": "Sent by a daily job at 12:30 Europe/Tallinn to the parent who started opening a child’s account but never submitted the KYC survey (PENDING row without kyc_survey), 3 to 30 days after starting. Once per attempt: a parent is reminded again only about a child account started after their last reminder. In Estonian or English by the parent’s language preference.",
-    "savings_fund_onboarding_abandonment_company": "Planned: sent when a company’s account opening stalls. Since the company-waits flow, PENDING means waiting for related persons to verify, not abandonment, so this trigger needs its own definition before wiring.",
     "savings_fund_first_payment_reminder_person": "Sent by a daily job at 12:00 Europe/Tallinn to a person whose own savings fund account was opened 7 to 30 days ago with no contribution yet, once per account, in Estonian or English by the saver’s language preference. Minors, children with a guardian link and board members of a company that has already paid are left out.",
-    "savings_fund_first_payment_reminder_child": "Sent by the same daily job to every active guardian of a child whose savings fund account was opened 7 to 30 days ago with no contribution yet, once per child account, in Estonian, naming the child.",
-    "savings_fund_first_payment_reminder_company": "Planned: sent to the representative when a company’s account has been open for a while with no contributions. Trigger not wired yet.",
-    "savings_fund_company_onboarded": "Sent to the applicant when their company, which was waiting for review, gets its savings fund account opened, inviting the first contribution from the company bank account.",
-    "savings_fund_company_waiting_related": "Planned (draft): sent to the applicant when a company's application is submitted but waits for the second related person to verify (PENDING with a submitted survey). Tells what the other shareholder has to do. Trigger not wired yet."
+    "savings_fund_first_payment_reminder_child": "Sent by the same daily job to every active guardian of a child whose savings fund account was opened 7 to 30 days ago with no contribution yet, once per child account, naming the child, in Estonian or English by each guardian’s language preference.",
+    "savings_fund_first_payment_reminder_company": "Sent by the same daily job to the board member who last submitted the company survey, when the company’s savings fund account was opened 7 to 30 days ago and no payment has arrived from or for the company. At most once per applicant for the companies they opened before it was sent, since the email does not name the company, in Estonian or English by the applicant’s language preference. Left out: companies held for manual review since opening (a failed high-risk business activity or ownership check that is still the latest of its kind), and companies opened before 27.10.2026, which were followed up by hand.",
+    "savings_fund_company_onboarded": "Sent right away to the applicant (the board member who last submitted the company survey) when their company’s savings fund account opens: on submission, once the other shareholder has verified their identity, or after a manual review. Invites the first contribution from the company bank account. In Estonian or English by the applicant’s language preference in the latest registry snapshot.",
+    "savings_fund_company_waiting_related": "Sent right away to the applicant (the board member who last submitted the company survey) when the company’s application starts waiting for another related person to verify their identity. Tells what the other shareholder has to do and links to the page they verify on. Not sent to the other related persons, and not repeated while the company keeps waiting: only a fresh submission that starts the wait again sends another. In Estonian or English by the applicant’s language preference in the latest registry snapshot."
   }
 }

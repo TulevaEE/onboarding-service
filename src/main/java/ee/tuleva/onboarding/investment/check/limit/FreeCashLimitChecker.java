@@ -1,7 +1,10 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
-import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.OK;
+import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.freeCashAboveMaximum;
 
+import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.FreeCash;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -28,7 +31,8 @@ class FreeCashLimitChecker {
             .add(liabilityTotal)
             .subtract(pendingCashImpact)
             .subtract(fundLimit.getReserveSoft());
-    var severity = freeCash.compareTo(fundLimit.getMaxFreeCash()) > 0 ? HARD : OK;
+    var severity =
+        freeCashAboveMaximum(new FreeCash(freeCash, fundLimit.getMaxFreeCash())) ? HARD : OK;
     return new FreeCashBreach(
         fund,
         freeCash,

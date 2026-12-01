@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
+import static ee.tuleva.onboarding.investment.transaction.CommandStatus.FAILED;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.FT;
@@ -18,9 +19,12 @@ import static java.math.RoundingMode.HALF_UP;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.UUID.randomUUID;
 import static java.util.stream.Collectors.toMap;
+import static org.apache.poi.ss.usermodel.CellType.NUMERIC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
+import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
 import ee.tuleva.onboarding.ledger.PartyRef;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
@@ -32,9 +36,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
@@ -73,6 +79,7 @@ class TransactionPipelineIntegrationTest {
   private static final BigDecimal ESGM_PRICE = new BigDecimal("45.00");
   private static final BigDecimal SNAPSHOT_RESERVED_UNITS = new BigDecimal("500.90162");
   private static final BigDecimal SNAPSHOT_TKF100_NAV = new BigDecimal("1.00320");
+  private static final String EXCLUDED_ISIN = "LU1291099718";
 
   @TestConfiguration
   static class TestClockConfig {
@@ -107,7 +114,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_rebalanceMode_createsExpectedOrders() {
     var command = createCommand(REBALANCE);
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
 
     assertThat(result).isNotNull();
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
@@ -139,7 +146,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_buyMode_producesNoOrdersWhenCashBelowReserve() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
 
     assertThat(result).isNotNull();
     List<TransactionOrder> orders = result.orders();
@@ -176,7 +183,7 @@ class TransactionPipelineIntegrationTest {
   @Test
   void finalizeConfirmedBatch_generatesExportsAndSetsStatusToSent() {
     var command = createCommand(REBALANCE);
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
 
     var batch = result.batch();
@@ -290,9 +297,7 @@ class TransactionPipelineIntegrationTest {
       Map<String, Row> rowsByIsin = new java.util.HashMap<>();
       for (int i = 1; i <= sheet.getLastRowNum(); i++) {
         Row row = sheet.getRow(i);
-        if (row != null
-            && row.getCell(6) != null
-            && !row.getCell(6).getStringCellValue().isEmpty()) {
+        if (row != null && row.getCell(1) != null) {
           rowsByIsin.put(row.getCell(6).getStringCellValue(), row);
         }
       }
@@ -322,12 +327,61 @@ class TransactionPipelineIntegrationTest {
         totalAmount = totalAmount.add(BigDecimal.valueOf(row.getCell(7).getNumericCellValue()));
       }
       assertThat(totalAmount).isCloseTo(EXPECTED_FT_TOTAL, within(BigDecimal.ONE));
+
+      Row totalRow = sheet.getRow(sheet.getLastRowNum());
+      assertThat(totalRow.getCell(6).getStringCellValue())
+          .isEqualTo("Approximate total order size:");
+      assertThat(BigDecimal.valueOf(totalRow.getCell(7).getNumericCellValue()))
+          .isCloseTo(EXPECTED_FT_TOTAL, within(BigDecimal.ONE));
+    }
+  }
+
+  @Test
+  void finalizeConfirmedBatch_etfExportsAskForWholeUnits() throws Exception {
+    var batch = runFullPipeline();
+
+    assertThat(quantitiesIn(decodeExport(batch.getMetadata(), "ftEtfXlsx"), 6, 2, 8, 9, 10))
+        .isNotEmpty()
+        .allSatisfy(
+            quantity -> {
+              assertThat(quantity).isNotNegative();
+              assertThat(quantity.remainder(BigDecimal.ONE)).isZero();
+            });
+    assertThat(quantitiesIn(decodeExport(batch.getMetadata(), "sebEtfXlsx"), 2, 6))
+        .isNotEmpty()
+        .allSatisfy(
+            quantity -> {
+              assertThat(quantity).isNotNegative();
+              assertThat(quantity.remainder(BigDecimal.ONE)).isZero();
+            });
+  }
+
+  private static List<BigDecimal> quantitiesIn(byte[] xlsx, int isinColumn, int... quantityColumns)
+      throws Exception {
+    try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(xlsx))) {
+      Sheet sheet = workbook.getSheetAt(0);
+      List<BigDecimal> quantities = new ArrayList<>();
+      for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+        Row row = sheet.getRow(i);
+        if (row == null
+            || row.getCell(isinColumn) == null
+            || row.getCell(isinColumn).getStringCellValue().isEmpty()) {
+          continue;
+        }
+        for (int column : quantityColumns) {
+          var cell = row.getCell(column);
+          if (cell != null && cell.getCellType() == NUMERIC) {
+            quantities.add(BigDecimal.valueOf(cell.getNumericCellValue()));
+          }
+        }
+      }
+      return quantities;
     }
   }
 
   private TransactionBatch runFullPipeline() {
     var command = createCommand(REBALANCE);
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
 
     var batch = result.batch();
@@ -344,7 +398,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_withACashOverride_storesItsCommentOnTheCommandAndInTheCompletedAuditEvent() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
     entityManager.flush();
     entityManager.clear();
 
@@ -357,6 +411,95 @@ class TransactionPipelineIntegrationTest {
         .filteredOn(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
         .extracting(event -> event.getPayload().get("cashComment"))
         .containsExactly("Cash line confirmed with the custodian");
+  }
+
+  @Test
+  void
+      processCommand_rebalanceWithAnInstrumentExcluded_givesItsShareToTheOthersAndTradesTheSameNet() {
+    var withoutExclusion =
+        (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var withExclusion =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE, Set.of(EXCLUDED_ISIN)));
+
+    assertThat(withoutExclusion).isNotNull();
+    assertThat(withExclusion).isNotNull();
+    Map<String, BigDecimal> before = signedOrderAmounts(withoutExclusion.orders());
+    Map<String, BigDecimal> after = signedOrderAmounts(withExclusion.orders());
+    assertThat(before).containsKey(EXCLUDED_ISIN);
+    assertThat(after).doesNotContainKey(EXCLUDED_ISIN);
+    assertThat(sum(after)).isCloseTo(sum(before), within(ONE));
+    assertThat(before.keySet())
+        .filteredOn(isin -> !isin.equals(EXCLUDED_ISIN))
+        .allSatisfy(
+            isin -> assertThat(after.getOrDefault(isin, ZERO)).isGreaterThan(before.get(isin)));
+  }
+
+  @Test
+  void processCommand_withAnInstrumentExcluded_storesItOnTheCommandAndInTheCompletedAuditEvent() {
+    var command = createCommand(REBALANCE, Set.of(EXCLUDED_ISIN));
+
+    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(result).isNotNull();
+    assertThat(commandRepository.findById(command.getId()))
+        .get()
+        .extracting(TransactionCommand::getExcludeIsins)
+        .isEqualTo(Set.of(EXCLUDED_ISIN));
+    Map<String, Object> payload =
+        auditEventRepository.findByBatchIdOrderByCreatedAt(result.batch().getId()).stream()
+            .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+            .findFirst()
+            .orElseThrow()
+            .getPayload();
+    assertThat(payload.get("excludeIsins")).isEqualTo(List.of(EXCLUDED_ISIN));
+    assertThat(payload.get("input"))
+        .asInstanceOf(MAP)
+        .extractingByKey("excludedPositions")
+        .asInstanceOf(LIST)
+        .singleElement()
+        .asInstanceOf(MAP)
+        .containsEntry("isin", EXCLUDED_ISIN);
+  }
+
+  @Test
+  void processCommand_excludingAnInstrumentTheFundDoesNotHave_failsTheCommand() {
+    var command = createCommand(REBALANCE, Set.of("IE0000000000"));
+
+    var result = preparationService.processCommand(command);
+
+    assertThat(result).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    assertThat(command.getBatchId()).isNull();
+    assertThat(auditEventRepository.findAll())
+        .filteredOn(event -> String.valueOf(command.getId()).equals(event.getDedupKey()))
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getEventType()).isEqualTo("CALCULATION_FAILED");
+              assertThat(event.getPayload())
+                  .containsKey("input")
+                  .containsEntry("excludeIsins", List.of("IE0000000000"));
+            });
+  }
+
+  @Test
+  void aCommandRowWrittenWithoutTheJsonColumns_loadsWithNoAdjustmentsAndNoExclusions() {
+    entityManager
+        .createNativeQuery(
+            "INSERT INTO investment_transaction_command (fund_code, mode, as_of_date, status)"
+                + " VALUES ('TKF100', 'BUY', DATE '2026-02-10', 'PENDING')")
+        .executeUpdate();
+
+    assertThat(commandRepository.findByStatus(CommandStatus.PENDING))
+        .singleElement()
+        .satisfies(
+            command -> {
+              assertThat(command.getManualAdjustments()).isEmpty();
+              assertThat(command.getExcludeIsins()).isEmpty();
+            });
   }
 
   @Test
@@ -402,6 +545,32 @@ class TransactionPipelineIntegrationTest {
             .cashComment("Cash line confirmed with the custodian")
             .build();
     return commandRepository.save(command);
+  }
+
+  private TransactionCommand createCommand(TransactionMode mode, Set<String> excludeIsins) {
+    var command =
+        TransactionCommand.builder()
+            .fund(TKF100)
+            .mode(mode)
+            .asOfDate(TEST_DATE)
+            .excludeIsins(excludeIsins)
+            .build();
+    return commandRepository.save(command);
+  }
+
+  private static Map<String, BigDecimal> signedOrderAmounts(List<TransactionOrder> orders) {
+    return orders.stream()
+        .collect(
+            toMap(
+                TransactionOrder::getInstrumentIsin,
+                order ->
+                    order.getTransactionType() == SELL
+                        ? order.getOrderAmount().negate()
+                        : order.getOrderAmount()));
+  }
+
+  private static BigDecimal sum(Map<String, BigDecimal> amounts) {
+    return amounts.values().stream().reduce(ZERO, BigDecimal::add);
   }
 
   private void assertBuyOrder(

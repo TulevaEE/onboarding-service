@@ -2,21 +2,33 @@ package ee.tuleva.onboarding.savings.fund;
 
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
+import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.FROZEN;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.FOUND;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.MISSING;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Name.MATCHES;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Outcome.RETURN_UNIDENTIFIED;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_COMPANY;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_PERSON;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.COMPANY_NAME_WITHOUT_CODE;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.GUARDIAN;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.HOLDER;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.NO_CODE;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.outcome;
 
 import ee.tuleva.onboarding.event.TrackableEventType;
 import ee.tuleva.onboarding.event.TrackableSystemEvent;
 import ee.tuleva.onboarding.kyb.RegistryCodeValidator;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
-import ee.tuleva.onboarding.party.ParentChildLinkService;
-import ee.tuleva.onboarding.party.Party;
 import ee.tuleva.onboarding.party.PartyId;
-import ee.tuleva.onboarding.party.PartyResolver;
 import ee.tuleva.onboarding.payment.event.SavingsPaymentFailedEvent;
 import ee.tuleva.onboarding.personalcode.PersonalCodeValidator;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
-import ee.tuleva.onboarding.savings.SavingsFundOnboardingService;
+import ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Outcome;
+import ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Payment;
+import ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Screening;
+import ee.tuleva.onboarding.savings.fund.notification.SanctionedPaymentFrozenEvent;
 import ee.tuleva.onboarding.savings.fund.notification.UnattributedPaymentEvent;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
@@ -40,15 +52,14 @@ public class PaymentVerificationService {
   private static final RegistryCodeValidator registryCodeValidator = new RegistryCodeValidator();
   private static final String COMPANY_CAN_ONLY_PAY_INTO_ITS_OWN_ACCOUNT =
       "ettevõte saab teha sissemakseid ainult enda kontole";
+  private static final String UNIDENTIFIED =
+      "makse ei sisalda tuvastatavat isikukoodi/registrikoodi";
 
   private final SavingFundPaymentRepository savingFundPaymentRepository;
   private final UserRepository userRepository;
-  private final SavingsFundOnboardingService savingsFundOnboardingService;
   private final SavingsFundLedger savingsFundLedger;
   private final ApplicationEventPublisher applicationEventPublisher;
-  private final NameMatcher nameMatcher;
-  private final PartyResolver partyResolver;
-  private final ParentChildLinkService parentChildLinkService;
+  private final PaymentFactsCollector paymentFactsCollector;
 
   record VerificationMessages(
       String codeMismatch, String notClient, String nameMismatch, String notOnboarded) {
@@ -71,6 +82,19 @@ public class PaymentVerificationService {
       return Objects.requireNonNull(
           BY_TYPE.get(type), "Missing verification messages: type=" + type);
     }
+
+    Optional<String> reason(Outcome outcome) {
+      return switch (outcome) {
+        case RETURN_UNIDENTIFIED -> Optional.of(UNIDENTIFIED);
+        case RETURN_COMPANY_PAYING_FOR_SOMEONE_ELSE ->
+            Optional.of(COMPANY_CAN_ONLY_PAY_INTO_ITS_OWN_ACCOUNT);
+        case RETURN_CODE_MISMATCH -> Optional.of(codeMismatch);
+        case RETURN_NOT_A_CLIENT -> Optional.of(notClient);
+        case RETURN_NAME_MISMATCH -> Optional.of(nameMismatch);
+        case RETURN_NOT_ONBOARDED -> Optional.of(notOnboarded);
+        case FREEZE, FREEZE_INSTEAD_OF_RETURN, RETRY, VERIFY -> Optional.empty();
+      };
+    }
   }
 
   @Transactional
@@ -79,74 +103,81 @@ public class PaymentVerificationService {
 
     var partyIdFromDescription = extractPartyIdFromDescription(payment.getDescription());
     var remitterPartyId = parsePartyId(payment.getRemitterIdCode());
-    var partyIdOpt = partyIdFromDescription;
-    if (partyIdOpt.isEmpty()) {
+    if (partyIdFromDescription.isEmpty()) {
       log.info(
           "Payment {} has no code in description, falling back to remitter id code",
           payment.getId());
-      partyIdOpt = remitterPartyId;
     }
-    if (partyIdOpt.isEmpty()) {
-      identityCheckFailure(payment, "makse ei sisalda tuvastatavat isikukoodi/registrikoodi");
+    var partyIdOpt = partyIdFromDescription.or(() -> remitterPartyId);
+    if (outcome(Payment.identified(partyIdOpt.isPresent() ? FOUND : MISSING))
+        == RETURN_UNIDENTIFIED) {
+      identityCheckFailure(payment, UNIDENTIFIED);
       return;
     }
 
-    PartyId partyId = partyIdOpt.get();
-    var messages = VerificationMessages.forType(partyId.type());
-
-    if (isCompanyPayingForSomeoneElse(remitterPartyId, payment.getRemitterName(), partyId)) {
-      identityCheckFailure(payment, COMPANY_CAN_ONLY_PAY_INTO_ITS_OWN_ACCOUNT);
-      return;
+    PartyId partyId = partyIdOpt.orElseThrow();
+    var collected =
+        paymentFactsCollector.collect(payment, partyId, partyIdFromDescription, remitterPartyId);
+    var facts = collected.facts();
+    collected
+        .payerNameScreening()
+        .ifPresent(
+            screening ->
+                savingFundPaymentRepository.recordPayerNameScreening(payment.getId(), screening));
+    var outcome = outcome(facts);
+    switch (outcome) {
+      case VERIFY -> verify(payment, partyId, remitterPartyId, facts);
+      case FREEZE -> freeze(payment, partyId, facts);
+      case FREEZE_INSTEAD_OF_RETURN -> freezeInsteadOfReturn(payment, partyId, facts);
+      case RETRY ->
+          log.warn(
+              "Sanction screening unavailable, payment stays received: paymentId={}",
+              payment.getId());
+      case RETURN_UNIDENTIFIED,
+          RETURN_COMPANY_PAYING_FOR_SOMEONE_ELSE,
+          RETURN_CODE_MISMATCH,
+          RETURN_NOT_A_CLIENT,
+          RETURN_NAME_MISMATCH,
+          RETURN_NOT_ONBOARDED ->
+          identityCheckFailure(
+              payment,
+              partyId,
+              VerificationMessages.forType(partyId.type()).reason(outcome).orElseThrow());
     }
+  }
 
-    boolean acceptedFromAnyRemitter =
-        partyIdFromDescription.isPresent()
-            && partyId.type() == PERSON
-            && isRepresentedWhenTheMoneyArrived(partyId, payment);
+  private void freeze(SavingFundPayment payment, PartyId partyId, Payment facts) {
+    log.info("Payment frozen on a sanctions hit: paymentId={}", payment.getId());
+    savingFundPaymentRepository.attachParty(payment.getId(), partyId, thirdPartyDeposit(facts));
+    holdFrozen(payment);
+  }
 
-    boolean guardianFundingTheirWard =
-        remitterPartyId
-            .filter(r -> !r.equals(partyId))
-            .map(r -> isGuardianOf(r, partyId))
-            .orElse(false);
+  private void freezeInsteadOfReturn(
+      SavingFundPayment payment, PartyId namedAccount, Payment facts) {
+    log.info(
+        "Payment frozen instead of returned on a payer sanctions hit: paymentId={}, namedAccount={},"
+            + " returnReason={}",
+        payment.getId(),
+        namedAccount,
+        VerificationMessages.forType(namedAccount.type())
+            .reason(outcome(facts.withPayerScreening(Screening.NOT_CHECKED)))
+            .orElseThrow());
+    holdFrozen(payment);
+  }
 
-    if (!acceptedFromAnyRemitter
-        && remitterPartyId.isPresent()
-        && !remitterPartyId.get().equals(partyId)
-        && !guardianFundingTheirWard) {
-      identityCheckFailure(payment, messages.codeMismatch());
-      return;
-    }
+  private void holdFrozen(SavingFundPayment payment) {
+    savingFundPaymentRepository.changeStatus(payment.getId(), FROZEN);
+    recordUnattributed(payment);
+    applicationEventPublisher.publishEvent(
+        new SanctionedPaymentFrozenEvent(payment.getId(), payment.getAmount()));
+  }
 
-    Optional<Party> party = partyResolver.resolve(partyId);
-    if (party.isEmpty()) {
-      identityCheckFailure(payment, messages.notClient());
-      return;
-    }
-
-    boolean remitterNameIsUnitHolder =
-        nameMatcher.isSameName(party.get().name(), payment.getRemitterName());
-
-    if (!acceptedFromAnyRemitter && remitterPartyId.isEmpty() && !remitterNameIsUnitHolder) {
-      identityCheckFailure(payment, messages.nameMismatch());
-      return;
-    }
-
-    if (!savingsFundOnboardingService.isOnboardingCompleted(partyId)) {
-      identityCheckFailure(payment, messages.notOnboarded());
-      return;
-    }
-
-    @Nullable Boolean thirdPartyDeposit;
-    if (remitterPartyId.isPresent()) {
-      thirdPartyDeposit = !remitterPartyId.get().equals(partyId);
-    } else if (remitterNameIsUnitHolder) {
-      thirdPartyDeposit = false;
-    } else {
-      thirdPartyDeposit = null;
-    }
-
-    savingFundPaymentRepository.attachParty(payment.getId(), partyId, thirdPartyDeposit);
+  private void verify(
+      SavingFundPayment payment,
+      PartyId partyId,
+      Optional<PartyId> remitterPartyId,
+      Payment facts) {
+    savingFundPaymentRepository.attachParty(payment.getId(), partyId, thirdPartyDeposit(facts));
 
     log.info(
         "Verification completed for payment {}, attaching to party {}", payment.getId(), partyId);
@@ -158,37 +189,61 @@ public class PaymentVerificationService {
         Objects.requireNonNull(
             payment.bookingDate(), "Missing receivedBefore: paymentId=" + payment.getId()));
 
-    if (guardianFundingTheirWard) {
+    if (facts.remitter() == GUARDIAN) {
       applicationEventPublisher.publishEvent(
           new TrackableSystemEvent(
               TrackableEventType.MINOR_DEPOSIT_VERIFIED,
               Map.of(
-                  "parentPersonalCode", remitterPartyId.get().code(),
+                  "parentPersonalCode", remitterPartyId.orElseThrow().code(),
                   "childPersonalCode", partyId.code(),
                   "paymentId", payment.getId(),
                   "amount", payment.getAmount())));
     }
   }
 
+  private static @Nullable Boolean thirdPartyDeposit(Payment facts) {
+    return switch (facts.remitter()) {
+      case HOLDER -> Boolean.FALSE;
+      case GUARDIAN, ANOTHER_PERSON, ANOTHER_COMPANY -> Boolean.TRUE;
+      case NO_CODE, COMPANY_NAME_WITHOUT_CODE, NOT_CHECKED ->
+          facts.name() == MATCHES ? Boolean.FALSE : null;
+    };
+  }
+
   private void identityCheckFailure(SavingFundPayment payment, String reason) {
+    returnAsUnattributed(payment, reason);
+    findPayer(payment)
+        .ifPresent(payer -> publishFailed(payer, new PartyId(PERSON, payer.getPersonalCode())));
+  }
+
+  private void identityCheckFailure(
+      SavingFundPayment payment, PartyId namedAccount, String reason) {
+    returnAsUnattributed(payment, reason);
+    findPayer(payment).ifPresent(payer -> publishFailed(payer, namedAccount));
+  }
+
+  private void returnAsUnattributed(SavingFundPayment payment, String reason) {
     log.info("Identity check failed for payment {}: {}", payment.getId(), reason);
     savingFundPaymentRepository.changeStatus(payment.getId(), TO_BE_RETURNED);
     savingFundPaymentRepository.addReturnReason(payment.getId(), reason);
 
+    recordUnattributed(payment);
+
+    applicationEventPublisher.publishEvent(
+        new UnattributedPaymentEvent(payment.getId(), payment.getAmount(), reason));
+  }
+
+  private void recordUnattributed(SavingFundPayment payment) {
     savingsFundLedger.recordUnattributedPayment(
         payment.getAmount(),
         payment.getId(),
         Objects.requireNonNull(
             payment.bookingDate(), "Missing receivedBefore: paymentId=" + payment.getId()));
+  }
 
+  private void publishFailed(User payer, PartyId recipient) {
     applicationEventPublisher.publishEvent(
-        new UnattributedPaymentEvent(payment.getId(), payment.getAmount(), reason));
-
-    findPayer(payment)
-        .ifPresent(
-            user ->
-                applicationEventPublisher.publishEvent(
-                    new SavingsPaymentFailedEvent(this, user, Locale.of("et"))));
+        new SavingsPaymentFailedEvent(this, payer, Locale.of("et"), recipient));
   }
 
   private Optional<User> findPayer(SavingFundPayment payment) {
@@ -201,24 +256,6 @@ public class PaymentVerificationService {
         .flatMap(userRepository::findByPersonalCode);
   }
 
-  private boolean isCompanyPayingForSomeoneElse(
-      Optional<PartyId> remitterPartyId, @Nullable String remitterName, PartyId partyId) {
-    return remitterPartyId
-        .map(remitter -> remitter.type() == LEGAL_ENTITY && !remitter.equals(partyId))
-        .orElseGet(() -> partyId.type() == PERSON && nameMatcher.looksLikeACompany(remitterName));
-  }
-
-  private boolean isRepresentedWhenTheMoneyArrived(PartyId partyId, SavingFundPayment payment) {
-    return parentChildLinkService.hasRestrictedLegalCapacity(
-        partyId.code(), payment.bookingDateOrThrow());
-  }
-
-  private boolean isGuardianOf(PartyId remitter, PartyId party) {
-    return remitter.type() == PERSON
-        && party.type() == PERSON
-        && parentChildLinkService.isGuardian(remitter.code(), party.code());
-  }
-
   Optional<PartyId> extractPartyIdFromDescription(String text) {
     return extractPersonalCode(text)
         .map(code -> new PartyId(PERSON, code))
@@ -226,11 +263,7 @@ public class PaymentVerificationService {
   }
 
   Optional<PartyId> parsePartyId(@Nullable String idCode) {
-    if (idCode == null) return Optional.empty();
-    if (personalCodeValidator.isValid(idCode)) return Optional.of(new PartyId(PERSON, idCode));
-    if (registryCodeValidator.isValid(idCode))
-      return Optional.of(new PartyId(LEGAL_ENTITY, idCode));
-    return Optional.empty();
+    return PaymentPartyScreener.partyOf(idCode);
   }
 
   private Optional<String> extractPersonalCode(String text) {

@@ -6,11 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 
+import com.sun.net.httpserver.HttpServer;
 import ee.tuleva.onboarding.error.RestResponseErrorHandler;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.Timeout.ThreadMode;
@@ -100,6 +103,44 @@ class RestTemplateConfigurationTest {
       String body = restTemplate.getForObject(url(server), String.class);
 
       assertThat(body).isEqualTo("ok");
+    }
+  }
+
+  @Test
+  @Timeout(value = 5, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+  void interceptorsFromTheBuilderSendEachRequestOnce() throws IOException {
+    var interceptorCalls = new AtomicInteger();
+    RestTemplate restTemplate =
+        new RestTemplateBuilder()
+            .customizers(loggingCustomizer)
+            .additionalInterceptors(
+                (request, body, execution) -> {
+                  interceptorCalls.incrementAndGet();
+                  return execution.execute(request, body);
+                })
+            .build();
+    var requestsReceived = new AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          requestsReceived.incrementAndGet();
+          exchange.sendResponseHeaders(200, 2);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write("ok".getBytes(UTF_8));
+          }
+        });
+    server.start();
+    try {
+      String body =
+          restTemplate.getForObject(
+              "http://127.0.0.1:" + server.getAddress().getPort() + "/", String.class);
+
+      assertThat(body).isEqualTo("ok");
+      assertThat(requestsReceived).hasValue(1);
+      assertThat(interceptorCalls).hasValue(1);
+    } finally {
+      server.stop(0);
     }
   }
 

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,6 +36,7 @@ class FirstPaymentReminderSenderTest {
   @InjectMocks private FirstPaymentReminderSender sender;
 
   private static final String CHILD = "61506150006";
+  private static final UUID CHILD_LINK_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
   private final FirstPaymentReminder estonianSaver =
       new FirstPaymentReminder(
@@ -44,6 +46,7 @@ class FirstPaymentReminderSenderTest {
           "saver@example.com",
           Locale.of("et"),
           SAVINGS_FUND_FIRST_PAYMENT_REMINDER_PERSON,
+          null,
           null);
   private final FirstPaymentReminder englishSpeakingSaver =
       new FirstPaymentReminder(
@@ -53,6 +56,7 @@ class FirstPaymentReminderSenderTest {
           "saver@example.com",
           Locale.ENGLISH,
           SAVINGS_FUND_FIRST_PAYMENT_REMINDER_PERSON,
+          null,
           null);
   private final FirstPaymentReminder childAccount =
       new FirstPaymentReminder(
@@ -62,14 +66,15 @@ class FirstPaymentReminderSenderTest {
           "parent@example.com",
           Locale.of("et"),
           SAVINGS_FUND_FIRST_PAYMENT_REMINDER_CHILD,
-          "jaan tamm");
+          "jaan tamm",
+          CHILD_LINK_ID);
 
   @Test
   void sendsTheEstonianReminderAndRecordsIt() {
     var message = messageFor(estonianSaver, "savings_fund_first_payment_reminder_person_et");
     var response = mandrillResponse("message-id", "sent");
     given(
-            emailService.send(
+            emailService.attemptSendFromBackgroundJob(
                 estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
         .willReturn(Optional.of(response));
 
@@ -84,7 +89,7 @@ class FirstPaymentReminderSenderTest {
     var message = messageFor(englishSpeakingSaver, "savings_fund_first_payment_reminder_person_en");
     var response = mandrillResponse("message-id", "sent");
     given(
-            emailService.send(
+            emailService.attemptSendFromBackgroundJob(
                 englishSpeakingSaver, message, "savings_fund_first_payment_reminder_person_en"))
         .willReturn(Optional.of(response));
 
@@ -99,7 +104,9 @@ class FirstPaymentReminderSenderTest {
   void sendsTheChildReminderToTheParentAndRecordsItAgainstTheChildAccount() {
     var message = messageFor(childAccount, "savings_fund_first_payment_reminder_child_et");
     var response = mandrillResponse("message-id", "sent");
-    given(emailService.send(childAccount, message, "savings_fund_first_payment_reminder_child_et"))
+    given(
+            emailService.attemptSendFromBackgroundJob(
+                childAccount, message, "savings_fund_first_payment_reminder_child_et"))
         .willReturn(Optional.of(response));
 
     sender.send(childAccount);
@@ -109,10 +116,25 @@ class FirstPaymentReminderSenderTest {
   }
 
   @Test
-  void recordsNothingWhenMandrillDoesNotAcceptTheMessage() {
+  void recordsARejectedReminderSoTheNextRunDoesNotRetryIt() {
+    var message = messageFor(estonianSaver, "savings_fund_first_payment_reminder_person_et");
+    var response = mandrillResponse("message-id", "rejected");
+    given(
+            emailService.attemptSendFromBackgroundJob(
+                estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
+        .willReturn(Optional.of(response));
+
+    sender.send(estonianSaver);
+
+    verify(emailPersistenceService)
+        .save(estonianSaver, "message-id", SAVINGS_FUND_FIRST_PAYMENT_REMINDER_PERSON, "rejected");
+  }
+
+  @Test
+  void recordsNothingWhenMandrillNeverAnswered() {
     var message = messageFor(estonianSaver, "savings_fund_first_payment_reminder_person_et");
     given(
-            emailService.send(
+            emailService.attemptSendFromBackgroundJob(
                 estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
         .willReturn(Optional.empty());
 
@@ -141,7 +163,9 @@ class FirstPaymentReminderSenderTest {
         "savingsFundFee",
         "0.28",
         "recipientName",
-        "Jaan Tamm");
+        "Jaan Tamm",
+        "recipientAccountId",
+        CHILD_LINK_ID.toString());
   }
 
   private MandrillMessageStatus mandrillResponse(String id, String status) {

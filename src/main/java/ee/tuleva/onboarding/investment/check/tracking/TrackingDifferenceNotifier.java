@@ -295,7 +295,12 @@ class TrackingDifferenceNotifier {
           if (message.length() > 0) {
             message.append("\n");
           }
-          var icon = fundCodesNotMeasured.contains(fundCode) ? "⚠️" : "✅";
+          var icon =
+              fundCodesNotMeasured.contains(fundCode)
+                      || fundResults.stream()
+                          .anyMatch(SecurityAttributionSection::measuredAgainstAStaleBenchmarkPrice)
+                  ? "⚠️"
+                  : "✅";
           message.append("%s %s TD check completed: within limits".formatted(icon, fundCode));
           fundResults.stream()
               .sorted(Comparator.comparing(r -> r.checkType().name()))
@@ -304,7 +309,8 @@ class TrackingDifferenceNotifier {
                       message
                           .append(formatWithinLimits(r))
                           .append(formatCountWarnings(r))
-                          .append(formatBenchmarkGap(r)));
+                          .append(formatBenchmarkGap(r))
+                          .append(SecurityAttributionSection.staleBenchmarkPriceWarnings(r)));
         });
     return message.toString();
   }
@@ -313,7 +319,7 @@ class TrackingDifferenceNotifier {
     var message = new StringBuilder();
     verdicts.forEach(verdict -> message.append(formatAlert(verdict)));
     if (verdicts.stream().anyMatch(Verdict::breached)) {
-      message.insert(0, "🛑 TD BREACH DETECTED\n");
+      message.insert(0, mostSevereAlert(verdicts).headline() + "\n");
     }
     if (verdicts.stream().anyMatch(Verdict::escalation)) {
       message.insert(0, "🛑 TD ESCALATION — CONSECUTIVE BREACH DAYS\n");
@@ -327,6 +333,11 @@ class TrackingDifferenceNotifier {
     return message.toString();
   }
 
+  private static BreachSeverity mostSevereAlert(List<Verdict> verdicts) {
+    return BreachSeverity.mostSevereOf(
+        verdicts.stream().filter(Verdict::alerts).map(Verdict::result).map(BreachSeverity::of));
+  }
+
   private String formatAlert(Verdict verdict) {
     var result = verdict.result();
     if (verdict.breached()) {
@@ -338,9 +349,11 @@ class TrackingDifferenceNotifier {
     if (verdict.escalation()) {
       return EndedStreakNotice.format(result, verdict.notificationWorkingDay())
           + formatCountWarnings(result)
-          + formatBenchmarkGap(result);
+          + formatBenchmarkGap(result)
+          + SecurityAttributionSection.staleBenchmarkPriceWarnings(result);
     }
-    return formatCountWarnings(result);
+    return formatCountWarnings(result)
+        + SecurityAttributionSection.staleBenchmarkPriceWarnings(result);
   }
 
   private @Nullable RedemptionCycleHint redemptionCycle(TrackingDifferenceResult result) {

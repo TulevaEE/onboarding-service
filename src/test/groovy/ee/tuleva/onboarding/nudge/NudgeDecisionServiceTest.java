@@ -29,6 +29,7 @@ import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.paymentrate.PaymentRates;
 import ee.tuleva.onboarding.paymentrate.SecondPillarPaymentRateService;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
+import ee.tuleva.onboarding.user.SecondPillarExit;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserContacts;
 import java.math.BigDecimal;
@@ -93,7 +94,7 @@ class NudgeDecisionServiceTest {
                 actingParties,
                 savingsFundFeeRate,
                 userContacts,
-                new SecondPillarContributions(clock)),
+                new SecondPillarContributions(clock, person -> SecondPillarExit.MONEY_WITHDRAWN)),
             new PaymentRateSeasons(clock, mandateDeadlinesService),
             new SecondPillarRejoinWindows(clock, mandateDeadlinesService)),
         offlineInputs,
@@ -476,6 +477,33 @@ class NudgeDecisionServiceTest {
     assertThat(serviceOn("2026-12-10").decide(member, self, NudgeContext.ACCOUNT))
         .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
     assertThat(serviceOn("2026-12-10").decide(member, self, THIRD_PILLAR_PAYMENT))
+        .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
+  }
+
+  @Test
+  void raisingTheRateLeavesTheNextNudgeOpen() {
+    given(saverStatus.savesFor(any())).willReturn(false);
+    given(paymentRateService.getPaymentRates(member)).willReturn(new PaymentRates(2, 6));
+
+    assertThat(service.decide(member, NudgeContext.SECOND_PILLAR_PAYMENT_RATE))
+        .isEqualTo(NudgeDecision.savingsFund(new BigDecimal("0.28")));
+  }
+
+  @Test
+  void loweringTheRateCarriesNoNudgeEvenWhenOneIsOpen() {
+    given(saverStatus.savesFor(any())).willReturn(false);
+    given(paymentRateService.getPaymentRates(member)).willReturn(new PaymentRates(6, 2));
+
+    assertThat(service.decide(member, NudgeContext.SECOND_PILLAR_PAYMENT_RATE))
+        .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
+  }
+
+  @Test
+  void withdrawingAPendingRaiseCarriesNoNudgeEvenWhenOneIsOpen() {
+    given(saverStatus.savesFor(any())).willReturn(false);
+    given(paymentRateService.getPaymentRates(member)).willReturn(new PaymentRates(2, 2));
+
+    assertThat(service.decide(member, NudgeContext.SECOND_PILLAR_PAYMENT_RATE))
         .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
   }
 }

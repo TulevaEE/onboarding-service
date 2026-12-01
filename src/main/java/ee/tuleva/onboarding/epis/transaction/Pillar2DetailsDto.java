@@ -6,6 +6,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 @Data
 @Builder
@@ -27,6 +28,11 @@ public class Pillar2DetailsDto {
   private LocalDate mmteDate;
 
   private String mmteStatus;
+
+  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+  private @Nullable LocalDate mateDate;
+
+  private @Nullable String mateStatus;
   private Integer rate;
   private Integer nextRate;
 

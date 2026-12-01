@@ -13,6 +13,7 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.KYB_SCREENING_FAILED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ONBOARDING_INCOMPLETE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RISK_LEVEL_UNAVAILABLE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SCREENING_UNAVAILABLE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.RESERVED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.VERIFIED;
@@ -25,6 +26,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ee.tuleva.onboarding.aml.PersonRiskLevel;
+import ee.tuleva.onboarding.aml.PersonRiskLevel.Level;
+import ee.tuleva.onboarding.aml.RiskLevelUnavailableException;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
 import ee.tuleva.onboarding.country.Countries;
@@ -59,6 +63,13 @@ class RedemptionVerificationServiceTest {
   private static final Instant THURSDAY_EVENING = Instant.parse("2026-08-27T19:19:35Z");
   private static final Instant FRIDAY_NOON = Instant.parse("2026-08-28T09:00:00Z");
   private static final Instant FRIDAY_HALF_PAST_THREE = Instant.parse("2026-08-28T12:30:00Z");
+  private static final Instant WEDNESDAY_NOON = Instant.parse("2026-08-26T09:00:00Z");
+  private static final Instant THURSDAY_NIGHT = Instant.parse("2026-08-27T01:15:00Z");
+  private static final PersonRiskLevel NOT_HIGH_DECIDED_LAST_NIGHT =
+      new PersonRiskLevel(Level.NOT_HIGH, THURSDAY_NIGHT);
+  private static final PersonRiskLevel HIGH_DECIDED_LAST_NIGHT =
+      new PersonRiskLevel(Level.HIGH, THURSDAY_NIGHT);
+  private static final PersonRiskLevel NOT_ASSESSED = new PersonRiskLevel(Level.NOT_ASSESSED, null);
 
   @Mock private RedemptionRequestRepository redemptionRequestRepository;
   @Mock private RedemptionStatusService redemptionStatusService;
@@ -76,12 +87,13 @@ class RedemptionVerificationServiceTest {
         redemptionRequestRepository,
         redemptionStatusService,
         holdService,
-        userService,
-        kycCountryService,
-        sanctionAndPepScreener,
-        riskLevels,
-        savingsFundOnboardingRepository,
-        legalEntityScreener,
+        new RedemptionEvidenceCollector(
+            userService,
+            kycCountryService,
+            sanctionAndPepScreener,
+            riskLevels,
+            savingsFundOnboardingRepository,
+            legalEntityScreener),
         new SavingFundDeadlinesService(new PublicHolidays(), clock),
         clock);
   }
@@ -95,7 +107,7 @@ class RedemptionVerificationServiceTest {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(false);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
 
     service().process(personRequest(requestId));
 
@@ -118,17 +130,77 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_personRequest_executesTheOrderButHoldsThePayoutOnAPepHit() {
+  void
+      process_personRequest_verifiesAPepHitWithoutHoldingThePayoutOnceItsTkfLevelDecidedAfterTheHitIsNotHigh() {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(false);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
 
     service().process(personRequest(requestId));
 
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verifyNoInteractions(holdService);
+  }
+
+  @Test
+  void process_personRequest_retriesAPepHitWhileItsTkfLevelWasDecidedBeforeTheHit() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(THURSDAY_EVENING));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void process_personRequest_holdsAPepHitAsPepWhenAmlServiceGaveNoTkfDecisionTimeByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE))
+        .willReturn(new PersonRiskLevel(Level.NOT_HIGH, null));
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
     verify(holdService).holdPayout(requestId, Set.of(PEP));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
-    verify(holdService, never()).freeze(any());
+  }
+
+  @Test
+  void process_personRequest_retriesAPepHitWhileAmlServiceGivesNoTkfDecisionTime() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE))
+        .willReturn(new PersonRiskLevel(Level.NOT_HIGH, null));
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void process_personRequest_holdsAPepHitAsPepWhenNoTkfLevelAssessedAfterTheHitCameByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(THURSDAY_EVENING));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(PEP));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
   }
 
   @Test
@@ -136,7 +208,7 @@ class RedemptionVerificationServiceTest {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(true);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(HIGH_DECIDED_LAST_NIGHT);
 
     service().process(personRequest(requestId));
 
@@ -145,15 +217,15 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_personRequest_recordsEveryHoldReasonThatApplies() {
+  void process_personRequest_executesTheOrderButHoldsThePayoutOfAPepHitAsHighRisk() {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(true);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(HIGH_DECIDED_LAST_NIGHT);
 
     service().process(personRequest(requestId));
 
-    verify(holdService).holdPayout(requestId, Set.of(PEP, HIGH_RISK));
+    verify(holdService).holdPayout(requestId, Set.of(HIGH_RISK));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 
@@ -185,6 +257,124 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
+  void process_personRequest_recordsTheAttemptAndRetriesWhileTheRiskLevelIsUnavailable() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void
+      process_personRequest_holdsThePayoutAsRiskLevelUnavailableWhenNoRiskLevelCameByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
+  }
+
+  @Test
+  void process_personRequest_recordsTheAttemptAndRetriesWhileNoNightlyCheckHasAssessedTheParty() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_ASSESSED);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void
+      process_personRequest_holdsThePayoutAsRiskLevelUnavailableWhenNoNightlyCheckAssessedThePartyByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_ASSESSED);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_retriesAPepHitWhileNoNightlyCheckHasAssessedTheParty() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_ASSESSED);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void process_personRequest_holdsAPepHitAsPepWhenNoNightlyCheckAssessedThePartyByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_ASSESSED);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(PEP));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_retriesAPepHitLikeAnyPersonWhileTheRiskLevelIsUnavailable() {
+    var request = personRequest(UUID.randomUUID());
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void process_personRequest_holdsAPepHitAsRiskLevelUnavailableWhenNoRiskLevelCameByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
+  }
+
+  @Test
   void process_personRequest_skipsAScreeningAttemptMadeWithinTheLastFiveMinutes() {
     var request = personRequest(UUID.randomUUID());
     request.setVerificationAttemptedAt(FRIDAY_NOON.minusSeconds(120));
@@ -199,7 +389,7 @@ class RedemptionVerificationServiceTest {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(false);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
     var request = personRequest(requestId);
     request.setVerificationAttemptedAt(FRIDAY_NOON.minusSeconds(6 * 60));
 
@@ -216,7 +406,7 @@ class RedemptionVerificationServiceTest {
     given(userService.findByPersonalCode(childCode)).willReturn(Optional.of(child));
     given(kycCountryService.getCountries(2L)).willReturn(Optional.of(Countries.of("EE")));
     given(sanctionAndPepScreener.screeningOutcome(child, Countries.of("EE"))).willReturn(CLEAR);
-    given(riskLevels.isHighRisk(childCode)).willReturn(false);
+    given(riskLevels.riskLevel(childCode)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
 
     service()
         .process(
@@ -238,7 +428,7 @@ class RedemptionVerificationServiceTest {
     given(sanctionAndPepScreener.recordedCitizenships(user)).willReturn(Countries.of("RU"));
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE", "RU")))
         .willReturn(CLEAR);
-    given(riskLevels.isHighRisk(PERSONAL_CODE)).willReturn(false);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
 
     service().process(personRequest(requestId));
 
@@ -267,15 +457,114 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_legalEntityRequest_verifiesWhenLatestKybCompleted() {
+  void process_legalEntityRequest_verifiesAnOnboardedCompanyThatIsNotHighRisk() {
     var requestId = UUID.randomUUID();
     given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
         .willReturn(true);
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(false);
 
     service().process(legalEntityRequest(requestId));
 
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
     verifyNoInteractions(holdService, legalEntityScreener);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_executesTheOrderButHoldsThePayoutWhenAnOnboardedCompanyIsHighRisk() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(true);
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(true);
+
+    service().process(legalEntityRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(HIGH_RISK));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verifyNoInteractions(legalEntityScreener);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_recordsTheAttemptAndRetriesWhileAnOnboardedCompanysRiskLevelIsUnavailable() {
+    var request = legalEntityRequest(UUID.randomUUID());
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(true);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .isHighRiskCompany(REGISTRY_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_holdsAnOnboardedCompanysPayoutAsRiskLevelUnavailableWhenNoRiskLevelCameByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(true);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .isHighRiskCompany(REGISTRY_CODE);
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(legalEntityRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
+  }
+
+  @Test
+  void process_legalEntityRequest_holdsThePayoutForEveryReasonWhenAnIncompleteCompanyIsHighRisk() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false, false);
+    given(legalEntityScreener.screenLatest(REGISTRY_CODE))
+        .willReturn(List.of(new KybCheck(COMPANY_ACTIVE, false, Map.of())));
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(true);
+
+    service().process(legalEntityRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(ONBOARDING_INCOMPLETE, HIGH_RISK));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_holdsAnIncompleteCompanysPayoutAtOnceWhenItsRiskLevelIsUnavailable() {
+    var request = legalEntityRequest(UUID.randomUUID());
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false, false);
+    given(legalEntityScreener.screenLatest(REGISTRY_CODE))
+        .willReturn(List.of(new KybCheck(COMPANY_ACTIVE, false, Map.of())));
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .isHighRiskCompany(REGISTRY_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(holdService)
+        .holdPayout(request.getId(), Set.of(ONBOARDING_INCOMPLETE, RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(request.getId(), RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
+  }
+
+  @Test
+  void process_legalEntityRequest_reScreensThenHoldsThePayoutIfTheNowOnboardedCompanyIsHighRisk() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false, true);
+    given(legalEntityScreener.screenLatest(REGISTRY_CODE))
+        .willReturn(List.of(new KybCheck(COMPANY_SANCTION, true, Map.of())));
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(true);
+
+    service().process(legalEntityRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(HIGH_RISK));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 
   @Test
@@ -289,7 +578,7 @@ class RedemptionVerificationServiceTest {
     service().process(legalEntityRequest(requestId));
 
     verify(holdService).freeze(requestId);
-    verifyNoInteractions(redemptionStatusService);
+    verifyNoInteractions(redemptionStatusService, riskLevels);
   }
 
   @Test
@@ -348,7 +637,7 @@ class RedemptionVerificationServiceTest {
     service().process(legalEntityRequest(requestId));
 
     verify(holdService).freeze(requestId);
-    verifyNoInteractions(redemptionStatusService);
+    verifyNoInteractions(redemptionStatusService, riskLevels);
   }
 
   @Test
@@ -364,7 +653,7 @@ class RedemptionVerificationServiceTest {
 
     verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
     verify(redemptionRequestRepository, never()).save(any());
-    verifyNoInteractions(holdService, redemptionStatusService);
+    verifyNoInteractions(holdService, redemptionStatusService, riskLevels);
   }
 
   @Test
@@ -395,6 +684,62 @@ class RedemptionVerificationServiceTest {
 
     verify(holdService).holdPayout(requestId, Set.of(KYB_SCREENING_FAILED));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_holdsThePayoutAsHighRiskTooWhenTheScreenerFailsForAHighRiskCompany() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false);
+    willThrow(new IllegalStateException("No board members"))
+        .given(legalEntityScreener)
+        .screenLatest(REGISTRY_CODE);
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(true);
+
+    service().process(legalEntityRequest(requestId));
+
+    verify(holdService).holdPayout(requestId, Set.of(KYB_SCREENING_FAILED, HIGH_RISK));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_holdsThePayoutAtOnceWhenTheScreenerFailsAndTheRiskLevelIsUnavailable() {
+    var request = legalEntityRequest(UUID.randomUUID());
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false);
+    willThrow(new IllegalStateException("No board members"))
+        .given(legalEntityScreener)
+        .screenLatest(REGISTRY_CODE);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .isHighRiskCompany(REGISTRY_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(holdService)
+        .holdPayout(request.getId(), Set.of(KYB_SCREENING_FAILED, RISK_LEVEL_UNAVAILABLE));
+    verify(redemptionStatusService).changeStatus(request.getId(), RESERVED, VERIFIED);
+    verify(redemptionRequestRepository, never()).markVerificationAttempted(any(), any());
+  }
+
+  @Test
+  void
+      process_legalEntityRequest_reScreensThenRetriesWhileTheNowOnboardedCompanysRiskLevelIsUnavailable() {
+    var request = legalEntityRequest(UUID.randomUUID());
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false, true);
+    given(legalEntityScreener.screenLatest(REGISTRY_CODE))
+        .willReturn(List.of(new KybCheck(COMPANY_SANCTION, true, Map.of())));
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .isHighRiskCompany(REGISTRY_CODE);
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
   }
 
   private User givenPersonWithCountries() {

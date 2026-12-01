@@ -48,6 +48,18 @@ class InstrumentReferenceSpec extends Specification {
     instrument(eodhdListed: true, eodhdTicker: null).getEodhdStorageKey() == Optional.empty()
   }
 
+  def "getEodhdPricingStorageKey is the EODHD key for an instrument not listed on Euronext Paris"() {
+    expect:
+    instrument(eodhdListed: true, eodhdTicker: "EUNL.XETRA").getEodhdPricingStorageKey() ==
+        Optional.of("EUNL.XETRA")
+  }
+
+  def "getEodhdPricingStorageKey is empty for a Paris-listed ETF, which is priced at the Euronext close"() {
+    expect:
+    instrument(isin: "FR0013209921", eodhdListed: true, eodhdTicker: "WLXU.PA.EODHD")
+        .getEodhdPricingStorageKey() == Optional.empty()
+  }
+
   def "getXetraStorageKey returns ISIN.XETR for Xetra instruments"() {
     expect:
     instrument(isin: "IE00B4L5Y983", eodhdTicker: "EUNL.XETRA").getXetraStorageKey() ==
@@ -125,6 +137,21 @@ class InstrumentReferenceSpec extends Specification {
     "cutoff zone"      | [settlementCutoffTime: LocalTime.of(9, 30), settlementDaysFromAcceptance: 3]
     "days"             | [settlementCutoffTime: LocalTime.of(9, 30), settlementCutoffZone: "Europe/Tallinn"]
     "all three"        | [:]
+  }
+
+  @Unroll
+  def "getShortName is #expected for eodhd ticker #eodhdTicker"() {
+    expect:
+    instrument(eodhdTicker: eodhdTicker, displayName: "iShares Core MSCI World UCITS ETF").getShortName() == expected
+
+    where:
+    eodhdTicker     | expected
+    "EUNL.XETRA"    | "EUNL"
+    "WLXU.PA.EODHD" | "WLXU"
+    "EUNL"          | "EUNL"
+    ".XETRA"        | "iShares Core MSCI World UCITS ETF"
+    ""              | "iShares Core MSCI World UCITS ETF"
+    null            | "iShares Core MSCI World UCITS ETF"
   }
 
   private static InstrumentReference instrument(Map props = [:]) {

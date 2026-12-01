@@ -45,6 +45,10 @@ final class GapFillSummaryFormatter {
     } else {
       breaches.forEach(result -> message.append(formatBreach(result)));
     }
+    alertableResults.stream()
+        .sorted(BY_DATE_FUND_AND_CHECK_TYPE)
+        .map(SecurityAttributionSection::staleBenchmarkPriceWarnings)
+        .forEach(message::append);
     return message.toString();
   }
 
@@ -63,8 +67,9 @@ final class GapFillSummaryFormatter {
   }
 
   private static String formatBreach(TrackingDifferenceResult result) {
-    return "\n  🛑 %s %s %s: TD=%s%%, %d consecutive days"
+    return "\n  %s %s %s %s: TD=%s%%, %d consecutive days"
         .formatted(
+            BreachSeverity.of(result).icon(),
             result.checkDate(),
             result.fund().getCode(),
             result.checkType(),

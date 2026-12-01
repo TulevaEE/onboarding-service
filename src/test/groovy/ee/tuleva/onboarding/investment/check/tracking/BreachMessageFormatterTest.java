@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.check.tracking;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK_MODEL;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.MODEL_PORTFOLIO;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -123,6 +124,78 @@ class BreachMessageFormatterTest {
   }
 
   @Test
+  void aHoldingsVsBenchmarkBreachNamesTheBenchmarksItsHoldingsWereComparedWith() {
+    var bondFund =
+        tuk75On20260901().toBuilder()
+            .fund(TUK00)
+            .checkType(BENCHMARK_MODEL)
+            .securityAttributions(List.of())
+            .benchmarkNames(List.of("EUN4", "EUNA"))
+            .build();
+
+    var message =
+        new BreachMessageFormatter(bondFund, false, RedemptionCycleHint.ordinaryDay()).format();
+
+    assertThat(message)
+        .contains(
+            "\n  Holdings vs their benchmarks: EUN4, EUNA. A holding and its benchmark can follow")
+        .doesNotContain("MSCI World/EM");
+  }
+
+  @Test
+  void aHoldingsVsBenchmarkBreachWithNoBenchmarkNamedStillSaysWhatItCompared() {
+    var benchmarkModel =
+        tuk75On20260901().toBuilder()
+            .checkType(BENCHMARK_MODEL)
+            .securityAttributions(List.of())
+            .build();
+
+    var message =
+        new BreachMessageFormatter(benchmarkModel, false, RedemptionCycleHint.ordinaryDay())
+            .format();
+
+    assertThat(message)
+        .contains("\n  Holdings vs their benchmarks. A holding and its benchmark can follow")
+        .doesNotContain("MSCI World/EM");
+  }
+
+  @Test
+  void aHoldingsVsBenchmarkBreachOpensAsANoticeSinceTheSisekordSetsItNoLimit() {
+    var benchmarkModel =
+        tuk75On20260901().toBuilder()
+            .checkType(BENCHMARK_MODEL)
+            .securityAttributions(List.of())
+            .build();
+
+    var message =
+        new BreachMessageFormatter(benchmarkModel, false, RedemptionCycleHint.ordinaryDay())
+            .format();
+
+    assertThat(message)
+        .startsWith("\n⚠️ [TUK75] BENCHMARK_MODEL 2026-09-01: TD=")
+        .doesNotContain("🛑");
+  }
+
+  @Test
+  void aFundVsIndexBreachOpensAsANoticeSinceTheSisekordSetsItNoLimitEither() {
+    var benchmark = tuk75On20260901().toBuilder().checkType(BENCHMARK).build();
+
+    var message =
+        new BreachMessageFormatter(benchmark, false, RedemptionCycleHint.ordinaryDay()).format();
+
+    assertThat(message).startsWith("\n⚠️ [TUK75] BENCHMARK 2026-09-01: TD=");
+  }
+
+  @Test
+  void aModelPortfolioBreachOpensAsABreachSinceTheSisekordSetsItALimit() {
+    var message =
+        new BreachMessageFormatter(tuk75On20260901(), false, RedemptionCycleHint.ordinaryDay())
+            .format();
+
+    assertThat(message).startsWith("\n🛑 [TUK75] MODEL_PORTFOLIO 2026-09-01: TD=");
+  }
+
+  @Test
   void saysSoWhenNoHoldingMovedInPriceEither() {
     var frozen =
         tuk75On20260901().toBuilder()
@@ -227,8 +300,47 @@ class BreachMessageFormatterTest {
     assertThat(message).doesNotContain("cancels out");
   }
 
+  @Test
+  void aHoldingMeasuredAgainstAnOutOfDateIndexPriceNamesTheMissingDateAndTheOneUsed() {
+    var benchmarkModel =
+        tuk75On20260901().toBuilder()
+            .checkType(BENCHMARK_MODEL)
+            .securityAttributions(
+                List.of(
+                    benchmarkAttribution(
+                        "IE000I9HGDZ3",
+                        "0.0214",
+                        "0",
+                        List.of(
+                            new StaleBenchmarkPrice(
+                                "IE00B4L5Y983",
+                                LocalDate.of(2026, 11, 11),
+                                LocalDate.of(2026, 11, 10)))),
+                    benchmarkAttribution("IE00BKPTWY98", "0.0195", "0.0189")))
+            .build();
+
+    var message =
+        new BreachMessageFormatter(benchmarkModel, false, RedemptionCycleHint.ordinaryDay())
+            .format();
+
+    assertThat(message)
+        .contains(
+            "\n  IE000I9HGDZ3: instrument +2.14%, index 0.00%, contributes 0.00% to TD"
+                + " — index price out of date: IE00B4L5Y983 has no price for 2026-11-11 in any"
+                + " source, used 2026-11-10\n")
+        .containsOnlyOnce("out of date");
+  }
+
   private SecurityAttribution benchmarkAttribution(
       String isin, String securityReturn, String benchmarkReturn) {
+    return benchmarkAttribution(isin, securityReturn, benchmarkReturn, List.of());
+  }
+
+  private SecurityAttribution benchmarkAttribution(
+      String isin,
+      String securityReturn,
+      String benchmarkReturn,
+      List<StaleBenchmarkPrice> staleBenchmarkPrices) {
     return new SecurityAttribution(
         isin,
         BigDecimal.ZERO,
@@ -236,7 +348,8 @@ class BreachMessageFormatterTest {
         null,
         new BigDecimal(securityReturn),
         new BigDecimal(benchmarkReturn),
-        BigDecimal.ZERO);
+        BigDecimal.ZERO,
+        staleBenchmarkPrices);
   }
 
   @Test
@@ -367,6 +480,7 @@ class BreachMessageFormatterTest {
         new BigDecimal(weightDiff),
         new BigDecimal(securityReturn),
         null,
-        BigDecimal.ZERO);
+        BigDecimal.ZERO,
+        List.of());
   }
 }

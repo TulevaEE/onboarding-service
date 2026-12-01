@@ -51,7 +51,7 @@ public class SavingFundPaymentController {
             user ->
                 eventPublisher.publishEvent(
                     new SavingsPaymentCancelledEvent(
-                        this, user, localeService.getCurrentLocale())));
+                        this, user, localeService.getCurrentLocale(), partyId)));
     return ResponseEntity.noContent().build();
   }
 
@@ -61,7 +61,8 @@ public class SavingFundPaymentController {
       @AuthenticationPrincipal AuthenticatedPerson authenticatedPerson) {
     SavingsFundOnboardingStatus status =
         savingsFundOnboardingService.getOnboardingStatus(PartyId.from(authenticatedPerson));
-    return Map.of("status", Optional.ofNullable(status));
+    return Map.of(
+        "status", Optional.ofNullable(status).map(SavingsFundOnboardingStatus::shownToTheSaver));
   }
 
   @Operation(summary = "Get the natural person's savings fund onboarding status, ignoring role")
@@ -71,7 +72,8 @@ public class SavingFundPaymentController {
     SavingsFundOnboardingStatus status =
         savingsFundOnboardingService.getOnboardingStatus(
             new PartyId(PERSON, authenticatedPerson.getPersonalCode()));
-    return Map.of("status", Optional.ofNullable(status));
+    return Map.of(
+        "status", Optional.ofNullable(status).map(SavingsFundOnboardingStatus::shownToTheSaver));
   }
 
   @Operation(summary = "Get legal entity savings fund onboarding status by registry code")
@@ -82,7 +84,7 @@ public class SavingFundPaymentController {
     Optional<SavingsFundOnboardingStatus> status =
         legalEntitySavingsFundOnboardingService.getOnboardingStatus(
             authenticatedPerson.getPersonalCode(), registryCode);
-    return Map.of("status", status);
+    return Map.of("status", status.map(SavingsFundOnboardingStatus::shownToTheSaver));
   }
 
   @Operation(summary = "Get user bank accounts used for deposits")

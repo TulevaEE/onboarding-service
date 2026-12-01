@@ -37,9 +37,9 @@ public class MandateDto {
 
   @Nullable private Country address;
 
-  private String email;
+  @Nullable private String email;
 
-  private String phoneNumber;
+  @Nullable private String phoneNumber;
 
   private Optional<BigDecimal> paymentRate;
 

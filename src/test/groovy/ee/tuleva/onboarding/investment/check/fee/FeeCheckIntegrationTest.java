@@ -9,7 +9,6 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import ee.tuleva.onboarding.investment.fees.FeeBases;
 import ee.tuleva.onboarding.investment.fees.FeeCalculationService;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -26,13 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Transactional
-@TestPropertySource(properties = "investment.fee-check.depot-asset-base-from=2025-01-01")
 class FeeCheckIntegrationTest {
 
   private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
@@ -45,8 +42,6 @@ class FeeCheckIntegrationTest {
   private static final BigDecimal CUSTODIAN_CASH = new BigDecimal("500000.00");
   private static final BigDecimal TRADE_PAYABLES = new BigDecimal("-91782.00");
   private static final BigDecimal PENDING_REDEMPTIONS = new BigDecimal("-12000.00");
-  private static final BigDecimal ASSET_VALUE =
-      BASE_VALUE.subtract(TRADE_PAYABLES).subtract(PENDING_REDEMPTIONS);
   private static final Instant PUBLISHED_AT = Instant.parse("2026-06-05T08:00:00Z");
 
   @Autowired private FeeCheckService feeCheckService;
@@ -59,6 +54,7 @@ class FeeCheckIntegrationTest {
   void setUp() {
     insertSecurityPositions();
     insertFeeRates();
+    insertKidsInForce();
     insertDepotFeeTiers();
   }
 
@@ -90,11 +86,9 @@ class FeeCheckIntegrationTest {
     insertNavReportRow(
         DAY_THREE, "LIABILITY", "Payables of redeemed units", pendingRedemptions.negate());
 
-    var managementBaseMissingBothTerms = securities;
-    insertAccrual(
-        TUK75, "MANAGEMENT", DAY_THREE, managementBaseMissingBothTerms, new BigDecimal("6712.33"));
-    insertAccrual(
-        TUK75, "DEPOT", DAY_THREE, securities.add(blackrockAdjustment), new BigDecimal("268.49"));
+    var baseMissingBothTerms = securities;
+    insertAccrual(TUK75, "MANAGEMENT", DAY_THREE, baseMissingBothTerms, new BigDecimal("6712.33"));
+    insertAccrual(TUK75, "DEPOT", DAY_THREE, baseMissingBothTerms, new BigDecimal("268.49"));
 
     feeCheckService.runDailyChecks(List.of(TUK75), DAY_THREE);
 
@@ -194,6 +188,12 @@ class FeeCheckIntegrationTest {
     assertThat(findEvent(TUK75, "INSTRUMENT_RATE_COVERAGE", "ALL").get("severity"))
         .isEqualTo("PASS");
     assertThat(findEvent(TUK75, "BLACKROCK_ADJUSTMENT_AFTER_REBATE", "ALL").get("severity"))
+        .isEqualTo("PASS");
+    assertThat(findEvent(TUK75, "PENSIONIKESKUS_MANAGEMENT_FEE", "MANAGEMENT").get("severity"))
+        .isEqualTo("PASS");
+    assertThat(findEvent(TUK75, "PENSIONIKESKUS_ONGOING_CHARGES", "ALL").get("severity"))
+        .isEqualTo("PASS");
+    assertThat(findEvent(TUK75, "KID_AFTER_FEE_CHANGE", "MANAGEMENT").get("severity"))
         .isEqualTo("PASS");
     verifyNoInteractions(notificationService);
   }
@@ -297,8 +297,7 @@ class FeeCheckIntegrationTest {
   }
 
   private void accrueFor(LocalDate date) {
-    feeCalculationService.calculateFeesForNav(
-        TUK75, date, new FeeBases(BASE_VALUE, ASSET_VALUE), null);
+    feeCalculationService.calculateFeesForNav(TUK75, date, BASE_VALUE, null);
   }
 
   private void correctAccrualWithoutTouchingLedger(LocalDate date, BigDecimal amount) {
@@ -497,6 +496,27 @@ class FeeCheckIntegrationTest {
           .update();
       jdbcClient
           .sql("UPDATE fund SET management_fee_rate = 0.0025 WHERE isin = :isin")
+          .param("isin", fund.getIsin())
+          .update();
+    }
+  }
+
+  private void insertKidsInForce() {
+    for (TulevaFund fund : TulevaFund.values()) {
+      jdbcClient
+          .sql(
+              """
+              INSERT INTO investment_ocf_publication
+                (fund_code, valid_from, published_ocf, published_decimals, basis, basis_reason,
+                 published_in, published_by)
+              VALUES (:fundCode, :validFrom, 0.0028, 2, 'MONTHLY_ESTIMATE', 'the KID in force',
+                      'KID 2025-01-01', 'TEST')
+              """)
+          .param("fundCode", fund.getCode())
+          .param("validFrom", LocalDate.of(2025, 1, 1))
+          .update();
+      jdbcClient
+          .sql("UPDATE fund SET ongoing_charges_figure = 0.0028 WHERE isin = :isin")
           .param("isin", fund.getIsin())
           .update();
     }

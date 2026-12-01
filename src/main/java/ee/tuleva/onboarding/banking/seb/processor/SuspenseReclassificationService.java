@@ -115,11 +115,10 @@ public class SuspenseReclassificationService {
                       trade.signedUnits(cashAmount),
                       externalReference,
                       UNCLASSIFIED_BANK_ENTRY,
-                      trade.isin(),
-                      trade.ticker(),
-                      trade.displayName(),
+                      trade.details(),
                       bookingDate));
       case PensionFundEntryClassifier.UnrecognisedManagementCompanyCredit(),
+          PensionFundEntryClassifier.UnrecognisedManagementCompanyDebit(),
           PensionFundEntryClassifier.Unclassified _ ->
           null;
     };

@@ -18,8 +18,6 @@ class SchedulerLockAnnotationTest {
           ee.tuleva.onboarding.aml.ScheduledAmlCheckJob.class,
           ee.tuleva.onboarding.aml.health.AmlHealthThresholdCache.class,
           ee.tuleva.onboarding.aml.health.ScheduledAmlHealthCheckJob.class,
-          ee.tuleva.onboarding.aml.risklevel.ScheduledAmlRiskMetadataRefreshJob.class,
-          ee.tuleva.onboarding.aml.risklevel.ScheduledRiskLevelCheckJob.class,
           ee.tuleva.onboarding.analytics.transaction.exchange
               .ScheduledExchangeTransactionSynchronizationJob.class,
           ee.tuleva.onboarding.analytics.transaction.fund.ScheduledFundTransactionSynchronizationJob
@@ -52,6 +50,7 @@ class SchedulerLockAnnotationTest {
           ee.tuleva.onboarding.banking.seb.fetcher.SebStatementFetchingScheduler.class,
           ee.tuleva.onboarding.investment.check.limit.LimitCheckJob.class,
           ee.tuleva.onboarding.investment.risk.RiskIndicatorJob.class,
+          ee.tuleva.onboarding.investment.kid.KidCalculationJob.class,
           ee.tuleva.onboarding.fund.fees.FundFeeSyncJob.class,
           ee.tuleva.onboarding.accounting.GeneralLedgerSyncJob.class,
         };
@@ -85,7 +84,6 @@ class SchedulerLockAnnotationTest {
     var scheduledJobs =
         new Class<?>[] {
           ee.tuleva.onboarding.aml.ScheduledAmlCheckJob.class,
-          ee.tuleva.onboarding.aml.risklevel.ScheduledRiskLevelCheckJob.class,
           ee.tuleva.onboarding.mandate.batch.poller.MandateBatchProcessingPoller.class,
           ee.tuleva.onboarding.savings.fund.issuing.IssuingJob.class,
           ee.tuleva.onboarding.accounting.GeneralLedgerSyncJob.class,

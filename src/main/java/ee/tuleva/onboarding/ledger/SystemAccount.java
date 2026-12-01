@@ -23,6 +23,8 @@ public enum SystemAccount {
 
   // Bank reconciliation
   UNRECONCILED_BANK_RECEIPTS(ASSET, EUR, BANK_RECONCILIATION, "Bank receipts not yet matched"),
+  UNRECONCILED_PAYOUT_ACCOUNT_RECEIPTS(
+      ASSET, EUR, BANK_RECONCILIATION, "Receipts on the payout account awaiting return"),
   REGISTRAR_CASH_SETTLEMENT(
       LIABILITY,
       EUR,
@@ -90,9 +92,13 @@ public enum SystemAccount {
     return name() + ":" + fund.name() + ":" + instrument;
   }
 
+  public boolean owns(String accountName) {
+    return accountName.equals(name()) || accountName.startsWith(name() + ":");
+  }
+
   public static SystemAccount fromAccountName(String accountName) {
     return Arrays.stream(values())
-        .filter(sa -> accountName.equals(sa.name()) || accountName.startsWith(sa.name() + ":"))
+        .filter(sa -> sa.owns(accountName))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Unknown system account: " + accountName));
   }

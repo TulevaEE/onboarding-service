@@ -18,6 +18,7 @@ import ee.tuleva.onboarding.user.User;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -36,13 +37,35 @@ public class MandateProcessorService {
     log.info(
         "Start mandate processing user id {} and mandate id {}", user.getId(), mandate.getId());
 
-    if (mandate.supportsSubmission()) {
-      final var response = mandateGateway.sendMandateV2(getMandateSubmissionCommand(mandate));
-      handleMandateProcessResult(response);
-    } else {
-      final var response = mandateGateway.sendMandate(getLegacyMandateSubmission(mandate));
-      handleMandateProcessResult(response);
+    prepareSending(mandate).map(Supplier::get).ifPresent(this::handleMandateProcessResult);
+  }
+
+  private Optional<Supplier<MandateProcessResult>> prepareSending(Mandate mandate) {
+    try {
+      if (mandate.supportsSubmission()) {
+        var command = getMandateSubmissionCommand(mandate);
+        return Optional.of(() -> mandateGateway.sendMandateV2(command));
+      }
+      var submission = getLegacyMandateSubmission(mandate);
+      return Optional.of(() -> mandateGateway.sendMandate(submission));
+    } catch (RuntimeException e) {
+      log.error(
+          "Mandate could not be prepared for EPIS and was not sent: mandateId={}",
+          mandate.getId(),
+          e);
+      closeOpenProcessesAsUnsuccessful(mandate);
+      return Optional.empty();
     }
+  }
+
+  private void closeOpenProcessesAsUnsuccessful(Mandate mandate) {
+    mandateProcessRepository.findAllByMandate(mandate).stream()
+        .filter(process -> process.isSuccessful().isEmpty())
+        .forEach(
+            process -> {
+              process.setSuccessful(false);
+              mandateProcessRepository.save(process);
+            });
   }
 
   private LegacyMandateSubmission getLegacyMandateSubmission(Mandate mandate) {

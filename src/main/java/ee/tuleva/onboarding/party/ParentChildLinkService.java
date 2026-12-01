@@ -44,6 +44,10 @@ public class ParentChildLinkService implements ChildRepresentations {
     return children;
   }
 
+  public List<ParentChildLink> findCurrentRepresentatives() {
+    return parentChildLinkRepository.findBySuspendedAtIsNullAndValidUntilAfter(today());
+  }
+
   public Optional<String> findFirstActiveRepresentative(String childPersonalCode) {
     return parentChildLinkRepository
         .findByChildPersonalCodeAndStatusAndSuspendedAtIsNullAndValidUntilAfter(
@@ -75,6 +79,16 @@ public class ParentChildLinkService implements ChildRepresentations {
         .stream()
         .min(CANONICAL_LINK)
         .map(ParentChildLink::getId);
+  }
+
+  public Optional<ParentChildLink> findActiveGuardianship(
+      String guardianPersonalCode, String wardPersonalCode) {
+    return parentChildLinkRepository
+        .findByParentPersonalCodeAndChildPersonalCodeAndStatusInAndSuspendedAtIsNullAndValidUntilAfter(
+            guardianPersonalCode, wardPersonalCode, Set.of(ACTIVE), today())
+        .stream()
+        .filter(link -> link.getRelationshipType() == GUARDIAN)
+        .findFirst();
   }
 
   // The parent acting *as* the child: requires the parent to have cleared their own KYC.

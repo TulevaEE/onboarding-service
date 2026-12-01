@@ -6,8 +6,10 @@ import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.SUBMISSION;
 import static ee.tuleva.onboarding.kyb.KybTestFixtures.boardMemberOwner;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.COMPLETED;
+import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.ON_HOLD;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.PENDING;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.REJECTED;
+import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,6 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 
 class LegalEntityOnboardingEventListenerTest {
+
+  private static final String APPLICANT = "38501010001";
+  private static final String OTHER_OWNER = "38001010001";
 
   private final SavingsFundOnboardingRepository repository =
       mock(SavingsFundOnboardingRepository.class);
@@ -46,7 +51,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK);
   }
 
   @Test
@@ -58,7 +63,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
@@ -71,7 +76,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK);
   }
 
   @Test
@@ -84,7 +89,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK);
   }
 
   @Test
@@ -97,7 +102,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
@@ -111,7 +116,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -125,7 +130,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -139,7 +144,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
@@ -148,15 +153,16 @@ class LegalEntityOnboardingEventListenerTest {
     var checks =
         List.of(
             new KybCheck(COMPANY_ACTIVE, false, Map.of()),
-            new KybCheck(HIGH_RISK_NACE, false, Map.of("activityCodes", List.of("66191"))));
+            new KybCheck(HIGH_RISK_NACE, false, Map.of("activityCodes", List.of("66191"))),
+            dataChangedFor(COMPANY_ACTIVE));
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
-  void setsStatusRejectedWhenAPendingCompanyFailsTheActivityCheck() {
+  void holdsAPendingCompanyThatFailsTheActivityCheckForReview() {
     given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(PENDING));
     var checks =
         List.of(
@@ -165,11 +171,11 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, ON_HOLD, KYB_CHECK);
   }
 
   @Test
-  void setsStatusRejectedWhenANewApplicationFailsTheActivityCheck() {
+  void holdsANewApplicationThatFailsTheActivityCheckForReview() {
     given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.empty());
     var checks =
         List.of(
@@ -178,7 +184,101 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, ON_HOLD, KYB_CHECK);
+    assertThat(publishedEvents).isEmpty();
+  }
+
+  @Test
+  void holdsANewApplicationWithASanctionOrPepHitOrAnInactiveStatusForReview() {
+    var checks =
+        List.of(
+            new KybCheck(COMPANY_ACTIVE, false, Map.of()),
+            new KybCheck(COMPANY_SANCTION, false, Map.of()),
+            new KybCheck(COMPANY_PEP, false, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, ON_HOLD, KYB_CHECK);
+  }
+
+  @Test
+  void rejectsANewApplicationThatAlsoFailsAnEligibilityCheck() {
+    var checks =
+        List.of(
+            new KybCheck(HIGH_RISK_NACE, false, Map.of()),
+            new KybCheck(COMPANY_LEGAL_FORM, false, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
+  }
+
+  @Test
+  void waitsForRelatedPersonsBeforeHoldingACompanyForReview() {
+    var checks =
+        List.of(
+            new KybCheck(HIGH_RISK_NACE, false, Map.of()),
+            new KybCheck(RELATED_PERSONS_KYC, false, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
+  }
+
+  @Test
+  void keepsACompletedCompanyCompletedWhenAnAcceptedHighRiskFindingIsUnchanged() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(COMPLETED));
+    var checks =
+        List.of(
+            new KybCheck(COMPANY_SANCTION, false, Map.of()),
+            new KybCheck(COMPANY_PEP, false, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
+
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
+  }
+
+  @Test
+  void rejectsACompletedCompanyWhenAHighRiskFindingIsNew() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(COMPLETED));
+    var checks =
+        List.of(new KybCheck(COMPANY_SANCTION, false, Map.of()), dataChangedFor(COMPANY_SANCTION));
+
+    listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
+  }
+
+  @Test
+  void keepsAHeldCompanyHeldWhateverTheScreeningFinds() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(ON_HOLD));
+
+    listener.onKybCheckPerformed(
+        eventWith(List.of(new KybCheck(COMPANY_ACTIVE, true, Map.of())), RESCREENING));
+    listener.onKybCheckPerformed(
+        eventWith(List.of(new KybCheck(COMPANY_STRUCTURE, false, Map.of())), SUBMISSION));
+
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
+  }
+
+  @Test
+  void keepsARejectedCompanyRejectedWhenMonitoringFindsOnlyAHighRiskIndicator() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(REJECTED));
+
+    listener.onKybCheckPerformed(
+        eventWith(List.of(new KybCheck(HIGH_RISK_NACE, false, Map.of())), RESCREENING));
+
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
+  }
+
+  @Test
+  void holdsARejectedCompanyForReviewWhenItsFreshSubmissionFailsOnlyAHighRiskIndicator() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(REJECTED));
+
+    listener.onKybCheckPerformed(
+        eventWith(List.of(new KybCheck(HIGH_RISK_NACE, false, Map.of())), SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, ON_HOLD, KYB_CHECK);
   }
 
   @Test
@@ -205,7 +305,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -218,7 +318,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -245,7 +345,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
@@ -273,7 +373,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -301,11 +401,11 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   @Test
-  void setsStatusRejectedForNewCompanyWhenOwnershipCheckFails() {
+  void holdsANewCompanyWhoseOwnershipCheckFailsForReview() {
     given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.empty());
     var checks =
         List.of(
@@ -314,7 +414,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, ON_HOLD, KYB_CHECK);
   }
 
   @Test
@@ -327,7 +427,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   @Test
@@ -339,7 +439,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
   }
 
   @Test
@@ -351,7 +451,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
   }
 
   @Test
@@ -364,7 +464,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   // An account that is already open losing a related person's verification is an
@@ -379,7 +479,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
   }
 
   // Monitoring must not heal a rejection on its own: only a fresh survey submission clears the
@@ -394,7 +494,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   // The mirror image: the applicant fixed what got them rejected and submitted again, so the
@@ -409,7 +509,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
   }
 
   // Submitting is blocked for a completed company, so this cannot happen through the survey; the
@@ -424,8 +524,8 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
-    verify(repository, never()).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
+    verify(repository, never()).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
   }
 
   // The company was open, monitoring demoted it, and the next monitoring run must not walk it
@@ -442,8 +542,9 @@ class LegalEntityOnboardingEventListenerTest {
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, times(1)).saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED);
-    verify(repository, never()).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING);
+    verify(repository, times(1))
+        .saveOnboardingStatus("12345678", LEGAL_ENTITY, REJECTED, KYB_CHECK);
+    verify(repository, never()).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
   }
 
   @Test
@@ -456,13 +557,13 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED);
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK);
   }
 
   @Test
   void publishesOnboardedEventWhenAPendingCompanyCompletes() {
     given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(PENDING));
-    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED))
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK))
         .willReturn(Optional.of(PENDING));
     var checks =
         List.of(
@@ -473,12 +574,14 @@ class LegalEntityOnboardingEventListenerTest {
 
     assertThat(publishedEvents)
         .singleElement(type(LegalEntityOnboardedEvent.class))
-        .returns(company, LegalEntityOnboardedEvent::getCompany)
+        .returns(
+            new LegalEntityOnboardedEvent.OnboardedCompany(company.registryCode(), company.name()),
+            LegalEntityOnboardedEvent::getCompany)
         .returns(listener, LegalEntityOnboardedEvent::getSource);
   }
 
   @Test
-  void publishesNoOnboardedEventWhenACompanyCompletesWithoutEverHavingBeenPending() {
+  void publishesOnboardedEventWhenANewCompanyCompletesOnTheSpot() {
     var checks =
         List.of(
             new KybCheck(COMPANY_ACTIVE, true, Map.of()),
@@ -486,13 +589,42 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
 
+    assertThat(publishedEvents)
+        .singleElement(type(LegalEntityOnboardedEvent.class))
+        .returns(
+            new LegalEntityOnboardedEvent.OnboardedCompany(company.registryCode(), company.name()),
+            LegalEntityOnboardedEvent::getCompany);
+  }
+
+  @Test
+  void publishesOnboardedEventWhenARejectedCompanyCompletesOnResubmission() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(REJECTED));
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK))
+        .willReturn(Optional.of(REJECTED));
+    var checks = List.of(new KybCheck(COMPANY_ACTIVE, true, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    assertThat(publishedEvents).singleElement(type(LegalEntityOnboardedEvent.class));
+  }
+
+  @Test
+  void publishesNoOnboardedEventWhenMonitoringReopensACompanyItHadRejected() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(REJECTED));
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK))
+        .willReturn(Optional.of(REJECTED));
+    var checks = List.of(new KybCheck(COMPANY_ACTIVE, true, Map.of()));
+
+    listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK);
     assertThat(publishedEvents).isEmpty();
   }
 
   @Test
   void publishesNoOnboardedEventWhenAnotherRelatedPersonAlreadyCompletedTheCompany() {
     given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(PENDING));
-    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED))
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, COMPLETED, KYB_CHECK))
         .willReturn(Optional.of(COMPLETED));
     var checks =
         List.of(
@@ -501,6 +633,62 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
+    assertThat(publishedEvents).isEmpty();
+  }
+
+  @Test
+  void publishesWaitingEventWhenANewCompanyStartsWaitingForAnotherRelatedPerson() {
+    var checks = List.of(new KybCheck(COMPANY_ACTIVE, true, Map.of()), waitingFor(OTHER_OWNER));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    assertThat(publishedEvents)
+        .containsExactly(
+            new LegalEntityWaitingForRelatedPersonsEvent(company.registryCode(), company.name()));
+  }
+
+  @Test
+  void publishesWaitingEventWhenAResubmittedRejectedCompanyStartsWaitingForAnotherRelatedPerson() {
+    given(repository.findStatus("12345678", LEGAL_ENTITY)).willReturn(Optional.of(REJECTED));
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK))
+        .willReturn(Optional.of(REJECTED));
+    var checks = List.of(waitingFor(OTHER_OWNER));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    assertThat(publishedEvents)
+        .containsExactly(
+            new LegalEntityWaitingForRelatedPersonsEvent(company.registryCode(), company.name()));
+  }
+
+  @Test
+  void publishesNoWaitingEventWhenAConcurrentScreeningAlreadyQueuedTheCompany() {
+    given(repository.saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK))
+        .willReturn(Optional.of(PENDING));
+    var checks = List.of(waitingFor(OTHER_OWNER));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    assertThat(publishedEvents).isEmpty();
+  }
+
+  @Test
+  void publishesNoWaitingEventWhenOnlyTheApplicantHasYetToVerifyTheirIdentity() {
+    var checks = List.of(waitingFor(APPLICANT));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
+    assertThat(publishedEvents).isEmpty();
+  }
+
+  @Test
+  void publishesNoWaitingEventWhenTheCompanyWouldBeHeldForReviewOnceTheOtherPersonVerifies() {
+    var checks = List.of(new KybCheck(HIGH_RISK_NACE, false, Map.of()), waitingFor(OTHER_OWNER));
+
+    listener.onKybCheckPerformed(eventWith(checks, SUBMISSION));
+
+    verify(repository).saveOnboardingStatus("12345678", LEGAL_ENTITY, PENDING, KYB_CHECK);
     assertThat(publishedEvents).isEmpty();
   }
 
@@ -514,7 +702,7 @@ class LegalEntityOnboardingEventListenerTest {
 
     listener.onKybCheckPerformed(eventWith(checks, RESCREENING));
 
-    verify(repository, never()).saveOnboardingStatus(any(), any(), any());
+    verify(repository, never()).saveOnboardingStatus(any(), any(), any(), any());
   }
 
   private static KybCheck dataChangedFor(KybCheckType changedCheck) {
@@ -531,8 +719,16 @@ class LegalEntityOnboardingEventListenerTest {
                     "metadataChanged", true))));
   }
 
+  private static KybCheck waitingFor(String personalCode) {
+    return new KybCheck(
+        RELATED_PERSONS_KYC,
+        false,
+        RelatedPersonsKycMetadata.forIncompletePersons(
+            List.of(boardMemberOwner(personalCode, 50.0).kycStatus(KybKycStatus.UNKNOWN).build())));
+  }
+
   private KybCheckPerformedEvent eventWith(List<KybCheck> checks, KybScreeningTrigger trigger) {
     return new KybCheckPerformedEvent(
-        this, company, new PersonalCode("38501010001"), relatedPersons, checks, List.of(), trigger);
+        this, company, new PersonalCode(APPLICANT), relatedPersons, checks, List.of(), trigger);
   }
 }

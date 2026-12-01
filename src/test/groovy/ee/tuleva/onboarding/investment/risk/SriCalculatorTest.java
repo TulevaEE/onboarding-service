@@ -48,22 +48,19 @@ class SriCalculatorTest {
   }
 
   @Test
-  void noReturnIsComputedBetweenTwoDifferentSources() {
-    var proxy = pricesForKey("MSCI_ACWI", LocalDate.of(2024, 1, 1), 2000.0, 5);
-    var ownNav = pricesForKey("EE0000003283", LocalDate.of(2024, 1, 8), 1.05, 5);
-    var spliced = new ArrayList<>(proxy);
-    spliced.addAll(ownNav);
-    var evalDate = ownNav.getLast().date();
-
-    var point = calculator.calculate(spliced, evalDate, evalDate).points().getFirst();
-
-    assertThat(point.observationCount()).isEqualTo(spliced.size() - 2);
-    assertThat((double) point.metrics().get("dailySigma")).isLessThan(0.01);
+  void theHoldingPeriodSpansTheSupervisoryTradingYear() {
+    assertThat(SriCalculator.HOLDING_PERIOD_TRADING_DAYS).isEqualTo(5 * 256);
   }
 
   @Test
-  void theHoldingPeriodSpansTheSupervisoryTradingYear() {
-    assertThat(SriCalculator.HOLDING_PERIOD_TRADING_DAYS).isEqualTo(5 * 256);
+  void theRoundedCornishFisherCoefficientsAreTheGeneralExpansionTheKidStressScenarioUses() {
+    var z = SriCalculator.Z;
+
+    assertThat(SriCalculator.SKEW_COEFFICIENT).isCloseTo((z * z - 1) / 6, within(1e-8));
+    assertThat(SriCalculator.KURTOSIS_COEFFICIENT)
+        .isCloseTo((z * z * z - 3 * z) / 24, within(1e-8));
+    assertThat(SriCalculator.SKEW_SQUARED_COEFFICIENT)
+        .isCloseTo((2 * z * z * z - 5 * z) / 36, within(1e-8));
   }
 
   @Test

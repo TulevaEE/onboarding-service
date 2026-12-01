@@ -63,6 +63,13 @@ public class InstrumentReference {
     return Optional.empty();
   }
 
+  public Optional<String> getEodhdPricingStorageKey() {
+    if (getEuronextParisStorageKey().isPresent()) {
+      return Optional.empty();
+    }
+    return getEodhdStorageKey();
+  }
+
   public Optional<String> getXetraStorageKey() {
     if (eodhdTicker != null && eodhdTicker.endsWith(".XETRA")) {
       return Optional.of(isin + ".XETR");
@@ -97,6 +104,15 @@ public class InstrumentReference {
 
   public String getEffectiveDisplayName() {
     return sebPositionName != null ? sebPositionName : displayName;
+  }
+
+  public String getShortName() {
+    var ticker = eodhdTicker;
+    if (ticker == null || ticker.isBlank() || ticker.startsWith(".")) {
+      return displayName;
+    }
+    var exchangeSuffix = ticker.indexOf('.');
+    return exchangeSuffix > 0 ? ticker.substring(0, exchangeSuffix) : ticker;
   }
 
   public Optional<SettlementTerms> settlementTerms() {

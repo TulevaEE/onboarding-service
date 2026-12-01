@@ -1,12 +1,17 @@
 package ee.tuleva.onboarding.savings.fund.notification;
 
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.SAVINGS;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 
 import ee.tuleva.onboarding.banking.BankAccountType;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.party.PartyId;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -90,7 +95,11 @@ class SavingsFundNotifierTest {
             42L,
             new PartyId(PartyId.Type.PERSON, "38812121215"),
             new BigDecimal("500.00"),
-            new BigDecimal("50.12345"));
+            new BigDecimal("50.12345"),
+            "EE471000001020145685",
+            Instant.parse("2025-09-29T15:00:00Z"),
+            Instant.parse("2025-09-30T13:00:00Z"),
+            Instant.parse("2025-10-01T13:00:00Z"));
 
     notifier.onRedemptionRequested(event);
 
@@ -113,6 +122,34 @@ class SavingsFundNotifierTest {
         .sendMessage(
             "Savings fund unattributed payment: amount=100.00 EUR, reason=selgituses puudub isikukood, paymentId=22222222-2222-2222-2222-222222222222",
             SAVINGS);
+  }
+
+  @Test
+  void onSanctionedPaymentFrozen_alertsTheAmlChannel() {
+    var paymentId = UUID.fromString("44444444-4444-4444-4444-444444444444");
+
+    notifier.onSanctionedPaymentFrozen(
+        new SanctionedPaymentFrozenEvent(paymentId, new BigDecimal("100.00")));
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: SANCTIONS HIT, incoming savings fund payment frozen:"
+                + " paymentId=44444444-4444-4444-4444-444444444444, amount=100.00 EUR."
+                + " No units are issued for it until it is handled.",
+            AML);
+  }
+
+  @Test
+  void onSanctionedPaymentFrozen_swallowsANotificationFailure() {
+    willThrow(new RuntimeException("Slack down"))
+        .given(notificationService)
+        .sendMessage(any(), any());
+
+    assertThatCode(
+            () ->
+                notifier.onSanctionedPaymentFrozen(
+                    new SanctionedPaymentFrozenEvent(UUID.randomUUID(), new BigDecimal("1.00"))))
+        .doesNotThrowAnyException();
   }
 
   @Test

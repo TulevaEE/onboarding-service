@@ -114,8 +114,8 @@ class DirectoPartMapperSpec extends Specification {
     "the supplier is an employee"           | "OST"  | "500100" | null           | "E001"   | null     | null      || true
     "the customer is an employee"           | "ARVE" | "500100" | null           | null     | "E001"   | null      || true
     "an object is unknown"                  | "OST"  | "500100" | "TEAM1,X404"   | null     | null     | null      || true
-    "the supplier is unknown"               | "OST"  | "500100" | null           | "40016"  | null     | null      || true
-    "the customer is unknown"               | "ARVE" | "500100" | null           | null     | "C10"    | null      || true
+    "the supplier is unknown"               | "OST"  | "500100" | null           | "40016"  | null     | null      || false
+    "the customer is unknown"               | "ARVE" | "500100" | null           | null     | "C10"    | null      || false
     "an object has no level"                | "OST"  | "500100" | "UNCLASSIFIED" | null     | null     | null      || true
     "nothing matches"                       | "OST"  | "500100" | "TEAM1"        | "40015"  | "C9"     | null      || false
     "only the project is unknown"           | "OST"  | "500100" | " TEAM1 , "    | null     | null     | "PRJ-NEW" || false
@@ -158,7 +158,7 @@ class DirectoPartMapperSpec extends Specification {
   def "theSummaryOfAMonthCoversEveryProtectedDocumentOfIt"() {
     given:
     def payroll = document("PALK", "4", "2026-01-31T00:00:00", [
-        new DirectoRow("540100", 3000.00, null, "E001", null, null, null, null),
+        new DirectoRow("540100", 3000.00, null, "TEAM1,E001", null, null, null, null),
         new DirectoRow("212301", null, 3000.00, "E001", null, null, null, null)])
     def payout = document("FIN", "9", "2026-01-15T00:00:00", [
         new DirectoRow("212301", 2500.00, null, "E001", null, null, null, null),
@@ -178,6 +178,7 @@ class DirectoPartMapperSpec extends Specification {
       date().toString() == "2026-01-31"
       lines()*.accountCode() == ["100100", "212301", "540100"]
       lines()*.amount() == [-2500.00, -500.00, 3000.00]
+      lines()*.dimensions() == [[:], [:], [:]]
     }
   }
 

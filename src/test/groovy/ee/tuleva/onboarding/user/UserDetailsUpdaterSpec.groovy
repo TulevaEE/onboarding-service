@@ -18,22 +18,19 @@ class UserDetailsUpdaterSpec extends Specification {
 
   UserDetailsUpdater service = new UserDetailsUpdater(userService, userContacts)
 
-  def "updates user name from the auth provider on login, capitalizing it"() {
+  def "changes the user name to the one the login identified, capitalized, naming the login"() {
     given:
-    def user = sampleUser().firstName("OldFirstName").lastName("Kadakas").build()
     def person = sampleAuthenticatedPersonAndMember()
         .firstName("JAAK")
         .lastName("KUUSK-ÕUNAPUU")
         .build()
-    1 * userService.findByPersonalCode(person.personalCode) >> Optional.of(user)
 
     when:
     service.updateUserName(new AfterTokenGrantedEvent(this, person, SMART_ID, new AuthenticationTokens("access token", "refresh token")))
 
     then:
-    1 * userService.save(user)
-    user.firstName == "Jaak"
-    user.lastName == "Kuusk-Õunapuu"
+    1 * userService.changeName(person.personalCode, "Jaak", "Kuusk-Õunapuu", NameChangeBasis.login(SMART_ID))
+    0 * userService.save(_)
   }
 
   def "updates user email and phone number based on epis info"() {
@@ -50,6 +47,6 @@ class UserDetailsUpdaterSpec extends Specification {
     service.onAfterTokenGrantedEvent(new AfterTokenGrantedEvent(this, person, grantType, tokens))
 
     then:
-    1 * userService.updateUser(user.personalCode, Optional.of(contactSummary.email()), contactSummary.phoneNumber())
+    1 * userService.fillMissingContactDetails(user.personalCode, Optional.of(contactSummary.email()), contactSummary.phoneNumber())
   }
 }

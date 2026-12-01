@@ -1,7 +1,8 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
-import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
 
+import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -65,12 +66,7 @@ class PositionLimitChecker {
   }
 
   private BreachSeverity determineSeverity(BigDecimal actualPercent, PositionLimit limit) {
-    if (actualPercent.compareTo(limit.getHardLimitPercent()) > 0) {
-      return HARD;
-    }
-    if (actualPercent.compareTo(limit.getSoftLimitPercent()) > 0) {
-      return SOFT;
-    }
-    return OK;
+    return positionSeverity(
+        new Reading(actualPercent, limit.getSoftLimitPercent(), limit.getHardLimitPercent()));
   }
 }

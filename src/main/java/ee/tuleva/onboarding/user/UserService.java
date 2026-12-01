@@ -1,9 +1,12 @@
 package ee.tuleva.onboarding.user;
 
+import ee.tuleva.onboarding.user.contact.ContactChangeRecorder;
 import ee.tuleva.onboarding.user.exception.DuplicateEmailException;
 import ee.tuleva.onboarding.user.exception.UserAlreadyAMemberException;
 import ee.tuleva.onboarding.user.member.Member;
 import ee.tuleva.onboarding.user.member.MemberRepository;
+import ee.tuleva.onboarding.user.name.NameChangeRecorder;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +24,8 @@ public class UserService {
   private final UserRepository userRepository;
   private final MemberRepository memberRepository;
   private final ApplicationEventPublisher applicationEventPublisher;
+  private final ContactChangeRecorder contactChangeRecorder;
+  private final NameChangeRecorder nameChangeRecorder;
 
   public Optional<User> getById(Long userId) {
     return userRepository.findById(userId);
@@ -35,8 +41,9 @@ public class UserService {
 
   public User createNewUser(User user) {
     log.info("Creating new user");
+    User createdUser;
     try {
-      return userRepository.save(user);
+      createdUser = userRepository.save(user);
     } catch (DataIntegrityViolationException e) {
       User existing =
           userRepository.findByPersonalCode(user.getPersonalCode()).orElseThrow(() -> e);
@@ -45,26 +52,84 @@ public class UserService {
           existing.getId());
       return existing;
     }
+    applicationEventPublisher.publishEvent(new UserCreatedEvent(createdUser));
+    return createdUser;
   }
 
-  public User updateUser(
+  @Transactional
+  public User changeContactDetails(
+      String personalCode, String email, @Nullable String phoneNumber) {
+    User user = lockedUser(personalCode);
+    String oldEmail = user.getEmail();
+    String oldPhoneNumber = user.getPhoneNumber();
+    throwIfEmailTaken(personalCode, Optional.of(email));
+    User savedUser = setContactDetails(user, email, phoneNumber);
+    contactChangeRecorder.recordSelfServiceChange(savedUser, oldEmail, oldPhoneNumber);
+    return savedUser;
+  }
+
+  @Transactional
+  public User fillMissingContactDetails(
       String personalCode, Optional<String> email, @Nullable String phoneNumber) {
+    User user = lockedUser(personalCode);
+    if (user.hasContactDetails()) {
+      log.info("User contact details already filled in, leaving them: userId={}", user.getId());
+      return user;
+    }
+    throwIfEmailTaken(personalCode, email);
+    return setContactDetails(user, email.orElse(null), phoneNumber);
+  }
+
+  @Transactional
+  public User createNewUser(User user, NameChangeBasis nameBasis) {
+    User createdUser = createNewUser(user);
+    nameChangeRecorder.recordFirst(createdUser, nameBasis);
+    return createdUser;
+  }
+
+  @Transactional
+  public void changeName(
+      String personalCode, String firstName, String lastName, NameChangeBasis basis) {
+    userRepository
+        .findByPersonalCode(personalCode)
+        .filter(user -> !hasName(user, firstName, lastName))
+        .flatMap(user -> userRepository.lockForUpdate(personalCode))
+        .filter(lockedUser -> !hasName(lockedUser, firstName, lastName))
+        .ifPresent(lockedUser -> rename(lockedUser, firstName, lastName, basis));
+  }
+
+  private static boolean hasName(User user, String firstName, String lastName) {
+    return Objects.equals(user.getFirstName(), firstName)
+        && Objects.equals(user.getLastName(), lastName);
+  }
+
+  private void rename(User user, String firstName, String lastName, NameChangeBasis basis) {
+    String oldFirstName = user.getFirstName();
+    String oldLastName = user.getLastName();
+    user.setFirstName(firstName);
+    user.setLastName(lastName);
+    log.info("Changing user name: userId={}, source={}", user.getId(), basis.source());
+    nameChangeRecorder.record(save(user), oldFirstName, oldLastName, basis);
+  }
+
+  private User lockedUser(String personalCode) {
+    return userRepository.lockForUpdate(personalCode).orElseThrow(UserService::userDoesNotExist);
+  }
+
+  private void throwIfEmailTaken(String personalCode, Optional<String> email) {
     if (isExistingEmail(personalCode, email)) {
       throw DuplicateEmailException.newInstance();
     }
+  }
 
-    User user =
-        findByPersonalCode(personalCode)
-            .map(
-                existingUser -> {
-                  existingUser.setEmail(email.orElse(null));
-                  existingUser.setPhoneNumber(phoneNumber);
-                  return existingUser;
-                })
-            .orElseThrow(() -> new RuntimeException("User does not exist"));
+  private static RuntimeException userDoesNotExist() {
+    return new RuntimeException("User does not exist");
+  }
 
-    log.info("Updating user: userId={}", user.getId());
-
+  private User setContactDetails(User user, @Nullable String email, @Nullable String phoneNumber) {
+    user.setEmail(email);
+    user.setPhoneNumber(phoneNumber);
+    log.info("Updating user contact details: userId={}", user.getId());
     return save(user);
   }
 

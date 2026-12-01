@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.party.RepresentationType.LEGAL_REPRESENTATIVE
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.COMPLETED;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.PENDING;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.REJECTED;
+import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static java.util.Locale.ENGLISH;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,6 +21,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.kyc.survey.KycSurvey;
 import ee.tuleva.onboarding.kyc.survey.KycSurveyResponse;
 import ee.tuleva.onboarding.notification.email.Email;
+import ee.tuleva.onboarding.notification.email.EmailStatus;
 import ee.tuleva.onboarding.notification.email.EmailType;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkRepository;
@@ -177,9 +179,9 @@ class PersonOnboardingAbandonmentReminderRepositoryTest {
     viewed(SAVER, PERSON_SURVEY, NOW.minus(10, DAYS));
     viewed(OTHER_SAVER, PERSON_SURVEY, NOW.minus(10, DAYS));
     viewed(THIRD_SAVER, PERSON_SURVEY, NOW.minus(10, DAYS));
-    onboardingRepository.saveOnboardingStatus(SAVER, PERSON, COMPLETED);
-    onboardingRepository.saveOnboardingStatus(OTHER_SAVER, PERSON, PENDING);
-    onboardingRepository.saveOnboardingStatus(THIRD_SAVER, PERSON, REJECTED);
+    onboardingRepository.saveOnboardingStatus(SAVER, PERSON, COMPLETED, KYC_CHECK);
+    onboardingRepository.saveOnboardingStatus(OTHER_SAVER, PERSON, PENDING, KYC_CHECK);
+    onboardingRepository.saveOnboardingStatus(THIRD_SAVER, PERSON, REJECTED, KYC_CHECK);
 
     var reminders = repository.fetch(VIEWED_FROM, VIEWED_UNTIL);
 
@@ -285,6 +287,21 @@ class PersonOnboardingAbandonmentReminderRepositoryTest {
   void neverRemindsAPersonASecondTime() {
     user(SAVER);
     emailSentTo(SAVER, SAVINGS_FUND_ONBOARDING_ABANDONMENT_PERSON, NOW.minus(200, DAYS));
+    viewed(SAVER, PERSON_SURVEY, NOW.minus(10, DAYS));
+
+    var reminders = repository.fetch(VIEWED_FROM, VIEWED_UNTIL);
+
+    assertThat(reminders).isEmpty();
+  }
+
+  @Test
+  void neverRemindsAPersonWhoseReminderMandrillRejected() {
+    user(SAVER);
+    email(
+        SAVER,
+        SAVINGS_FUND_ONBOARDING_ABANDONMENT_PERSON,
+        NOW.minus(5, DAYS),
+        EmailStatus.REJECTED);
     viewed(SAVER, PERSON_SURVEY, NOW.minus(10, DAYS));
 
     var reminders = repository.fetch(VIEWED_FROM, VIEWED_UNTIL);
@@ -416,7 +433,7 @@ class PersonOnboardingAbandonmentReminderRepositoryTest {
   }
 
   private void childAccountTouched(String childCode, Instant touchedAt) {
-    onboardingRepository.saveOnboardingStatus(childCode, PERSON, PENDING);
+    onboardingRepository.saveOnboardingStatus(childCode, PERSON, PENDING, KYC_CHECK);
     jdbcClient
         .sql("UPDATE savings_fund_onboarding SET updated_at = :touchedAt WHERE code = :code")
         .param("touchedAt", Timestamp.from(touchedAt))
@@ -437,13 +454,17 @@ class PersonOnboardingAbandonmentReminderRepositoryTest {
   }
 
   private void emailSentTo(String personalCode, EmailType type, Instant sentAt) {
+    email(personalCode, type, sentAt, SENT);
+  }
+
+  private void email(String personalCode, EmailType type, Instant sentAt, EmailStatus status) {
     ClockHolder.setClock(Clock.fixed(sentAt, ZoneOffset.UTC));
     entityManager.persistAndFlush(
         Email.builder()
             .personalCode(personalCode)
             .mandrillMessageId("message-" + personalCode)
             .type(type)
-            .status(SENT)
+            .status(status)
             .build());
     ClockHolder.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
   }

@@ -4,12 +4,15 @@ import static ee.tuleva.onboarding.aml.AmlCheckType.KYB_RELATED_PERSONS_KYC;
 import static ee.tuleva.onboarding.aml.AmlCheckType.KYC_CHECK;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUserNonMember;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_ACTIVE;
+import static ee.tuleva.onboarding.kyb.KybCheckType.RELATED_PERSONS_KYC;
 import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.RESCREENING;
+import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.SUBMISSION;
 import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.LOW;
 import static ee.tuleva.onboarding.kyc.KycSurveyPurpose.IDENTITY_ONLY;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.COMPLETED;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.PENDING;
+import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +29,7 @@ import ee.tuleva.onboarding.company.CompanyRepository;
 import ee.tuleva.onboarding.kyb.CompanyDto;
 import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.KybCheckPerformedEvent;
+import ee.tuleva.onboarding.kyb.KybScreeningTrigger;
 import ee.tuleva.onboarding.kyb.LegalEntityScreener;
 import ee.tuleva.onboarding.kyb.LegalForm;
 import ee.tuleva.onboarding.kyb.PersonalCode;
@@ -38,6 +42,9 @@ import ee.tuleva.onboarding.kyc.KycCheckPerformedEvent;
 import ee.tuleva.onboarding.notification.email.EmailService;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +76,8 @@ class WaitingLegalEntityCompletionIntegrationTest {
   private static final String HEALTHY_NAME = "Mesila OÜ";
   private static final String UNRELATED = "33333333";
   private static final String UNRELATED_NAME = "Sipelgas OÜ";
+  private static final String NEW = "44444444";
+  private static final String NEW_NAME = "Kimalane OÜ";
   private static final String APPLICANT = "40404049996";
   private static final String APPLICANT_EMAIL = "mesila@example.com";
   private static final String ANOTHER_BOARD_MEMBER = "38001010001";
@@ -114,9 +123,11 @@ class WaitingLegalEntityCompletionIntegrationTest {
     applicant =
         userRepository.save(
             sampleUserNonMember().id(null).personalCode(APPLICANT).email(APPLICANT_EMAIL).build());
-    savingsFundOnboardingRepository.saveOnboardingStatus(POISONED, LEGAL_ENTITY, PENDING);
-    savingsFundOnboardingRepository.saveOnboardingStatus(HEALTHY, LEGAL_ENTITY, PENDING);
-    savingsFundOnboardingRepository.saveOnboardingStatus(UNRELATED, LEGAL_ENTITY, PENDING);
+    savingsFundOnboardingRepository.saveOnboardingStatus(
+        POISONED, LEGAL_ENTITY, PENDING, KYB_CHECK);
+    savingsFundOnboardingRepository.saveOnboardingStatus(HEALTHY, LEGAL_ENTITY, PENDING, KYB_CHECK);
+    savingsFundOnboardingRepository.saveOnboardingStatus(
+        UNRELATED, LEGAL_ENTITY, PENDING, KYB_CHECK);
     awaitKycOf(POISONED, APPLICANT);
     awaitKycOf(HEALTHY, APPLICANT);
     awaitKycOf(UNRELATED, ANOTHER_BOARD_MEMBER);
@@ -180,9 +191,115 @@ class WaitingLegalEntityCompletionIntegrationTest {
                 "lname",
                 applicant.getLastName(),
                 "recipientName",
-                HEALTHY_NAME),
+                HEALTHY_NAME,
+                "recipientAccountId",
+                companyRepository.findByRegistryCode(HEALTHY).orElseThrow().getId().toString()),
             List.of("savings_fund"));
     verify(emailService, times(1)).newMandrillMessage(any(), any(), any(), any());
+  }
+
+  @Test
+  void emailsTheApplicantInEnglishWhenTheyPreferEnglish() {
+    preferEnglish(APPLICANT);
+
+    performKycCheckInATransaction();
+
+    verify(emailService)
+        .newMandrillMessage(
+            APPLICANT_EMAIL,
+            "savings_fund_company_onboarded_en",
+            Map.of(
+                "fname",
+                applicant.getFirstName(),
+                "lname",
+                applicant.getLastName(),
+                "recipientName",
+                HEALTHY_NAME,
+                "recipientAccountId",
+                companyRepository.findByRegistryCode(HEALTHY).orElseThrow().getId().toString()),
+            List.of("savings_fund"));
+  }
+
+  @Test
+  void emailsTheApplicantWhenTheirNewCompanyOpensOnTheSpot() {
+    screen(NEW, SUBMISSION, new KybCheck(COMPANY_ACTIVE, true, Map.of()));
+
+    assertThat(savingsFundOnboardingRepository.findStatus(NEW, LEGAL_ENTITY)).contains(COMPLETED);
+    verify(emailService)
+        .newMandrillMessage(
+            APPLICANT_EMAIL,
+            TEMPLATE,
+            Map.of(
+                "fname",
+                applicant.getFirstName(),
+                "lname",
+                applicant.getLastName(),
+                "recipientName",
+                NEW_NAME,
+                "recipientAccountId",
+                companyRepository.findByRegistryCode(NEW).orElseThrow().getId().toString()),
+            List.of("savings_fund"));
+  }
+
+  @Test
+  void emailsTheApplicantOnceWhenTheirNewCompanyStartsWaitingForTheOtherShareholder() {
+    var waitingForShareholder =
+        new KybCheck(
+            RELATED_PERSONS_KYC,
+            false,
+            Map.of(
+                "incompletePersons",
+                List.of(Map.of("personalCode", ANOTHER_BOARD_MEMBER, "kycStatus", "UNKNOWN"))));
+
+    screen(NEW, SUBMISSION, waitingForShareholder);
+    screen(NEW, RESCREENING, waitingForShareholder);
+
+    assertThat(savingsFundOnboardingRepository.findStatus(NEW, LEGAL_ENTITY)).contains(PENDING);
+    verify(emailService)
+        .newMandrillMessage(
+            APPLICANT_EMAIL,
+            "savings_fund_company_waiting_related_et",
+            Map.of(
+                "fname",
+                applicant.getFirstName(),
+                "lname",
+                applicant.getLastName(),
+                "recipientName",
+                NEW_NAME,
+                "recipientAccountId",
+                companyRepository.findByRegistryCode(NEW).orElseThrow().getId().toString()),
+            List.of("savings_fund"));
+    verify(emailService, times(1)).newMandrillMessage(any(), any(), any(), any());
+  }
+
+  private void screen(String registryCode, KybScreeningTrigger trigger, KybCheck check) {
+    eventPublisher.publishEvent(
+        new KybCheckPerformedEvent(
+            this,
+            new CompanyDto(
+                new RegistryCode(registryCode),
+                nameOf(registryCode),
+                List.of("62011"),
+                LegalForm.OÜ),
+            new PersonalCode(APPLICANT),
+            List.of(),
+            List.of(check),
+            List.of(),
+            trigger));
+  }
+
+  private void preferEnglish(String personalCode) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO unit_owner (personal_id, language_preference, date_created, snapshot_date)
+            SELECT :personalCode, 'ENG', :dateCreated, COALESCE(MAX(snapshot_date), :today)
+            FROM unit_owner
+            """)
+        .param("personalCode", personalCode)
+        .param("dateCreated", Timestamp.from(Instant.parse("2026-11-17T00:00:00Z")))
+        .param("today", LocalDate.of(2026, 11, 17))
+        .update();
   }
 
   private void performKycCheckInATransaction() {
@@ -215,6 +332,7 @@ class WaitingLegalEntityCompletionIntegrationTest {
     return switch (registryCode) {
       case POISONED -> POISONED_NAME;
       case UNRELATED -> UNRELATED_NAME;
+      case NEW -> NEW_NAME;
       default -> HEALTHY_NAME;
     };
   }
@@ -237,9 +355,13 @@ class WaitingLegalEntityCompletionIntegrationTest {
   }
 
   private void cleanUp() {
-    var codes = List.of(POISONED, HEALTHY, UNRELATED);
+    var codes = List.of(POISONED, HEALTHY, UNRELATED, NEW);
     jdbcClient
         .sql("DELETE FROM aml_check WHERE personal_code = :personalCode")
+        .param("personalCode", APPLICANT)
+        .update();
+    jdbcClient
+        .sql("DELETE FROM unit_owner WHERE personal_id = :personalCode")
         .param("personalCode", APPLICANT)
         .update();
     jdbcClient

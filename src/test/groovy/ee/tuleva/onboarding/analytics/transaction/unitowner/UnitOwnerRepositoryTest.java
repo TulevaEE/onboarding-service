@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerFixt
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.analytics.ThirdPillarHolder;
 import ee.tuleva.onboarding.time.TestClockHolder;
 import java.sql.Connection;
 import java.sql.Statement;
@@ -46,6 +47,7 @@ class UnitOwnerRepositoryTest {
           fund_manager VARCHAR(255),
           p2_choice VARCHAR(255), p2_choice_method VARCHAR(255), p2_choice_date DATE,
           p2_rava_date DATE, p2_rava_status VARCHAR(255), p2_mmte_date DATE, p2_mmte_status VARCHAR(255),
+          p2_mate_date DATE, p2_mate_status TEXT,
           p2_rate INTEGER, p2_next_rate INTEGER, p2_next_rate_date DATE,
           p2_ykva_date DATE, p2_plav_date DATE, p2_fpaa_date DATE, p2_duty_start DATE, p2_duty_end DATE,
           p3_identification_date DATE, p3_identifier VARCHAR(255), p3_block_flag VARCHAR(255), p3_blocker VARCHAR(255),
@@ -319,5 +321,26 @@ class UnitOwnerRepositoryTest {
         .map(UnitOwner::getP2choice)
         .contains("TUK75");
     assertThat(repository.findInLatestSnapshot(PERSON_ID_2)).isEmpty();
+  }
+
+  @Test
+  void findThirdPillarHoldersInLatestSnapshot_returnsTuv100HoldersOfTheNewestSnapshotOnly() {
+    repository.save(thirdPillarHolder(PERSON_ID_1, SNAPSHOT_DATE_1).build());
+    repository.save(thirdPillarHolder(PERSON_ID_2, SNAPSHOT_DATE_2).country("LV").build());
+    repository.save(
+        entityBuilder(PERSON_ID_3, SNAPSHOT_DATE_2, creationTime)
+            .balances(List.of(unitOwnerBalanceEmbeddableBuilder("TUK75", "II").build()))
+            .build());
+
+    assertThat(repository.findThirdPillarHoldersInLatestSnapshot())
+        .containsExactly(new ThirdPillarHolder(PERSON_ID_2, "Mari", "Maasikas", "LV"));
+  }
+
+  private UnitOwner.UnitOwnerBuilder thirdPillarHolder(String personId, LocalDate snapshotDate) {
+    return entityBuilder(personId, snapshotDate, creationTime)
+        .balances(
+            List.of(
+                unitOwnerBalanceEmbeddableBuilder("TUK75", "II").build(),
+                unitOwnerBalanceEmbeddableBuilder("TUV100", "III").build()));
   }
 }

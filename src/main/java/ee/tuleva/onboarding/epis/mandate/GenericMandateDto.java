@@ -20,9 +20,9 @@ public class GenericMandateDto<TDetails extends MandateDetails> {
 
   @Nullable private Country address;
 
-  private String email;
+  @Nullable private String email;
 
-  private String phoneNumber;
+  @Nullable private String phoneNumber;
 
   @JsonIgnore
   public MandateType getMandateType() {

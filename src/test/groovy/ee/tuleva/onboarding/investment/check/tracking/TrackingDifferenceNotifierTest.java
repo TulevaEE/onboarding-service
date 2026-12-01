@@ -148,7 +148,8 @@ class TrackingDifferenceNotifierTest {
                 new BigDecimal("-0.05"),
                 new BigDecimal("0.02"),
                 null,
-                new BigDecimal("-0.001")),
+                new BigDecimal("-0.001"),
+                List.of()),
             new SecurityAttribution(
                 "IE00B",
                 new BigDecimal("0.20"),
@@ -156,7 +157,8 @@ class TrackingDifferenceNotifierTest {
                 new BigDecimal("0.05"),
                 new BigDecimal("-0.01"),
                 null,
-                new BigDecimal("-0.0005")),
+                new BigDecimal("-0.0005"),
+                List.of()),
             new SecurityAttribution(
                 "IE00C",
                 new BigDecimal("0.10"),
@@ -164,7 +166,8 @@ class TrackingDifferenceNotifierTest {
                 new BigDecimal("0.00"),
                 new BigDecimal("0.005"),
                 null,
-                new BigDecimal("0.0000")),
+                new BigDecimal("0.0000"),
+                List.of()),
             new SecurityAttribution(
                 "IE00D",
                 new BigDecimal("0.10"),
@@ -172,7 +175,8 @@ class TrackingDifferenceNotifierTest {
                 new BigDecimal("0.00"),
                 new BigDecimal("-0.003"),
                 null,
-                new BigDecimal("0.0000")));
+                new BigDecimal("0.0000"),
+                List.of()));
 
     var result =
         TrackingDifferenceResult.builder()
@@ -475,6 +479,107 @@ class TrackingDifferenceNotifierTest {
   }
 
   @Test
+  void withinLimitsFlagsAFundMeasuredAgainstAnOutOfDateIndexPriceAndNamesTheHolding() {
+    notifier.notify(List.of(withinLimitsAgainstAStaleProxyPrice()));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("⚠️ TUK75 TD check completed: within limits")
+                        .containsOnlyOnce(STALE_PROXY_PRICE_WARNING)),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void anOutOfDateIndexPriceOnAFundWithinLimitsStillShowsWhenAnotherFundBreaches() {
+    var otherFundBreach =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().fund(TUV100).build();
+
+    notifier.notify(List.of(withinLimitsAgainstAStaleProxyPrice(), otherFundBreach));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("🛑 TD BREACH DETECTED\n")
+                        .containsOnlyOnce(STALE_PROXY_PRICE_WARNING)),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aGapFillSummaryNamesARewrittenDayMeasuredAgainstAnOutOfDateIndexPrice() {
+    notifier.notifyGapFillSummary(
+        gapFill(withinLimitsAgainstAStaleProxyPrice(), result(false, 0, ZERO)));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .contains("No breach on any of them.")
+                        .containsOnlyOnce(STALE_PROXY_PRICE_WARNING)),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aBackfillSummaryNamesABackfilledDayMeasuredAgainstAnOutOfDateIndexPrice() {
+    notifier.notifyBackfillSummary(
+        7, List.of(withinLimitsAgainstAStaleProxyPrice(), result(false, 0, ZERO)));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .contains("TUK75 BENCHMARK_MODEL: 1 check dates")
+                        .containsOnlyOnce(STALE_PROXY_PRICE_WARNING)),
+            eq(INVESTMENT));
+  }
+
+  private static final String STALE_PROXY_PRICE_WARNING =
+      "\n  ⚠️ TUK75 BENCHMARK_MODEL: IE000I9HGDZ3 index price out of date: IE00B4L5Y983 has no"
+          + " price for 2026-11-11 in any source, used 2026-11-10";
+
+  private static TrackingDifferenceResult withinLimitsAgainstAStaleProxyPrice() {
+    return TrackingDifferenceResult.builder()
+        .fund(TUK75)
+        .checkDate(LocalDate.of(2026, 11, 11))
+        .checkType(BENCHMARK_MODEL)
+        .trackingDifference(new BigDecimal("0.0005"))
+        .fundReturn(new BigDecimal("0.0005"))
+        .benchmarkReturn(BigDecimal.ZERO)
+        .breach(false)
+        .consecutiveBreachDays(0)
+        .consecutiveNetTd(BigDecimal.ZERO)
+        .securityAttributions(
+            List.of(
+                new SecurityAttribution(
+                    "IE000I9HGDZ3",
+                    null,
+                    new BigDecimal("0.25"),
+                    null,
+                    new BigDecimal("0.0005"),
+                    BigDecimal.ZERO,
+                    new BigDecimal("0.0005"),
+                    List.of(
+                        new StaleBenchmarkPrice(
+                            "IE00B4L5Y983",
+                            LocalDate.of(2026, 11, 11),
+                            LocalDate.of(2026, 11, 10))))))
+        .cashDrag(BigDecimal.ZERO)
+        .feeDrag(BigDecimal.ZERO)
+        .residual(BigDecimal.ZERO)
+        .build();
+  }
+
+  @Test
   void alertsWhenNavResidualBreachesEvenIfModelTdWithinLimits() {
     // NAV error whose effect offsets the model deviation: fund-vs-model TD is below threshold but
     // the navResidual breaches and blocks the NAV report — must not be reported as within limits.
@@ -562,7 +667,8 @@ class TrackingDifferenceNotifierTest {
                 null,
                 new BigDecimal("0.015"),
                 new BigDecimal("0.010"),
-                new BigDecimal("0.002")),
+                new BigDecimal("0.002"),
+                List.of()),
             new SecurityAttribution(
                 "IE00BKPTWY98",
                 null,
@@ -570,7 +676,8 @@ class TrackingDifferenceNotifierTest {
                 null,
                 new BigDecimal("0.008"),
                 new BigDecimal("0.012"),
-                new BigDecimal("-0.0008")));
+                new BigDecimal("-0.0008"),
+                List.of()));
 
     var result =
         TrackingDifferenceResult.builder()
@@ -587,6 +694,7 @@ class TrackingDifferenceNotifierTest {
             .cashDrag(BigDecimal.ZERO)
             .feeDrag(BigDecimal.ZERO)
             .residual(BigDecimal.ZERO)
+            .benchmarkNames(List.of("MSCI_EM", "MSCI_WORLD"))
             .build();
 
     notifier.notify(List.of(result));
@@ -594,7 +702,7 @@ class TrackingDifferenceNotifierTest {
     var captor = org.mockito.ArgumentCaptor.forClass(String.class);
     then(notificationService).should().sendMessage(captor.capture(), eq(INVESTMENT));
     var message = captor.getValue();
-    assertThat(message).contains("Holdings vs MSCI World/EM index");
+    assertThat(message).contains("Holdings vs their benchmarks: MSCI_EM, MSCI_WORLD.");
     assertThat(message).contains("check an outsized contribution for a stale price");
     assertThat(message).contains("IE00BFG1TM61").contains("IE00BKPTWY98");
     assertThat(message).contains("instrument").contains("index").contains("contributes");
@@ -1391,6 +1499,149 @@ class TrackingDifferenceNotifierTest {
   }
 
   @Test
+  void aHoldingsVsIndexBreachAloneOpensAsANoticeSinceTheSisekordSetsItNoLimit() {
+    var benchmarkModel =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith(
+                            "⚠️ TD NOTICE — NO SISEKORD LIMIT\n\n"
+                                + "⚠️ [TUK75] BENCHMARK_MODEL 2026-04-03: TD=+0.15%")
+                        .doesNotContain("🛑")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void
+      aHoldingsVsIndexBreachBesideAModelPortfolioBreachOpensAsABreachWithEachLineMarkedByItsLimit() {
+    var modelPortfolio = result(true, 1, new BigDecimal("0.0015"));
+    var benchmarkModel = modelPortfolio.toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(modelPortfolio, benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith(
+                            "🛑 TD BREACH DETECTED\n\n🛑 [TUK75] MODEL_PORTFOLIO 2026-04-03")
+                        .contains("\n⚠️ [TUK75] BENCHMARK_MODEL 2026-04-03")
+                        .doesNotContain("TD NOTICE")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aHoldingsVsIndexBreachBesideAModelPortfolioWithinLimitsStillOpensAsANotice() {
+    var modelPortfolioWithinLimits = result(false, 0, ZERO);
+    var benchmarkModel =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(modelPortfolioWithinLimits, benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("⚠️ TD NOTICE — NO SISEKORD LIMIT\n")
+                        .doesNotContain("🛑")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aHoldingsVsIndexBreachBesideALateModelPortfolioEscalationOpensAsABreachRatherThanANotice() {
+    givenTheNotificationFallsDueOnWorkingDay(4);
+    var lateModelPortfolioNotice = cleanDayEnding(threeDayStreak("0.0060", false));
+    var benchmarkModel =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(lateModelPortfolioNotice, benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith(
+                            "🛑 TD ESCALATION — CONSECUTIVE BREACH DAYS\n🛑 TD BREACH DETECTED\n")
+                        .contains("\n⚠️ [TUK75] BENCHMARK_MODEL 2026-04-03")
+                        .doesNotContain("TD NOTICE")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aHoldingsVsIndexBreachOnTheFourthDayOfAStreakIsANoticeButNotAnEscalation() {
+    givenTheNotificationFallsDueOnWorkingDay(4);
+    var fourthBreachDay =
+        result(true, 4, new BigDecimal("0.0060")).toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(fourthBreachDay));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("⚠️ TD NOTICE — NO SISEKORD LIMIT\n")
+                        .contains("⚠️ [TUK75] BENCHMARK_MODEL 2026-04-03: TD=+0.15%")
+                        .doesNotContain("TD ESCALATION")
+                        .doesNotContain("consecutive days")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aModelPortfolioBreachBesideAHoldingsVsIndexBreachStillEscalatesOnItsOwnStreak() {
+    givenTheNotificationFallsDueOnWorkingDay(4);
+    var modelPortfolio = result(true, 4, new BigDecimal("0.0060"));
+    var benchmarkModel = modelPortfolio.toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notify(List.of(modelPortfolio, benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("🛑 TD ESCALATION — CONSECUTIVE BREACH DAYS\n")
+                        .containsOnlyOnce("consecutive days, compounded TD=+0.60%")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aHoldingsVsIndexCleanDayEndingAThreeDayStreakIsNotNotifiedLate() {
+    givenTheNotificationFallsDueOnWorkingDay(4);
+    var cleanDay =
+        cleanDayEnding(threeDayStreak("0.0060", false)).toBuilder()
+            .checkType(BENCHMARK_MODEL)
+            .build();
+
+    notifier.notify(List.of(cleanDay));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            assertArg(
+                message ->
+                    assertThat(message)
+                        .startsWith("✅ TUK75 TD check completed: within limits")
+                        .doesNotContain("TD ESCALATION")),
+            eq(INVESTMENT));
+  }
+
+  @Test
   void aBackfillThatRewroteNothingSaysTheStoredEventsKeptTheirOldDefinition() {
     notifier.notifyBackfillSummary(7, List.of());
 
@@ -1630,8 +1881,26 @@ class TrackingDifferenceNotifierTest {
             """
             🕗 TD GAP FILL: 1 past check dates rewritten, 2026-04-03 to 2026-04-03 — these are \
             earlier days, not today's check
-              🛑 2026-04-03 TUK75 BENCHMARK_MODEL: TD=+0.15%, 2 consecutive days
+              ⚠️ 2026-04-03 TUK75 BENCHMARK_MODEL: TD=+0.15%, 2 consecutive days
               🛑 2026-04-03 TUK75 MODEL_PORTFOLIO: TD=+0.15%, 2 consecutive days""",
+            INVESTMENT);
+  }
+
+  @Test
+  void
+      theGapFillSummaryMarksARewrittenHoldingsVsIndexBreachAsANoticeSinceTheSisekordSetsItNoLimit() {
+    var benchmarkModel =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().checkType(BENCHMARK_MODEL).build();
+
+    notifier.notifyGapFillSummary(gapFill(benchmarkModel));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            🕗 TD GAP FILL: 1 past check dates rewritten, 2026-04-03 to 2026-04-03 — these are \
+            earlier days, not today's check
+              ⚠️ 2026-04-03 TUK75 BENCHMARK_MODEL: TD=+0.15%, 1 consecutive days""",
             INVESTMENT);
   }
 

@@ -52,16 +52,27 @@ public class TransactionBatchFinalizer {
   private final PlatformTransactionManager transactionManager;
   private final Clock clock;
 
+  private static void requirePreparedOn(TransactionBatch batch, LocalDate tradeDate) {
+    Instant createdAt = batch.getCreatedAt();
+    LocalDate preparedOn = createdAt == null ? null : createdAt.atZone(TALLINN).toLocalDate();
+    if (!tradeDate.equals(preparedOn)) {
+      throw new TransactionBatchRefusedException(
+          ("A batch is sent only on the day it was prepared, prepare it again: batchId=%s,"
+                  + " preparedOn=%s, today=%s")
+              .formatted(batch.getId(), preparedOn, tradeDate));
+    }
+  }
+
   @Transactional
   public void finalizeConfirmedBatch(TransactionBatch batch) {
     if (batch.getStatus() == BatchStatus.SENT) {
       throw new IllegalStateException(
           "Batch already finalized: id=" + batch.getId() + ", status=" + batch.getStatus());
     }
-    log.info("Finalizing batch: id={}", batch.getId());
-
     Instant now = Instant.now(clock);
     LocalDate tradeDate = now.atZone(TALLINN).toLocalDate();
+    requirePreparedOn(batch, tradeDate);
+    log.info("Finalizing batch: id={}", batch.getId());
 
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
     orderFactory.requireQuantitiesForNonAmountOrders(batch, orders);
@@ -114,41 +125,44 @@ public class TransactionBatchFinalizer {
             .payload(Map.of("tradeDate", tradeDate.toString(), "orderCount", orders.size()))
             .build());
 
-    runAfterCommit(
-        () ->
-            publishExportsToDrive(
-                batch,
-                now,
-                tradeDate,
-                orders.size(),
-                sebFundXlsx,
-                sebEtfXlsx,
-                ftEtfXlsx,
-                uuidWorkbookXlsx));
-
-    log.info("Batch finalized: id={}, orderCount={}", batch.getId(), orders.size());
-  }
-
-  private void publishExportsToDrive(
-      TransactionBatch batch,
-      Instant timestamp,
-      LocalDate tradeDate,
-      int orderCount,
-      byte[] sebFundXlsx,
-      byte[] sebEtfXlsx,
-      byte[] ftEtfXlsx,
-      byte[] uuidWorkbookXlsx) {
-    var exports =
+    var orderEmailExports =
         Map.of(
             "sebFundXlsx", sebFundXlsx,
             "sebEtfXlsx", sebEtfXlsx,
             "ftEtfXlsx", ftEtfXlsx,
             "uuidWorkbookXlsx", uuidWorkbookXlsx);
+    var sendTheOrders =
+        custodianOrderEmailSender.prepareSend(
+            batch.getId(), batch.getFund(), now, orderEmailExports);
+
+    runAfterCommit(
+        () ->
+            emailTheOrdersThenPublishToDrive(
+                batch, now, tradeDate, orders.size(), orderEmailExports, sendTheOrders));
+
+    log.info("Batch finalized: id={}, orderCount={}", batch.getId(), orders.size());
+  }
+
+  private void emailTheOrdersThenPublishToDrive(
+      TransactionBatch batch,
+      Instant timestamp,
+      LocalDate tradeDate,
+      int orderCount,
+      Map<String, byte[]> exports,
+      Runnable sendTheOrders) {
+    try {
+      sendTheOrders.run();
+    } catch (RuntimeException e) {
+      log.error(
+          "Order email step failed, still copying the exports to Drive and publishing the batch:"
+              + " batchId={}",
+          batch.getId(),
+          e);
+    }
     Map<String, String> driveFileUrls = uploadExportsToDrive(batch, timestamp, exports);
     if (!driveFileUrls.isEmpty()) {
       persistDriveFileUrls(batch.getId(), driveFileUrls);
     }
-    custodianOrderEmailSender.send(batch.getFund(), timestamp, exports);
     eventPublisher.publishEvent(
         new BatchFinalizedEvent(batch.getId(), orderCount, tradeDate.toString(), driveFileUrls));
   }

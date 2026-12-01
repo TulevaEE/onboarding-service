@@ -35,14 +35,11 @@ public class UserDetailsUpdater {
         event.getTimestamp(),
         person.getPersonalCode());
 
-    userService
-        .findByPersonalCode(person.getPersonalCode())
-        .ifPresent(
-            user -> {
-              user.setFirstName(formatted(person.getFirstName()));
-              user.setLastName(formatted(person.getLastName()));
-              userService.save(user);
-            });
+    userService.changeName(
+        person.getPersonalCode(),
+        formatted(person.getFirstName()),
+        formatted(person.getLastName()),
+        NameChangeBasis.login(event.getGrantType()));
   }
 
   @EventListener
@@ -73,7 +70,7 @@ public class UserDetailsUpdater {
       }
 
       log.info("User contact details missing. Filling them in from the user's contact record");
-      userService.updateUser(person.getPersonalCode(), email, phoneNumber);
+      userService.fillMissingContactDetails(person.getPersonalCode(), email, phoneNumber);
     }
   }
 }

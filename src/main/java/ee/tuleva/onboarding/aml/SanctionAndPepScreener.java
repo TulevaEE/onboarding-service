@@ -12,6 +12,7 @@ import ee.tuleva.onboarding.country.Country;
 import ee.tuleva.onboarding.kyc.KycCountryService;
 import ee.tuleva.onboarding.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,10 @@ public class SanctionAndPepScreener {
     return Set.of();
   }
 
+  public ScreeningOutcome screeningOutcome(User user) {
+    return screeningOutcome(user, knownCountries(user));
+  }
+
   public ScreeningOutcome screeningOutcome(Person person, Set<Country> countries) {
     if (screenForSanctionAndPep(person, countries).failed()) {
       return UNAVAILABLE;
@@ -96,6 +101,32 @@ public class SanctionAndPepScreener {
       return PEP_HIT;
     }
     return CLEAR;
+  }
+
+  public ScreeningOutcome nameScreeningOutcome(String name) {
+    MatchResponse response;
+    try {
+      response = pepAndSanctionCheckService.matchName(name);
+    } catch (RuntimeException e) {
+      log.error("Sanction/PEP screening by name failed: phase=matchName", e);
+      meterRegistry.counter("aml.screening.failure", "phase", "matchName").increment();
+      return UNAVAILABLE;
+    }
+    if (hasMatch(response.results(), "sanction")) {
+      return SANCTION_HIT;
+    }
+    if (hasMatch(response.results(), "role")) {
+      return PEP_HIT;
+    }
+    return CLEAR;
+  }
+
+  public Optional<Instant> pepHitAt(Person person) {
+    return amlCheckRepository
+        .findFirstByPersonalCodeAndTypeOrderByCreatedTimeDescIdDesc(
+            person.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_AUTO)
+        .filter(check -> !check.isSuccess())
+        .map(AmlCheck::getCreatedTime);
   }
 
   private Optional<Boolean> latestCheckResult(Person person, AmlCheckType type) {

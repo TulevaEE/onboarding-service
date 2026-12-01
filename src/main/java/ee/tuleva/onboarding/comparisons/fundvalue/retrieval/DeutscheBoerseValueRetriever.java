@@ -1,31 +1,48 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.retrieval;
 
 import static java.math.BigDecimal.ZERO;
+import static java.time.DayOfWeek.SATURDAY;
+import static java.time.DayOfWeek.SUNDAY;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toSet;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpServerErrorException.ServiceUnavailable;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
 @Slf4j
+@Profile("!staging")
 @ToString(onlyExplicitlyIncluded = true)
 public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
 
@@ -38,14 +55,31 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
   private final RestClient restClient;
   private final Clock clock;
   private final InstrumentReferenceService instrumentReferenceService;
+  private final FundValueRepository fundValueRepository;
+  private final RetryTemplate rateLimitRetryTemplate;
 
   public DeutscheBoerseValueRetriever(
       RestClient.Builder restClientBuilder,
       Clock clock,
-      InstrumentReferenceService instrumentReferenceService) {
+      InstrumentReferenceService instrumentReferenceService,
+      FundValueRepository fundValueRepository,
+      @Value("${deutsche-boerse.rate-limit-retry-delay:6s}") Duration rateLimitRetryDelay) {
     this.restClient = restClientBuilder.build();
     this.clock = clock;
     this.instrumentReferenceService = instrumentReferenceService;
+    this.fundValueRepository = fundValueRepository;
+    this.rateLimitRetryTemplate = retryWhileRateLimited(rateLimitRetryDelay);
+  }
+
+  private static RetryTemplate retryWhileRateLimited(Duration delay) {
+    return new RetryTemplate(
+        RetryPolicy.builder()
+            .includes(ServiceUnavailable.class)
+            .maxRetries(3)
+            .delay(delay)
+            .multiplier(2)
+            .maxDelay(delay.multipliedBy(4))
+            .build());
   }
 
   @Override
@@ -56,7 +90,7 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
   @Override
   public Set<String> expectedStorageKeys() {
     return instrumentReferenceService.getXetraIsins().stream()
-        .map(isin -> isin + "." + XETRA_MARKET_IDENTIFIER_CODE)
+        .map(DeutscheBoerseValueRetriever::storageKey)
         .collect(toSet());
   }
 
@@ -67,48 +101,89 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
 
   @Override
   public List<FundValue> retrieveValuesForRange(LocalDate startDate, LocalDate endDate) {
-    return instrumentReferenceService.getXetraIsins().stream()
-        .flatMap(isin -> retrieveValuesForIsin(isin, startDate, endDate).stream())
+    LocalDate cutoff = latestFinalizedDate();
+    List<String> isins = isinsNotStoredThrough(latestWeekdayOnOrBefore(cutoff));
+    List<FundValue> values = new ArrayList<>();
+    for (int i = 0; i < isins.size(); i++) {
+      String isin = isins.get(i);
+      try {
+        values.addAll(retrieveValuesForIsin(isin, startDate, endDate, cutoff));
+      } catch (ServiceUnavailable e) {
+        log.warn(
+            "Deutsche Boerse rate limit persists, deferring to next run: deferredIsins={}",
+            isins.subList(i, isins.size()));
+        return values;
+      } catch (RuntimeException e) {
+        log.error("Failed to retrieve values for ISIN: {}", isin, e);
+      }
+    }
+    return values;
+  }
+
+  private List<String> isinsNotStoredThrough(LocalDate tradingDay) {
+    List<String> isins = instrumentReferenceService.getXetraIsins();
+    Map<String, LocalDate> latestDates =
+        fundValueRepository.findLatestDateByKeys(
+            isins.stream().map(DeutscheBoerseValueRetriever::storageKey).collect(toSet()));
+    return isins.stream()
+        .filter(isin -> !isStoredThrough(latestDates.get(storageKey(isin)), tradingDay))
         .toList();
   }
 
+  private static boolean isStoredThrough(@Nullable LocalDate latestDate, LocalDate tradingDay) {
+    return latestDate != null && !latestDate.isBefore(tradingDay);
+  }
+
+  private static LocalDate latestWeekdayOnOrBefore(LocalDate date) {
+    if (date.getDayOfWeek() == SUNDAY) {
+      return date.minusDays(2);
+    }
+    if (date.getDayOfWeek() == SATURDAY) {
+      return date.minusDays(1);
+    }
+    return date;
+  }
+
+  private static String storageKey(String isin) {
+    return isin + "." + XETRA_MARKET_IDENTIFIER_CODE;
+  }
+
   private List<FundValue> retrieveValuesForIsin(
-      String isin, LocalDate startDate, LocalDate endDate) {
-    var uri = buildUri(isin, startDate, endDate);
-
-    DeutscheBoerseResponse response;
-    try {
-      response =
-          restClient
-              .get()
-              .uri(uri)
-              .accept(APPLICATION_JSON)
-              .retrieve()
-              .body(DeutscheBoerseResponse.class);
-    } catch (Exception e) {
-      log.error("Failed to retrieve values for ISIN: {}", isin, e);
-      return List.of();
+      String isin, LocalDate startDate, LocalDate endDate, LocalDate cutoff) {
+    LocalDate chartStartDate =
+        Collections.max(List.of(startDate, firstDayChartFeedServes(endDate)));
+    if (chartStartDate.isAfter(startDate)) {
+      log.info(
+          "Deutsche Boerse chart history reaches back nine years only: isin={}, requestedStartDate={}, chartStartDate={}",
+          isin,
+          startDate,
+          chartStartDate);
     }
-
-    if (response == null || response.data() == null) {
-      return List.of();
+    var history =
+        rateLimitRetryTemplate.invoke(
+            () ->
+                restClient
+                    .get()
+                    .uri(chartHistoryUri(isin, chartStartDate, endDate))
+                    .accept(APPLICATION_JSON)
+                    .retrieve()
+                    .body(ChartHistory.class));
+    if (history == null) {
+      throw new IllegalStateException("Chart history returned no body: isin=" + isin);
     }
+    List<DailyClose> dailyCloses = history.dailyCloses();
 
-    var storageKey = isin + "." + XETRA_MARKET_IDENTIFIER_CODE;
+    var storageKey = storageKey(isin);
     var now = Instant.now(clock);
+    Optional<PriceInformation> priceInformation = fetchPriceInformation(isin);
     List<FundValue> barValues =
-        response.data().stream()
-            .map(
-                priceData ->
-                    new FundValue(storageKey, priceData.date(), priceData.close(), PROVIDER, now))
+        dailyCloses.stream()
+            .map(close -> new FundValue(storageKey, close.date(), close.value(), PROVIDER, now))
             .toList();
-
-    Optional<QuoteBoxResponse> quoteBox = fetchQuoteBox(isin);
     Optional<FundValue> officialLastPrice =
-        quoteBox.flatMap(
-            quoteBoxResponse ->
-                officialLastPrice(quoteBoxResponse, storageKey, startDate, endDate, now));
-    List<FundValue> allValues = withOfficialLastPrice(barValues, officialLastPrice);
+        priceInformation.flatMap(
+            information -> officialLastPrice(information, storageKey, startDate, endDate, now));
+    List<FundValue> allValues = replacingSameDate(barValues, officialLastPrice);
 
     logLatestValue(storageKey, allValues);
 
@@ -120,36 +195,33 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
       log.warn("Filtered out {} zero-values for ISIN {} in date range", zeroFilteredCount, isin);
     }
 
-    ZonedDateTime nowInCET = ZonedDateTime.now(clock).withZoneSameInstant(XETRA_TIMEZONE);
-    LocalDate cutoff = latestFinalizedDate(nowInCET);
-
     boolean cutoffDayConfirmed =
         officialLastPrice.isPresent()
-            || quoteBox.filter(QuoteBoxResponse::isRetailSessionPrint).isPresent();
+            || priceInformation.filter(PriceInformation::isRetailSessionPrint).isPresent();
 
     return nonZeroValues.stream()
+        .filter(fundValue -> !fundValue.date().isBefore(startDate))
         .filter(fundValue -> !fundValue.date().isAfter(cutoff))
         .filter(fundValue -> cutoffDayConfirmed || !fundValue.date().equals(cutoff))
         .toList();
   }
 
-  private List<FundValue> withOfficialLastPrice(
-      List<FundValue> barValues, Optional<FundValue> officialLastPrice) {
-    return officialLastPrice
+  private static List<FundValue> replacingSameDate(
+      List<FundValue> values, Optional<FundValue> replacement) {
+    return replacement
         .map(
-            official ->
+            precise ->
                 Stream.concat(
-                        barValues.stream()
-                            .filter(barValue -> !barValue.date().equals(official.date())),
-                        Stream.of(official))
+                        values.stream().filter(value -> !value.date().equals(precise.date())),
+                        Stream.of(precise))
                     .toList())
-        .orElse(barValues);
+        .orElse(values);
   }
 
-  private Optional<QuoteBoxResponse> fetchQuoteBox(String isin) {
+  private Optional<PriceInformation> fetchPriceInformation(String isin) {
     var uri =
         UriComponentsBuilder.fromUriString(
-                "https://api.live.deutsche-boerse.com/v1/data/quote_box/single")
+                "https://api.live.deutsche-boerse.com/v1/data/price_information/single")
             .queryParam("isin", isin)
             .queryParam("mic", XETRA_MARKET_IDENTIFIER_CODE)
             .build()
@@ -157,36 +229,41 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
 
     try {
       return Optional.ofNullable(
-          restClient
-              .get()
-              .uri(uri)
-              .accept(APPLICATION_JSON)
-              .retrieve()
-              .body(QuoteBoxResponse.class));
+          rateLimitRetryTemplate.invoke(
+              () ->
+                  restClient
+                      .get()
+                      .uri(uri)
+                      .accept(APPLICATION_JSON)
+                      .retrieve()
+                      .body(PriceInformation.class)));
+    } catch (ServiceUnavailable e) {
+      throw e;
     } catch (Exception e) {
-      log.warn("Failed to retrieve official last price for ISIN: {}", isin, e);
+      log.warn("Failed to retrieve price information: isin={}", isin, e);
       return Optional.empty();
     }
   }
 
   private Optional<FundValue> officialLastPrice(
-      QuoteBoxResponse response,
+      PriceInformation information,
       String storageKey,
       LocalDate startDate,
       LocalDate endDate,
       Instant now) {
-    if (response.lastPrice() == null
-        || response.timestampLastPrice() == null
-        || response.lastPriceIndicator() != null) {
+    var lastPrice = information.lastPrice();
+    var timestampLastPrice = information.timestampLastPrice();
+    if (lastPrice == null
+        || timestampLastPrice == null
+        || information.lastPriceIndicator() != null) {
       return Optional.empty();
     }
 
-    LocalDate lastPriceDate = response.timestampLastPrice().atZone(XETRA_TIMEZONE).toLocalDate();
+    LocalDate lastPriceDate = timestampLastPrice.atZoneSameInstant(XETRA_TIMEZONE).toLocalDate();
     if (lastPriceDate.isBefore(startDate) || lastPriceDate.isAfter(endDate)) {
       return Optional.empty();
     }
-    return Optional.of(
-        new FundValue(storageKey, lastPriceDate, response.lastPrice(), PROVIDER, now));
+    return Optional.of(new FundValue(storageKey, lastPriceDate, lastPrice, PROVIDER, now));
   }
 
   private void logLatestValue(String identifier, List<FundValue> values) {
@@ -202,37 +279,66 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
         latest.value());
   }
 
-  private LocalDate latestFinalizedDate(ZonedDateTime nowInExchangeTimezone) {
+  private LocalDate latestFinalizedDate() {
+    var nowInExchangeTimezone = ZonedDateTime.now(clock).withZoneSameInstant(XETRA_TIMEZONE);
     if (nowInExchangeTimezone.toLocalTime().isBefore(CLOSING_PRICE_FINALIZED_TIME)) {
       return nowInExchangeTimezone.toLocalDate().minusDays(2);
     }
     return nowInExchangeTimezone.toLocalDate().minusDays(1);
   }
 
-  private String buildUri(String isin, LocalDate startDate, LocalDate endDate) {
+  private static String chartHistoryUri(String isin, LocalDate startDate, LocalDate endDate) {
     return UriComponentsBuilder.fromUriString(
-            "https://mobile-api.live.deutsche-boerse.com/v1/data/price_history")
-        .queryParam("isin", isin)
-        .queryParam("mic", XETRA_MARKET_IDENTIFIER_CODE)
-        .queryParam("minDate", startDate)
-        .queryParam("maxDate", endDate)
+            "https://api.live.deutsche-boerse.com/v1/tradingview/history")
+        .queryParam("symbol", XETRA_MARKET_IDENTIFIER_CODE + ":" + isin)
+        .queryParam("resolution", "1D")
+        .queryParam("from", startDate.atStartOfDay(XETRA_TIMEZONE).toEpochSecond())
+        .queryParam("to", endDate.plusDays(1).atStartOfDay(XETRA_TIMEZONE).toEpochSecond() - 1)
         .build()
         .toUriString();
   }
 
-  record DeutscheBoerseResponse(String isin, List<PriceData> data, Integer totalCount) {}
+  private static LocalDate firstDayChartFeedServes(LocalDate endDate) {
+    return endDate.minusYears(9);
+  }
 
-  record PriceData(
-      LocalDate date,
-      BigDecimal open,
-      BigDecimal close,
-      BigDecimal high,
-      BigDecimal low,
-      Long turnoverPieces,
-      BigDecimal turnoverEuro) {}
+  record ChartHistory(
+      @JsonProperty("s") @Nullable String status,
+      @JsonProperty("t") @Nullable List<Long> timestamps,
+      @JsonProperty("c") @Nullable List<BigDecimal> closes) {
 
-  record QuoteBoxResponse(
-      BigDecimal lastPrice, Instant timestampLastPrice, String lastPriceIndicator) {
+    List<DailyClose> dailyCloses() {
+      if ("no_data".equals(status)) {
+        return List.of();
+      }
+      if (!"ok".equals(status)
+          || timestamps == null
+          || closes == null
+          || timestamps.size() != closes.size()) {
+        throw new IllegalStateException(
+            "Chart history is malformed: status=%s, timestamps=%s, closes=%s"
+                .formatted(
+                    status,
+                    timestamps == null ? "absent" : timestamps.size(),
+                    closes == null ? "absent" : closes.size()));
+      }
+      return IntStream.range(0, timestamps.size())
+          .filter(i -> timestamps.get(i) != null && closes.get(i) != null)
+          .mapToObj(
+              i ->
+                  new DailyClose(
+                      Instant.ofEpochSecond(timestamps.get(i)).atZone(XETRA_TIMEZONE).toLocalDate(),
+                      closes.get(i)))
+          .toList();
+    }
+  }
+
+  record DailyClose(LocalDate date, BigDecimal value) {}
+
+  record PriceInformation(
+      @Nullable BigDecimal lastPrice,
+      @Nullable OffsetDateTime timestampLastPrice,
+      @Nullable String lastPriceIndicator) {
 
     boolean isRetailSessionPrint() {
       return "R".equals(lastPriceIndicator);

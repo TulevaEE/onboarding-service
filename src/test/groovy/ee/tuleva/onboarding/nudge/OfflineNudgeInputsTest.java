@@ -12,6 +12,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
+import ee.tuleva.onboarding.user.SecondPillarExit;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserContacts;
 import java.math.BigDecimal;
@@ -60,7 +61,7 @@ class OfflineNudgeInputsTest {
             actingParties,
             savingsFundFeeRate,
             userContacts,
-            new SecondPillarContributions(clock)),
+            new SecondPillarContributions(clock, person -> SecondPillarExit.MONEY_WITHDRAWN)),
         new PaymentRateSeasons(clock, mandateDeadlinesService),
         new SecondPillarRejoinWindows(clock, mandateDeadlinesService));
   }
@@ -76,7 +77,8 @@ class OfflineNudgeInputsTest {
   @Test
   void readsThePensionFactsFromTheRegistrySnapshotAndLeavesEpisOnlyFactsUnknown() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
-        .willReturn(Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null)));
+        .willReturn(
+            Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null, 2)));
     given(recurringStatus.thirdPillar(user.getPersonalCode())).willReturn(false);
 
     NudgeInputs inputs = offlineInputs.assemble(OfflineSaver.of(user), MEMBERSHIP);
@@ -112,7 +114,8 @@ class OfflineNudgeInputsTest {
   @Test
   void aRegistryOnlyPersonIsNeverAMemberAndIsAgedFromThePersonalCode() {
     given(pensionRegistry.snapshotFor(any()))
-        .willReturn(Optional.of(new PensionRegistrySnapshot(true, false, false, true, true, null)));
+        .willReturn(
+            Optional.of(new PensionRegistrySnapshot(true, false, false, true, true, null, 2)));
     given(recurringStatus.thirdPillar(any())).willReturn(true);
 
     NudgeInputs adult =
@@ -153,7 +156,7 @@ class OfflineNudgeInputsTest {
   void aLeaverIsMarkedFromTheRegistry() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(false, false, true, false, false, null)));
+            Optional.of(new PensionRegistrySnapshot(false, false, true, false, false, null, 2)));
 
     NudgeInputs inputs = offlineInputs.assemble(OfflineSaver.of(user), MEMBERSHIP);
 
@@ -164,7 +167,8 @@ class OfflineNudgeInputsTest {
   @Test
   void theOfflineInputsCarryTheSameSeasonSoDecemberSuppressionReachesScheduledEmails() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
-        .willReturn(Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null)));
+        .willReturn(
+            Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null, 2)));
 
     assertThat(
             offlineInputsOn("2026-11-10")

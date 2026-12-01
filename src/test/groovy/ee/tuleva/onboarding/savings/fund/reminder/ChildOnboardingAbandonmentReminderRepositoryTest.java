@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.party.RepresentationType.GUARDIAN;
 import static ee.tuleva.onboarding.party.RepresentationType.LEGAL_REPRESENTATIVE;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.COMPLETED;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.PENDING;
+import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static java.util.Locale.ENGLISH;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,6 +20,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.kyc.survey.KycSurvey;
 import ee.tuleva.onboarding.kyc.survey.KycSurveyResponse;
 import ee.tuleva.onboarding.notification.email.Email;
+import ee.tuleva.onboarding.notification.email.EmailStatus;
 import ee.tuleva.onboarding.notification.email.EmailType;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkRepository;
@@ -167,6 +169,22 @@ class ChildOnboardingAbandonmentReminderRepositoryTest {
     childAccountStarted(CHILD, NOW.minus(10, DAYS));
     childOf(PARENT, CHILD);
     emailSentTo(PARENT, SAVINGS_FUND_ONBOARDING_ABANDONMENT_CHILD, NOW.minus(5, DAYS));
+
+    var reminders = repository.fetch(STARTED_FROM, STARTED_UNTIL);
+
+    assertThat(reminders).isEmpty();
+  }
+
+  @Test
+  void doesNotRemindAParentAgainAfterMandrillRejectedTheirReminder() {
+    user(PARENT);
+    childAccountStarted(CHILD, NOW.minus(10, DAYS));
+    childOf(PARENT, CHILD);
+    email(
+        PARENT,
+        SAVINGS_FUND_ONBOARDING_ABANDONMENT_CHILD,
+        NOW.minus(5, DAYS),
+        EmailStatus.REJECTED);
 
     var reminders = repository.fetch(STARTED_FROM, STARTED_UNTIL);
 
@@ -342,7 +360,7 @@ class ChildOnboardingAbandonmentReminderRepositoryTest {
   private void childAccount(
       String childCode, SavingsFundOnboardingStatus status, Instant startedAt) {
     ClockHolder.setClock(Clock.fixed(startedAt, ZoneOffset.UTC));
-    onboardingRepository.saveOnboardingStatus(childCode, PERSON, status);
+    onboardingRepository.saveOnboardingStatus(childCode, PERSON, status, KYC_CHECK);
     ClockHolder.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
     jdbcClient
         .sql("UPDATE savings_fund_onboarding SET created_at = :startedAt WHERE code = :code")
@@ -366,13 +384,17 @@ class ChildOnboardingAbandonmentReminderRepositoryTest {
   }
 
   private void emailSentTo(String personalCode, EmailType type, Instant sentAt) {
+    email(personalCode, type, sentAt, SENT);
+  }
+
+  private void email(String personalCode, EmailType type, Instant sentAt, EmailStatus status) {
     ClockHolder.setClock(Clock.fixed(sentAt, ZoneOffset.UTC));
     entityManager.persistAndFlush(
         Email.builder()
             .personalCode(personalCode)
             .mandrillMessageId("message-" + personalCode)
             .type(type)
-            .status(SENT)
+            .status(status)
             .build());
     ClockHolder.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
   }

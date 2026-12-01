@@ -92,36 +92,6 @@ class AriregisterClientTest {
   }
 
   @Test
-  void filtersOutExpiredRelationships() throws Exception {
-    mockServer
-        .expect(xpath("//ar:ariregistri_kood", NS).evaluatesTo("99000001"))
-        .andRespond(withPayload(responsePayload()));
-
-    var asOf = LocalDate.of(2026, 3, 1);
-    var result = client.getActiveCompanyRelationships("99000001", asOf);
-
-    assertThat(result)
-        .extracting(CompanyRelationship::lastName)
-        .containsExactly("Tamm", "Test Firma OÜ");
-
-    mockServer.verify();
-  }
-
-  @Test
-  void filtersOutFutureDatedRelationships() throws Exception {
-    mockServer
-        .expect(xpath("//ar:ariregistri_kood", NS).evaluatesTo("99000001"))
-        .andRespond(withPayload(responsePayload()));
-
-    var asOf = LocalDate.of(2017, 6, 1);
-    var result = client.getActiveCompanyRelationships("99000001", asOf);
-
-    assertThat(result).extracting(CompanyRelationship::lastName).containsExactly("Tamm");
-
-    mockServer.verify();
-  }
-
-  @Test
   void getCompanyDetails() throws Exception {
     mockServer
         .expect(xpath("//ar:ariregistri_kood", NS).evaluatesTo("99000001"))
@@ -159,6 +129,10 @@ class AriregisterClientTest {
                 LocalDate.of(2024, 9, 1),
                 LocalDate.of(2030, 12, 31),
                 12345L));
+    assertThat(detail.getFinancialYears())
+        .containsExactly(new FinancialYear("01.01", "31.12", LocalDate.of(2024, 9, 1), null));
+    assertThat(detail.getAnnualReports())
+        .containsExactly(new AnnualReport(LocalDate.of(2024, 9, 1), LocalDate.of(2025, 12, 31)));
 
     mockServer.verify();
   }

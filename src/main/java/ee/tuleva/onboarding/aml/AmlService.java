@@ -1,11 +1,12 @@
 package ee.tuleva.onboarding.aml;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
+import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.HIGH;
 import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.LOW;
 import static ee.tuleva.onboarding.kyc.KycCheck.RiskLevel.NONE;
 import static ee.tuleva.onboarding.time.ClockHolder.aYearAgo;
-import static java.util.stream.Collectors.toSet;
 
+import ee.tuleva.onboarding.aml.MandateAmlGate.RecentChecks;
 import ee.tuleva.onboarding.aml.notification.AmlCheckCreatedEvent;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
@@ -64,15 +65,24 @@ public class AmlService {
   }
 
   private void addSkNameCheck(User user, Person person) {
-    boolean isSuccess = personDataMatches(user, person);
     AmlCheck skNameCheck =
         AmlCheck.builder()
             .personalCode(user.getPersonalCode())
             .type(SK_NAME)
-            .success(isSuccess)
+            .success(personDataMatches(user, person))
             .metadata(metadata(user, person))
             .build();
-    addCheckIfMissing(skNameCheck);
+    if (skNameCheckAlreadyRecorded(skNameCheck)) {
+      return;
+    }
+    addCheck(skNameCheck);
+  }
+
+  private boolean skNameCheckAlreadyRecorded(AmlCheck skNameCheck) {
+    if (skNameCheck.isSuccess()) {
+      return latestCheckIsSuccessful(skNameCheck.getPersonalCode(), SK_NAME);
+    }
+    return hasCheck(skNameCheck.getPersonalCode(), SK_NAME);
   }
 
   public Optional<AmlCheck> addContactDetailsCheckIfMissing(Person user) {
@@ -103,13 +113,17 @@ public class AmlService {
         AmlCheck.builder()
             .personalCode(personalCode)
             .type(KYC_CHECK)
-            .success(kycCheck.riskLevel() == LOW || kycCheck.riskLevel() == NONE)
+            .success(kycCheck.riskLevel() != HIGH)
             .metadata(kycCheck.metadata())
             .build();
-    if (check.isSuccess() && latestCheckIsSuccessful(personalCode, KYC_CHECK)) {
+    if (isLowOrNoRisk(kycCheck) && latestCheckIsSuccessful(personalCode, KYC_CHECK)) {
       return Optional.empty();
     }
     return Optional.of(addCheck(check));
+  }
+
+  private static boolean isLowOrNoRisk(KycCheck kycCheck) {
+    return kycCheck.riskLevel() == LOW || kycCheck.riskLevel() == NONE;
   }
 
   public AmlCheck addCustodyRightCheck(
@@ -178,33 +192,7 @@ public class AmlService {
     if (!isMandateAmlCheckRequired(user, mandate)) {
       return true;
     }
-    var successfulTypes =
-        getChecks(user).stream()
-            .filter(AmlCheck::isSuccess)
-            .map(AmlCheck::getType)
-            .collect(toSet());
-
-    var allTypes = getChecks(user).stream().map(AmlCheck::getType).collect(toSet());
-    var hasManualPepDeclaration = allTypes.contains(POLITICALLY_EXPOSED_PERSON);
-    var pepCheck =
-        hasManualPepDeclaration
-            || successfulTypes.contains(POLITICALLY_EXPOSED_PERSON_AUTO)
-            || successfulTypes.contains(POLITICALLY_EXPOSED_PERSON_OVERRIDE);
-    var sanctionCheck =
-        successfulTypes.contains(SANCTION) || successfulTypes.contains(SANCTION_OVERRIDE);
-    var nameCheck =
-        successfulTypes.contains(SK_NAME) || successfulTypes.contains(PENSION_REGISTRY_NAME);
-    var documentCheck = successfulTypes.contains(DOCUMENT);
-    var occupationCheck = successfulTypes.contains(OCCUPATION);
-    var residencyCheck =
-        successfulTypes.contains(RESIDENCY_AUTO) || successfulTypes.contains(RESIDENCY_MANUAL);
-
-    if (pepCheck
-        && sanctionCheck
-        && nameCheck
-        && documentCheck
-        && occupationCheck
-        && residencyCheck) {
+    if (MandateAmlGate.passes(RecentChecks.of(getChecks(user)))) {
       return true;
     }
     log.info("All necessary AML checks not passed for user userId={}", user.getId());

@@ -7,14 +7,19 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SETTLED;
+import static ee.tuleva.onboarding.investment.transaction.SettlementSource.BANK_STATEMENT;
+import static ee.tuleva.onboarding.investment.transaction.SettlementSource.HISTORICAL_IMPORT;
+import static ee.tuleva.onboarding.investment.transaction.SettlementSource.PENDING_REPORT_ABSENCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.investment.event.trigger.JobTriggerLease;
 import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
@@ -26,15 +31,22 @@ import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionSettlement;
 import ee.tuleva.onboarding.investment.transaction.TransactionSettlementRepository;
+import ee.tuleva.onboarding.investment.transaction.TransactionSettlementService;
+import ee.tuleva.onboarding.investment.transaction.ingest.SebPendingReplayMessages.ReplaySummary;
 import jakarta.persistence.EntityManager;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +62,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RecordApplicationEvents
 class SebPendingTransactionReconciliationIT {
 
+  private static final BooleanSupplier LOCK_HELD = () -> true;
+
   private static final UUID FIXTURE_CLIENT_REF =
       UUID.fromString("11111111-1111-1111-1111-111111111111");
 
@@ -60,8 +74,12 @@ class SebPendingTransactionReconciliationIT {
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
   @Autowired private TransactionSettlementRepository settlementRepository;
+  @Autowired private TransactionSettlementService settlementService;
   @Autowired private CsvToJsonConverter csvConverter;
   @Autowired private EntityManager entityManager;
+  @Autowired private InvestmentReportService reportService;
+
+  private SebReplayListings listings = new SebReplayListings();
 
   private TransactionOrder order;
   private InvestmentReport report;
@@ -101,7 +119,7 @@ class SebPendingTransactionReconciliationIT {
 
   @Test
   void reconcile_matchedClientRef_writesExecutionAndTransitionsOrder() {
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -120,11 +138,11 @@ class SebPendingTransactionReconciliationIT {
 
   @Test
   void reconcile_rerun_isIdempotent() {
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     Long firstExecutionId = executionRepository.findAllByOrderId(order.getId()).getFirst().getId();
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
 
     Long secondExecutionId = executionRepository.findAllByOrderId(order.getId()).getFirst().getId();
@@ -136,7 +154,7 @@ class SebPendingTransactionReconciliationIT {
 
   @Test
   void reconcile_unknownClientRefButKnownOurRef_rematchesViaBrokerRefTier() {
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     Long firstExecutionId = executionRepository.findAllByOrderId(order.getId()).getFirst().getId();
 
@@ -144,7 +162,7 @@ class SebPendingTransactionReconciliationIT {
     reportRepository.save(report);
     entityManager.flush();
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -164,7 +182,7 @@ class SebPendingTransactionReconciliationIT {
     orderRepository.save(order);
     entityManager.flush();
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -185,7 +203,7 @@ class SebPendingTransactionReconciliationIT {
     reportRepository.save(report);
     entityManager.flush();
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
 
     assertThat(executionRepository.findAllByOrderId(order.getId())).isEmpty();
@@ -195,8 +213,8 @@ class SebPendingTransactionReconciliationIT {
 
   @Test
   void reconcile_matchedRow_persistsExecutionMatchedAuditEventOnceAcrossReruns() {
-    reconciliationService.reconcile(report);
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -214,8 +232,8 @@ class SebPendingTransactionReconciliationIT {
     reportRepository.save(report);
     entityManager.flush();
 
-    reconciliationService.reconcile(report);
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -230,9 +248,10 @@ class SebPendingTransactionReconciliationIT {
 
   @Test
   void reconcile_executedOrderAbsentFromReport_settlesAndPersistsAuditEvent() {
-    TransactionOrder absentOrder = seedExecutedOrderAbsentFromReport();
+    TransactionOrder absentOrder =
+        seedExecutedOrderAbsentFromReport(LocalDate.of(2026, 2, 10), "SEB_OOTEL");
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -250,6 +269,837 @@ class SebPendingTransactionReconciliationIT {
   }
 
   @Test
+  void reconcile_reportWithFarFewerRowsThanTheDayBefore_stillSettlesTheOrderThatLeftIt() {
+    TransactionOrder absentOrder =
+        seedExecutedOrderAbsentFromReport(LocalDate.of(2026, 2, 10), "SEB_OOTEL");
+    givenTheDayBeforeListedThreeTimesAsManyRows();
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(
+            settlementRepository.findByOrderId(absentOrder.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 13));
+    assertThat(orderRepository.findById(absentOrder.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(SETTLED);
+  }
+
+  @Test
+  void replay_reportsOldestFirst_settlesAnOrderOnTheFirstReportItIsMissingFrom() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    InvestmentReport missingFrom = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen);
+    InvestmentReport latest = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 20), stillOpen);
+    List<ReconciliationAlert> heldBack = new ArrayList<>();
+
+    reconciliationService.replay(report, heldBack::add, listings, LOCK_HELD);
+    reconciliationService.replay(missingFrom, heldBack::add, listings, LOCK_HELD);
+    reconciliationService.replay(latest, heldBack::add, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(SETTLED);
+    assertThat(orderRepository.findById(stillOpen.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(EXECUTED);
+    assertThat(heldBack).isEmpty();
+  }
+
+  @Test
+  void replay_runTwice_keepsTheSettlementDatesAndAddsNoExecutions() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    List<InvestmentReport> history =
+        List.of(
+            report,
+            reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen),
+            reportWhoseFirstRowIs(LocalDate.of(2026, 2, 20), stillOpen));
+    history.forEach(
+        stored -> reconciliationService.replay(stored, alert -> {}, listings, LOCK_HELD));
+    entityManager.flush();
+    long executionsAfterFirstRun = executionRepository.count();
+
+    listings = new SebReplayListings();
+    history.forEach(
+        stored -> reconciliationService.replay(stored, alert -> {}, listings, LOCK_HELD));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.count()).isEqualTo(executionsAfterFirstRun);
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+    assertThat(settlementRepository.findByOrderId(stillOpen.getId())).isEmpty();
+  }
+
+  @Test
+  void replay_orderFirstListedByALaterReport_isNotSettledByAnEarlierReportItIsMissingFrom() {
+    TransactionOrder listedLater =
+        seedExecutedOrderAbsentFromReport(LocalDate.of(2026, 2, 14), "SEB_OOTEL");
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(listedLater.getId())).isEmpty();
+    assertThat(orderRepository.findById(listedLater.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(EXECUTED);
+  }
+
+  @Test
+  void replay_executionStoredWithALaterReportedDate_movesItBackAndSettlesOnTime() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution storedLate =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .source("SEB_OOTEL")
+                .reportedDate(LocalDate.of(2026, 3, 1))
+                .build());
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.replay(
+        reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen),
+        alert -> {},
+        listings,
+        LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findById(storedLate.getId()).orElseThrow().getReportedDate())
+        .isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+  }
+
+  @Test
+  void
+      replay_orderImportedFromTheSheetThatNoSebReportHasListed_isNotSettledByAReportItIsMissingFrom() {
+    TransactionOrder imported =
+        seedExecutedOrderAbsentFromReport(LocalDate.of(2026, 2, 10), "HISTORICAL_IMPORT");
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(imported.getId())).isEmpty();
+    assertThat(orderRepository.findById(imported.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(EXECUTED);
+  }
+
+  @Test
+  void reconcile_orderImportedFromTheSheet_settlesOnTheLatestReportItIsMissingFrom() {
+    TransactionOrder imported =
+        seedExecutedOrderAbsentFromReport(LocalDate.of(2026, 2, 10), "HISTORICAL_IMPORT");
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(imported.getId()).orElseThrow().getReportDate())
+        .isEqualTo(report.getReportDate());
+  }
+
+  @Test
+  void replay_executionImportedFromTheSheet_countsOnceASebReportHasListedIt() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution imported =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .source("HISTORICAL_IMPORT")
+                .reportedDate(LocalDate.of(2026, 2, 10))
+                .build());
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.replay(
+        reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen),
+        alert -> {},
+        listings,
+        LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution listed = executionRepository.findById(imported.getId()).orElseThrow();
+    assertThat(listed.getSource()).isEqualTo("SEB_OOTEL");
+    assertThat(listed.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+  }
+
+  @Test
+  void
+      replay_runTwice_executionImportedFromTheSheet_keepsTheDateSebFirstListedItAndIsNotSettledEarly() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution imported =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .source("HISTORICAL_IMPORT")
+                .reportedDate(LocalDate.of(2026, 2, 10))
+                .build());
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    InvestmentReport withoutTheImportedTrade =
+        reportWhoseFirstRowIs(LocalDate.of(2026, 2, 12), stillOpen);
+    entityManager.flush();
+
+    for (int run = 0; run < 2; run++) {
+      listings = new SebReplayListings();
+      reconciliationService.replay(withoutTheImportedTrade, alert -> {}, listings, LOCK_HELD);
+      reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+      entityManager.flush();
+    }
+    entityManager.clear();
+
+    assertThat(executionRepository.findById(imported.getId()).orElseThrow().getReportedDate())
+        .isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(settlementRepository.findByOrderId(order.getId())).isEmpty();
+  }
+
+  @Test
+  void replay_sheetImportALiveRunFlippedToSeb_countsOnlyFromTheReportThatFirstListsIt() {
+    TransactionExecution imported = givenASheetImportALiveRunFlippedToSeb();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(
+            SHEET_IMPORT_LACKED_BY_THE_FIRST_REPORT,
+            SHEET_IMPORT_LACKED_BY_THE_FIRST_REPORT,
+            LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+    assertThat(executionRepository.findById(imported.getId()).orElseThrow().getReportedDate())
+        .isEqualTo(LocalDate.of(2026, 2, 12));
+  }
+
+  @Test
+  void replay_resumedBetweenTheReportThatLacksASheetImportAndTheOneThatFirstListsIt_endsTheSame() {
+    TransactionExecution imported = givenASheetImportALiveRunFlippedToSeb();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(
+            SHEET_IMPORT_LACKED_BY_THE_FIRST_REPORT, LocalDate.of(2026, 2, 13), LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+    assertThat(executionRepository.findById(imported.getId()).orElseThrow().getReportedDate())
+        .isEqualTo(LocalDate.of(2026, 2, 12));
+  }
+
+  @Test
+  void replay_firstListingQuarantined_datesTheExecutionByThatListingWhenALaterReportCorrectsIt() {
+    order.setOrderAmount(new BigDecimal("50000.00"));
+    orderRepository.save(order);
+    InvestmentReport corrected =
+        reportCorrectingTheFixtureOrderToItsAmountOn(LocalDate.of(2026, 2, 16));
+    entityManager.flush();
+
+    for (int run = 0; run < 2; run++) {
+      listings = new SebReplayListings();
+      reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+      reconciliationService.replay(corrected, alert -> {}, listings, LOCK_HELD);
+      entityManager.flush();
+    }
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .extracting(TransactionExecution::getReportedDate)
+        .isEqualTo(LocalDate.of(2026, 2, 12));
+  }
+
+  @Test
+  void replay_quarantinedFirstListing_datesTheLinkedExecutionAndTheOrderStillSettlesByAbsence() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    order.setOrderAmount(new BigDecimal("50000.00"));
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    TransactionExecution imported =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .totalConsideration(new BigDecimal("91782.00"))
+                .source("HISTORICAL_IMPORT")
+                .reportedDate(LocalDate.of(2026, 2, 10))
+                .build());
+    InvestmentReport missingFrom = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen);
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.replay(missingFrom, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution dated = executionRepository.findById(imported.getId()).orElseThrow();
+    assertThat(dated.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(dated.getUnitPrice()).isNull();
+    assertThat(dated.getSource()).isEqualTo("HISTORICAL_IMPORT");
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+  }
+
+  @Test
+  void
+      replay_orderSettledBeforeTheReplay_datesItsExecutionByTheFirstListingAndKeepsItsSettlement() {
+    order.setOrderStatus(SETTLED);
+    orderRepository.save(order);
+    settlementRepository.save(
+        TransactionSettlement.builder()
+            .orderId(order.getId())
+            .settledAt(Instant.parse("2026-02-11T07:00:00Z"))
+            .reportDate(LocalDate.of(2026, 2, 11))
+            .build());
+    TransactionExecution storedLate =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .source("SEB_OOTEL")
+                .reportedDate(LocalDate.of(2026, 3, 1))
+                .build());
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution dated = executionRepository.findById(storedLate.getId()).orElseThrow();
+    assertThat(dated.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(dated.getExecutedQuantity()).isEqualByComparingTo("2669.9");
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 11));
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(SETTLED);
+  }
+
+  @Test
+  void replay_firstListingLacksAnIsin_datesTheLinkedExecutionOnlyAndAuditsTheDateChange() {
+    report.getRawData().get(0).put("ISIN", "");
+    reportRepository.save(report);
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    TransactionExecution storedLate =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .totalConsideration(new BigDecimal("50000.00"))
+                .source("HISTORICAL_IMPORT")
+                .reportedDate(LocalDate.of(2026, 3, 1))
+                .build());
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution dated = executionRepository.findById(storedLate.getId()).orElseThrow();
+    assertThat(dated.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(dated.getExecutedQuantity()).isEqualByComparingTo("2669.9");
+    assertThat(dated.getTotalConsideration()).isEqualByComparingTo("50000.00");
+    assertThat(dated.getUnitPrice()).isNull();
+    assertThat(dated.getSource()).isEqualTo("HISTORICAL_IMPORT");
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "INCONSISTENT_MATCHED_ROW"))
+        .singleElement()
+        .satisfies(event -> assertThat(event.getPayload()).containsEntry("reason", "MISSING_ISIN"));
+    List<TransactionAuditEvent> updates =
+        auditEventRepository.findByOrderIdAndEventType(order.getId(), "EXECUTION_UPDATED");
+    assertThat(updates).hasSize(1);
+    Map<String, Object> before = executionSnapshot(updates.get(0), "before");
+    Map<String, Object> onlyTheDateMoved = new HashMap<>(before);
+    onlyTheDateMoved.put("reportedDate", "2026-02-12");
+    assertThat(before)
+        .containsEntry("reportedDate", "2026-03-01")
+        .containsEntry("totalConsideration", "50000.00")
+        .containsEntry("source", "HISTORICAL_IMPORT");
+    assertThat(executionSnapshot(updates.get(0), "after")).isEqualTo(onlyTheDateMoved);
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(EXECUTED);
+  }
+
+  @Test
+  void
+      replay_quarantinedRowUnderAnotherOrdersClientRef_datesTheBrokerRefsExecutionUnderItsOwnOrderBeforeItSettles() {
+    TransactionOrder clientRefOwner = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution brokerRefsExecution = givenTheFixtureOrderExecutedUnderOurRefListedLate();
+    report.getRawData().get(0).put("Client ref", clientRefOwner.getOrderUuid().toString());
+    report.getRawData().get(0).put("ISIN", "");
+    reportRepository.save(report);
+    InvestmentReport missingFrom = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), clientRefOwner);
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.replay(missingFrom, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThatOnlyItsDateMovedToTheFirstListingAndItsOrderSettledByAbsence(
+        brokerRefsExecution, clientRefOwner);
+  }
+
+  @Test
+  void
+      replay_relinkRefusedForAnotherOrdersClientRef_datesTheBrokerRefsExecutionUnderItsOwnOrderBeforeItSettles() {
+    TransactionOrder clientRefOwner = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution brokerRefsExecution = givenTheFixtureOrderExecutedUnderOurRefListedLate();
+    report.getRawData().get(0).put("Client ref", clientRefOwner.getOrderUuid().toString());
+    reportRepository.save(report);
+    InvestmentReport missingFrom = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), clientRefOwner);
+    entityManager.flush();
+
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.replay(missingFrom, alert -> {}, listings, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThatOnlyItsDateMovedToTheFirstListingAndItsOrderSettledByAbsence(
+        brokerRefsExecution, clientRefOwner);
+  }
+
+  @Test
+  void replay_resumedAfterALiveRunSettledTheOrderLater_movesItsSettlementBackToItsFirstAbsence() {
+    InvestmentReport latest =
+        givenAReplayStoppedBeforeTheFirstAbsenceAndALiveRunSettledOnTheLatest();
+
+    ReplaySummary resumed =
+        replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+            .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(FIRST_ABSENCE);
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(SETTLED);
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .singleElement()
+        .satisfies(
+            redated -> {
+              assertThat(redated.getPayload())
+                  .containsEntry("reportDate", FIRST_ABSENCE.toString());
+              assertThat(settlementSnapshot(redated, "before"))
+                  .containsEntry("reportDate", latest.getReportDate().toString());
+              assertThat(settlementSnapshot(redated, "after"))
+                  .containsEntry("reportDate", FIRST_ABSENCE.toString());
+            });
+    assertThat(resumed.redatedSettlements()).isEqualTo(1);
+    assertThat(resumed.newSettlements()).isZero();
+  }
+
+  @Test
+  void replay_runAgainOverTheSameReports_leavesTheMovedSettlementAsItIs() {
+    givenAReplayStoppedBeforeTheFirstAbsenceAndALiveRunSettledOnTheLatest();
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+    Instant movedSettledAt =
+        settlementRepository.findByOrderId(order.getId()).orElseThrow().getSettledAt();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(report.getReportDate(), report.getReportDate(), LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow())
+        .extracting(TransactionSettlement::getReportDate, TransactionSettlement::getSettledAt)
+        .containsExactly(FIRST_ABSENCE, movedSettledAt);
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .hasSize(1);
+  }
+
+  @Test
+  void replay_resumedAfterTheBankDatedTheSettlementLater_leavesTheBanksDateAndSource() {
+    givenAReplayStoppedBeforeTheFirstAbsenceAndALiveRunSettledOnTheLatest();
+    settlementService.settleFromTheBank(order, BANK_BOOKED_AFTER_THE_FIRST_ABSENCE);
+    entityManager.flush();
+
+    ReplaySummary resumed =
+        replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+            .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow())
+        .extracting(TransactionSettlement::getReportDate, TransactionSettlement::getSource)
+        .containsExactly(BANK_BOOKED_AFTER_THE_FIRST_ABSENCE, BANK_STATEMENT);
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+    assertThat(resumed.redatedSettlements()).isZero();
+  }
+
+  @Test
+  void replay_resumedOverASettlementTheHistoricalImportDatedLater_leavesItsDateAndSource() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    reportWhoseFirstRowIs(FIRST_ABSENCE, stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    settlementService.recordSettlement(order, LocalDate.of(2026, 2, 17), HISTORICAL_IMPORT);
+    entityManager.flush();
+
+    ReplaySummary resumed =
+        replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+            .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow())
+        .extracting(TransactionSettlement::getReportDate, TransactionSettlement::getSource)
+        .containsExactly(LocalDate.of(2026, 2, 17), HISTORICAL_IMPORT);
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+    assertThat(resumed.redatedSettlements()).isZero();
+  }
+
+  @Test
+  void replay_settlementAlreadyEarlierThanTheAbsence_isLeftAsItIs() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    reportWhoseFirstRowIs(FIRST_ABSENCE, stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    settlementService.recordSettlement(order, LocalDate.of(2026, 2, 14), PENDING_REPORT_ABSENCE);
+    entityManager.flush();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 14));
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void replay_orderNotFullyFilledByWhatTheReplaySawListed_keepsItsLaterSettlement() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    reportWhoseFirstRowIs(FIRST_ABSENCE, stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    order.setOrderAmount(new BigDecimal("200000.00"));
+    orderRepository.save(order);
+    settlementService.recordSettlement(order, LocalDate.of(2026, 2, 17), PENDING_REPORT_ABSENCE);
+    entityManager.flush();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 17));
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void replay_orderStillListedByTheReport_keepsTheLaterSettlementALiveRunGaveIt() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    reportListingTheFixtureOrderOn(FIRST_ABSENCE);
+    InvestmentReport latest = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 17), stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(report.getReportDate(), FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(latest.getReportDate());
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void replay_orderTheResumedReplayHasNotSeenListed_keepsTheLaterSettlementALiveRunGaveIt() {
+    InvestmentReport latest =
+        givenAReplayStoppedBeforeTheFirstAbsenceAndALiveRunSettledOnTheLatest();
+
+    replayerAt(SEB_LISTS_NOTHING_MORE_BY)
+        .replayOldestFirst(FIRST_ABSENCE, FIRST_ABSENCE, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(latest.getReportDate());
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void reconcile_settlementLaterThanTheLatestReport_isNeverMovedByALiveRun() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    InvestmentReport latest = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 17), stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    settlementService.recordSettlement(order, LocalDate.of(2026, 2, 20), PENDING_REPORT_ABSENCE);
+    entityManager.flush();
+
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 20));
+    assertThat(auditEventRepository.findByOrderIdAndEventType(order.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void
+      replay_twiceOverAShortListingSebCorrectsLater_settlesOnTheAbsenceAfterTheCorrectionBothTimes() {
+    TransactionOrder hundredUnits = givenAHundredUnitRedemptionBesideOneSebKeepsListing();
+    List<InvestmentReport> history =
+        List.of(
+            redemptionReportOn(SHORT_LISTING, hundredUnitsListedAs("40"), keeperListed()),
+            redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed()),
+            redemptionReportOn(CORRECTED_LISTING, hundredUnitsListedAs("100"), keeperListed()),
+            redemptionReportOn(ABSENCE_AFTER_THE_CORRECTION, keeperListed()));
+    entityManager.flush();
+
+    for (int run = 0; run < 2; run++) {
+      SebReplayListings freshListings = new SebReplayListings();
+      history.forEach(
+          stored -> reconciliationService.replay(stored, alert -> {}, freshListings, LOCK_HELD));
+      entityManager.flush();
+      assertThat(
+              settlementRepository
+                  .findByOrderId(hundredUnits.getId())
+                  .orElseThrow()
+                  .getReportDate())
+          .isEqualTo(ABSENCE_AFTER_THE_CORRECTION);
+    }
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                hundredUnits.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void
+      replay_resumedAfterALiveRunSettledTheCorrectedOrder_leavesItOnTheAbsenceAfterTheCorrection() {
+    TransactionOrder hundredUnits = givenAHundredUnitRedemptionBesideOneSebKeepsListing();
+    InvestmentReport shortListing =
+        redemptionReportOn(SHORT_LISTING, hundredUnitsListedAs("40"), keeperListed());
+    redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed());
+    InvestmentReport corrected =
+        redemptionReportOn(CORRECTED_LISTING, hundredUnitsListedAs("100"), keeperListed());
+    entityManager.flush();
+    reconciliationService.replay(shortListing, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.reconcile(corrected, LOCK_HELD);
+    InvestmentReport latest = redemptionReportOn(ABSENCE_AFTER_THE_CORRECTION, keeperListed());
+    entityManager.flush();
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+    assertThat(
+            settlementRepository.findByOrderId(hundredUnits.getId()).orElseThrow().getReportDate())
+        .isEqualTo(ABSENCE_AFTER_THE_CORRECTION);
+
+    replayerAt(AFTER_THE_REDEMPTION_REPORTS)
+        .replayOldestFirst(SHORT_LISTING, SHORT_LISTING.plusDays(1), LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(
+            settlementRepository.findByOrderId(hundredUnits.getId()).orElseThrow().getReportDate())
+        .isEqualTo(ABSENCE_AFTER_THE_CORRECTION);
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                hundredUnits.getId(), "SETTLEMENT_REDATED"))
+        .isEmpty();
+  }
+
+  @Test
+  void replay_resumedAfterALiveRunStoredTheCorrection_settlesOnTheAbsenceAfterTheCorrection() {
+    TransactionOrder hundredUnits = givenAHundredUnitRedemptionBesideOneSebKeepsListing();
+    InvestmentReport shortListing =
+        redemptionReportOn(SHORT_LISTING, hundredUnitsListedAs("40"), keeperListed());
+    redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed());
+    InvestmentReport corrected =
+        redemptionReportOn(CORRECTED_LISTING, hundredUnitsListedAs("100"), keeperListed());
+    entityManager.flush();
+    reconciliationService.replay(shortListing, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.reconcile(corrected, LOCK_HELD);
+    redemptionReportOn(ABSENCE_AFTER_THE_CORRECTION, keeperListed());
+    entityManager.flush();
+    assertThat(settlementRepository.findByOrderId(hundredUnits.getId())).isEmpty();
+
+    replayerAt(AFTER_THE_REDEMPTION_REPORTS)
+        .replayOldestFirst(SHORT_LISTING, SHORT_LISTING.plusDays(1), LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(
+            settlementRepository.findByOrderId(hundredUnits.getId()).orElseThrow().getReportDate())
+        .isEqualTo(ABSENCE_AFTER_THE_CORRECTION);
+  }
+
+  @Test
+  void replay_absenceAfterAListingWithoutItsQuantity_leavesTheStoredFillForALaterReport() {
+    TransactionOrder hundredUnits = givenAHundredUnitRedemptionBesideOneSebKeepsListing();
+    hundredUnits.setOrderStatus(EXECUTED);
+    orderRepository.save(hundredUnits);
+    executionRepository.save(
+        TransactionExecution.builder()
+            .orderId(hundredUnits.getId())
+            .brokerTransactionId("DLA2000000")
+            .executionTimestamp(Instant.parse("2026-08-24T09:48:09Z"))
+            .executedQuantity(new BigDecimal("100"))
+            .source("HISTORICAL_IMPORT")
+            .reportedDate(SHORT_LISTING.minusDays(1))
+            .build());
+    Map<String, Object> withoutItsQuantity = hundredUnitsListedAs("100");
+    withoutItsQuantity.remove("Quantity");
+    List<InvestmentReport> history =
+        List.of(
+            redemptionReportOn(SHORT_LISTING, withoutItsQuantity, keeperListed()),
+            redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed()));
+    entityManager.flush();
+
+    history.forEach(
+        stored -> reconciliationService.replay(stored, alert -> {}, listings, LOCK_HELD));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(hundredUnits.getId())).isEmpty();
+  }
+
+  @Test
+  void replay_absenceAfterASplitWhoseClosingPieceSebRounded_settlesTheRedemption() {
+    TransactionOrder split = givenASplitRedemptionWhoseClosingPieceSebRounds();
+    List<InvestmentReport> history =
+        List.of(
+            redemptionReportOn(
+                SHORT_LISTING,
+                redemptionRow(SPLIT_REF, "DLA3000001", "10000000"),
+                redemptionRow(SPLIT_REF, "DLA3000002", "8811874.1"),
+                keeperListed(),
+                secondKeeperPieceListed()),
+            redemptionReportOn(
+                SHORT_LISTING.plusDays(1), keeperListed(), secondKeeperPieceListed()));
+    entityManager.flush();
+
+    history.forEach(
+        stored -> reconciliationService.replay(stored, alert -> {}, listings, LOCK_HELD));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(split.getId()))
+        .extracting(TransactionExecution::getExecutedQuantity)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactlyInAnyOrder(new BigDecimal("10000000"), new BigDecimal("8811874.096"));
+    assertThat(settlementRepository.findByOrderId(split.getId()).orElseThrow().getReportDate())
+        .isEqualTo(SHORT_LISTING.plusDays(1));
+  }
+
+  @Test
+  void replay_resumedAfterALiveRunSettledARoundedSplitLater_movesItBackToItsFirstAbsence() {
+    TransactionOrder split = givenASplitRedemptionWhoseClosingPieceSebRounds();
+    InvestmentReport listingTheSplit =
+        redemptionReportOn(
+            SHORT_LISTING,
+            redemptionRow(SPLIT_REF, "DLA3000001", "10000000"),
+            redemptionRow(SPLIT_REF, "DLA3000002", "8811874.1"),
+            keeperListed(),
+            secondKeeperPieceListed());
+    redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed(), secondKeeperPieceListed());
+    InvestmentReport latest =
+        redemptionReportOn(CORRECTED_LISTING, keeperListed(), secondKeeperPieceListed());
+    entityManager.flush();
+    reconciliationService.replay(listingTheSplit, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+    assertThat(settlementRepository.findByOrderId(split.getId()).orElseThrow().getReportDate())
+        .isEqualTo(CORRECTED_LISTING);
+
+    replayerAt(AFTER_THE_REDEMPTION_REPORTS)
+        .replayOldestFirst(SHORT_LISTING, SHORT_LISTING.plusDays(1), LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(split.getId()).orElseThrow().getReportDate())
+        .isEqualTo(SHORT_LISTING.plusDays(1));
+    assertThat(auditEventRepository.findByOrderIdAndEventType(split.getId(), "SETTLEMENT_REDATED"))
+        .hasSize(1);
+  }
+
+  @Test
+  void replay_absenceAfterAListingSebRoundedToTenDigits_stillSettlesTheRedemption() {
+    givenAHundredUnitRedemptionBesideOneSebKeepsListing();
+    UUID roundedRef = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    TransactionOrder rounded = redemptionOrder(roundedRef, "18811874.096");
+    List<InvestmentReport> history =
+        List.of(
+            redemptionReportOn(
+                SHORT_LISTING,
+                redemptionRow(roundedRef, "DLA1116935", "18811874.1"),
+                keeperListed()),
+            redemptionReportOn(SHORT_LISTING.plusDays(1), keeperListed()));
+    entityManager.flush();
+
+    history.forEach(
+        stored -> reconciliationService.replay(stored, alert -> {}, listings, LOCK_HELD));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(rounded.getId()))
+        .singleElement()
+        .extracting(TransactionExecution::getExecutedQuantity)
+        .satisfies(stored -> assertThat(stored).isEqualByComparingTo("18811874.096"));
+    assertThat(settlementRepository.findByOrderId(rounded.getId()).orElseThrow().getReportDate())
+        .isEqualTo(SHORT_LISTING.plusDays(1));
+  }
+
+  @Test
+  void reconcile_sameReportsOldestFirst_settlesOnlyOnTheLatestReportsDate() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    InvestmentReport missingFrom = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen);
+    InvestmentReport latest = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 20), stillOpen);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(missingFrom, LOCK_HELD);
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 20));
+  }
+
+  @Test
   void reconcile_settledOrderReappearsInLaterReport_persistsReappearanceWithoutDuplicate() {
     order.setOrderStatus(SETTLED);
     orderRepository.save(order);
@@ -261,7 +1111,7 @@ class SebPendingTransactionReconciliationIT {
             .build());
     entityManager.flush();
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -312,7 +1162,7 @@ class SebPendingTransactionReconciliationIT {
                 .createdAt(Instant.now())
                 .build());
 
-    reconciliationService.reconcile(splitReport);
+    reconciliationService.reconcile(splitReport, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -373,7 +1223,7 @@ class SebPendingTransactionReconciliationIT {
                 .createdAt(Instant.now())
                 .build());
 
-    reconciliationService.reconcile(report);
+    reconciliationService.reconcile(report, LOCK_HELD);
 
     List<ExecutionPriceConsistencyEvent> alerts =
         events.stream(ExecutionPriceConsistencyEvent.class).toList();
@@ -417,7 +1267,7 @@ class SebPendingTransactionReconciliationIT {
                 .createdAt(Instant.now())
                 .build());
 
-    reconciliationService.reconcile(redemptionReport);
+    reconciliationService.reconcile(redemptionReport, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -457,7 +1307,7 @@ class SebPendingTransactionReconciliationIT {
                 .createdAt(Instant.now())
                 .build());
 
-    reconciliationService.reconcile(redemptionReport);
+    reconciliationService.reconcile(redemptionReport, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
@@ -502,7 +1352,7 @@ class SebPendingTransactionReconciliationIT {
                 .createdAt(Instant.now())
                 .build());
 
-    reconciliationService.reconcile(redemptionReport);
+    reconciliationService.reconcile(redemptionReport, LOCK_HELD);
 
     assertThat(events.stream(QuantityAmountMismatchEvent.class)).hasSize(1);
   }
@@ -561,7 +1411,8 @@ class SebPendingTransactionReconciliationIT {
     return raw;
   }
 
-  private TransactionOrder seedExecutedOrderAbsentFromReport() {
+  private TransactionOrder seedExecutedOrderAbsentFromReport(
+      LocalDate reportedDate, String executionSource) {
     TransactionBatch batch =
         batchRepository.save(TransactionBatch.builder().fund(TKF100).createdBy("test").build());
     TransactionOrder absentOrder =
@@ -584,13 +1435,263 @@ class SebPendingTransactionReconciliationIT {
             .brokerTransactionId("DLA0000099")
             .executionTimestamp(Instant.parse("2026-02-10T10:00:00Z"))
             .executedQuantity(new BigDecimal("100"))
-            .source("SEB_OOTEL")
-            .reportedDate(
-                LocalDate.ofInstant(
-                    Instant.parse("2026-02-10T10:00:00Z"), java.time.ZoneOffset.UTC))
+            .source(executionSource)
+            .reportedDate(reportedDate)
             .build());
     entityManager.flush();
     return absentOrder;
+  }
+
+  private void givenTheDayBeforeListedThreeTimesAsManyRows() {
+    reportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(LocalDate.of(2026, 2, 12))
+            .rawData(
+                Stream.generate(this::loadFixtureRawData).limit(3).flatMap(List::stream).toList())
+            .metadata(Map.of("source", "fixture", "asOfDate", "2026-02-11"))
+            .createdAt(Instant.now())
+            .build());
+  }
+
+  private TransactionOrder givenOrderLeavesAfterFirstReportWhileAnotherStays() {
+    order.setOrderTimestamp(Instant.parse("2026-02-10T15:00:00Z"));
+    orderRepository.save(order);
+    TransactionOrder stillOpen =
+        orderRepository.save(
+            TransactionOrder.builder()
+                .batch(order.getBatch())
+                .fund(TKF100)
+                .instrumentIsin("IE00BFG1TM61")
+                .transactionType(BUY)
+                .instrumentType(FUND)
+                .orderQuantity(new BigDecimal("2670"))
+                .orderVenue(OrderVenue.SEB)
+                .orderUuid(UUID.fromString("22222222-2222-2222-2222-222222222222"))
+                .orderStatus(SENT)
+                .orderTimestamp(Instant.parse("2026-02-12T15:00:00Z"))
+                .build());
+    entityManager.flush();
+    return stillOpen;
+  }
+
+  private static final LocalDate SHEET_IMPORT_LACKED_BY_THE_FIRST_REPORT =
+      LocalDate.of(2026, 2, 12);
+  private static final Instant SEB_LISTS_NOTHING_MORE_BY = Instant.parse("2026-02-20T20:00:00Z");
+
+  private TransactionExecution givenASheetImportALiveRunFlippedToSeb() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    TransactionExecution imported =
+        executionRepository.save(
+            TransactionExecution.builder()
+                .orderId(order.getId())
+                .brokerTransactionId("DLA0000000")
+                .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+                .executedQuantity(new BigDecimal("2669.9"))
+                .source("HISTORICAL_IMPORT")
+                .reportedDate(LocalDate.of(2026, 2, 10))
+                .build());
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    reportWhoseFirstRowIs(SHEET_IMPORT_LACKED_BY_THE_FIRST_REPORT, stillOpen);
+    reportWhoseFirstRowIs(LocalDate.of(2026, 2, 16), stillOpen);
+    entityManager.flush();
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    TransactionExecution flipped = executionRepository.findById(imported.getId()).orElseThrow();
+    assertThat(flipped.getSource()).isEqualTo("SEB_OOTEL");
+    assertThat(flipped.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 10));
+    assertThat(settlementRepository.findByOrderId(order.getId())).isEmpty();
+    return imported;
+  }
+
+  private InvestmentReport reportCorrectingTheFixtureOrderToItsAmountOn(LocalDate reportDate) {
+    List<Map<String, Object>> rawData = loadFixtureRawData();
+    rawData.get(0).put("Client ref", FIXTURE_CLIENT_REF.toString());
+    rawData.get(0).put("Total", new BigDecimal("50000.00"));
+    rawData.get(0).put("Settlement amount", new BigDecimal("50000.00"));
+    return reportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(reportDate)
+            .rawData(rawData)
+            .metadata(Map.of("source", "fixture", "asOfDate", reportDate.minusDays(1).toString()))
+            .createdAt(Instant.now())
+            .build());
+  }
+
+  private SebPendingReportReplayer replayerAt(Instant now) {
+    return new SebPendingReportReplayer(
+        Clock.fixed(now, ZoneId.of("Europe/Tallinn")),
+        reportService,
+        reconciliationService,
+        executionRepository,
+        settlementRepository,
+        auditEventRepository,
+        new SebReplayWindow("07:45", "18:15"),
+        new JobTriggerLease());
+  }
+
+  private InvestmentReport reportWhoseFirstRowIs(LocalDate reportDate, TransactionOrder owner) {
+    List<Map<String, Object>> rawData = loadFixtureRawData();
+    rawData.get(0).put("Client ref", owner.getOrderUuid().toString());
+    rawData.get(0).put("Our ref", "DLA0000001");
+    return reportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(reportDate)
+            .rawData(rawData)
+            .metadata(Map.of("source", "fixture", "asOfDate", reportDate.minusDays(1).toString()))
+            .createdAt(Instant.now())
+            .build());
+  }
+
+  private TransactionExecution givenTheFixtureOrderExecutedUnderOurRefListedLate() {
+    order.setOrderStatus(EXECUTED);
+    orderRepository.save(order);
+    return executionRepository.save(
+        TransactionExecution.builder()
+            .orderId(order.getId())
+            .brokerTransactionId("DLA0000000")
+            .executionTimestamp(Instant.parse("2026-02-10T16:06:58Z"))
+            .executedQuantity(new BigDecimal("2669.9"))
+            .totalConsideration(new BigDecimal("91782.00"))
+            .source("HISTORICAL_IMPORT")
+            .reportedDate(LocalDate.of(2026, 3, 1))
+            .build());
+  }
+
+  private void assertThatOnlyItsDateMovedToTheFirstListingAndItsOrderSettledByAbsence(
+      TransactionExecution brokerRefsExecution, TransactionOrder clientRefOwner) {
+    TransactionExecution dated =
+        executionRepository.findById(brokerRefsExecution.getId()).orElseThrow();
+    assertThat(dated.getOrderId()).isEqualTo(order.getId());
+    assertThat(dated.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+    assertThat(dated.getExecutedQuantity()).isEqualByComparingTo("2669.9");
+    assertThat(dated.getTotalConsideration()).isEqualByComparingTo("91782.00");
+    assertThat(dated.getUnitPrice()).isNull();
+    assertThat(dated.getSource()).isEqualTo("HISTORICAL_IMPORT");
+    List<TransactionAuditEvent> updates =
+        auditEventRepository.findByOrderIdAndEventType(order.getId(), "EXECUTION_UPDATED");
+    assertThat(updates).hasSize(1);
+    Map<String, Object> onlyTheDateMoved =
+        new HashMap<>(executionSnapshot(updates.get(0), "before"));
+    onlyTheDateMoved.put("reportedDate", "2026-02-12");
+    assertThat(executionSnapshot(updates.get(0), "after")).isEqualTo(onlyTheDateMoved);
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(LocalDate.of(2026, 2, 16));
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                clientRefOwner.getId(), "EXECUTION_UPDATED"))
+        .isEmpty();
+    assertThat(executionRepository.findAllByOrderId(clientRefOwner.getId()))
+        .extracting(TransactionExecution::getBrokerTransactionId)
+        .doesNotContain("DLA0000000");
+  }
+
+  private static final UUID HUNDRED_UNITS_REF =
+      UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final UUID KEEPER_REF = UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final LocalDate SHORT_LISTING = LocalDate.of(2026, 8, 25);
+  private static final LocalDate CORRECTED_LISTING = LocalDate.of(2026, 8, 27);
+  private static final LocalDate ABSENCE_AFTER_THE_CORRECTION = LocalDate.of(2026, 8, 28);
+  private static final Instant AFTER_THE_REDEMPTION_REPORTS = Instant.parse("2026-08-30T20:00:00Z");
+
+  private TransactionOrder givenAHundredUnitRedemptionBesideOneSebKeepsListing() {
+    redemptionOrder(KEEPER_REF, "1000");
+    return redemptionOrder(HUNDRED_UNITS_REF, "100");
+  }
+
+  private TransactionOrder redemptionOrder(UUID clientRef, String quantity) {
+    return orderRepository.save(
+        TransactionOrder.builder()
+            .batch(order.getBatch())
+            .fund(TKF100)
+            .instrumentIsin("IE0009FT4LX4")
+            .transactionType(SELL)
+            .instrumentType(FUND)
+            .orderQuantity(new BigDecimal(quantity))
+            .orderVenue(OrderVenue.SEB)
+            .orderUuid(clientRef)
+            .orderStatus(SENT)
+            .orderTimestamp(Instant.parse("2026-08-24T08:00:00Z"))
+            .build());
+  }
+
+  private static Map<String, Object> hundredUnitsListedAs(String quantity) {
+    return redemptionRow(HUNDRED_UNITS_REF, "DLA2000000", quantity);
+  }
+
+  private static final UUID SPLIT_REF = UUID.fromString("66666666-6666-6666-6666-666666666666");
+
+  private TransactionOrder givenASplitRedemptionWhoseClosingPieceSebRounds() {
+    redemptionOrder(KEEPER_REF, "1000");
+    return redemptionOrder(SPLIT_REF, "18811874.096");
+  }
+
+  private static Map<String, Object> secondKeeperPieceListed() {
+    return redemptionRow(KEEPER_REF, "DLA2000003", "10");
+  }
+
+  private static Map<String, Object> keeperListed() {
+    return redemptionRow(KEEPER_REF, "DLA2000001", "10");
+  }
+
+  @SafeVarargs
+  private InvestmentReport redemptionReportOn(LocalDate reportDate, Map<String, Object>... rows) {
+    return reportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(reportDate)
+            .rawData(List.of(rows))
+            .metadata(Map.of("source", "fixture", "asOfDate", reportDate.minusDays(1).toString()))
+            .createdAt(Instant.now())
+            .build());
+  }
+
+  private static final LocalDate FIRST_ABSENCE = LocalDate.of(2026, 2, 16);
+  private static final LocalDate BANK_BOOKED_AFTER_THE_FIRST_ABSENCE = LocalDate.of(2026, 2, 18);
+
+  private InvestmentReport givenAReplayStoppedBeforeTheFirstAbsenceAndALiveRunSettledOnTheLatest() {
+    TransactionOrder stillOpen = givenOrderLeavesAfterFirstReportWhileAnotherStays();
+    reportWhoseFirstRowIs(FIRST_ABSENCE, stillOpen);
+    InvestmentReport latest = reportWhoseFirstRowIs(LocalDate.of(2026, 2, 17), stillOpen);
+    entityManager.flush();
+    reconciliationService.replay(report, alert -> {}, listings, LOCK_HELD);
+    reconciliationService.reconcile(latest, LOCK_HELD);
+    entityManager.flush();
+    assertThat(settlementRepository.findByOrderId(order.getId()).orElseThrow().getReportDate())
+        .isEqualTo(latest.getReportDate());
+    return latest;
+  }
+
+  private InvestmentReport reportListingTheFixtureOrderOn(LocalDate reportDate) {
+    List<Map<String, Object>> rawData = loadFixtureRawData();
+    rawData.get(0).put("Client ref", FIXTURE_CLIENT_REF.toString());
+    return reportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(reportDate)
+            .rawData(rawData)
+            .metadata(Map.of("source", "fixture", "asOfDate", reportDate.minusDays(1).toString()))
+            .createdAt(Instant.now())
+            .build());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> settlementSnapshot(
+      TransactionAuditEvent redated, String side) {
+    return (Map<String, Object>) redated.getPayload().get(side);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> executionSnapshot(TransactionAuditEvent update, String side) {
+    return (Map<String, Object>) update.getPayload().get(side);
   }
 
   private List<Map<String, Object>> loadFixtureRawData() {

@@ -17,7 +17,6 @@ import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
-import ee.tuleva.onboarding.investment.fees.FeeBases;
 import ee.tuleva.onboarding.investment.fees.FeeCalculationService;
 import ee.tuleva.onboarding.investment.fees.FeeResult;
 import ee.tuleva.onboarding.investment.position.AccountType;
@@ -65,6 +64,7 @@ import org.springframework.transaction.annotation.Transactional;
 class NavPipelineIntegrationTest {
 
   static final Path NAV_CSV_DIR = Path.of("src/test/resources/nav-test-data");
+  private static final String EURONEXT_PARIS_LISTED_ETF = "IE000F60HVH9";
 
   @Autowired InvestmentReportService investmentReportService;
   @Autowired SebFundPositionParser sebFundPositionParser;
@@ -119,10 +119,14 @@ class NavPipelineIntegrationTest {
       assertThat(result.navPerUnit()).isPositive();
       assertThat(storedSecurityPricing(navData.navDate))
           .isNotEmpty()
-          .containsExactlyInAnyOrderElementsOf(eodhdPricingOfTheHeldSecurities(result));
+          .containsExactlyInAnyOrderElementsOf(expectedPricingOfTheHeldSecurities(result));
     } finally {
       ClockHolder.setDefaultClock();
     }
+  }
+
+  private static String expectedPriceSource(String isin) {
+    return isin.equals(EURONEXT_PARIS_LISTED_ETF) ? "EURONEXT" : "EODHD";
   }
 
   private record SecurityPricing(String isin, LocalDate priceDate, String priceSource) {}
@@ -145,11 +149,14 @@ class NavPipelineIntegrationTest {
         .list();
   }
 
-  private static List<SecurityPricing> eodhdPricingOfTheHeldSecurities(
+  private static List<SecurityPricing> expectedPricingOfTheHeldSecurities(
       NavCalculationResult result) {
     return result.securitiesDetail().stream()
         .filter(detail -> detail.units().signum() != 0 || detail.marketValue().signum() != 0)
-        .map(detail -> new SecurityPricing(detail.isin(), detail.priceDate(), "EODHD"))
+        .map(
+            detail ->
+                new SecurityPricing(
+                    detail.isin(), detail.priceDate(), expectedPriceSource(detail.isin())))
         .toList();
   }
 
@@ -329,20 +336,17 @@ class NavPipelineIntegrationTest {
     chargeFeeToFund(TKF100, "DEPOT");
 
     // Establish first accrual at Feb 25
-    feeCalculationService.calculateFeesForNav(
-        TKF100, LocalDate.of(2026, 2, 25), new FeeBases(aum, aum), null);
+    feeCalculationService.calculateFeesForNav(TKF100, LocalDate.of(2026, 2, 25), aum, null);
 
     // Monday: fees for Feb 26-27 added
     // Accumulated balance visible: Feb 25, 26, 27 = 3 days
     FeeResult mondayResult =
-        feeCalculationService.calculateFeesForNav(
-            TKF100, LocalDate.of(2026, 2, 27), new FeeBases(aum, aum), null);
+        feeCalculationService.calculateFeesForNav(TKF100, LocalDate.of(2026, 2, 27), aum, null);
 
     // Tuesday: fees for Feb 28, Mar 1, 2 added
     // Feb settlement triggered when recording Mar 1
     FeeResult tuesdayResult =
-        feeCalculationService.calculateFeesForNav(
-            TKF100, LocalDate.of(2026, 3, 2), new FeeBases(aum, aum), null);
+        feeCalculationService.calculateFeesForNav(TKF100, LocalDate.of(2026, 3, 2), aum, null);
 
     // Daily management: 50,000,000 × 0.0029 / 365 → ledger 397.26/day
     // Daily depot:      50,000,000 × 0.01   / 365 → ledger 1369.86/day
@@ -394,7 +398,7 @@ class NavPipelineIntegrationTest {
 
     var result = navCalculationService.computeFeeBaseValue(TKF100, inceptionDate);
     assertThat(result).isPresent();
-    assertThat(result.get().bases().navFeeBase()).isEqualByComparingTo(inceptionCash);
+    assertThat(result.get().feeBaseValue()).isEqualByComparingTo(inceptionCash);
   }
 
   @Test
@@ -430,7 +434,7 @@ class NavPipelineIntegrationTest {
     // Feb 3's fee should use only Feb 2's position (5M), NOT cumulative (6M)
     var feb3Result = navCalculationService.computeFeeBaseValue(TKF100, feb3);
     assertThat(feb3Result).isPresent();
-    assertThat(feb3Result.get().bases().navFeeBase()).isEqualByComparingTo(feb2Cash);
+    assertThat(feb3Result.get().feeBaseValue()).isEqualByComparingTo(feb2Cash);
   }
 
   @Test
@@ -456,7 +460,7 @@ class NavPipelineIntegrationTest {
 
     var result = navCalculationService.computeFeeBaseValue(TKF100, saturday);
     assertThat(result).isPresent();
-    assertThat(result.get().bases().navFeeBase()).isEqualByComparingTo(friCash);
+    assertThat(result.get().feeBaseValue()).isEqualByComparingTo(friCash);
   }
 
   @Test
@@ -521,7 +525,7 @@ class NavPipelineIntegrationTest {
 
     var day2FeeBase = navCalculationService.computeFeeBaseValue(TKF100, day2);
     assertThat(day2FeeBase).isPresent();
-    assertThat(day2FeeBase.get().bases().navFeeBase()).isEqualByComparingTo(day1Cash);
+    assertThat(day2FeeBase.get().feeBaseValue()).isEqualByComparingTo(day1Cash);
   }
 
   @Test
@@ -555,7 +559,7 @@ class NavPipelineIntegrationTest {
 
     var result = navCalculationService.computeFeeBaseValue(TKF100, calcDate);
     assertThat(result).isPresent();
-    assertThat(result.get().bases().navFeeBase()).isEqualByComparingTo(cash.add(pendingSubs));
+    assertThat(result.get().feeBaseValue()).isEqualByComparingTo(cash.add(pendingSubs));
   }
 
   @Test
@@ -575,9 +579,8 @@ class NavPipelineIntegrationTest {
 
     insertFeePolicy(TKF100, "DEPOT", true, LocalDate.of(2025, 1, 1), LocalDate.of(2026, 2, 1));
 
-    feeCalculationService.calculateFeesForNav(
-        TKF100, date, new FeeBases(tkf100Aum, tkf100Aum), null);
-    feeCalculationService.calculateFeesForNav(TUK75, date, new FeeBases(tuk75Aum, tuk75Aum), null);
+    feeCalculationService.calculateFeesForNav(TKF100, date, tkf100Aum, null);
+    feeCalculationService.calculateFeesForNav(TUK75, date, tuk75Aum, null);
 
     BigDecimal tkf100MgmtBalance = getSystemAccountBalance(MANAGEMENT_FEE_ACCRUAL, TKF100);
     BigDecimal tuk75MgmtBalance = getSystemAccountBalance(MANAGEMENT_FEE_ACCRUAL, TUK75);
@@ -836,10 +839,11 @@ class NavPipelineIntegrationTest {
         Instant updatedAt = priceDate.atStartOfDay(ZoneId.of("Europe/Tallinn")).toInstant();
         entityManager
             .createNativeQuery(
-                "INSERT INTO index_values (key, date, value, provider, updated_at) VALUES (:key, :date, :value, 'EODHD', :updatedAt)")
+                "INSERT INTO index_values (key, date, value, provider, updated_at) VALUES (:key, :date, :value, :provider, :updatedAt)")
             .setParameter("key", parts[0])
             .setParameter("date", priceDate)
             .setParameter("value", new BigDecimal(parts[2]))
+            .setParameter("provider", parts[3])
             .setParameter("updatedAt", Timestamp.from(updatedAt))
             .executeUpdate();
       }

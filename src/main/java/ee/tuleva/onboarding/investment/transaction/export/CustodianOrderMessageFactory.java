@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction.export;
 
 import static com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient.Type.CC;
 import static com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient.Type.TO;
+import static ee.tuleva.onboarding.notification.email.EmailDeliveryFailedEvent.TRADE_ORDER_TAG;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.MessageContent;
@@ -30,8 +31,7 @@ class CustodianOrderMessageFactory {
     var message = new MandrillMessage();
     message.setFromEmail("funds@tuleva.ee");
     message.setFromName("Tuleva");
-    message.setSubject(
-        fund.getCode() + " ostu-/müügikorraldused " + SUBJECT_DATE.format(timestamp));
+    message.setSubject(subject(fund, timestamp));
     message.setHtml(
         """
         <p>Tere,</p>
@@ -41,9 +41,16 @@ class CustodianOrderMessageFactory {
         """
             .formatted(fund.getCode()));
     message.setPreserveRecipients(true);
+    message.setTrackOpens(false);
+    message.setTrackClicks(false);
+    message.setTags(List.of(TRADE_ORDER_TAG));
     message.setTo(buildRecipients());
     message.setAttachments(buildAttachments(fund, timestamp, exports));
     return message;
+  }
+
+  String subject(TulevaFund fund, Instant timestamp) {
+    return fund.getCode() + " ostu-/müügikorraldused " + SUBJECT_DATE.format(timestamp);
   }
 
   private List<Recipient> buildRecipients() {

@@ -525,6 +525,18 @@ class SanctionAndPepScreenerTest {
   }
 
   @Test
+  void screeningOutcome_ofAUserScreensOnKycSurveyCountriesAndRecordedCitizenships() {
+    User user = savingsFundCustomer("38812121215", 5L);
+    given(kycCountryService.getCountries(5L)).willReturn(Optional.of(Countries.of("EE")));
+    givenRecordedCitizenships(user.getPersonalCode(), List.of("UA"));
+    given(pepAndSanctionCheckService.match(user, Countries.of("EE", "UA")))
+        .willReturn(sanctionAndPepMatch());
+    latestCheckIs(SANCTION, false);
+
+    assertThat(sanctionAndPepScreener.screeningOutcome(user)).isEqualTo(SANCTION_HIT);
+  }
+
+  @Test
   void screeningOutcome_isUnavailableWhenTheScreeningServiceThrows() {
     User user = createUser("123", "First", "Last", 1L);
     Set<Country> country = Countries.of("EE");
@@ -532,6 +544,65 @@ class SanctionAndPepScreenerTest {
         .thenThrow(new RuntimeException("screening service down"));
 
     assertThat(sanctionAndPepScreener.screeningOutcome(user, country)).isEqualTo(UNAVAILABLE);
+  }
+
+  private MatchResponse matchOn(String... topics) {
+    ArrayNode results = objectMapper.createArrayNode();
+    ObjectNode result = JsonNodeFactory.instance.objectNode();
+    result.put("id", "matchId123");
+    result.put("match", true);
+    ObjectNode properties = JsonNodeFactory.instance.objectNode();
+    var topicNodes = JsonNodeFactory.instance.arrayNode();
+    List.of(topics).forEach(topicNodes::add);
+    properties.set("topics", topicNodes);
+    result.set("properties", properties);
+    results.add(result);
+    return new MatchResponse(results, JsonNodeFactory.instance.objectNode());
+  }
+
+  @Test
+  void nameScreeningOutcome_isSanctionHitWhenTheNameMatchesASanctionedEntity() {
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
+        .willReturn(matchOn("role.pep", "sanction"));
+
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter"))
+        .isEqualTo(SANCTION_HIT);
+  }
+
+  @Test
+  void nameScreeningOutcome_isPepHitWhenTheNameMatchesOnlyAPoliticallyExposedPerson() {
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter")).willReturn(matchOn("role.rca"));
+
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(PEP_HIT);
+  }
+
+  @Test
+  void nameScreeningOutcome_isClearWhenNoListedEntityMatches() {
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
+        .willReturn(
+            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(CLEAR);
+  }
+
+  @Test
+  void nameScreeningOutcome_recordsNoCheckAsThereIsNoCodeToRecordItFor() {
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
+        .willReturn(matchOn("role.pep", "sanction"));
+
+    sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter");
+
+    verifyNoInteractions(amlCheckRepository);
+  }
+
+  @Test
+  void nameScreeningOutcome_isUnavailableAndObservableWhenTheScreeningServiceThrows() {
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
+        .willThrow(new RuntimeException("screening service down"));
+
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(UNAVAILABLE);
+    assertThat(meterRegistry.counter("aml.screening.failure", "phase", "matchName").count())
+        .isEqualTo(1.0);
   }
 
   @Test
@@ -545,6 +616,44 @@ class SanctionAndPepScreenerTest {
     latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, false);
 
     assertThat(sanctionAndPepScreener.screeningOutcome(user, country)).isEqualTo(PEP_HIT);
+  }
+
+  @Test
+  void pepHitAt_isWhenTheLatestPepCheckThatFailedWasRecorded() {
+    User user = createUser("123", "First", "Last", 1L);
+    Instant recordedAt = Instant.parse("2026-11-16T09:00:00Z");
+    given(
+            amlCheckRepository.findFirstByPersonalCodeAndTypeOrderByCreatedTimeDescIdDesc(
+                "123", POLITICALLY_EXPOSED_PERSON_AUTO))
+        .willReturn(
+            Optional.of(
+                AmlCheck.builder()
+                    .personalCode("123")
+                    .type(POLITICALLY_EXPOSED_PERSON_AUTO)
+                    .success(false)
+                    .createdTime(recordedAt)
+                    .build()));
+
+    assertThat(sanctionAndPepScreener.pepHitAt(user)).contains(recordedAt);
+  }
+
+  @Test
+  void pepHitAt_isEmptyWhenTheLatestPepCheckPassed() {
+    User user = createUser("123", "First", "Last", 1L);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    assertThat(sanctionAndPepScreener.pepHitAt(user)).isEmpty();
+  }
+
+  @Test
+  void pepHitAt_isEmptyWithoutAPepCheck() {
+    User user = createUser("123", "First", "Last", 1L);
+    given(
+            amlCheckRepository.findFirstByPersonalCodeAndTypeOrderByCreatedTimeDescIdDesc(
+                "123", POLITICALLY_EXPOSED_PERSON_AUTO))
+        .willReturn(Optional.empty());
+
+    assertThat(sanctionAndPepScreener.pepHitAt(user)).isEmpty();
   }
 
   @Test

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
@@ -50,6 +51,7 @@ class TransactionBatchFinalizerTest {
   @Mock private GoogleDriveProperties driveProperties;
   @Mock private TransactionExportUploader exportUploader;
   @Mock private CustodianOrderEmailSender custodianOrderEmailSender;
+  @Mock private Runnable sendTheOrders;
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private PlatformTransactionManager transactionManager;
   @Mock private Clock clock;
@@ -93,6 +95,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -104,7 +107,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -156,6 +159,59 @@ class TransactionBatchFinalizerTest {
   }
 
   @Test
+  void finalizeConfirmedBatch_aBatchPreparedOnAnEarlierDay_isRefusedAndNothingIsSent() {
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    var batch =
+        TransactionBatch.builder()
+            .id(1L)
+            .fund(TUV100)
+            .status(CONFIRMED)
+            .createdBy("system")
+            .createdAt(Instant.parse("2026-01-14T15:00:00Z"))
+            .metadata(new HashMap<>(Map.of("commandId", 1L)))
+            .build();
+
+    assertThatThrownBy(() -> finalizer.finalizeConfirmedBatch(batch))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    verifyNoInteractions(orderRepository, exportService, batchRepository, eventPublisher);
+    assertThat(batch.getStatus()).isEqualTo(CONFIRMED);
+  }
+
+  @Test
+  void finalizeConfirmedBatch_aBatchPreparedLateTheEveningBeforeInTallinn_isRefused() {
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T07:00:00Z"));
+    var batch =
+        TransactionBatch.builder()
+            .id(1L)
+            .fund(TUV100)
+            .status(CONFIRMED)
+            .createdBy("system")
+            .createdAt(Instant.parse("2026-01-14T21:30:00Z"))
+            .metadata(new HashMap<>(Map.of("commandId", 1L)))
+            .build();
+
+    assertThatThrownBy(() -> finalizer.finalizeConfirmedBatch(batch))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void finalizeConfirmedBatch_aBatchWithoutAPreparationTime_isRefused() {
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    var batch =
+        TransactionBatch.builder()
+            .id(1L)
+            .fund(TUV100)
+            .status(CONFIRMED)
+            .createdBy("system")
+            .metadata(new HashMap<>(Map.of("commandId", 1L)))
+            .build();
+
+    assertThatThrownBy(() -> finalizer.finalizeConfirmedBatch(batch))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
   void finalizeConfirmedBatch_usesBatchConfirmedByAsAuditActorWhenPresent() {
     when(clock.instant()).thenReturn(Instant.parse("2026-01-15T10:00:00Z"));
 
@@ -165,6 +221,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .confirmedBy("approver-3")
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
@@ -177,7 +234,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -206,6 +263,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
     var order =
@@ -216,7 +274,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -272,6 +330,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
     var order =
@@ -282,7 +341,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -338,6 +397,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T22:30:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -349,7 +409,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -381,6 +441,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
     var etfOrderWithoutQuantity =
@@ -399,7 +460,7 @@ class TransactionBatchFinalizerTest {
         .willReturn(List.of(etfOrderWithoutQuantity));
 
     assertThatThrownBy(() -> finalizer.finalizeConfirmedBatch(batch))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(TransactionBatchRefusedException.class);
 
     assertThat(batch.getStatus()).isEqualTo(CONFIRMED);
     verifyNoInteractions(exportService);
@@ -414,6 +475,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(SENT)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -434,6 +496,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -445,7 +508,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -490,6 +553,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -505,16 +569,18 @@ class TransactionBatchFinalizerTest {
     given(exportUploader.uploadExports(any(), any(), any(), any())).willReturn(driveFileUrls);
     given(batchRepository.findById(1L))
         .willThrow(new DataAccessResourceFailureException("database unavailable"));
+    given(custodianOrderEmailSender.prepareSend(eq(1L), eq(TUV100), any(), any()))
+        .willReturn(sendTheOrders);
 
     finalizer.finalizeConfirmedBatch(batch);
 
-    verify(custodianOrderEmailSender).send(eq(TUV100), any(), any());
+    then(sendTheOrders).should().run();
     verify(eventPublisher)
         .publishEvent(new BatchFinalizedEvent(1L, 0, "2026-01-15", driveFileUrls));
   }
 
   @Test
-  void finalizeConfirmedBatch_uploadsToDriveOnlyAfterCommit() {
+  void finalizeConfirmedBatch_recordsTheSendAttemptBeforeCommit_andEmailsBeforeUploadingToDrive() {
     when(clock.instant()).thenReturn(Instant.parse("2026-01-15T10:00:00Z"));
 
     var batch =
@@ -523,6 +589,7 @@ class TransactionBatchFinalizerTest {
             .fund(TUV100)
             .status(CONFIRMED)
             .createdBy("system")
+            .createdAt(Instant.parse("2026-01-15T07:00:00Z"))
             .metadata(new HashMap<>(Map.of("commandId", 1L)))
             .build();
 
@@ -534,7 +601,7 @@ class TransactionBatchFinalizerTest {
             .transactionType(TransactionType.BUY)
             .instrumentType(InstrumentType.ETF)
             .orderAmount(new BigDecimal("100000"))
-            .orderQuantity(new BigDecimal("9876.543210"))
+            .orderQuantity(new BigDecimal("9876"))
             .orderVenue(OrderVenue.SEB)
             .orderStatus(OrderStatus.DRAFT)
             .build();
@@ -558,12 +625,15 @@ class TransactionBatchFinalizerTest {
     var committedBatch = committedCopyOf(batch);
     given(batchRepository.findById(1L)).willReturn(Optional.of(committedBatch));
 
+    given(custodianOrderEmailSender.prepareSend(eq(1L), eq(TUV100), any(), any()))
+        .willReturn(sendTheOrders);
     TransactionSynchronizationManager.initSynchronization();
 
     finalizer.finalizeConfirmedBatch(batch);
 
     verifyNoInteractions(exportUploader);
-    verifyNoInteractions(custodianOrderEmailSender);
+    then(custodianOrderEmailSender).should().prepareSend(eq(1L), eq(TUV100), any(), any());
+    then(sendTheOrders).shouldHaveNoInteractions();
     verify(eventPublisher, never()).publishEvent(any(BatchFinalizedEvent.class));
 
     var synchronizations = TransactionSynchronizationManager.getSynchronizations();
@@ -579,7 +649,11 @@ class TransactionBatchFinalizerTest {
                 "driveFileUrls",
                 Map.of("sebFundXlsx", "https://drive.google.com/file1")));
     verify(batchRepository).save(committedBatch);
-    verify(custodianOrderEmailSender).send(eq(TUV100), any(), any());
+    var ordersBeforeDrive = inOrder(sendTheOrders, exportUploader);
+    then(sendTheOrders).should(ordersBeforeDrive).run();
+    then(exportUploader)
+        .should(ordersBeforeDrive)
+        .uploadExports(eq("root-folder-id"), eq(TUV100), any(), any());
     verify(eventPublisher).publishEvent(any(BatchFinalizedEvent.class));
   }
 

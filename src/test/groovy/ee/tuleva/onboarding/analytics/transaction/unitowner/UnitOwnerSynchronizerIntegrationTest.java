@@ -15,6 +15,7 @@ import ee.tuleva.onboarding.epis.transaction.TransactionFundBalanceDto;
 import ee.tuleva.onboarding.epis.transaction.UnitOwnerDto;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.time.TestClockHolder;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -37,6 +38,7 @@ class UnitOwnerSynchronizerIntegrationTest {
   @Autowired private UnitOwnerSynchronizer synchronizer;
   @Autowired private UnitOwnerRepository repository;
   @Autowired private EpisServiceHolder episServiceHolder;
+  @Autowired private EntityManager entityManager;
   private MockEpisService mockEpisService;
 
   @BeforeEach
@@ -96,6 +98,29 @@ class UnitOwnerSynchronizerIntegrationTest {
     assertThat(owner2Date2).isEmpty();
 
     assertThat(owner1Date2.get().getDateCreated()).isEqualTo(time);
+  }
+
+  @Test
+  void sync_storesTheLatestRejoinApplication() {
+    LocalDate snapshotDate = LocalDate.of(2026, 11, 13);
+    mockEpisService.setUnitOwners(
+        List.of(
+            dtoBuilder(PERSON_ID_1)
+                .pillar2Details(
+                    pillar2DetailsDtoBuilder()
+                        .mateDate(LocalDate.of(2026, 11, 2))
+                        .mateStatus("A")
+                        .build())
+                .build()));
+
+    synchronizer.sync(snapshotDate);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(repository.findByPersonalIdAndSnapshotDate(PERSON_ID_1, snapshotDate))
+        .get()
+        .extracting(UnitOwner::getP2mateDate, UnitOwner::getP2mateStatus)
+        .containsExactly(LocalDate.of(2026, 11, 2), "A");
   }
 
   @Test

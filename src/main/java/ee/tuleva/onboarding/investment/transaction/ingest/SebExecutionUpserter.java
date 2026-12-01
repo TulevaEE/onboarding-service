@@ -31,8 +31,10 @@ class SebExecutionUpserter {
       TransactionOrder order,
       LocalDate reportDate,
       LocalDate asOfDate,
-      @Nullable BigDecimal sebReportedQuantity) {
+      @Nullable BigDecimal sebReportedQuantity,
+      ReconciliationRun run) {
     if (wouldOrphanExistingExecution(row, order)) {
+      dateByFirstListingOnly(row, reportDate, asOfDate, run);
       return false;
     }
     Optional<TransactionExecution> existing =
@@ -42,6 +44,9 @@ class SebExecutionUpserter {
       TransactionExecution execution = existing.get();
       Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
       executionMapper.applyTo(execution, row, order);
+      if (run.mode() == ReconciliationMode.REPLAY) {
+        execution.setReportedDate(firstListedOn(run, row, asOfDate));
+      }
       executionRepository.save(execution);
       Map<String, Object> after = executionMapper.mutableFieldsForDeltaAudit(execution);
       if (!before.equals(after)) {
@@ -49,13 +54,60 @@ class SebExecutionUpserter {
             order, row, reportDate, before, after, sebReportedQuantity);
       }
     } else {
-      executionRepository.save(executionMapper.toExecution(row, order, asOfDate));
+      executionRepository.save(
+          executionMapper.toExecution(row, order, firstListedOn(run, row, asOfDate)));
       auditRecorder.recordExecutionMatched(order, row, reportDate, sebReportedQuantity);
     }
 
     order.setOrderStatus(OrderStatus.EXECUTED);
     orderRepository.save(order);
     return true;
+  }
+
+  void dateByFirstListingOnly(
+      SebPendingTransactionRow row,
+      LocalDate reportDate,
+      LocalDate asOfDate,
+      ReconciliationRun run) {
+    if (run.mode() != ReconciliationMode.REPLAY || row.ourRef() == null) {
+      return;
+    }
+    LocalDate firstListedOn = firstListedOn(run, row, asOfDate);
+    uniqueExecutionByBrokerRef(row.ourRef())
+        .filter(execution -> !firstListedOn.equals(execution.getReportedDate()))
+        .ifPresent(
+            execution -> {
+              TransactionOrder owner = owningOrderOf(execution);
+              Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
+              execution.setReportedDate(firstListedOn);
+              executionRepository.save(execution);
+              auditRecorder.recordExecutionUpdated(
+                  owner,
+                  row,
+                  reportDate,
+                  before,
+                  executionMapper.mutableFieldsForDeltaAudit(execution),
+                  null);
+            });
+  }
+
+  private TransactionOrder owningOrderOf(TransactionExecution execution) {
+    return orderRepository
+        .findById(execution.getOrderId())
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Execution's order not found: executionId="
+                        + execution.getId()
+                        + ", orderId="
+                        + execution.getOrderId()));
+  }
+
+  private static LocalDate firstListedOn(
+      ReconciliationRun run, SebPendingTransactionRow row, LocalDate asOfDate) {
+    return run.mode() == ReconciliationMode.REPLAY
+        ? run.listings().firstListedOn(row.ourRef()).orElse(asOfDate)
+        : asOfDate;
   }
 
   private boolean wouldOrphanExistingExecution(

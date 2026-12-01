@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,7 @@ class TransactionCommandControllerTest {
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private TransactionAdminService adminService;
+  @MockitoBean private TransactionCommandRunner commandRunner;
 
   private static TransactionOrderResponse orderResponse() {
     return orderResponse(OrderType.MOC);
@@ -87,6 +89,7 @@ class TransactionCommandControllerTest {
         10L,
         null,
         null,
+        List.of(),
         List.of(orderResponse()),
         null);
   }
@@ -96,6 +99,7 @@ class TransactionCommandControllerTest {
         10L,
         TUK75,
         SENT,
+        3L,
         "system",
         Instant.parse("2026-06-10T09:00:00Z"),
         List.of("sebEtfXlsx", "xlsxExport"),
@@ -107,13 +111,10 @@ class TransactionCommandControllerTest {
   @Test
   void createCommand_withValidToken_processesSynchronouslyAndReturnsResult() throws Exception {
     given(
-            adminService.createAndProcess(
-                TUK75,
-                REBALANCE,
-                AS_OF_DATE,
-                Map.of("IE00BFG1TM61", "1000.00"),
-                "shared-admin-token",
-                null))
+            commandRunner.createAndProcess(
+                new CreateTransactionCommandRequest(
+                    TUK75, REBALANCE, AS_OF_DATE, Map.of("IE00BFG1TM61", "1000.00"), null, null),
+                "shared-admin-token"))
         .willReturn(commandResponse());
 
     mockMvc
@@ -142,7 +143,10 @@ class TransactionCommandControllerTest {
 
   @Test
   void createCommand_passesAdminActorToService() throws Exception {
-    given(adminService.createAndProcess(TUK75, REBALANCE, AS_OF_DATE, null, "operator-7", null))
+    given(
+            commandRunner.createAndProcess(
+                new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+                "operator-7"))
         .willReturn(commandResponse());
 
     mockMvc
@@ -157,17 +161,20 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isOk());
 
-    then(adminService)
+    then(commandRunner)
         .should()
-        .createAndProcess(TUK75, REBALANCE, AS_OF_DATE, null, "operator-7", null);
+        .createAndProcess(
+            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
+            "operator-7");
   }
 
   @Test
   void createCommand_passesCashOverrideAndItsCommentToService() throws Exception {
     var cash = new CashOverride(new BigDecimal("40000"), "Gateway balance at 10:15");
     given(
-            adminService.createAndProcess(
-                TUK75, REBALANCE, AS_OF_DATE, null, "shared-admin-token", cash))
+            commandRunner.createAndProcess(
+                new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, cash, null),
+                "shared-admin-token"))
         .willReturn(commandResponse());
 
     mockMvc
@@ -183,9 +190,71 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isOk());
 
-    then(adminService)
+    then(commandRunner)
         .should()
-        .createAndProcess(TUK75, REBALANCE, AS_OF_DATE, null, "shared-admin-token", cash);
+        .createAndProcess(
+            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, cash, null),
+            "shared-admin-token");
+  }
+
+  @Test
+  void createCommand_passesTheExcludedInstrumentsToService() throws Exception {
+    var request =
+        new CreateTransactionCommandRequest(
+            TUK75, REBALANCE, AS_OF_DATE, null, null, Set.of("IE00BFG1TM61", "IE00BMDBMY19"));
+    given(commandRunner.createAndProcess(request, "shared-admin-token"))
+        .willReturn(commandResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "excludeIsins": ["IE00BFG1TM61", "IE00BMDBMY19"]}
+                    """))
+        .andExpect(status().isOk());
+
+    then(commandRunner).should().createAndProcess(request, "shared-admin-token");
+  }
+
+  @Test
+  void createCommand_excludedInstrumentThatIsNotAnIsin_returnsBadRequest() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "excludeIsins": ["ie00bfg1tm61 "]}
+                    """))
+        .andExpect(status().isBadRequest());
+
+    then(commandRunner).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void createCommand_blankExcludedInstrument_returnsBadRequest() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "excludeIsins": [" "]}
+                    """))
+        .andExpect(status().isBadRequest());
+
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -203,7 +272,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -220,7 +289,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -238,7 +307,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -256,7 +325,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -274,7 +343,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -293,14 +362,14 @@ class TransactionCommandControllerTest {
                         .formatted("x".repeat(501))))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
   void createCommands_passesEachFundsCashOverrideAndCommentToService() throws Exception {
     var cash = Map.of(TUK75, new CashOverride(new BigDecimal("40000"), "Gateway balance at 10:15"));
     given(
-            adminService.createAndProcessAll(
+            commandRunner.createAndProcessAll(
                 List.of(TUK75), REBALANCE, AS_OF_DATE, "shared-admin-token", cash))
         .willReturn(List.of(commandResponse()));
 
@@ -317,7 +386,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isOk());
 
-    then(adminService)
+    then(commandRunner)
         .should()
         .createAndProcessAll(List.of(TUK75), REBALANCE, AS_OF_DATE, "shared-admin-token", cash);
   }
@@ -337,7 +406,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -355,7 +424,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -373,7 +442,7 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isBadRequest());
 
-    then(adminService).shouldHaveNoInteractions();
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -424,7 +493,7 @@ class TransactionCommandControllerTest {
   @Test
   void createCommandBatch_processesRequestedFunds() throws Exception {
     given(
-            adminService.createAndProcessAll(
+            commandRunner.createAndProcessAll(
                 List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, "shared-admin-token", Map.of()))
         .willReturn(
             List.of(
@@ -439,6 +508,7 @@ class TransactionCommandControllerTest {
                     11L,
                     null,
                     null,
+                    List.of(),
                     List.of(),
                     null)));
 
@@ -460,7 +530,7 @@ class TransactionCommandControllerTest {
   @Test
   void createCommandBatch_withoutFunds_processesAllFunds() throws Exception {
     given(
-            adminService.createAndProcessAll(
+            commandRunner.createAndProcessAll(
                 null, REBALANCE, AS_OF_DATE, "shared-admin-token", Map.of()))
         .willReturn(List.of(commandResponse()));
 
@@ -525,36 +595,71 @@ class TransactionCommandControllerTest {
   }
 
   @Test
+  void giveFirstConfirmation_passesTheOperatorToTheServiceAndReturnsTheBatch() throws Exception {
+    given(adminService.giveFirstConfirmation(10L, 3L, "operator-7")).willReturn(batchResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/10/first-confirmation")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{\"version\": 3}")
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(10));
+  }
+
+  @Test
   void confirmBatch_finalizesAndReturnsBatch() throws Exception {
-    given(adminService.confirmAndFinalize(10L, "shared-admin-token")).willReturn(batchResponse());
+    given(adminService.confirmAndFinalize(10L, 3L, "shared-admin-token"))
+        .willReturn(batchResponse());
 
     mockMvc
         .perform(
             post("/admin/transaction-batches/10/confirm")
                 .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{\"version\": 3}")
                 .header("X-Admin-Token", "valid-token"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value(10))
-        .andExpect(jsonPath("$.status").value("SENT"));
+        .andExpect(jsonPath("$.status").value("SENT"))
+        .andExpect(jsonPath("$.version").value(3));
   }
 
   @Test
   void confirmBatch_passesAdminActorToService() throws Exception {
-    given(adminService.confirmAndFinalize(10L, "operator-7")).willReturn(batchResponse());
+    given(adminService.confirmAndFinalize(10L, 3L, "operator-7")).willReturn(batchResponse());
 
     mockMvc
         .perform(
             post("/admin/transaction-batches/10/confirm")
                 .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{\"version\": 3}")
                 .header("X-Admin-Token", "operator-7-token"))
         .andExpect(status().isOk());
 
-    then(adminService).should().confirmAndFinalize(10L, "operator-7");
+    then(adminService).should().confirmAndFinalize(10L, 3L, "operator-7");
+  }
+
+  @Test
+  void confirmBatch_withoutTheReviewedVersion_isRejectedBeforeTheService() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/10/confirm")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{}")
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
   }
 
   @Test
   void confirmBatch_notAwaitingConfirmation_returnsConflict() throws Exception {
-    given(adminService.confirmAndFinalize(10L, "shared-admin-token"))
+    given(adminService.confirmAndFinalize(10L, 3L, "shared-admin-token"))
         .willThrow(
             new ResponseStatusException(
                 CONFLICT, "Batch not awaiting confirmation: id=10, status=SENT"));
@@ -563,6 +668,23 @@ class TransactionCommandControllerTest {
         .perform(
             post("/admin/transaction-batches/10/confirm")
                 .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{\"version\": 3}")
+                .header("X-Admin-Token", "valid-token"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void confirmBatch_preparedOnAnEarlierDay_returnsConflict() throws Exception {
+    given(adminService.confirmAndFinalize(10L, 3L, "shared-admin-token"))
+        .willThrow(new TransactionBatchRefusedException("prepared on an earlier day"));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/10/confirm")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content("{\"version\": 3}")
                 .header("X-Admin-Token", "valid-token"))
         .andExpect(status().isConflict());
   }

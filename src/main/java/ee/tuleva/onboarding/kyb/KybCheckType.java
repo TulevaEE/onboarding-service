@@ -14,6 +14,9 @@ public enum KybCheckType {
   COMPANY_LEGAL_FORM,
   COMPANY_REGISTERED_IN_ESTONIA,
   SELF_CERTIFICATION,
+  COMPANY_PARTIES(false),
+  OWNERSHIP_HISTORY(false),
+  ANNUAL_REPORTS(false),
   DATA_CHANGED(false);
 
   private final boolean onboardingGate;
@@ -34,6 +37,14 @@ public enum KybCheckType {
     return this == SOLE_MEMBER_OWNERSHIP
         || this == DUAL_MEMBER_OWNERSHIP
         || this == SINGLE_BOARD_MEMBER_OWNERSHIP;
+  }
+
+  public boolean isHighRiskIndicator() {
+    return isOwnershipCheck()
+        || this == COMPANY_ACTIVE
+        || this == COMPANY_SANCTION
+        || this == COMPANY_PEP
+        || this == HIGH_RISK_NACE;
   }
 
   public boolean isManuallyForceable() {

@@ -13,6 +13,8 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$HOOK_DIR/migration-order"
 PRE_PUSH="$HOOK_DIR/pre-push"
 PRE_COMMIT="$HOOK_DIR/pre-commit"
+COMMIT_MSG_HOOK="$HOOK_DIR/commit-msg"
+FETCH_MASTER="$HOOK_DIR/fetch-master"
 MIGRATION_DIR=src/main/resources/db/migration
 JAVA_MIGRATION_DIR=src/main/java/db/migration
 TMP=$(mktemp -d)
@@ -33,6 +35,25 @@ setup_repo() {
   echo "select 1;" >"$MIGRATION_DIR/V1_2__second.sql"
   git add -A && git commit --quiet -m master
   git branch base-master
+  git update-ref refs/remotes/origin/master HEAD
+}
+
+# expect_hook_result <description> <expected exit> <expected output|-> <actual exit> <output>
+expect_hook_result() {
+  local description=$1 expected=$2 expected_output=$3 actual=$4 output=$5
+  if [ "$actual" -ne "$expected" ]; then
+    failed=$((failed + 1))
+    echo "FAIL: $description (expected exit $expected, got $actual)"
+    echo "$output" | sed 's/^/      /'
+    return
+  fi
+  if [ "$expected_output" != - ] && ! printf '%s' "$output" | grep -qF "$expected_output"; then
+    failed=$((failed + 1))
+    echo "FAIL: $description (output does not mention: $expected_output)"
+    echo "$output" | sed 's/^/      /'
+    return
+  fi
+  passed=$((passed + 1))
 }
 
 # check <description> <expected exit> <migration file>...
@@ -45,16 +66,10 @@ check() {
     echo "select 1;" >"$MIGRATION_DIR/$file"
   done
   git add -A && git commit --quiet --allow-empty -m feature >/dev/null 2>&1
-  local output
+  local output actual
   output=$(MIGRATION_ORDER_BASE=base-master "$HOOK" HEAD 2>&1)
-  local actual=$?
-  if [ "$actual" -eq "$expected" ]; then
-    passed=$((passed + 1))
-  else
-    failed=$((failed + 1))
-    echo "FAIL: $description (expected exit $expected, got $actual)"
-    echo "$output" | sed 's/^/      /'
-  fi
+  actual=$?
+  expect_hook_result "$description" "$expected" - "$actual" "$output"
 }
 
 # Master's highest version can live in the Java directory: Flyway reads both off
@@ -70,16 +85,10 @@ java_check() {
   git checkout --quiet -b feature
   echo "select 1;" >"$MIGRATION_DIR/$file"
   git add -A && git commit --quiet -m feature >/dev/null 2>&1
-  local output
+  local output actual
   output=$(MIGRATION_ORDER_BASE=base-master "$HOOK" HEAD 2>&1)
-  local actual=$?
-  if [ "$actual" -eq "$expected" ]; then
-    passed=$((passed + 1))
-  else
-    failed=$((failed + 1))
-    echo "FAIL: $description (expected exit $expected, got $actual)"
-    echo "$output" | sed 's/^/      /'
-  fi
+  actual=$?
+  expect_hook_result "$description" "$expected" - "$actual" "$output"
 }
 
 java_check "sql clashing with master's java migration"  1 V1_3__clash.sql
@@ -120,19 +129,7 @@ push_check() {
     "$(git rev-parse HEAD)" "$(git rev-parse base-master)" |
     MIGRATION_ORDER_BASE=base-master "$PRE_PUSH" origin "$TMP/remote" 2>&1)
   actual=$?
-  if [ "$actual" -ne "$expected" ]; then
-    failed=$((failed + 1))
-    echo "FAIL: $description (expected exit $expected, got $actual)"
-    echo "$output" | sed 's/^/      /'
-    return
-  fi
-  if [ "$expected_output" != - ] && ! printf '%s' "$output" | grep -qF "$expected_output"; then
-    failed=$((failed + 1))
-    echo "FAIL: $description (output does not mention: $expected_output)"
-    echo "$output" | sed 's/^/      /'
-    return
-  fi
-  passed=$((passed + 1))
+  expect_hook_result "$description" "$expected" "$expected_output" "$actual" "$output"
 }
 
 push_check "pre-push lets a clean branch through" \
@@ -146,41 +143,470 @@ push_check "pre-push blocks personal data" \
 push_check "pre-push blocks personal data beside a numbering warning" \
   1 "Push aborted"           V1_2__clash.sql "$PII_FIXTURE_ID_CODE"
 
+# pre-push scans every commit the push publishes that the remote being pushed
+# to does not hold yet. Each setup runs after setup_repo and leaves the branch to
+# push checked out as feature. It may set REMOTE_SHA (the branch's tip on the
+# remote), PUSH_REMOTE (the remote argument git passes the hook) or PUSH_REF and
+# PUSH_SHA (a ref other than the checked-out branch).
+commit_fixture() {
+  printf 'String owner = "%s";\n' "$PII_FIXTURE_ID_CODE" >"$1"
+  git add -A && git commit --quiet -m "$2" >/dev/null 2>&1
+}
+
+commit_clean_code() {
+  echo "class ${1:-Feature} {}" >"${1:-Feature}.java"
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+}
+
+start_orphan_branch() {
+  git checkout --quiet --orphan feature
+  git rm -r -f --quiet -- .
+}
+
+orphan_branch_carrying_personal_data() {
+  start_orphan_branch
+  commit_fixture Fixture.java orphan
+}
+
+master_published_only_under_another_remote_ref() {
+  commit_fixture Published.java "long since public"
+  git update-ref -d refs/remotes/origin/master
+  git update-ref refs/remotes/origin/other-branch HEAD
+  git checkout --quiet -b feature
+}
+
+clean_branch_without_origin_master() {
+  master_published_only_under_another_remote_ref
+  commit_clean_code
+}
+
+personal_data_without_origin_master() {
+  master_published_only_under_another_remote_ref
+  commit_fixture Fixture.java feature
+}
+
+master_reachable_only_by_fetching_it() {
+  commit_fixture Published.java "long since public"
+  git init --quiet --bare "$TMP/origin.git"
+  git -c core.hooksPath=/dev/null push --quiet "$TMP/origin.git" master
+  git update-ref -d refs/remotes/origin/master
+  PUSH_REMOTE="$TMP/origin.git"
+  git checkout --quiet -b feature
+}
+
+clean_branch_with_master_only_on_the_remote() {
+  master_reachable_only_by_fetching_it
+  commit_clean_code
+}
+
+clashing_migration_with_master_only_on_the_remote() {
+  master_reachable_only_by_fetching_it
+  echo "select 1;" >"$MIGRATION_DIR/V1_2__clash.sql"
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+}
+
+published_orphan_branch() {
+  start_orphan_branch
+  commit_fixture Fixture.java "already on the remote"
+  REMOTE_SHA=$(git rev-parse HEAD)
+}
+
+clean_commit_on_published_orphan_branch() {
+  published_orphan_branch
+  commit_clean_code
+}
+
+personal_data_on_published_orphan_branch() {
+  published_orphan_branch
+  commit_fixture Another.java feature
+}
+
+orphan_branch_already_on_a_backup_remote() {
+  orphan_branch_carrying_personal_data
+  git update-ref refs/remotes/backup/feature HEAD
+}
+
+nothing_on_top_of_master_carrying_personal_data() {
+  commit_fixture Published.java "long since public"
+  git update-ref refs/remotes/origin/master HEAD
+  git checkout --quiet -b feature
+}
+
+personal_data_added_then_removed() {
+  git checkout --quiet -b feature
+  commit_fixture Fixture.java "add it"
+  git rm --quiet Fixture.java && git commit --quiet -m "remove it" >/dev/null 2>&1
+}
+
+merge_introducing_personal_data_of_its_own() {
+  git checkout --quiet -b side
+  commit_clean_code Side
+  git checkout --quiet master
+  git checkout --quiet -b feature
+  commit_clean_code
+  git merge --quiet --no-ff --no-commit side >/dev/null 2>&1
+  printf 'String owner = "%s";\n' "$PII_FIXTURE_ID_CODE" >Fixture.java
+  git add -A && git commit --quiet -m "merge side" >/dev/null 2>&1
+}
+
+branch_merging_in_master_that_gained_personal_data() {
+  git checkout --quiet -b feature
+  commit_clean_code
+  git checkout --quiet master
+  commit_fixture Published.java "long since public"
+  git update-ref refs/remotes/origin/master HEAD
+  git checkout --quiet feature
+  git merge --quiet --no-ff -m "merge master" master >/dev/null 2>&1
+}
+
+tag_of_a_tree() {
+  git checkout --quiet -b feature
+  PUSH_REF=refs/tags/tree
+  PUSH_SHA=$(git rev-parse 'HEAD^{tree}')
+}
+
+annotated_tag_with_personal_data_in_its_message() {
+  git tag -a release -m "Owner $PII_FIXTURE_ID_CODE" master
+  PUSH_REF=refs/tags/release
+  PUSH_SHA=$(git rev-parse refs/tags/release)
+}
+
+personal_data_in_a_commit_message() {
+  git checkout --quiet -b feature
+  echo "class Feature {}" >Feature.java
+  git add -A && git commit --quiet -m "Owner $PII_FIXTURE_ID_CODE" >/dev/null 2>&1
+}
+
+octopus_merge_introducing_personal_data_of_its_own() {
+  git checkout --quiet -b side-one
+  commit_clean_code SideOne
+  git checkout --quiet master
+  git checkout --quiet -b side-two
+  commit_clean_code SideTwo
+  git checkout --quiet master
+  git checkout --quiet -b feature
+  git merge --quiet --no-ff --no-commit side-one side-two >/dev/null 2>&1
+  printf 'String owner = "%s";\n' "$PII_FIXTURE_ID_CODE" >Fixture.java
+  git add -A && git commit --quiet -m "merge sides" >/dev/null 2>&1
+}
+
+private_mirror_ahead_of_the_remote_pushed_to() {
+  git update-ref refs/remotes/github/master HEAD
+  commit_fixture Private.java "only on the private mirror"
+  git update-ref refs/remotes/origin/master HEAD
+  git checkout --quiet -b feature
+  commit_clean_code
+  PUSH_REMOTE=github
+}
+
+local_branch_named_origin_master_carrying_personal_data() {
+  git checkout --quiet -b origin/master
+  commit_fixture Fixture.java "never pushed"
+  git checkout --quiet -b feature
+  commit_clean_code
+}
+
+clashing_migration_without_any_master() {
+  master_published_only_under_another_remote_ref
+  echo "select 1;" >"$MIGRATION_DIR/V1_2__clash.sql"
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+}
+
+personal_data_under_a_path_beside_the_scanner_test() {
+  git checkout --quiet -b feature
+  mkdir -p .githooks
+  echo "check 'vector' clean 'x'" >.githooks/pii-scan-test
+  printf 'String owner = "%s";\n' "$PII_FIXTURE_ID_CODE" >"$1"
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+}
+
+personal_data_under_a_non_ascii_path_beside_the_scanner_test() {
+  personal_data_under_a_path_beside_the_scanner_test Ärireg.java
+}
+
+personal_data_under_a_quoted_path_beside_the_scanner_test() {
+  personal_data_under_a_path_beside_the_scanner_test 'we"ird.java'
+}
+
+binary_file_on_a_branch_of_master() {
+  git checkout --quiet -b feature
+  printf 'PNG\000\377\376\200\n\001\002' >image.bin
+  git add -A && git commit --quiet -m image >/dev/null 2>&1
+}
+
+force_colour_output() {
+  git config color.ui always
+  git config color.diff always
+}
+
+use_an_external_diff_that_prints_nothing() {
+  printf '#!/bin/sh\nexit 0\n' >"$TMP/quiet-diff"
+  chmod +x "$TMP/quiet-diff"
+  git config diff.external "$TMP/quiet-diff"
+}
+
+hide_java_behind_a_textconv_filter() {
+  mkdir -p .git/info
+  echo '*.java diff=hidden' >.git/info/attributes
+  git config diff.hidden.textconv true
+}
+
+mark_java_as_binary() {
+  mkdir -p .git/info
+  echo '*.java -diff' >.git/info/attributes
+}
+
+drop_the_diff_prefixes() {
+  git config diff.noprefix true
+}
+
+use_mnemonic_diff_prefixes() {
+  git config diff.mnemonicPrefix true
+}
+
+# personal_data_on_a_branch_of_master <user diff setting>
+personal_data_on_a_branch_of_master() {
+  "$1"
+  git checkout --quiet -b feature
+  commit_fixture Fixture.java feature
+}
+
+personal_data_on_a_branch_of_master_with_colour_forced() { personal_data_on_a_branch_of_master force_colour_output; }
+personal_data_on_a_branch_of_master_behind_an_external_diff() { personal_data_on_a_branch_of_master use_an_external_diff_that_prints_nothing; }
+personal_data_on_a_branch_of_master_behind_a_textconv_filter() { personal_data_on_a_branch_of_master hide_java_behind_a_textconv_filter; }
+personal_data_on_a_branch_of_master_without_diff_prefixes() { personal_data_on_a_branch_of_master drop_the_diff_prefixes; }
+personal_data_on_a_branch_of_master_with_mnemonic_prefixes() { personal_data_on_a_branch_of_master use_mnemonic_diff_prefixes; }
+personal_data_on_a_branch_of_master_marked_binary() { personal_data_on_a_branch_of_master mark_java_as_binary; }
+
+orphan_branch_carrying_personal_data_with_colour_forced() {
+  force_colour_output
+  orphan_branch_carrying_personal_data
+}
+
+branch_whose_base_blob_is_missing() {
+  echo "first" >Shared.java
+  git add -A && git commit --quiet -m shared >/dev/null 2>&1
+  git update-ref refs/remotes/origin/master HEAD
+  local blob
+  blob=$(git rev-parse HEAD:Shared.java)
+  git checkout --quiet -b feature
+  echo "second" >Shared.java
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+  rm -f ".git/objects/${blob:0:2}/${blob:2}"
+}
+
+# branch_push_check <description> <expected exit> <expected output|-> <branch setup>
+branch_push_check() {
+  local description=$1 expected=$2 expected_output=$3 branch_setup=$4
+  rm -rf "$TMP/origin.git"
+  setup_repo
+  REMOTE_SHA=0000000000000000000000000000000000000000
+  PUSH_REMOTE=origin
+  PUSH_REF=refs/heads/feature
+  PUSH_SHA=""
+  "$branch_setup"
+  [ -n "$PUSH_SHA" ] || PUSH_SHA=$(git rev-parse HEAD)
+  local output actual
+  output=$(printf '%s %s %s %s\n' "$PUSH_REF" "$PUSH_SHA" "$PUSH_REF" "$REMOTE_SHA" |
+    "$PRE_PUSH" "$PUSH_REMOTE" "$TMP/remote" 2>&1)
+  actual=$?
+  expect_hook_result "$description" "$expected" "$expected_output" "$actual" "$output"
+}
+
+SCANNER_FINDING="Personal data detected"
+
+branch_push_check "pre-push scans every commit of a new orphan branch" \
+  1 "$SCANNER_FINDING" orphan_branch_carrying_personal_data
+branch_push_check "pre-push without origin/master leaves history another remote ref carries alone" \
+  0 - clean_branch_without_origin_master
+branch_push_check "pre-push without origin/master scans the commits the push publishes" \
+  1 "$SCANNER_FINDING" personal_data_without_origin_master
+branch_push_check "pre-push fetches master when origin/master is missing" \
+  0 - clean_branch_with_master_only_on_the_remote
+branch_push_check "pre-push checks migrations against the master it fetched" \
+  0 "V1_2__clash.sql" clashing_migration_with_master_only_on_the_remote
+branch_push_check "pre-push leaves what a branch without a merge base already published alone" \
+  0 - clean_commit_on_published_orphan_branch
+branch_push_check "pre-push scans the new commits of a branch without a merge base" \
+  1 "$SCANNER_FINDING" personal_data_on_published_orphan_branch
+branch_push_check "pre-push does not count another remote as having published a branch" \
+  1 "$SCANNER_FINDING" orphan_branch_already_on_a_backup_remote
+branch_push_check "pre-push lets a new branch with nothing on top of master through" \
+  0 - nothing_on_top_of_master_carrying_personal_data
+branch_push_check "pre-push scans a commit whose data a later commit removes" \
+  1 "$SCANNER_FINDING" personal_data_added_then_removed
+branch_push_check "pre-push scans what a merge introduces of its own" \
+  1 "$SCANNER_FINDING" merge_introducing_personal_data_of_its_own
+branch_push_check "pre-push does not re-present master when master is merged in" \
+  0 - branch_merging_in_master_that_gained_personal_data
+branch_push_check "pre-push stops a tag of something other than a commit" \
+  1 "could not compute what this push adds: ref=refs/tags/tree" tag_of_a_tree
+branch_push_check "pre-push scans an annotated tag's message" \
+  1 "TAG_MSG" annotated_tag_with_personal_data_in_its_message
+branch_push_check "pre-push scans the messages of the commits it publishes" \
+  1 "COMMIT_MSG" personal_data_in_a_commit_message
+branch_push_check "pre-push scans what an octopus merge introduces of its own" \
+  1 "$SCANNER_FINDING" octopus_merge_introducing_personal_data_of_its_own
+branch_push_check "pre-push compares against master on the remote being pushed to" \
+  1 "$SCANNER_FINDING" private_mirror_ahead_of_the_remote_pushed_to
+branch_push_check "pre-push is not fooled by a local branch named origin/master" \
+  1 "$SCANNER_FINDING" local_branch_named_origin_master_carrying_personal_data
+branch_push_check "pre-push tells migration-order there is no master instead of letting it fetch" \
+  0 "no master to compare against" clashing_migration_without_any_master
+branch_push_check "pre-push scans a file marked -diff" \
+  1 "$SCANNER_FINDING" personal_data_on_a_branch_of_master_marked_binary
+branch_push_check "pre-push names a non-ASCII path beside a change to the scanner test" \
+  1 "Ärireg.java:1" personal_data_under_a_non_ascii_path_beside_the_scanner_test
+branch_push_check "pre-push scans a quoted path beside a change to the scanner test" \
+  1 "$SCANNER_FINDING" personal_data_under_a_quoted_path_beside_the_scanner_test
+branch_push_check "pre-push reads a binary file without the scanner failing" \
+  0 - binary_file_on_a_branch_of_master
+branch_push_check "pre-push scans a branch of master when the user forces colour output" \
+  1 "$SCANNER_FINDING" personal_data_on_a_branch_of_master_with_colour_forced
+branch_push_check "pre-push scans an orphan branch when the user forces colour output" \
+  1 "$SCANNER_FINDING" orphan_branch_carrying_personal_data_with_colour_forced
+branch_push_check "pre-push scans past a configured external diff" \
+  1 "$SCANNER_FINDING" personal_data_on_a_branch_of_master_behind_an_external_diff
+branch_push_check "pre-push scans past a textconv filter" \
+  1 "$SCANNER_FINDING" personal_data_on_a_branch_of_master_behind_a_textconv_filter
+branch_push_check "pre-push names the file when diff prefixes are switched off" \
+  1 "Fixture.java:1" personal_data_on_a_branch_of_master_without_diff_prefixes
+branch_push_check "pre-push names the file under mnemonic diff prefixes" \
+  1 "Fixture.java:1" personal_data_on_a_branch_of_master_with_mnemonic_prefixes
+branch_push_check "pre-push says it could not compute the push instead of reporting personal data" \
+  1 "could not compute what this push adds: ref=refs/heads/feature" branch_whose_base_blob_is_missing
+
 # pre-commit weighs its two checks the same way pre-push does. The throwaway
 # repository has no Gradle wrapper, so spotlessCheck cannot succeed there —
 # which is the failing-formatter path, reached by the same `! ./gradlew` branch
 # a real formatting complaint takes.
 #
-# commit_check <description> <expected exit> <expected output> <id code|->
+# commit_check <description> <expected exit> <expected output> <id code|-> [step after staging]
 commit_check() {
-  local description=$1 expected=$2 expected_output=$3 idcode=$4
+  local description=$1 expected=$2 expected_output=$3 idcode=$4 after_staging=${5:-}
   setup_repo
   git checkout --quiet -b feature
   [ "$idcode" != - ] && printf 'String owner = "%s";\n' "$idcode" >Fixture.java
   echo "select 1;" >"$MIGRATION_DIR/V1_3__new.sql"
   git add -A
+  [ -n "$after_staging" ] && "$after_staging"
   local output actual
   output=$("$PRE_COMMIT" 2>&1)
   actual=$?
-  if [ "$actual" -ne "$expected" ]; then
-    failed=$((failed + 1))
-    echo "FAIL: $description (expected exit $expected, got $actual)"
-    echo "$output" | sed 's/^/      /'
-    return
-  fi
-  if [ "$expected_output" != - ] && ! printf '%s' "$output" | grep -qF "$expected_output"; then
-    failed=$((failed + 1))
-    echo "FAIL: $description (output does not mention: $expected_output)"
-    echo "$output" | sed 's/^/      /'
-    return
-  fi
-  passed=$((passed + 1))
+  expect_hook_result "$description" "$expected" "$expected_output" "$actual" "$output"
 }
 
 commit_check "pre-commit warns about formatting instead of blocking" \
   0 "not blocking the commit" -
 commit_check "pre-commit blocks personal data" \
   1 -                         "$PII_FIXTURE_ID_CODE"
+commit_check "pre-commit scans when the user forces colour output" \
+  1 "$SCANNER_FINDING"        "$PII_FIXTURE_ID_CODE" force_colour_output
+commit_check "pre-commit scans past a configured external diff" \
+  1 "$SCANNER_FINDING"        "$PII_FIXTURE_ID_CODE" use_an_external_diff_that_prints_nothing
+commit_check "pre-commit scans past a textconv filter" \
+  1 "$SCANNER_FINDING"        "$PII_FIXTURE_ID_CODE" hide_java_behind_a_textconv_filter
+commit_check "pre-commit names the file when diff prefixes are switched off" \
+  1 "Fixture.java:1"          "$PII_FIXTURE_ID_CODE" drop_the_diff_prefixes
+commit_check "pre-commit scans a file marked -diff" \
+  1 "$SCANNER_FINDING"        "$PII_FIXTURE_ID_CODE" mark_java_as_binary
+
+lose_the_staged_blob() {
+  local blob
+  blob=$(git rev-parse :Fixture.java)
+  rm -f ".git/objects/${blob:0:2}/${blob:2}" Fixture.java
+}
+
+commit_check "pre-commit says it could not compute the commit instead of passing it" \
+  1 "could not compute what this commit adds" "$PII_FIXTURE_ID_CODE" lose_the_staged_blob
+
+# The message is published with the commit, so commit-msg scans it like an added
+# file. Below git's scissors line sits the diff `commit -v` shows, which
+# pre-commit has scanned already and git discards.
+#
+# message_check <description> <expected exit> <expected output|-> <message line>...
+message_check() {
+  local description=$1 expected=$2 expected_output=$3
+  shift 3
+  setup_repo
+  printf '%s\n' "$@" >"$TMP/COMMIT_EDITMSG"
+  local output actual
+  output=$("$COMMIT_MSG_HOOK" "$TMP/COMMIT_EDITMSG" 2>&1)
+  actual=$?
+  expect_hook_result "$description" "$expected" "$expected_output" "$actual" "$output"
+}
+
+message_check "commit-msg blocks personal data in the message" \
+  1 "$SCANNER_FINDING" "Owner $PII_FIXTURE_ID_CODE"
+message_check "commit-msg lets a clean message through" \
+  0 - "Add the feature" "" "Explains why."
+message_check "commit-msg leaves the diff below the scissors line to pre-commit" \
+  0 - "Add the feature" "# ------------------------ >8 ------------------------" \
+  "+String owner = \"$PII_FIXTURE_ID_CODE\";"
+
+# The hooks fetch master without anyone at the keyboard, so the fetch must never
+# prompt. A recording ssh shows how git was told to run it, and fails so that
+# no network is ever reached.
+make_ssh_recorder() {
+  printf '#!/bin/sh\necho "args: $* prompt=${GIT_TERMINAL_PROMPT:-unset}" >>"%s"\nexit 1\n' \
+    "$TMP/ssh-calls" >"$TMP/record-ssh"
+  chmod +x "$TMP/record-ssh"
+}
+
+ssh_from_core_ssh_command() { git config core.sshCommand "$TMP/record-ssh"; }
+ssh_from_git_ssh_command() { export GIT_SSH_COMMAND="$TMP/record-ssh"; }
+ssh_from_git_ssh() { export GIT_SSH="$TMP/record-ssh"; }
+
+# ssh_check <description> <contains|lacks> <text> <ssh setup>
+ssh_check() {
+  local description=$1 verdict=$2 text=$3 ssh_setup=$4
+  setup_repo
+  rm -f "$TMP/ssh-calls"
+  make_ssh_recorder
+  (
+    unset GIT_SSH GIT_SSH_COMMAND
+    "$ssh_setup"
+    "$FETCH_MASTER" ssh://example.invalid/repo.git >/dev/null 2>&1
+  )
+  local calls actual=1
+  calls=$(cat "$TMP/ssh-calls" 2>/dev/null)
+  if [ -n "$calls" ]; then
+    case "$verdict" in
+      contains) printf '%s' "$calls" | grep -qF -- "$text" && actual=0 ;;
+      lacks) printf '%s' "$calls" | grep -qF -- "$text" || actual=0 ;;
+    esac
+  fi
+  expect_hook_result "$description" 0 - "$actual" "ssh calls: ${calls:-none}"
+}
+
+ssh_check "fetch-master runs the user's ssh command in batch mode" \
+  contains "BatchMode=yes" ssh_from_core_ssh_command
+ssh_check "fetch-master never lets git prompt for credentials" \
+  contains "prompt=0" ssh_from_core_ssh_command
+ssh_check "fetch-master leaves a GIT_SSH_COMMAND the user set alone" \
+  lacks "BatchMode" ssh_from_git_ssh_command
+ssh_check "fetch-master leaves a GIT_SSH the user set alone" \
+  lacks "BatchMode" ssh_from_git_ssh
+
+# Run on its own, migration-order fetches master from the remote it is told
+# about rather than from whatever origin happens to be.
+migration_order_remote_check() {
+  setup_repo
+  rm -rf "$TMP/origin.git"
+  git init --quiet --bare "$TMP/origin.git"
+  git -c core.hooksPath=/dev/null push --quiet "$TMP/origin.git" master
+  git update-ref -d refs/remotes/origin/master
+  git checkout --quiet -b feature
+  echo "select 1;" >"$MIGRATION_DIR/V1_2__clash.sql"
+  git add -A && git commit --quiet -m feature >/dev/null 2>&1
+  local output actual
+  output=$(MIGRATION_ORDER_REMOTE="$TMP/origin.git" "$HOOK" HEAD 2>&1)
+  actual=$?
+  expect_hook_result "migration-order fetches master from the remote it is given" \
+    1 "V1_2__clash.sql" "$actual" "$output"
+}
+
+migration_order_remote_check
 
 echo ""
 if [ "$failed" -eq 0 ]; then

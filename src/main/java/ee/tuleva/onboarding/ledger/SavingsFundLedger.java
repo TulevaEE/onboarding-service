@@ -98,9 +98,12 @@ public class SavingsFundLedger {
     NAV_DATE("navDate"),
     REDEMPTION_REQUEST_ID("redemptionRequestId"),
     DESCRIPTION("description"),
+    RECORDED_WITH("recordedWith"),
     INSTRUMENT("instrument"),
     TICKER("ticker"),
     DISPLAY_NAME("displayName"),
+    BROKER_REFERENCE("brokerReference"),
+    PRICE("price"),
     COUNTERPARTY_NAME("counterpartyName"),
     COUNTERPARTY_IBAN("counterpartyIban"),
     SUB_FAMILY_CODE("subFamilyCode"),
@@ -412,7 +415,8 @@ public class SavingsFundLedger {
       @Nullable PartyRef creditParty,
       BigDecimal amount,
       @Nullable UUID externalReference,
-      String description) {
+      String description,
+      String recordedWith) {
     if (debitParty != null && creditParty != null && !debitParty.equals(creditParty)) {
       throw new IllegalArgumentException(
           "Both accounts must belong to the same party or at least one must be a system account");
@@ -430,9 +434,8 @@ public class SavingsFundLedger {
 
     var metadataBuilder = new HashMap<String, Object>();
     metadataBuilder.put(OPERATION_TYPE.getKey(), ADJUSTMENT.name());
-    if (description != null) {
-      metadataBuilder.put(DESCRIPTION.getKey(), description);
-    }
+    metadataBuilder.put(DESCRIPTION.getKey(), description);
+    metadataBuilder.put(RECORDED_WITH.getKey(), recordedWith);
 
     return ledgerTransactionService.createTransaction(
         ADJUSTMENT,

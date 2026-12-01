@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.kyb.CompanyStatus.R;
 import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.RESCREENING;
 import static ee.tuleva.onboarding.kyb.KybScreeningTrigger.SUBMISSION;
+import static ee.tuleva.onboarding.kyb.KybTestFixtures.boardMemberOnly;
 import static ee.tuleva.onboarding.kyb.KybTestFixtures.boardMemberOwner;
 import static ee.tuleva.onboarding.kyb.KybTestFixtures.companyWith;
 import static ee.tuleva.onboarding.kyb.KybTestFixtures.kybPerson;
@@ -23,6 +24,8 @@ import ee.tuleva.onboarding.aml.AmlCheckRepository;
 import ee.tuleva.onboarding.aml.AmlCheckType;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
+import ee.tuleva.onboarding.ariregister.AnnualReport;
+import ee.tuleva.onboarding.ariregister.FinancialYear;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
 import ee.tuleva.onboarding.time.ClockHolder;
 import jakarta.persistence.EntityManager;
@@ -31,6 +34,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +53,16 @@ class KybScreeningIntegrationTest {
 
   private static final PersonalCode PERSONAL_CODE = new PersonalCode("38501010002");
   private static final Instant NOW = Instant.parse("2025-06-01T00:00:00Z");
+  private static final Map<String, Object> COMPANY_PARTIES_METADATA_CHANGED =
+      Map.of(
+          "check",
+          "COMPANY_PARTIES",
+          "previousSuccess",
+          true,
+          "currentSuccess",
+          true,
+          "metadataChanged",
+          true);
 
   @Autowired private KybScreeningService kybScreeningService;
   @Autowired private AmlCheckRepository amlCheckRepository;
@@ -78,7 +92,7 @@ class KybScreeningIntegrationTest {
 
     var results = kybScreeningService.screen(data, SUBMISSION);
 
-    assertThat(results).hasSize(11).allMatch(KybCheck::success);
+    assertThat(results).hasSize(14).allMatch(KybCheck::success);
 
     var amlChecks =
         amlCheckRepository.findAllByPersonalCodeAndCreatedTimeAfter(
@@ -96,6 +110,9 @@ class KybScreeningIntegrationTest {
             KYB_COMPANY_LEGAL_FORM,
             KYB_COMPANY_REGISTERED_IN_ESTONIA,
             KYB_SELF_CERTIFICATION,
+            KYB_COMPANY_PARTIES,
+            KYB_OWNERSHIP_HISTORY,
+            KYB_ANNUAL_REPORTS,
             KYB_DATA_CHANGED);
     assertThat(amlChecks).allMatch(AmlCheck::isSuccess);
   }
@@ -144,7 +161,8 @@ class KybScreeningIntegrationTest {
             "EE",
             "Harju maakond, Tallinn, Pärnu mnt 1",
             null,
-            List.of());
+            List.of(),
+            new RegisterHistory(List.of(), List.of(), List.of()));
 
     var secondResults = kybScreeningService.screen(changedData, RESCREENING);
 
@@ -225,7 +243,8 @@ class KybScreeningIntegrationTest {
             "EE",
             "Harju maakond, Tallinn, Pärnu mnt 1",
             LocalDate.now(clock).minusYears(3),
-            List.of());
+            List.of(),
+            new RegisterHistory(List.of(), List.of(), List.of()));
 
     kybScreeningService.screen(data, SUBMISSION);
     // Force a fresh read so the second screening deserializes metadata from JSON, exactly as a
@@ -333,7 +352,8 @@ class KybScreeningIntegrationTest {
             "EE",
             "Harju maakond, Tallinn, Pärnu mnt 1",
             LocalDate.now(clock).minusYears(3),
-            List.of());
+            List.of(),
+            new RegisterHistory(List.of(), List.of(), List.of()));
 
     kybScreeningService.screen(data, SUBMISSION);
     // Force a fresh read so the second screening deserializes metadata from JSON, exactly as a
@@ -387,7 +407,8 @@ class KybScreeningIntegrationTest {
             "EE",
             "Harju maakond, Tallinn, Pärnu mnt 1",
             LocalDate.now(clock).minusMonths(1),
-            List.of());
+            List.of(),
+            new RegisterHistory(List.of(), List.of(), List.of()));
 
     kybScreeningService.screen(data, SUBMISSION);
 
@@ -434,6 +455,268 @@ class KybScreeningIntegrationTest {
     assertThat((List<Map<String, Object>>) dataChanged.metadata().get("changes")).isEmpty();
   }
 
+  @Test
+  void rescreeningUnchangedPartiesRecordsThemAndFlagsNoCompanyPartiesChange() {
+    var boardMemberOwner = boardMemberOwner(PERSONAL_CODE, 60.0).build();
+    var legalEntityShareholder =
+        shareholderOwner("18888888", 40.0).naturalPerson(false).beneficialOwner(false).build();
+    var unidentifiedBoardMember =
+        kybPerson().boardMember(true).kycStatus(KybKycStatus.COMPLETED).build();
+    var data = companyWith(boardMemberOwner, legalEntityShareholder, unidentifiedBoardMember);
+
+    screenOnDay(0, data, SUBMISSION);
+    var dataChanged = dataChangedOf(screenOnDay(1, data, RESCREENING));
+
+    assertThat(dataChanged.success()).isTrue();
+    assertThat(changesOf(dataChanged)).isEmpty();
+    assertThat(latestCompanyPartiesMetadata())
+        .isEqualTo(
+            Map.of(
+                "parties",
+                List.of(
+                    Map.of(
+                        "code",
+                        "18888888",
+                        "naturalPerson",
+                        false,
+                        "roles",
+                        List.of("SHAREHOLDER")),
+                    Map.of(
+                        "code",
+                        PERSONAL_CODE.value(),
+                        "naturalPerson",
+                        true,
+                        "roles",
+                        List.of("BOARD_MEMBER", "SHAREHOLDER", "BENEFICIAL_OWNER")),
+                    Map.of("naturalPerson", true, "roles", List.of("BOARD_MEMBER")))));
+  }
+
+  @Test
+  void replacingABoardMemberFlagsCompanyPartiesChangedUntilTheNewBoardIsRescreened() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    var newBoard = companyWith(owner, boardMemberOnly("48888888888").build());
+    screenOnDay(0, companyWith(owner, boardMemberOnly("38888888888").build()), SUBMISSION);
+
+    var afterReplacement = dataChangedOf(screenOnDay(1, newBoard, RESCREENING));
+    var afterRescreening = dataChangedOf(screenOnDay(2, newBoard, RESCREENING));
+
+    assertThat(afterReplacement.success()).isFalse();
+    assertThat(changesOf(afterReplacement)).containsExactly(COMPANY_PARTIES_METADATA_CHANGED);
+    assertThat(afterRescreening.success()).isTrue();
+    assertThat(changesOf(afterRescreening)).isEmpty();
+  }
+
+  @Test
+  void aPartyLeavingWithoutAReplacementFlagsCompanyPartiesChanged() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    screenOnDay(0, companyWith(owner, boardMemberOnly("38888888888").build()), SUBMISSION);
+
+    var dataChanged = dataChangedOf(screenOnDay(1, companyWith(owner), RESCREENING));
+
+    assertThat(changesOf(dataChanged))
+        .containsExactlyInAnyOrder(
+            COMPANY_PARTIES_METADATA_CHANGED,
+            Map.of(
+                "check",
+                "COMPANY_STRUCTURE",
+                "previousSuccess",
+                true,
+                "currentSuccess",
+                true,
+                "metadataChanged",
+                true),
+            Map.of(
+                "check",
+                "DUAL_MEMBER_OWNERSHIP",
+                "previousSuccess",
+                true,
+                "currentSuccess",
+                "N/A",
+                "metadataChanged",
+                true));
+  }
+
+  @Test
+  void aPartyGainingTheBeneficialOwnerRoleFlagsCompanyPartiesChanged() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    screenOnDay(0, companyWith(owner, boardMemberOnly("38888888888").build()), SUBMISSION);
+
+    var dataChanged =
+        dataChangedOf(
+            screenOnDay(
+                1,
+                companyWith(owner, boardMemberOnly("38888888888").beneficialOwner(true).build()),
+                RESCREENING));
+
+    assertThat(changesOf(dataChanged)).containsExactly(COMPANY_PARTIES_METADATA_CHANGED);
+  }
+
+  @Test
+  void aPartyLosingTheBeneficialOwnerRoleFlagsCompanyPartiesChanged() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    screenOnDay(
+        0,
+        companyWith(owner, boardMemberOnly("38888888888").beneficialOwner(true).build()),
+        SUBMISSION);
+
+    var dataChanged =
+        dataChangedOf(
+            screenOnDay(
+                1, companyWith(owner, boardMemberOnly("38888888888").build()), RESCREENING));
+
+    assertThat(changesOf(dataChanged)).containsExactly(COMPANY_PARTIES_METADATA_CHANGED);
+  }
+
+  @Test
+  void aChangedBoardAfterAScreeningWithoutCompanyPartiesFlagsNoCompanyPartiesChange() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    screenOnDay(0, companyWith(owner, boardMemberOnly("38888888888").build()), SUBMISSION);
+    amlCheckRepository.findAll().stream()
+        .filter(check -> check.getType() == KYB_COMPANY_PARTIES)
+        .forEach(amlCheckRepository::delete);
+
+    var dataChanged =
+        dataChangedOf(
+            screenOnDay(
+                1, companyWith(owner, boardMemberOnly("48888888888").build()), RESCREENING));
+
+    assertThat(dataChanged.success()).isTrue();
+    assertThat(changesOf(dataChanged)).isEmpty();
+  }
+
+  @Test
+  void anUnchangedRegisterHistoryReadsBackEqualAndFlagsNoChange() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    var data = companyWithHistory(owner, history(List.of(REPORT_2024)));
+    screenOnDay(0, data, SUBMISSION);
+
+    var dataChanged = dataChangedOf(screenOnDay(1, data, RESCREENING));
+
+    assertThat(dataChanged.success()).isTrue();
+    assertThat(changesOf(dataChanged)).isEmpty();
+    assertThat(latestMetadataOf(KYB_OWNERSHIP_HISTORY))
+        .isEqualTo(
+            Map.of(
+                "ownerships",
+                List.of(
+                    Map.of(
+                        "code",
+                        PERSONAL_CODE.value(),
+                        "role",
+                        "SHAREHOLDER",
+                        "startDate",
+                        "2024-03-01"),
+                    Map.of(
+                        "code",
+                        "48888888888",
+                        "role",
+                        "SHAREHOLDER",
+                        "startDate",
+                        "2019-05-02",
+                        "endDate",
+                        "2024-02-29"))));
+    assertThat(latestMetadataOf(KYB_ANNUAL_REPORTS))
+        .isEqualTo(
+            Map.of(
+                "financialYears",
+                List.of(Map.of("start", "01.01", "end", "31.12", "validFrom", "2019-05-02")),
+                "annualReports",
+                List.of(Map.of("periodStart", "2024-01-01", "periodEnd", "2024-12-31"))));
+  }
+
+  @Test
+  void aNewlyFiledAnnualReportShowsAsAChangeOfTheAnnualReportsOnly() {
+    var owner = boardMemberOwner(PERSONAL_CODE, 100.0).build();
+    screenOnDay(0, companyWithHistory(owner, history(List.of())), SUBMISSION);
+
+    var dataChanged =
+        dataChangedOf(
+            screenOnDay(1, companyWithHistory(owner, history(List.of(REPORT_2024))), RESCREENING));
+
+    assertThat(changesOf(dataChanged))
+        .containsExactly(
+            Map.of(
+                "check",
+                "ANNUAL_REPORTS",
+                "previousSuccess",
+                true,
+                "currentSuccess",
+                true,
+                "metadataChanged",
+                true));
+  }
+
+  private static final AnnualReport REPORT_2024 =
+      new AnnualReport(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31));
+
+  private static RegisterHistory history(List<AnnualReport> annualReports) {
+    return new RegisterHistory(
+        List.of(
+            new KybOwnership(
+                "48888888888",
+                OwnershipRole.SHAREHOLDER,
+                LocalDate.of(2019, 5, 2),
+                LocalDate.of(2024, 2, 29)),
+            new KybOwnership(
+                PERSONAL_CODE.value(), OwnershipRole.SHAREHOLDER, LocalDate.of(2024, 3, 1), null)),
+        List.of(new FinancialYear("01.01", "31.12", LocalDate.of(2019, 5, 2), null)),
+        annualReports);
+  }
+
+  private static KybCompanyData companyWithHistory(
+      KybRelatedPerson owner, RegisterHistory registerHistory) {
+    var company = companyWith(owner);
+    return new KybCompanyData(
+        company.company(),
+        company.personalCode(),
+        company.status(),
+        company.relatedPersons(),
+        company.totalOwnership(),
+        company.selfCertification(),
+        company.countryCode(),
+        company.fullAddress(),
+        company.foundingDate(),
+        company.representationRights(),
+        registerHistory);
+  }
+
+  private Map<String, Object> latestMetadataOf(AmlCheckType type) {
+    return amlCheckRepository.findAll().stream()
+        .filter(check -> check.getType() == type)
+        .max(Comparator.comparing(AmlCheck::getCreatedTime))
+        .orElseThrow()
+        .getMetadata();
+  }
+
+  private List<KybCheck> screenOnDay(
+      final int day, final KybCompanyData data, final KybScreeningTrigger trigger) {
+    ClockHolder.setClock(Clock.fixed(NOW.plus(day, DAYS), ZoneOffset.UTC));
+    var results = kybScreeningService.screen(data, trigger);
+    entityManager.flush();
+    entityManager.clear();
+    return results;
+  }
+
+  private static KybCheck dataChangedOf(final List<KybCheck> results) {
+    return results.stream()
+        .filter(check -> check.type() == KybCheckType.DATA_CHANGED)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> changesOf(final KybCheck dataChanged) {
+    return (List<Map<String, Object>>) dataChanged.metadata().get("changes");
+  }
+
+  private Map<String, Object> latestCompanyPartiesMetadata() {
+    return amlCheckRepository.findAll().stream()
+        .filter(check -> check.getType() == KYB_COMPANY_PARTIES)
+        .max(Comparator.comparing(AmlCheck::getCreatedTime))
+        .orElseThrow()
+        .getMetadata();
+  }
+
   private KybCompanyData companyFor(
       String registryCode, String activityCode, KybRelatedPerson owner) {
     return new KybCompanyData(
@@ -447,6 +730,7 @@ class KybScreeningIntegrationTest {
         "EE",
         "Harju maakond, Tallinn, Pärnu mnt 1",
         null,
-        List.of());
+        List.of(),
+        new RegisterHistory(List.of(), List.of(), List.of()));
   }
 }

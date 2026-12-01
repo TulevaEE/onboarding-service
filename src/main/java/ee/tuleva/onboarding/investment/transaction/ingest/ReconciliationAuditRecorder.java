@@ -1,7 +1,9 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import ee.tuleva.onboarding.investment.transaction.PreviousSettlement;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
+import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionSettlement;
 import java.math.BigDecimal;
@@ -10,6 +12,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -24,8 +27,11 @@ class ReconciliationAuditRecorder {
   static final String QUANTITY_AMOUNT_MISMATCH = "QUANTITY_AMOUNT_MISMATCH";
   static final String SETTLEMENT_DETECTED = "SETTLEMENT_DETECTED";
   static final String SETTLEMENT_REAPPEARED = "SETTLEMENT_REAPPEARED";
+  static final String SETTLEMENT_REDATED = "SETTLEMENT_REDATED";
+  static final String SETTLEMENT_FROM_BANK = "SETTLEMENT_FROM_BANK";
+  static final String EXECUTION_UNITS_FROM_BANK = "EXECUTION_UNITS_FROM_BANK";
   static final String INCONSISTENT_MATCHED_ROW = "INCONSISTENT_MATCHED_ROW";
-  static final String POSSIBLE_REPORT_TRUNCATION = "POSSIBLE_REPORT_TRUNCATION";
+  static final String SEB_PENDING_REPORT_RECONCILED = "SEB_PENDING_REPORT_RECONCILED";
 
   static final String REASON_MISSING_OUR_REF = "MISSING_OUR_REF";
   static final String REASON_MISSING_ISIN = "MISSING_ISIN";
@@ -100,6 +106,49 @@ class ReconciliationAuditRecorder {
     save(SETTLEMENT_DETECTED, order, orderPayload(order, reportDate));
   }
 
+  void recordSettlementRedated(
+      TransactionOrder order,
+      LocalDate reportDate,
+      Map<String, Object> before,
+      TransactionSettlement after) {
+    Map<String, Object> payload = orderPayload(order, reportDate);
+    payload.put("before", before);
+    payload.put("after", settlementSnapshot(after));
+    save(SETTLEMENT_REDATED, order, payload);
+  }
+
+  static Map<String, Object> settlementSnapshot(TransactionSettlement settlement) {
+    Map<String, Object> snapshot = new LinkedHashMap<>();
+    snapshot.put("reportDate", settlement.getReportDate().toString());
+    snapshot.put("settledAt", settlement.getSettledAt().toString());
+    return snapshot;
+  }
+
+  void recordSettlementFromBank(TransactionOrder order, LocalDate bookingDate) {
+    save(SETTLEMENT_FROM_BANK, order, orderPayload(order, bookingDate));
+  }
+
+  void recordSettlementRedatedByBank(
+      TransactionOrder order, LocalDate bookingDate, PreviousSettlement previous) {
+    Map<String, Object> payload = orderPayload(order, bookingDate);
+    payload.put("previousReportDate", previous.reportDate().toString());
+    payload.put("previousSource", previous.source().name());
+    save(SETTLEMENT_FROM_BANK, order, payload);
+  }
+
+  void recordUnitsFromBank(
+      TransactionOrder order,
+      TransactionExecution execution,
+      LocalDate bookingDate,
+      BigDecimal sebUnits,
+      BigDecimal bankUnits) {
+    Map<String, Object> payload = orderPayload(order, bookingDate);
+    putIfNotNull(payload, "brokerReference", execution.getBrokerTransactionId());
+    payload.put("sebUnits", sebUnits.stripTrailingZeros().toPlainString());
+    payload.put("bankUnits", bankUnits.stripTrailingZeros().toPlainString());
+    save(EXECUTION_UNITS_FROM_BANK, order, payload);
+  }
+
   void recordSettlementReappeared(
       TransactionOrder order,
       TransactionSettlement settlement,
@@ -113,18 +162,23 @@ class ReconciliationAuditRecorder {
     save(SETTLEMENT_REAPPEARED, order, payload);
   }
 
-  void recordPossibleReportTruncation(
-      LocalDate reportDate, int rowCount, LocalDate priorReportDate, int priorRowCount) {
-    String dedupKey = reportDate.toString();
-    if (alreadyRecordedForDedupKey(POSSIBLE_REPORT_TRUNCATION, dedupKey)) {
+  void recordReportReconciled(LocalDate reportDate, LocalDate asOfDate) {
+    String dedupKey = asOfDate.toString();
+    if (alreadyRecordedForDedupKey(SEB_PENDING_REPORT_RECONCILED, dedupKey)) {
       return;
     }
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("reportDate", reportDate.toString());
-    payload.put("rowCount", rowCount);
-    payload.put("priorReportDate", priorReportDate.toString());
-    payload.put("priorRowCount", priorRowCount);
-    save(POSSIBLE_REPORT_TRUNCATION, null, payload, dedupKey);
+    payload.put("asOfDate", dedupKey);
+    save(SEB_PENDING_REPORT_RECONCILED, null, payload, dedupKey);
+  }
+
+  Optional<LocalDate> firstReportReconciledAsOfOrAfter(LocalDate asOfDate) {
+    return auditEventRepository
+        .findFirstByEventTypeAndDedupKeyGreaterThanEqualOrderByDedupKeyAsc(
+            SEB_PENDING_REPORT_RECONCILED, asOfDate.toString())
+        .map(TransactionAuditEvent::getDedupKey)
+        .map(LocalDate::parse);
   }
 
   private boolean alreadyRecordedForReportDate(

@@ -5,6 +5,8 @@ import static java.util.Objects.requireNonNull;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,7 @@ public class GiftLinkService {
   private static final char[] ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ".toCharArray();
   private static final int ENTROPY_BYTES = 16;
   private static final SecureRandom RANDOM = new SecureRandom();
+  private static final ZoneId BANK_BOOKING_ZONE = ZoneId.of("Europe/Tallinn");
 
   private final GiftLinkRepository giftLinks;
   private final ParentChildLinkService parentChildLinks;
@@ -74,9 +77,19 @@ public class GiftLinkService {
   }
 
   public GiftLink findOpenLink(String token) {
-    return giftLinks
-        .findByTokenAndClosedAtIsNull(token)
-        .orElseThrow(() -> new NoSuchElementException("No such gift link"));
+    var link =
+        giftLinks
+            .findByTokenAndClosedAtIsNull(token)
+            .orElseThrow(() -> new NoSuchElementException("No such gift link"));
+    if (!parentChildLinks.hasRestrictedLegalCapacity(
+        link.getRecipientPersonalCode(), todayWhereTheBankBooksTheGift())) {
+      throw new RecipientHasFullLegalCapacityException(link.getId());
+    }
+    return link;
+  }
+
+  private LocalDate todayWhereTheBankBooksTheGift() {
+    return LocalDate.now(clock.withZone(BANK_BOOKING_ZONE));
   }
 
   private void requireRepresentation(String parentPersonalCode, String childPersonalCode) {

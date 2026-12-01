@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -30,6 +31,7 @@ class GiftLinkServiceTest {
   private static final String PARENT = "38888888888";
   private static final String CHILD = "61001010000";
   private static final Instant NOW = Instant.parse("2026-09-16T10:00:00Z");
+  private static final LocalDate TODAY = LocalDate.of(2026, 9, 16);
 
   @Mock GiftLinkRepository giftLinks;
   @Mock ParentChildLinkService parentChildLinks;
@@ -117,6 +119,25 @@ class GiftLinkServiceTest {
         .isInstanceOf(NoSuchElementException.class)
         // The message must not say which of the two it was.
         .hasMessage("No such gift link");
+  }
+
+  @Test
+  void anOpenLinkTakesNoGiftsOnceTheRecipientHasFullLegalCapacity() {
+    var link = aLink("GROWNUPTOKEN");
+    given(giftLinks.findByTokenAndClosedAtIsNull("GROWNUPTOKEN")).willReturn(Optional.of(link));
+    given(parentChildLinks.hasRestrictedLegalCapacity(CHILD, TODAY)).willReturn(false);
+
+    assertThatThrownBy(() -> service.findOpenLink("GROWNUPTOKEN"))
+        .isInstanceOf(RecipientHasFullLegalCapacityException.class);
+  }
+
+  @Test
+  void anOpenLinkTakesGiftsWhileTheRecipientHasRestrictedLegalCapacity() {
+    var link = aLink("MINORTOKEN");
+    given(giftLinks.findByTokenAndClosedAtIsNull("MINORTOKEN")).willReturn(Optional.of(link));
+    given(parentChildLinks.hasRestrictedLegalCapacity(CHILD, TODAY)).willReturn(true);
+
+    assertThat(service.findOpenLink("MINORTOKEN")).isSameAs(link);
   }
 
   private void givenTransactionsRunInline() {

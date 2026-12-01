@@ -6,9 +6,9 @@ import static java.time.DayOfWeek.SUNDAY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import ee.tuleva.onboarding.comparisons.ComparisonsJpaTestConfiguration;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.time.ClockConfig;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -20,7 +20,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({JdbcFundValueRepository.class, FundPriceTiming.class, ClockConfig.class})
+@Import(ComparisonsJpaTestConfiguration.class)
 class FundPriceTimingIntegrationTest {
 
   @Autowired JdbcFundValueRepository fundValueRepository;

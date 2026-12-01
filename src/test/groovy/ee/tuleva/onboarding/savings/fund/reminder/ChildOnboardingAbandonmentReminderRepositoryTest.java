@@ -25,8 +25,8 @@ import ee.tuleva.onboarding.notification.email.EmailType;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkRepository;
 import ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus;
+import ee.tuleva.onboarding.savings.fund.SavingsFundJpaTestConfiguration;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.user.User;
 import java.sql.Timestamp;
@@ -46,11 +46,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  ChildOnboardingAbandonmentReminderRepository.class,
-  SavingsFundOnboardingRepository.class,
-  ClockConfig.class
-})
+@Import(SavingsFundJpaTestConfiguration.class)
 class ChildOnboardingAbandonmentReminderRepositoryTest {
 
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");

@@ -20,7 +20,6 @@ import ee.tuleva.onboarding.aml.AmlCheckType;
 import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.fund.OnboardingStatusChanges.Change;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.time.Clock;
 import java.time.Instant;
@@ -36,7 +35,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({SavingsFundOnboardingRepository.class, ClockConfig.class})
+@Import(SavingsFundJpaTestConfiguration.class)
 class SavingsFundOnboardingRepositoryTest {
 
   @Autowired SavingsFundOnboardingRepository repository;

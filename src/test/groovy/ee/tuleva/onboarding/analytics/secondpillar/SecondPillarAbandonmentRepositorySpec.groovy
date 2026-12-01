@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.analytics.secondpillar
 
+import ee.tuleva.onboarding.analytics.AnalyticsJdbcTestConfiguration
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest
 import org.springframework.context.annotation.Import
@@ -15,7 +16,7 @@ import static ee.tuleva.onboarding.analytics.secondpillar.SecondPillarAbandonmen
 
 @Requires({ System.getenv('SPRING_PROFILES_ACTIVE')?.contains('pg') || System.getenv('SPRING_PROFILES_ACTIVE')?.contains('ci') })
 @JdbcTest
-@Import(SecondPillarAbandonmentRepository)
+@Import(AnalyticsJdbcTestConfiguration)
 class SecondPillarAbandonmentRepositorySpec extends Specification {
 
   @Autowired

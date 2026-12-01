@@ -2,9 +2,8 @@ package ee.tuleva.onboarding.comparisons.fundvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.comparisons.ComparisonsJpaTestConfiguration;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
-import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
-import ee.tuleva.onboarding.time.ClockConfig;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -12,12 +11,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@ComponentScan(basePackageClasses = InstrumentReferenceService.class)
-@Import({JdbcFundValueRepository.class, PriorityPriceProvider.class, ClockConfig.class})
+@Import(ComparisonsJpaTestConfiguration.class)
 class PriorityPriceProviderIntegrationTest {
 
   private static final String WLSC_ISIN = "IE000QWCYQT0";

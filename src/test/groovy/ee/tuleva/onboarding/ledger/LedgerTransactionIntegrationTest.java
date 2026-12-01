@@ -11,7 +11,6 @@ import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.ledger.LedgerTransactionService.LedgerEntryDto;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -29,14 +28,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({
-  LedgerService.class,
-  LedgerAccountService.class,
-  LedgerPartyService.class,
-  LedgerTransactionService.class,
-  UserUnitBalanceGuard.class,
-  ClockConfig.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 public class LedgerTransactionIntegrationTest {
 
   @Autowired private LedgerService ledgerService;

@@ -41,7 +41,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import(SavingsFundLedgerStackConfiguration.class)
+@Import(LedgerJpaTestConfiguration.class)
 class UnitTransferLedgerRecorderTest {
 
   @Autowired LedgerService ledgerService;

@@ -1,11 +1,11 @@
 package ee.tuleva.onboarding.analytics.leavers
 
+import ee.tuleva.onboarding.analytics.AnalyticsJdbcTestConfiguration
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import spock.lang.Specification
 
 import java.time.LocalDate
@@ -18,13 +18,13 @@ import static org.mockito.BDDMockito.given
 
 
 @JdbcTest
-@Import(ExchangeTransactionLeaversRepository)
+@Import(AnalyticsJdbcTestConfiguration)
 class ExchangeTransactionLeaversRepositorySpec extends Specification {
 
   @Autowired
   JdbcClient jdbcClient
 
-  @MockitoBean
+  @Autowired
   MandateDeadlinesService mandateDeadlinesService
 
   @Autowired

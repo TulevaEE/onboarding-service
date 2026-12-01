@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ee.tuleva.onboarding.ledger.PartyRef;
 import ee.tuleva.onboarding.ledger.PayoutAccountReceiptLedger;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
-import ee.tuleva.onboarding.ledger.SavingsFundLedgerStackConfiguration;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestRepository;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.math.BigDecimal;
@@ -28,7 +27,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({SavingsFundLedgerStackConfiguration.class, SavingsFundLedgerExpectations.class})
+@Import(SavingsFundJpaTestConfiguration.class)
 class SavingsFundLedgerExpectationsIT {
 
   private static final PartyRef PARTY = new PartyRef(PERSON, "38888888888");

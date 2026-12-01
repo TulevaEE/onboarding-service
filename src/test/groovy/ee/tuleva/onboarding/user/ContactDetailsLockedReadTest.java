@@ -5,14 +5,9 @@ import static ee.tuleva.onboarding.user.ContactField.EMAIL;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
-import ee.tuleva.onboarding.user.contact.ContactChangeRecorder;
-import ee.tuleva.onboarding.user.contact.ContactChangeRepository;
 import ee.tuleva.onboarding.user.contact.ContactChangeRows;
 import ee.tuleva.onboarding.user.contact.ContactChangeRows.Row;
-import ee.tuleva.onboarding.user.name.NameChangeRecorder;
-import ee.tuleva.onboarding.user.name.NameChangeRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -27,14 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  UserService.class,
-  ContactChangeRecorder.class,
-  ContactChangeRepository.class,
-  NameChangeRecorder.class,
-  NameChangeRepository.class,
-  ClockConfig.class
-})
+@Import(UserJpaTestConfiguration.class)
 class ContactDetailsLockedReadTest {
 
   private static final Instant NOW = Instant.parse("2026-11-18T10:00:00Z");

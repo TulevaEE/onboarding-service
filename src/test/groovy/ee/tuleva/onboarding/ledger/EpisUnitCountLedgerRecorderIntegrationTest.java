@@ -14,12 +14,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
-@Import({
-  EpisUnitCountLedgerRecorder.class,
-  LedgerAccountService.class,
-  LedgerTransactionService.class,
-  UserUnitBalanceGuard.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 class EpisUnitCountLedgerRecorderIntegrationTest {
 
   @Autowired EpisUnitCountLedgerRecorder recorder;

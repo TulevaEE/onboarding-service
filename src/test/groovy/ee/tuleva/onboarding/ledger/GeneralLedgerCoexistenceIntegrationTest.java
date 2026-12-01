@@ -29,13 +29,7 @@ import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.context.transaction.BeforeTransaction;
 
 @DataJpaTest
-@Import({
-  GeneralLedgerStackConfiguration.class,
-  SavingsFundLedgerStackConfiguration.class,
-  FundBankLedger.class,
-  NavFeeAccrualLedger.class,
-  NavLedgerRepository.class
-})
+@Import(LedgerJpaTestConfiguration.class)
 class GeneralLedgerCoexistenceIntegrationTest {
 
   private static final String ENTITY = "TULEVA_FONDID";

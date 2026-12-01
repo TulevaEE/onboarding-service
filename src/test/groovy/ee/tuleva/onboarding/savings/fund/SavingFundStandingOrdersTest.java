@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
-import ee.tuleva.onboarding.time.ClockConfig;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -20,7 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @DataJpaTest
-@Import({SavingFundStandingOrders.class, SavingFundPaymentRepository.class, ClockConfig.class})
+@Import(SavingsFundJpaTestConfiguration.class)
 class SavingFundStandingOrdersTest {
 
   private static final PartyId SAVER = new PartyId(PERSON, "38888888888");

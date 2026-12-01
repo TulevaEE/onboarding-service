@@ -18,7 +18,6 @@ import static org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.SavingFundPayment;
 import ee.tuleva.onboarding.savings.SavingFundPayment.Status;
-import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
 import java.math.BigDecimal;
@@ -39,7 +38,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @DataJpaTest
-@Import({SavingFundPaymentRepository.class, ClockConfig.class})
+@Import(SavingsFundJpaTestConfiguration.class)
 class SavingFundPaymentRepositoryTest {
 
   private static final String CALLBACK_DESCRIPTION = "38888888888, 1791803138";

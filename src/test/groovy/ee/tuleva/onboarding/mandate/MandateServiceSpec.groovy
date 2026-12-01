@@ -3,6 +3,8 @@ package ee.tuleva.onboarding.mandate
 import ee.tuleva.onboarding.locale.LocaleService
 import org.springframework.context.i18n.LocaleContextHolder
 import ee.tuleva.onboarding.applicationtype.ApplicationType
+import ee.tuleva.onboarding.auth.ClientConnection
+import ee.tuleva.onboarding.auth.ClientOrigin
 import ee.tuleva.onboarding.aml.exception.AmlChecksMissingException
 import ee.tuleva.onboarding.conversion.UserConversionService
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService
@@ -71,6 +73,7 @@ class MandateServiceSpec extends Specification {
   UserService userService = Mock()
   MandateContacts mandateContacts = Mock()
   ApplicationEventPublisher eventPublisher = Mock()
+  ClientConnection clientConnection = Mock()
   UserConversionService conversionService = Mock()
   MandateValidator mandateValidator = Mock()
   CancellationMandateBuilder cancellationMandateBuilder = Mock()
@@ -360,6 +363,25 @@ class MandateServiceSpec extends Specification {
       event.mandate == sampleMandate
     })
     status == SIGNATURE
+  }
+
+  def "finalizeSmartIdSignature: announces the signed mandate with the address, country and browser it was signed from"() {
+    given:
+    Mandate sampleMandate = sampleUnsignedMandate()
+    def signatureSession = new SmartIdSignatureSession(null, null, null)
+    def origin = new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0")
+    clientConnection.origin() >> origin
+    mandateRepository.findByIdAndUserId(sampleMandate.id, sampleUser.id) >> sampleMandate
+    signService.getSignedFile(signatureSession, new SignableEntity("Mandate", sampleMandate.id)) >> "file".getBytes()
+    mandateRepository.save(sampleMandate) >> sampleMandate
+    mandateProcessor.isFinished(sampleMandate) >> true
+    mandateProcessor.getErrors(sampleMandate) >> sampleEmptyErrorsResponse
+
+    when:
+    service.finalizeSmartIdSignature(sampleUser.id, sampleMandate.id, signatureSession, ENGLISH)
+
+    then:
+    1 * eventPublisher.publishEvent({ AfterMandateSignedEvent event -> event.origin == origin })
   }
 
   def "finalizeSmartIdSignature: answers signature for a processed mandate without notifying again"() {
@@ -677,7 +699,7 @@ class MandateServiceSpec extends Specification {
   private MandateService serviceAt(Instant instant) {
     def estonianClock = Clock.fixed(instant, ZoneId.of("Europe/Tallinn"))
     return new MandateService(mandateRepository, signService, converter, mandateProcessor, cancellationMandateBuilder,
-        mandateFileService, userService, mandateContacts, eventPublisher, conversionService, mandateValidator, new LocaleService(),
+        mandateFileService, userService, mandateContacts, eventPublisher, clientConnection, conversionService, mandateValidator, new LocaleService(),
         new MandateDeadlinesService(estonianClock, new PublicHolidays()), estonianClock)
   }
 

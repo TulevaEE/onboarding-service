@@ -30,7 +30,8 @@ public enum TrackableEventType {
   MINOR_REDEMPTION(false),
   RECURRING_PAYMENT_CONFIRMED(false),
   APP_CONNECTED(false),
-  CONTACT_DETAILS_CHANGE(false);
+  CONTACT_DETAILS_CHANGE(false),
+  SAVINGS_FUND_REDEMPTION_REQUESTED(false);
 
   private final boolean clientPublishable;
 

@@ -13,6 +13,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.SecurityContextRunner;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
@@ -48,6 +49,9 @@ class MandateBatchProcessingPollerTest {
   @Mock private SecurityContextRunner securityContextRunner;
 
   @InjectMocks private MandateBatchProcessingPoller mandateBatchProcessingPoller;
+
+  private static final ClientOrigin SIGNED_FROM =
+      new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0");
 
   private final Logger pollerLogger =
       (Logger) LoggerFactory.getLogger(MandateBatchProcessingPoller.class);
@@ -114,7 +118,7 @@ class MandateBatchProcessingPollerTest {
     assertDoesNotThrow(
         () ->
             mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(
-                mandateBatch, locale));
+                mandateBatch, locale, SIGNED_FROM));
   }
 
   @Test
@@ -176,7 +180,8 @@ class MandateBatchProcessingPollerTest {
     Mandate mandate2 = samplePartialWithdrawalMandate();
     var mandateBatch = MandateBatchFixture.aSavedMandateBatch(List.of(mandate1, mandate2));
 
-    var pollingContext = new MandateBatchPollingContext(locale, mandateBatch, MAX_POLL_COUNT + 1);
+    var pollingContext =
+        new MandateBatchPollingContext(locale, mandateBatch, SIGNED_FROM, MAX_POLL_COUNT + 1);
 
     var mockedQueue = getMockQueue();
 
@@ -200,7 +205,8 @@ class MandateBatchProcessingPollerTest {
     Mandate mandate2 = samplePartialWithdrawalMandate();
     var mandateBatch = MandateBatchFixture.aSavedMandateBatch(List.of(mandate1, mandate2));
 
-    var pollingContext = new MandateBatchPollingContext(locale, mandateBatch, contextCount);
+    var pollingContext =
+        new MandateBatchPollingContext(locale, mandateBatch, SIGNED_FROM, contextCount);
 
     var mockedQueue = getMockQueue();
 
@@ -214,10 +220,7 @@ class MandateBatchProcessingPollerTest {
 
     verifyNoInteractions(mandateBatchCompletion);
     verify(mockedQueue, times(1))
-        .add(
-            argThat(
-                context ->
-                    context.batch().equals(mandateBatch) && context.count() == contextCount + 1));
+        .add(new MandateBatchPollingContext(locale, mandateBatch, SIGNED_FROM, contextCount + 1));
   }
 
   @Test
@@ -227,7 +230,7 @@ class MandateBatchProcessingPollerTest {
     var mandateBatch = MandateBatchFixture.aSavedMandateBatch(List.of(mandate1, mandate2));
     var mockedQueue = getMockQueue();
     when(mockedQueue.poll())
-        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, 1));
+        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, SIGNED_FROM, 1));
     when(mandateProcessor.isFinished(any())).thenReturn(true);
 
     mandateBatchProcessingPoller.getPoller().run();
@@ -244,12 +247,26 @@ class MandateBatchProcessingPollerTest {
             List.of(sampleFundPensionOpeningMandate(), samplePartialWithdrawalMandate()));
     var mockedQueue = getMockQueue();
     when(mockedQueue.poll())
-        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, 1));
+        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, SIGNED_FROM, 1));
     when(mandateProcessor.isFinished(any())).thenReturn(true);
 
     mandateBatchProcessingPoller.getPoller().run();
 
-    verify(mandateBatchCompletion).complete(mandateBatch, Locale.ENGLISH);
+    verify(mandateBatchCompletion).complete(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
+  }
+
+  @Test
+  void pollerCompletesABatchWithTheOriginItWasSignedFrom() {
+    runActionsAsTheGivenPerson();
+    var mandateBatch =
+        MandateBatchFixture.aSavedMandateBatch(List.of(samplePartialWithdrawalMandate()));
+    when(mandateProcessor.isFinished(any())).thenReturn(true);
+    mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(
+        mandateBatch, Locale.ENGLISH, SIGNED_FROM);
+
+    mandateBatchProcessingPoller.getPoller().run();
+
+    verify(mandateBatchCompletion).complete(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
   }
 
   @Test
@@ -257,7 +274,7 @@ class MandateBatchProcessingPollerTest {
     var mandateBatch = aFinishedBatchOnTheQueue();
     willThrow(new IllegalStateException("Mandrill unavailable"))
         .given(mandateBatchCompletion)
-        .complete(mandateBatch, Locale.ENGLISH);
+        .complete(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
 
     assertDoesNotThrow(() -> mandateBatchProcessingPoller.getPoller().run());
 
@@ -272,7 +289,7 @@ class MandateBatchProcessingPollerTest {
     var mandateBatch = aFinishedBatchOnTheQueue();
     willThrow(new MandateProcessingException(ErrorsResponse.ofSingleError("code", "rejected")))
         .given(mandateBatchCompletion)
-        .complete(mandateBatch, Locale.ENGLISH);
+        .complete(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
 
     assertDoesNotThrow(() -> mandateBatchProcessingPoller.getPoller().run());
 
@@ -284,7 +301,7 @@ class MandateBatchProcessingPollerTest {
     var mandateBatch =
         MandateBatchFixture.aSavedMandateBatch(List.of(samplePartialWithdrawalMandate()));
     when(getMockQueue().poll())
-        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, 1));
+        .thenReturn(new MandateBatchPollingContext(Locale.ENGLISH, mandateBatch, SIGNED_FROM, 1));
     when(mandateProcessor.isFinished(any())).thenReturn(true);
     return mandateBatch;
   }
@@ -298,7 +315,8 @@ class MandateBatchProcessingPollerTest {
     Mandate mandate2 = samplePartialWithdrawalMandate();
     var mandateBatch = MandateBatchFixture.aSavedMandateBatch(List.of(mandate1, mandate2));
 
-    var pollingContext = new MandateBatchPollingContext(locale, mandateBatch, MAX_POLL_COUNT);
+    var pollingContext =
+        new MandateBatchPollingContext(locale, mandateBatch, SIGNED_FROM, MAX_POLL_COUNT);
 
     var mockedQueue = getMockQueue();
 
@@ -311,9 +329,6 @@ class MandateBatchProcessingPollerTest {
 
     verifyNoInteractions(mandateBatchCompletion);
     verify(mockedQueue, times(1))
-        .add(
-            argThat(
-                context ->
-                    context.batch().equals(mandateBatch) && context.count() == MAX_POLL_COUNT + 1));
+        .add(new MandateBatchPollingContext(locale, mandateBatch, SIGNED_FROM, MAX_POLL_COUNT + 1));
   }
 }

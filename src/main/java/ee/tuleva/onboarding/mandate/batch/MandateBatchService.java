@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.signature.SignatureStatus.SIGNATURE;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 
+import ee.tuleva.onboarding.auth.ClientConnection;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
@@ -51,6 +52,7 @@ public class MandateBatchService {
   private final SignatureService signService;
   private final MandateProcessorService mandateProcessor;
   private final MandateBatchProcessingPoller mandateBatchProcessingPoller;
+  private final ClientConnection clientConnection;
   private final Clock clock;
 
   public Optional<MandateBatch> getByIdAndUser(Long id, User user) {
@@ -250,7 +252,8 @@ public class MandateBatchService {
     Instant signedAt = clock.instant();
     try {
       startProcessingBatch(user, mandateBatch);
-      mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(mandateBatch, locale);
+      mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(
+          mandateBatch, locale, clientConnection.origin());
     } finally {
       applicationEventPublisher.publishEvent(
           new MandateBatchSignatureStored(user, mandateBatch, locale, signedAt));

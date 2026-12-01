@@ -22,6 +22,7 @@ public class MandateSuccessfulEventBroadcaster {
         new TrackableEvent(
             event.getUser(),
             TrackableEventType.MANDATE_SUCCESSFUL,
-            Map.of("pillar", event.getPillar())));
+            Map.of("pillar", event.getPillar()),
+            event.getOrigin()));
   }
 }

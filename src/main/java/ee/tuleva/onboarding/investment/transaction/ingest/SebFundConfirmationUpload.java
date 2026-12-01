@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-record SebFundConfirmationUpload(String key, SebFundConfirmation confirmation) {
+import java.time.Instant;
+
+record SebFundConfirmationUpload(String key, Instant uploadedAt, SebFundConfirmation confirmation) {
 
   String tradeReference() {
     return confirmation.tradeReference();

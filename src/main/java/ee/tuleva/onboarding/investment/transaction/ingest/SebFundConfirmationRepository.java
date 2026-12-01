@@ -16,34 +16,40 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 class SebFundConfirmationRepository {
 
+  private static final String SELECT_BY_TRADE_REFERENCE =
+      """
+      SELECT trade_reference, fund_code, instrument_isin, transaction_type,
+             order_received_at, pricing_date, source_file_key, source_uploaded_at
+      FROM investment_seb_fund_confirmation
+      WHERE trade_reference = :tradeReference
+      """;
+
   private final JdbcClient jdbcClient;
 
   Optional<RecordedSebFundConfirmation> findByTradeReference(String tradeReference) {
-    return jdbcClient
-        .sql(
-            """
-            SELECT trade_reference, fund_code, instrument_isin, transaction_type,
-                   order_received_at, pricing_date, source_file_key
-            FROM investment_seb_fund_confirmation
-            WHERE trade_reference = :tradeReference
-            """)
-        .param("tradeReference", tradeReference)
-        .query((rs, rowNum) -> toRecorded(rs))
-        .optional();
+    return select(SELECT_BY_TRADE_REFERENCE, tradeReference);
   }
 
-  void insert(RecordedSebFundConfirmation confirmation, Instant now) {
-    write(
-        """
-        INSERT INTO investment_seb_fund_confirmation (
-          trade_reference, fund_code, instrument_isin, transaction_type,
-          order_received_at, pricing_date, source_file_key, created_at, updated_at)
-        VALUES (
-          :tradeReference, :fundCode, :isin, :side,
-          :orderReceivedAt, :pricingDate, :sourceFileKey, :now, :now)
-        """,
-        confirmation,
-        now);
+  Optional<RecordedSebFundConfirmation> lockByTradeReference(String tradeReference) {
+    return select(SELECT_BY_TRADE_REFERENCE + "FOR UPDATE", tradeReference);
+  }
+
+  boolean insertUnlessRecorded(RecordedSebFundConfirmation confirmation, Instant now) {
+    return write(
+            """
+            INSERT INTO investment_seb_fund_confirmation (
+              trade_reference, fund_code, instrument_isin, transaction_type,
+              order_received_at, pricing_date, source_file_key, source_uploaded_at,
+              created_at, updated_at)
+            VALUES (
+              :tradeReference, :fundCode, :isin, :side,
+              :orderReceivedAt, :pricingDate, :sourceFileKey, :sourceUploadedAt,
+              :now, :now)
+            ON CONFLICT DO NOTHING
+            """,
+            confirmation,
+            now)
+        == 1;
   }
 
   void update(RecordedSebFundConfirmation confirmation, Instant now) {
@@ -56,6 +62,7 @@ class SebFundConfirmationRepository {
             order_received_at = :orderReceivedAt,
             pricing_date = :pricingDate,
             source_file_key = :sourceFileKey,
+            source_uploaded_at = :sourceUploadedAt,
             updated_at = :now
         WHERE trade_reference = :tradeReference
         """,
@@ -63,8 +70,16 @@ class SebFundConfirmationRepository {
         now);
   }
 
-  private void write(String sql, RecordedSebFundConfirmation confirmation, Instant now) {
-    jdbcClient
+  private Optional<RecordedSebFundConfirmation> select(String sql, String tradeReference) {
+    return jdbcClient
+        .sql(sql)
+        .param("tradeReference", tradeReference)
+        .query((rs, rowNum) -> toRecorded(rs))
+        .optional();
+  }
+
+  private int write(String sql, RecordedSebFundConfirmation confirmation, Instant now) {
+    return jdbcClient
         .sql(sql)
         .param("tradeReference", confirmation.tradeReference())
         .param("fundCode", confirmation.fund().name())
@@ -73,6 +88,7 @@ class SebFundConfirmationRepository {
         .param("orderReceivedAt", Timestamp.from(confirmation.orderReceivedAt()))
         .param("pricingDate", confirmation.pricingDate())
         .param("sourceFileKey", confirmation.sourceFileKey())
+        .param("sourceUploadedAt", Timestamp.from(confirmation.sourceUploadedAt()))
         .param("now", Timestamp.from(now))
         .update();
   }
@@ -85,6 +101,7 @@ class SebFundConfirmationRepository {
         TransactionType.valueOf(rs.getString("transaction_type")),
         rs.getTimestamp("order_received_at").toInstant(),
         rs.getObject("pricing_date", LocalDate.class),
-        rs.getString("source_file_key"));
+        rs.getString("source_file_key"),
+        rs.getTimestamp("source_uploaded_at").toInstant());
   }
 }

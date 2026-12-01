@@ -207,7 +207,7 @@ class SebFundConfirmationNavDateWriterIT {
   }
 
   private void recordConfirmation() {
-    confirmationRepository.insert(
+    confirmationRepository.insertUnlessRecorded(
         new RecordedSebFundConfirmation(
             REFERENCE,
             TUK75,
@@ -215,7 +215,8 @@ class SebFundConfirmationNavDateWriterIT {
             BUY,
             Instant.parse("2026-01-05T09:48:17Z"),
             PRICING_DATE,
-            "seb-confirmations/DLA0000001-001.pdf"),
+            "seb-confirmations/DLA0000001-001.pdf",
+            Instant.parse("2026-01-07T16:00:00Z")),
         NOW);
   }
 

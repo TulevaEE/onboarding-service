@@ -17,6 +17,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 @Slf4j
 @Component
@@ -39,15 +40,25 @@ class SebFundConfirmationImportJob {
   @SchedulerLock(name = LOCK, lockAtMostFor = "15m", lockAtLeastFor = "1m")
   public void run() {
     List<SebFundConfirmationCheckFailure> failures = new ArrayList<>();
-    List<String> keys;
+    List<S3Object> pdfs;
     try {
-      keys = s3Source.recentKeys();
+      pdfs = s3Source.recentPdfs();
     } catch (RuntimeException e) {
       reportUnlistedConfirmations(e);
       return;
     }
     Uploads uploads = new Uploads();
-    keys.forEach(key -> read(key, uploads, failures));
+    pdfs.forEach(
+        pdf ->
+            read(pdf.key(), uploads, failures)
+                .ifPresent(
+                    confirmation ->
+                        uploads
+                            .latestByReference()
+                            .put(
+                                confirmation.tradeReference(),
+                                new SebFundConfirmationUpload(
+                                    pdf.key(), pdf.lastModified(), confirmation))));
 
     List<SebFundConfirmationOutcome> outcomes =
         uploads.latestByReference().values().stream()
@@ -69,7 +80,7 @@ class SebFundConfirmationImportJob {
     log.info(
         "SEB fund confirmation check completed: objectCount={}, tradeCount={}, verifiedCount={},"
             + " unreadableCount={}, misnamedCount={}, failureCount={}",
-        keys.size(),
+        pdfs.size(),
         uploads.latestByReference().size(),
         outcomes.size(),
         uploads.unreadable().size(),
@@ -77,24 +88,24 @@ class SebFundConfirmationImportJob {
         failures.size());
   }
 
-  private void read(String key, Uploads uploads, List<SebFundConfirmationCheckFailure> failures) {
+  private Optional<SebFundConfirmation> read(
+      String key, Uploads uploads, List<SebFundConfirmationCheckFailure> failures) {
     String nameReference = SebFundConfirmationS3Source.tradeReference(key);
     Optional<SebFundConfirmation> confirmation =
         download(key, failures).flatMap(bytes -> parse(key, bytes, uploads.unreadable()));
     uploads
         .confirmedReferences()
         .add(confirmation.map(SebFundConfirmation::tradeReference).orElse(nameReference));
-    confirmation.ifPresent(
-        read -> {
-          if (!nameReference.equals(read.tradeReference())) {
-            uploads
-                .misnamed()
-                .add(new MisnamedSebFundConfirmation(key, nameReference, read.tradeReference()));
-          }
-          uploads
-              .latestByReference()
-              .put(read.tradeReference(), new SebFundConfirmationUpload(key, read));
-        });
+    confirmation
+        .filter(read -> !nameReference.equals(read.tradeReference()))
+        .ifPresent(
+            read ->
+                uploads
+                    .misnamed()
+                    .add(
+                        new MisnamedSebFundConfirmation(
+                            key, nameReference, read.tradeReference())));
+    return confirmation;
   }
 
   private void reportUnlistedConfirmations(RuntimeException e) {

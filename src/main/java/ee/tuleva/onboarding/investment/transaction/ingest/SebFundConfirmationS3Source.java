@@ -32,15 +32,15 @@ class SebFundConfirmationS3Source {
   private final S3Client s3Client;
   private final Clock clock;
 
-  List<String> recentKeys() {
-    return keysUploadedAfter(clock.instant().minus(LOOKBACK));
+  List<S3Object> recentPdfs() {
+    return pdfsUploadedAfter(clock.instant().minus(LOOKBACK));
   }
 
-  List<String> allKeys() {
-    return keysUploadedAfter(Instant.EPOCH);
+  List<S3Object> allPdfs() {
+    return pdfsUploadedAfter(Instant.EPOCH);
   }
 
-  private List<String> keysUploadedAfter(Instant uploadedAfter) {
+  private List<S3Object> pdfsUploadedAfter(Instant uploadedAfter) {
     List<S3Object> objects = new ArrayList<>();
     @Nullable String continuationToken = null;
     do {
@@ -52,14 +52,13 @@ class SebFundConfirmationS3Source {
       continuationToken =
           Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
     } while (continuationToken != null);
-    List<String> keys =
-        objects.stream().sorted(comparing(S3Object::lastModified)).map(S3Object::key).toList();
+    List<S3Object> pdfs = objects.stream().sorted(comparing(S3Object::lastModified)).toList();
     log.info(
         "Listed SEB fund confirmation PDFs: bucket={}, prefix={}, count={}",
         BUCKET,
         PREFIX,
-        keys.size());
-    return keys;
+        pdfs.size());
+    return pdfs;
   }
 
   Optional<byte[]> get(String key) {

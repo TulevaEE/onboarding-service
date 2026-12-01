@@ -26,47 +26,75 @@ class SebFundConfirmationRecorderIT {
   private static final String FIRST_KEY = "seb-confirmations/DLA0000001-001.pdf";
   private static final String RESENT_KEY = "seb-confirmations/DLA0000001-002.pdf";
   private static final Instant RECEIVED_AT = Instant.parse("2026-01-05T09:48:17Z");
+  private static final Instant FIRST_UPLOADED = Instant.parse("2026-01-07T16:00:00Z");
+  private static final Instant RESENT_UPLOADED = Instant.parse("2026-01-08T16:00:00Z");
   private static final Instant FIRST_READ = Instant.parse("2026-01-08T10:00:00Z");
   private static final Instant RESENT_READ = Instant.parse("2026-01-09T10:00:00Z");
   private static final LocalDate PRICING_DATE = LocalDate.of(2026, 1, 6);
+  private static final LocalDate CORRECTED_PRICING_DATE = LocalDate.of(2026, 1, 7);
 
   @Autowired private JdbcClient jdbcClient;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
 
   @Test
   void record_keepsTheConfirmationsPricingDateUnderItsTradeReference() {
-    recorderAt(FIRST_READ).record(upload(FIRST_KEY, PRICING_DATE));
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
 
     assertThat(repository().findByTradeReference(REFERENCE))
         .contains(
             new RecordedSebFundConfirmation(
-                REFERENCE, TUK75, ISIN, BUY, RECEIVED_AT, PRICING_DATE, FIRST_KEY));
+                REFERENCE, TUK75, ISIN, BUY, RECEIVED_AT, PRICING_DATE, FIRST_KEY, FIRST_UPLOADED));
     assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, FIRST_READ);
   }
 
   @Test
-  void record_leavesTheRowAsItIsWhenSebResendsTheSameConfirmation() {
-    recorderAt(FIRST_READ).record(upload(FIRST_KEY, PRICING_DATE));
+  void record_leavesTheRowAsItIsWhenTheSameUploadIsReadAgain() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
 
-    recorderAt(RESENT_READ).record(upload(RESENT_KEY, PRICING_DATE));
+    recorderAt(RESENT_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
 
-    assertThat(repository().findByTradeReference(REFERENCE))
-        .hasValueSatisfying(recorded -> assertThat(recorded.sourceFileKey()).isEqualTo(FIRST_KEY));
     assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, FIRST_READ);
     assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, REFERENCE)).isEmpty();
   }
 
   @Test
-  void record_keepsTheLatestConfirmationAndRecordsTheOneItReplaced() {
-    LocalDate correctedPricingDate = PRICING_DATE.plusDays(1);
-    recorderAt(FIRST_READ).record(upload(FIRST_KEY, PRICING_DATE));
+  void record_movesTheRowToANewerUploadThatSaysTheSameWithoutRecordingAReplacement() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
 
-    recorderAt(RESENT_READ).record(upload(RESENT_KEY, correctedPricingDate));
+    recorderAt(RESENT_READ).record(upload(RESENT_KEY, RESENT_UPLOADED, PRICING_DATE));
 
     assertThat(repository().findByTradeReference(REFERENCE))
         .contains(
             new RecordedSebFundConfirmation(
-                REFERENCE, TUK75, ISIN, BUY, RECEIVED_AT, correctedPricingDate, RESENT_KEY));
+                REFERENCE,
+                TUK75,
+                ISIN,
+                BUY,
+                RECEIVED_AT,
+                PRICING_DATE,
+                RESENT_KEY,
+                RESENT_UPLOADED));
+    assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, RESENT_READ);
+    assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void record_keepsTheLatestConfirmationAndRecordsTheOneItReplaced() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
+
+    recorderAt(RESENT_READ).record(upload(RESENT_KEY, RESENT_UPLOADED, CORRECTED_PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .contains(
+            new RecordedSebFundConfirmation(
+                REFERENCE,
+                TUK75,
+                ISIN,
+                BUY,
+                RECEIVED_AT,
+                CORRECTED_PRICING_DATE,
+                RESENT_KEY,
+                RESENT_UPLOADED));
     assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, RESENT_READ);
     assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, REFERENCE))
         .singleElement()
@@ -86,6 +114,61 @@ class SebFundConfirmationRecorderIT {
                           "pricingDate", "2026-01-06",
                           "sourceFileKey", FIRST_KEY));
             });
+  }
+
+  @Test
+  void record_keepsAStoredCorrectionWhenAnOlderUploadOfTheTradeIsReadAfterIt() {
+    recorderAt(FIRST_READ).record(upload(RESENT_KEY, RESENT_UPLOADED, CORRECTED_PRICING_DATE));
+
+    recorderAt(RESENT_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .hasValueSatisfying(
+            recorded -> {
+              assertThat(recorded.pricingDate()).isEqualTo(CORRECTED_PRICING_DATE);
+              assertThat(recorded.sourceFileKey()).isEqualTo(RESENT_KEY);
+            });
+    assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, FIRST_READ);
+    assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, REFERENCE)).isEmpty();
+  }
+
+  @Test
+  void record_keepsAStoredCorrectionWhenAnUploadOlderThanItsIdenticalResendIsReadAfterIt() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, CORRECTED_PRICING_DATE));
+    recorderAt(FIRST_READ).record(upload(RESENT_KEY, RESENT_UPLOADED, CORRECTED_PRICING_DATE));
+
+    recorderAt(RESENT_READ)
+        .record(
+            upload(
+                "seb-confirmations/DLA0000001-003.pdf",
+                RESENT_UPLOADED.minusSeconds(60),
+                PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .hasValueSatisfying(
+            recorded -> assertThat(recorded.pricingDate()).isEqualTo(CORRECTED_PRICING_DATE));
+  }
+
+  @Test
+  void record_replacesAnUploadMadeInTheSameSecondWithTheOneListedAfterIt() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
+
+    recorderAt(RESENT_READ).record(upload(RESENT_KEY, FIRST_UPLOADED, CORRECTED_PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .hasValueSatisfying(
+            recorded -> assertThat(recorded.pricingDate()).isEqualTo(CORRECTED_PRICING_DATE));
+  }
+
+  @Test
+  void record_keepsAnUploadMadeInTheSameSecondAsTheOneListedBeforeIt() {
+    recorderAt(FIRST_READ).record(upload(RESENT_KEY, FIRST_UPLOADED, CORRECTED_PRICING_DATE));
+
+    recorderAt(RESENT_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .hasValueSatisfying(
+            recorded -> assertThat(recorded.pricingDate()).isEqualTo(CORRECTED_PRICING_DATE));
   }
 
   private SebFundConfirmationRecorder recorderAt(Instant now) {
@@ -114,9 +197,11 @@ class SebFundConfirmationRecorderIT {
         .single();
   }
 
-  private static SebFundConfirmationUpload upload(String key, LocalDate pricingDate) {
+  private static SebFundConfirmationUpload upload(
+      String key, Instant uploadedAt, LocalDate pricingDate) {
     return new SebFundConfirmationUpload(
         key,
+        uploadedAt,
         new SebFundConfirmation(
             TUK75,
             REFERENCE,

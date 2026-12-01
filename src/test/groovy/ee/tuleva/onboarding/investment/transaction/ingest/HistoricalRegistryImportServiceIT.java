@@ -117,6 +117,7 @@ class HistoricalRegistryImportServiceIT {
     confirmationRecorder.record(
         new SebFundConfirmationUpload(
             "seb-confirmations/DLA0000009-001.pdf",
+            Instant.parse("2025-05-06T16:00:00Z"),
             new SebFundConfirmation(
                 TUK75,
                 "DLA0000009",

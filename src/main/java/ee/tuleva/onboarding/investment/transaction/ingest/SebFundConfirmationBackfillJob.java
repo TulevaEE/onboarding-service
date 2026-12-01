@@ -20,6 +20,7 @@ import net.javacrumbs.shedlock.core.SimpleLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 @Slf4j
 @Component
@@ -59,12 +60,13 @@ class SebFundConfirmationBackfillJob {
   }
 
   private void recordEveryConfirmationInS3() {
-    List<String> keys = s3Source.allKeys();
+    List<S3Object> pdfs = s3Source.allPdfs();
+    List<String> keys = pdfs.stream().map(S3Object::key).toList();
     LeftOutKeys leftOut = new LeftOutKeys();
     Map<String, SebFundConfirmationUpload> latestByReference = new LinkedHashMap<>();
-    keys.forEach(
-        key ->
-            read(key, leftOut)
+    pdfs.forEach(
+        pdf ->
+            read(pdf, leftOut)
                 .ifPresent(upload -> latestByReference.put(upload.tradeReference(), upload)));
     Map<String, String> recordedReferenceByKey = new HashMap<>();
     latestByReference
@@ -92,7 +94,8 @@ class SebFundConfirmationBackfillJob {
     }
   }
 
-  private Optional<SebFundConfirmationUpload> read(String key, LeftOutKeys leftOut) {
+  private Optional<SebFundConfirmationUpload> read(S3Object pdf, LeftOutKeys leftOut) {
+    String key = pdf.key();
     Optional<byte[]> bytes;
     try {
       bytes = s3Source.get(key);
@@ -106,7 +109,8 @@ class SebFundConfirmationBackfillJob {
       return Optional.empty();
     }
     try {
-      return Optional.of(new SebFundConfirmationUpload(key, parser.parse(bytes.get())));
+      return Optional.of(
+          new SebFundConfirmationUpload(key, pdf.lastModified(), parser.parse(bytes.get())));
     } catch (RuntimeException e) {
       log.error("SEB fund confirmation backfill could not read: key={}", key, e);
       leftOut.unreadable().add(key);

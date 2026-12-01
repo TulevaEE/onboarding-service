@@ -11,6 +11,9 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.partitioningBy;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -24,7 +27,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -74,20 +77,23 @@ public class NavAlertJob {
   }
 
   private void escalateIfStillMissing(List<TulevaFund> funds, LocalTime deadline) {
-    List<TulevaFund> missing = lateFunds(funds);
-    if (missing.isEmpty()) {
-      return;
+    LocalDate today = today();
+    LateNavs late = lateNavs(funds, today);
+    if (!late.notCalculated().isEmpty()) {
+      String message =
+          "URGENT: NAV still missing, deadline was "
+              + deadline
+              + " Tallinn: funds="
+              + codesOf(late.notCalculated())
+              + ", autoRetriesContinueUntil=17:45 Tallinn";
+      log.error("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    String missingCodes =
-        missing.stream().map(TulevaFund::getCode).collect(Collectors.joining(", ", "[", "]"));
-    String message =
-        "URGENT: NAV still missing, deadline was "
-            + deadline
-            + " Tallinn: funds="
-            + missingCodes
-            + ", autoRetriesContinueUntil=17:45 Tallinn";
-    log.error("{}", message);
-    notificationService.sendMessage(message, INVESTMENT, ERROR);
+    if (!late.notSent().isEmpty()) {
+      String message = NavReviewMessages.notSentToSebPastTheDeadline(late.notSent(), deadline);
+      log.error("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
+    }
   }
 
   private void alertIfMissing(
@@ -95,28 +101,54 @@ public class NavAlertJob {
       String cronFireTime,
       String checkedAt,
       String autoRetriesContinueUntil) {
-    List<TulevaFund> missing = lateFunds(funds);
-    if (missing.isEmpty()) {
-      return;
+    LocalDate today = today();
+    LateNavs late = lateNavs(funds, today);
+    if (!late.notCalculated().isEmpty()) {
+      String message =
+          "NAV publish still missing: funds="
+              + codesOf(late.notCalculated())
+              + ", cronFireTime="
+              + cronFireTime
+              + ", checkedAt="
+              + checkedAt
+              + ", autoRetriesContinueUntil="
+              + autoRetriesContinueUntil
+              + " Tallinn";
+      log.warn("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
     }
-    String missingCodes =
-        missing.stream().map(TulevaFund::getCode).collect(Collectors.joining(", ", "[", "]"));
-    String message =
-        "NAV publish still missing: funds="
-            + missingCodes
-            + ", cronFireTime="
-            + cronFireTime
-            + ", checkedAt="
-            + checkedAt
-            + ", autoRetriesContinueUntil="
-            + autoRetriesContinueUntil
-            + " Tallinn";
-    log.warn("{}", message);
-    notificationService.sendMessage(message, INVESTMENT, ERROR);
+    if (!late.notSent().isEmpty()) {
+      String message = NavReviewMessages.notSentToSeb(late.notSent(), checkedAt);
+      log.warn("{}", message);
+      notificationService.sendMessage(message, INVESTMENT, ERROR);
+    }
   }
 
-  private List<TulevaFund> lateFunds(List<TulevaFund> funds) {
-    LocalDate today = ZonedDateTime.now(clock).withZoneSameInstant(TALLINN).toLocalDate();
+  private record LateNavs(List<TulevaFund> notCalculated, List<UnsentNav> notSent) {}
+
+  private LateNavs lateNavs(List<TulevaFund> funds, LocalDate today) {
+    Map<Boolean, List<TulevaFund>> byCalculated =
+        lateFunds(funds, today).stream().collect(partitioningBy(fund -> isCalculated(fund, today)));
+    return new LateNavs(
+        requireNonNull(byCalculated.get(false)),
+        requireNonNull(byCalculated.get(true)).stream()
+            .map(fund -> new UnsentNav(fund.getCode(), navDateOf(fund, today)))
+            .toList());
+  }
+
+  private boolean isCalculated(TulevaFund fund, LocalDate today) {
+    return navReportRepository.existsByFundCodeAndNavDate(fund.getCode(), navDateOf(fund, today));
+  }
+
+  private static String codesOf(List<TulevaFund> funds) {
+    return funds.stream().map(TulevaFund::getCode).collect(joining(", ", "[", "]"));
+  }
+
+  private LocalDate today() {
+    return ZonedDateTime.now(clock).withZoneSameInstant(TALLINN).toLocalDate();
+  }
+
+  private List<TulevaFund> lateFunds(List<TulevaFund> funds, LocalDate today) {
     Day day = publicHolidays.isWorkingDay(today) ? WORKING_DAY : DAY_OFF;
     return funds.stream()
         .filter(TulevaFund::hasNavCalculation)
@@ -132,9 +164,11 @@ public class NavAlertJob {
   }
 
   private boolean isNavMissingForToday(TulevaFund fund, LocalDate today) {
-    LocalDate expectedNavDate =
-        NavCalculationService.expectedPositionReportDate(fund, today, publicHolidays);
     return !navReportRepository.existsPublishedByNavDateAndFundCode(
-        expectedNavDate, fund.getCode());
+        navDateOf(fund, today), fund.getCode());
+  }
+
+  private LocalDate navDateOf(TulevaFund fund, LocalDate today) {
+    return NavCalculationService.expectedPositionReportDate(fund, today, publicHolidays);
   }
 }

@@ -11,6 +11,7 @@ class StuckPaymentAlertJobScheduledTest {
 
   @MockitoBean SavingFundPaymentRepository paymentRepository;
   @MockitoBean PaymentCheckService paymentCheckService;
+  @MockitoBean PaymentReservationFilterService reservationFilter;
   @MockitoBean Clock clock;
 
   @Test

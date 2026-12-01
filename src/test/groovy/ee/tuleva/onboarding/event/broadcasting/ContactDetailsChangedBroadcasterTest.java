@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.event.broadcasting;
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUserNonMember;
 import static ee.tuleva.onboarding.event.TrackableEventType.CONTACT_DETAILS_CHANGE;
 import static ee.tuleva.onboarding.user.ContactChangeSource.SELF_SERVICE;
@@ -9,13 +10,13 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.user.ContactChange;
 import ee.tuleva.onboarding.user.ContactDetailsChanged;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,8 +36,8 @@ class ContactDetailsChangedBroadcasterTest {
   @Test
   void broadcastsWhichFieldsChangedAndFromWhereWithoutTheContactValues() {
     var user = sampleUserNonMember().build();
-    given(clientConnection.ipAddress()).willReturn(Optional.of("203.0.113.7"));
-    given(clientConnection.userAgent()).willReturn(Optional.of("Mozilla/5.0"));
+    given(clientConnection.origin())
+        .willReturn(new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0"));
 
     broadcaster.onContactDetailsChanged(
         new ContactDetailsChanged(
@@ -56,14 +57,14 @@ class ContactDetailsChangedBroadcasterTest {
                     "fields", List.of("EMAIL", "PHONE"),
                     "source", "SELF_SERVICE",
                     "ipAddress", "203.0.113.7",
+                    "country", "EE",
                     "userAgent", "Mozilla/5.0")));
   }
 
   @Test
   void broadcastsWithoutAnOriginWhenNotOnARequestThread() {
     var user = sampleUserNonMember().build();
-    given(clientConnection.ipAddress()).willReturn(Optional.empty());
-    given(clientConnection.userAgent()).willReturn(Optional.empty());
+    given(clientConnection.origin()).willReturn(UNKNOWN);
 
     broadcaster.onContactDetailsChanged(
         new ContactDetailsChanged(

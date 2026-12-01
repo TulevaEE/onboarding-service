@@ -10,6 +10,9 @@
  * - Worker routes other requests to: http://staging.tuleva.ee.s3-website.eu-central-1.amazonaws.com (HTTP)
  * - S3 website endpoints only support HTTP, worker handles the protocol translation
  *
+ * Secret: set the encrypted variable WORKER_SECRET in the Cloudflare Dashboard (Worker → Settings → Variables and Secrets)
+ * to the backend's CLOUDFLARE_WORKER_SECRET; without it the visitor's IP and country are not sent to the backend
+ *
  * Testing:
  * curl -X POST https://staging.tuleva.ee/api/authenticate \
  *   -H "Content-Type: application/json" \
@@ -20,38 +23,27 @@
  *   -d '{"refresh_token":"test"}'
  */
 
+const BACKEND_HOSTNAME = 'onboarding-service-staging.tuleva.ee';
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Route API requests to staging ECS backend (HTTPS)
-    // IMPORTANT: Strip /api prefix since backend endpoints don't use it
-    if (url.pathname.startsWith('/api/')) {
+    // Route API and OAuth requests to staging ECS backend (HTTPS)
+    // IMPORTANT: Strip /api prefix since backend endpoints don't use it; /oauth/* paths keep theirs
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/oauth/')) {
       const backendUrl = new URL(request.url);
-      backendUrl.hostname = 'onboarding-service-staging.tuleva.ee';
+      backendUrl.protocol = 'https:';
+      backendUrl.hostname = BACKEND_HOSTNAME;
 
       // Strip /api prefix: /api/authenticate → /authenticate, /api/v1/funds → /v1/funds
       backendUrl.pathname = backendUrl.pathname.replace(/^\/api/, '');
 
       return fetch(backendUrl.toString(), {
         method: request.method,
-        headers: request.headers,
+        headers: backendHeaders(request, env),
         body: request.body,
-        redirect: 'follow',
-      });
-    }
-
-    // Route OAuth requests to staging ECS backend (HTTPS)
-    // These paths don't need /api prefix transformation
-    if (url.pathname.startsWith('/oauth/')) {
-      const backendUrl = new URL(request.url);
-      backendUrl.hostname = 'onboarding-service-staging.tuleva.ee';
-
-      return fetch(backendUrl.toString(), {
-        method: request.method,
-        headers: request.headers,
-        body: request.body,
-        redirect: 'follow',
+        redirect: 'manual',
       });
     }
 
@@ -67,3 +59,22 @@ export default {
     });
   },
 };
+
+// The backend is reached through Cloudflare as well, so it only ever sees a Cloudflare address.
+// Whatever the visitor sent under these names is overwritten or dropped.
+function backendHeaders(request, env) {
+  const headers = new Headers(request.headers);
+  const secret = env.WORKER_SECRET;
+  setOrDelete(headers, 'X-Tuleva-Worker-Secret', secret);
+  setOrDelete(headers, 'X-Tuleva-Client-IP', secret && request.headers.get('CF-Connecting-IP'));
+  setOrDelete(headers, 'X-Tuleva-Client-Country', secret && request.cf?.country);
+  return headers;
+}
+
+function setOrDelete(headers, name, value) {
+  if (value) {
+    headers.set(name, value);
+  } else {
+    headers.delete(name);
+  }
+}

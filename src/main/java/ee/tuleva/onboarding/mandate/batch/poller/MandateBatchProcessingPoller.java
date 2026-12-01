@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.mandate.batch.poller;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.SecurityContextRunner;
 import ee.tuleva.onboarding.mandate.batch.MandateBatch;
 import ee.tuleva.onboarding.mandate.batch.MandateBatchCompletion;
@@ -35,22 +36,25 @@ public class MandateBatchProcessingPoller {
   protected static final int MAX_POLL_COUNT = 60;
   private static final int THREAD_COUNT = 10;
 
-  protected record MandateBatchPollingContext(Locale locale, MandateBatch batch, Integer count) {
+  protected record MandateBatchPollingContext(
+      Locale locale, MandateBatch batch, ClientOrigin signedFrom, Integer count) {
 
     User user() {
       return batch.getMandates().getFirst().getUser();
     }
 
     static MandateBatchPollingContext getNextPollingContext(MandateBatchPollingContext context) {
-      return new MandateBatchPollingContext(context.locale, context.batch, context.count + 1);
+      return new MandateBatchPollingContext(
+          context.locale, context.batch, context.signedFrom, context.count + 1);
     }
   }
 
-  public void startPollingForBatchProcessingFinished(MandateBatch mandateBatch, Locale locale) {
+  public void startPollingForBatchProcessingFinished(
+      MandateBatch mandateBatch, Locale locale, ClientOrigin signedFrom) {
     log.info(
         "Starting to poll for mandate batch (mandateBatchId={}) processing completion",
         mandateBatch.getId());
-    batchPollingQueue.add(new MandateBatchPollingContext(locale, mandateBatch, 0));
+    batchPollingQueue.add(new MandateBatchPollingContext(locale, mandateBatch, signedFrom, 0));
   }
 
   // TODO deploy/shutdown would cause emails to get dropped, some form of persistence?
@@ -99,7 +103,8 @@ public class MandateBatchProcessingPoller {
   private void completeAsOwner(MandateBatchPollingContext context) {
     try {
       securityContextRunner.runAs(
-          context.user(), () -> mandateBatchCompletion.complete(context.batch, context.locale));
+          context.user(),
+          () -> mandateBatchCompletion.complete(context.batch, context.locale, context.signedFrom));
     } catch (MandateProcessingException e) {
       log.info(
           "Mandate batch rejected by Pensionikeskus: mandateBatchId={}", context.batch.getId());

@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.nudge.NudgeDecisionService
 import ee.tuleva.onboarding.user.User
 import spock.lang.Specification
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleEarlyWithdrawalCancellationMandate
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleRejoinCancellationMandate
@@ -35,7 +36,7 @@ class MandateEmailSenderSpec extends Specification {
     given:
     User user = sampleUser().build()
     def decision = NudgeDecision.of(MEMBERSHIP)
-    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH)
+    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH, UNKNOWN)
 
     when:
     mandateEmailSender.sendEmail(event)
@@ -54,7 +55,7 @@ class MandateEmailSenderSpec extends Specification {
   def "a cancellation email carries no nudge, so none is decided: #description"() {
     given:
     User user = sampleUser().build()
-    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH)
+    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH, UNKNOWN)
 
     when:
     mandateEmailSender.sendEmail(event)
@@ -77,7 +78,7 @@ class MandateEmailSenderSpec extends Specification {
     Mandate mandate = samplePartialWithdrawalMandate()
     MandateBatch batch = aSavedMandateBatch([mandate, sampleFundPensionOpeningMandate()])
     mandate.setMandateBatch(batch)
-    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH)
+    def event = new AfterMandateSignedEvent(this, user, mandate, Locale.ENGLISH, UNKNOWN)
 
     when:
     mandateEmailSender.sendEmail(event)

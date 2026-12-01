@@ -17,6 +17,7 @@ import com.microtripit.mandrillapp.lutung.model.LutungGsonUtils;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.CloudflareConfiguration;
 import ee.tuleva.onboarding.event.EventLog;
 import ee.tuleva.onboarding.event.EventLogRepository;
 import ee.tuleva.onboarding.event.TrackableEventLogger;
@@ -50,15 +51,21 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 @DataJpaTest
 @Transactional(propagation = NOT_SUPPORTED)
 @RecordApplicationEvents
+@TestPropertySource(
+    properties = "cloudflare.worker-secret=" + ContactChangeHistoryIntegrationTest.WORKER_SECRET)
 @Import({
   UserService.class,
   ContactChangeRecorder.class,
@@ -67,6 +74,7 @@ import org.springframework.transaction.annotation.Transactional;
   NameChangeRepository.class,
   ContactDetailsChangedBroadcaster.class,
   ClientConnection.class,
+  CloudflareConfiguration.class,
   TrackableEventLogger.class,
   ClockConfig.class,
   PreviousContactNotices.class,
@@ -79,6 +87,9 @@ class ContactChangeHistoryIntegrationTest {
 
   private static final Instant NOW = Instant.parse("2026-11-18T10:00:00Z");
   private static final String PERSONAL_CODE = "39802077017";
+  static final String WORKER_SECRET = "test-worker-secret";
+  private static final String WORKER_ADDRESS = "192.0.2.10";
+  private static final String VISITOR_ADDRESS = "203.0.113.7";
 
   @Autowired UserService userService;
   @Autowired UserRepository userRepository;
@@ -112,6 +123,7 @@ class ContactChangeHistoryIntegrationTest {
 
   @AfterEach
   void cleanUp() {
+    RequestContextHolder.resetRequestAttributes();
     ClockHolder.setDefaultClock();
     LocaleContextHolder.resetLocaleContext();
     jdbcClient
@@ -183,6 +195,54 @@ class ContactChangeHistoryIntegrationTest {
   }
 
   @Test
+  void aChangeArrivingThroughOurWorkerIsAuditedWithTheVisitorsAddressAndCountryNotTheWorkers() {
+    arrivingThroughTheWorkerWithSecret(WORKER_SECRET);
+
+    userService.changeContactDetails(PERSONAL_CODE, "new@example.com", "+37255555555");
+
+    assertThat(eventLogsOfTheUser())
+        .usingRecursiveFieldByFieldElementComparatorIgnoringFields("id", "timestamp")
+        .containsExactly(
+            EventLog.builder()
+                .principal(PERSONAL_CODE)
+                .type("CONTACT_DETAILS_CHANGE")
+                .data(
+                    Map.of(
+                        "fields",
+                        List.of("EMAIL"),
+                        "source",
+                        "SELF_SERVICE",
+                        "ipAddress",
+                        VISITOR_ADDRESS,
+                        "country",
+                        "EE"))
+                .build());
+  }
+
+  @Test
+  void aChangeArrivingWithAWrongWorkerSecretIsAuditedWithTheConnectingAddressAndNoCountry() {
+    arrivingThroughTheWorkerWithSecret("forged-secret");
+
+    userService.changeContactDetails(PERSONAL_CODE, "new@example.com", "+37255555555");
+
+    assertThat(eventLogsOfTheUser())
+        .usingRecursiveFieldByFieldElementComparatorIgnoringFields("id", "timestamp")
+        .containsExactly(
+            EventLog.builder()
+                .principal(PERSONAL_CODE)
+                .type("CONTACT_DETAILS_CHANGE")
+                .data(
+                    Map.of(
+                        "fields",
+                        List.of("EMAIL"),
+                        "source",
+                        "SELF_SERVICE",
+                        "ipAddress",
+                        WORKER_ADDRESS))
+                .build());
+  }
+
+  @Test
   void resubmittingTheSameContactDetailsStoresNothingAndPublishesNothing() {
     userService.changeContactDetails(PERSONAL_CODE, "old@example.com", "+37255555555");
 
@@ -243,6 +303,15 @@ class ContactChangeHistoryIntegrationTest {
         .isInstanceOf(TransactionSystemException.class);
 
     then(emailService).shouldHaveNoInteractions();
+  }
+
+  private static void arrivingThroughTheWorkerWithSecret(String secret) {
+    var request = new MockHttpServletRequest("PATCH", "/v1/me");
+    request.setRemoteAddr(WORKER_ADDRESS);
+    request.addHeader("X-Tuleva-Worker-Secret", secret);
+    request.addHeader("X-Tuleva-Client-IP", VISITOR_ADDRESS);
+    request.addHeader("X-Tuleva-Client-Country", "EE");
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
   }
 
   private static MandrillMessageStatus accepted() {

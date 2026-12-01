@@ -215,4 +215,35 @@ class R16ReportParserTest {
 
     assertThat(result).isEmpty();
   }
+
+  @Test
+  void readsUnitsBelowAThousandInThePeriodDecimalFormat_asUnitsNotThousands() {
+    String csv =
+        """
+        Fondivalitseja: Tuleva Fondid AS;;;;;;
+        Kuu: 2026 06;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        ;;Osakud;Summa;Osakud;Summa;
+        EE3600109435;0.80;523.117;418.49;100.250;80.20;EUR
+        """;
+
+    R16ParsedFlow tuk75 = parser.parse(csv).get("TUK75");
+
+    assertThat(tuk75.fondimaksedUnits()).isEqualByComparingTo("523.117");
+    assertThat(tuk75.uhekordsedUnits()).isEqualByComparingTo("100.250");
+  }
+
+  @Test
+  void refusesAReportWhoseUnitsUseTheOtherSeparatorThanItsNav_insteadOfReadingThousands() {
+    String csv =
+        """
+        Fondivalitseja: Tuleva Fondid AS;;;;;;
+        Kuu: 2026 06;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        ;;Osakud;Summa;Osakud;Summa;
+        EE3600109435;0,80;523.117;0;0;0;EUR
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv)).isInstanceOf(IllegalArgumentException.class);
+  }
 }

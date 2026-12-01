@@ -1,11 +1,11 @@
 package ee.tuleva.onboarding.ledger;
 
+import static ee.tuleva.onboarding.ledger.LedgerAccount.AssetType.EUR;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNCLASSIFIED_BANK_ENTRY;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.DESCRIPTION;
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.OPERATION_TYPE;
-import static java.math.BigDecimal.ZERO;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
@@ -15,6 +15,7 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -30,27 +31,31 @@ public class UnderlyingFundFeeMoves {
   private final JdbcClient jdbcClient;
 
   public List<BookedManagementFeePayment> findManagementFeePayments(TulevaFund fund) {
-    var managementFeeAccount = SystemAccount.MANAGEMENT_FEE.getAccountName(fund);
     return transactionService
-        .findReferencedByTransactionTypeAndAccountName(MANAGEMENT_FEE_PAYMENT, managementFeeAccount)
+        .findReferencedByTransactionTypeAndAccountName(
+            MANAGEMENT_FEE_PAYMENT, SystemAccount.MANAGEMENT_FEE.getAccountName(fund))
         .stream()
-        .map(payment -> booked(fund, payment, managementFeeAccount))
+        .map(payment -> booked(fund, payment))
         .sorted(comparing(BookedManagementFeePayment::transactionDate))
         .toList();
   }
 
-  public boolean isMoved(BookedManagementFeePayment payment) {
-    return transactionService.existsByExternalReferenceAndTransactionType(
-        payment.externalReference(), UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT);
+  public boolean isOffTheManagementFee(BookedManagementFeePayment payment) {
+    return payment.amount().signum() <= 0 || isMoved(payment.externalReference());
   }
 
   @Transactional
-  public LedgerTransaction move(BookedManagementFeePayment payment) {
+  public Optional<LedgerTransaction> move(BookedManagementFeePayment payment) {
     lockUntilCommit(payment.externalReference());
     return transactionService
         .findByExternalReferenceAndTransactionType(
             payment.externalReference(), UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT)
-        .orElseGet(() -> bookMove(payment));
+        .or(() -> moveWhatIsLeftOnTheManagementFee(payment));
+  }
+
+  private boolean isMoved(UUID externalReference) {
+    return transactionService.existsByExternalReferenceAndTransactionType(
+        externalReference, UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT);
   }
 
   private void lockUntilCommit(UUID externalReference) {
@@ -64,7 +69,13 @@ public class UnderlyingFundFeeMoves {
         .optional();
   }
 
-  private LedgerTransaction bookMove(BookedManagementFeePayment payment) {
+  private Optional<LedgerTransaction> moveWhatIsLeftOnTheManagementFee(
+      BookedManagementFeePayment payment) {
+    var left = leftOnTheManagementFee(payment.fund(), payment.externalReference());
+    return left.signum() > 0 ? Optional.of(bookMove(payment, left)) : Optional.empty();
+  }
+
+  private LedgerTransaction bookMove(BookedManagementFeePayment payment, BigDecimal amount) {
     var bankDescription =
         requireNonNull(
             payment.bankDescription(),
@@ -82,21 +93,27 @@ public class UnderlyingFundFeeMoves {
         new LedgerEntryDto(
             ledgerService.getSystemAccount(
                 SystemAccount.UNDERLYING_FUND_MANAGEMENT_FEE, payment.fund()),
-            payment.amount()),
+            amount),
         new LedgerEntryDto(
             ledgerService.getSystemAccount(SystemAccount.MANAGEMENT_FEE, payment.fund()),
-            payment.amount().negate()));
+            amount.negate()));
   }
 
-  private BookedManagementFeePayment booked(
-      TulevaFund fund, LedgerTransaction payment, String accountName) {
+  private BookedManagementFeePayment booked(TulevaFund fund, LedgerTransaction payment) {
     var externalReference = requireNonNull(payment.getExternalReference());
     return new BookedManagementFeePayment(
         fund,
         externalReference,
         payment.getTransactionDate(),
-        amountOn(payment, accountName),
+        leftOnTheManagementFee(fund, externalReference),
         bankDescription(payment, externalReference));
+  }
+
+  private BigDecimal leftOnTheManagementFee(TulevaFund fund, UUID externalReference) {
+    return LedgerTransaction.normalizeScale(
+        transactionService.sumByExternalReferenceAndAccountName(
+            externalReference, SystemAccount.MANAGEMENT_FEE.getAccountName(fund)),
+        EUR);
   }
 
   private @Nullable String bankDescription(LedgerTransaction payment, UUID externalReference) {
@@ -105,12 +122,5 @@ public class UnderlyingFundFeeMoves {
             .findByExternalReferenceAndTransactionType(externalReference, UNCLASSIFIED_BANK_ENTRY)
             .orElse(payment);
     return (String) bankEntry.getMetadata().get(DESCRIPTION.getKey());
-  }
-
-  private static BigDecimal amountOn(LedgerTransaction payment, String accountName) {
-    return payment.getEntries().stream()
-        .filter(entry -> entry.isOn(accountName))
-        .map(LedgerEntry::getAmount)
-        .reduce(ZERO, BigDecimal::add);
   }
 }

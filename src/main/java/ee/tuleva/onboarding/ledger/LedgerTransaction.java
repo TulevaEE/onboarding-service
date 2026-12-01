@@ -190,7 +190,7 @@ public class LedgerTransaction {
     return Optional.ofNullable(navDate).map(value -> LocalDate.parse(value.toString()));
   }
 
-  private static BigDecimal normalizeScale(BigDecimal amount, AssetType assetType) {
+  static BigDecimal normalizeScale(BigDecimal amount, AssetType assetType) {
     int strippedScale = amount.stripTrailingZeros().scale();
     if (strippedScale <= assetType.getMaxPrecision()) {
       return amount.setScale(assetType.getMaxPrecision());

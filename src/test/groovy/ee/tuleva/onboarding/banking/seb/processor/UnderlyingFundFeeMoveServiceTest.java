@@ -12,6 +12,7 @@ import ee.tuleva.onboarding.banking.seb.SebIntegrationTest;
 import ee.tuleva.onboarding.ledger.BookedManagementFeePayment;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.LedgerService;
+import ee.tuleva.onboarding.ledger.SavingsFundLedger;
 import ee.tuleva.onboarding.ledger.SystemAccount;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -28,6 +29,7 @@ class UnderlyingFundFeeMoveServiceTest {
   @Autowired private UnderlyingFundFeeMoveService service;
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private LedgerService ledgerService;
+  @Autowired private SavingsFundLedger savingsFundLedger;
 
   @Test
   void preview_countsAndSumsTheBrTasudPayments_andWritesNothing() {
@@ -72,6 +74,32 @@ class UnderlyingFundFeeMoveServiceTest {
     assertThat(secondRun.sum()).isEqualByComparingTo(ZERO);
     assertThat(secondRun.alreadyMoved()).isEqualTo(2);
     assertThat(service.preview(TUV100).count()).isZero();
+    assertThat(balance(MANAGEMENT_FEE)).isEqualByComparingTo(new BigDecimal("742.34"));
+    assertThat(balance(UNDERLYING_FUND_MANAGEMENT_FEE))
+        .isEqualByComparingTo(new BigDecimal("75.50"));
+  }
+
+  @Test
+  void move_leavesAPaymentAlreadyAdjustedOffTheManagementFeeWithItsReference() {
+    bookAprilAndMayBrPaymentsBesideAManagementFeePayment();
+    savingsFundLedger.recordAdjustment(
+        UNDERLYING_FUND_MANAGEMENT_FEE.getAccountName(TUV100),
+        null,
+        MANAGEMENT_FEE.getAccountName(TUV100),
+        null,
+        new BigDecimal("50.00"),
+        APRIL_BR_PAYMENT,
+        "BR tasud moved by hand",
+        "test");
+
+    var preview = service.preview(TUV100);
+    var plan = service.move(TUV100);
+
+    assertThat(preview.payments())
+        .extracting(BookedManagementFeePayment::externalReference)
+        .containsExactly(MAY_BR_PAYMENT);
+    assertThat(preview.alreadyMoved()).isEqualTo(1);
+    assertThat(plan.sum()).isEqualByComparingTo(new BigDecimal("25.50"));
     assertThat(balance(MANAGEMENT_FEE)).isEqualByComparingTo(new BigDecimal("742.34"));
     assertThat(balance(UNDERLYING_FUND_MANAGEMENT_FEE))
         .isEqualByComparingTo(new BigDecimal("75.50"));

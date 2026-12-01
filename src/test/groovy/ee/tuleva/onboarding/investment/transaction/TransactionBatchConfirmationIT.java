@@ -12,9 +12,11 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW;
@@ -173,6 +175,31 @@ class TransactionBatchConfirmationIT {
         .get()
         .extracting(TransactionBatch::getStatus)
         .isEqualTo(DRAFT);
+  }
+
+  @Test
+  void
+      aRefusalWhileSendingLeavesEveryBatchOfTheSendAnUnconfirmedDraft_sinceNoJobFinalizesAConfirmedBatch() {
+    Long tuk75 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUK75).getBatch().getId();
+    Long tuv100 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUV100).getBatch().getId();
+    service.giveFirstConfirmation(tuk75, currentVersion(tuk75), PORTFOLIO_MANAGER);
+    service.giveFirstConfirmation(tuv100, currentVersion(tuv100), PORTFOLIO_MANAGER);
+    willThrow(new TransactionBatchRefusedException("No venue file takes these orders"))
+        .given(batchFinalizer)
+        .finalizeConfirmedBatches(anyList(), eq(FUND_MANAGERS_OWN_ADDRESS));
+
+    assertThatThrownBy(
+            () ->
+                service.confirmAndSend(
+                    List.of(
+                        new ReviewedBatch(tuk75, currentVersion(tuk75)),
+                        new ReviewedBatch(tuv100, currentVersion(tuv100))),
+                    FUND_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    assertThat(batchRepository.findAllById(List.of(tuk75, tuv100)))
+        .extracting(TransactionBatch::getStatus, TransactionBatch::getConfirmedBy)
+        .containsOnly(tuple(DRAFT, null));
   }
 
   @Test

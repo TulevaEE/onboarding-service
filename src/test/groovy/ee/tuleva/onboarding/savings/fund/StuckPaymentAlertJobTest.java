@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.savings.fund;
 
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMENT_NOT_RESERVED;
+import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.PAYMENT_STUCK;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.CREATED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.RECEIVED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
@@ -11,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -81,6 +83,53 @@ class StuckPaymentAlertJobTest {
             paymentId.toString(),
             "an inbound payment received before the 2025-09-30T13:00:00Z cutoff has been in"
                 + " VERIFIED since 2025-10-01T09:00:00Z and is not reserved for issuing");
+  }
+
+  @Test
+  void runJob_aNotReservedWarningThatFailsForOnePaymentStillWarnsAboutTheOthers() {
+    var failing = randomUUID();
+    var other = randomUUID();
+    given(paymentRepository.findStuckPayments(any(), any(), any())).willReturn(List.of());
+    given(paymentRepository.findPaymentsWithStatus(VERIFIED))
+        .willReturn(List.of(verifiedPayment(failing), verifiedPayment(other)));
+    willThrow(new IllegalStateException())
+        .given(paymentCheckService)
+        .record(eq(PAYMENT_NOT_RESERVED), eq(WARNING), eq(failing.toString()), anyString());
+
+    job.runJob();
+
+    verify(paymentCheckService)
+        .record(eq(PAYMENT_NOT_RESERVED), eq(WARNING), eq(other.toString()), anyString());
+  }
+
+  @Test
+  void runJob_aStuckWarningThatFailsForOnePaymentStillWarnsAboutTheOthers() {
+    var failing = randomUUID();
+    var other = randomUUID();
+    given(paymentRepository.findStuckPayments(any(), any(), any()))
+        .willReturn(List.of(stuckPayment(failing), stuckPayment(other)));
+    willThrow(new IllegalStateException())
+        .given(paymentCheckService)
+        .record(eq(PAYMENT_STUCK), eq(WARNING), eq(failing.toString()), anyString());
+
+    job.runJob();
+
+    verify(paymentCheckService)
+        .record(eq(PAYMENT_STUCK), eq(WARNING), eq(other.toString()), anyString());
+  }
+
+  @Test
+  void runJob_aStuckCheckThatCannotReadPaymentsStillChecksVerifiedPaymentsForReservation() {
+    var paymentId = randomUUID();
+    given(paymentRepository.findStuckPayments(any(), any(), any()))
+        .willThrow(new IllegalStateException());
+    given(paymentRepository.findPaymentsWithStatus(VERIFIED))
+        .willReturn(List.of(verifiedPayment(paymentId)));
+
+    job.runJob();
+
+    verify(paymentCheckService)
+        .record(eq(PAYMENT_NOT_RESERVED), eq(WARNING), eq(paymentId.toString()), anyString());
   }
 
   @Test

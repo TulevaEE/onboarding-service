@@ -106,9 +106,17 @@ payment-provider:
 
 opensanctions:
   url: http://localhost:9
+  retry-delay: 1ms
 
 aml-service:
   url: http://localhost:9
+
+pensionikeskus:
+  statistics:
+    2ndpillar:
+      url: http://localhost:9/public/corporate/pensionFundStatistics.jsp
+    3rdpillar:
+      url: http://localhost:9/public/corporate/pensionFundStatistics_3.jsp
 
 async:
   enabled: false

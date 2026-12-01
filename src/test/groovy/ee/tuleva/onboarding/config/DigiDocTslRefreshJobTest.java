@@ -10,6 +10,7 @@ import io.sentry.ScopeCallback;
 import io.sentry.Sentry;
 import io.sentry.SentryLevel;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.digidoc4j.Configuration;
 import org.digidoc4j.TSLCertificateSource;
@@ -46,7 +47,7 @@ class DigiDocTslRefreshJobTest {
   @BeforeEach
   void setUp() {
     digiDocTslRefreshJob = new DigiDocTslRefreshJob(digiDocConfiguration, trustList);
-    digiDocTslRefreshJob.backoffBaseSeconds = 0;
+    digiDocTslRefreshJob.backoffBase = Duration.ZERO;
   }
 
   @Test
@@ -205,10 +206,10 @@ class DigiDocTslRefreshJobTest {
   @Test
   @Timeout(15)
   void refreshWithRetryBacksOffExponentiallyBetweenAttempts() {
-    digiDocTslRefreshJob.backoffBaseSeconds = 1;
+    digiDocTslRefreshJob.backoffBase = Duration.ofMillis(250);
     given(digiDocConfiguration.getTSL()).willReturn(tsl);
     given(tsl.getNumberOfCertificates()).willReturn(LOADED_CERTIFICATES);
-    // Fails twice (backoff 1s, then 3s), then succeeds: ~4s total.
+    // Fails twice (backoff 250ms, then 750ms), then succeeds: ~1s total.
     willThrow(new RuntimeException("fail 1"))
         .willThrow(new RuntimeException("fail 2"))
         .willDoNothing()
@@ -220,33 +221,33 @@ class DigiDocTslRefreshJobTest {
     long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
 
     verify(tsl, times(3)).refresh();
-    assertThat(elapsedMillis).isBetween(3_500L, 10_000L);
+    assertThat(elapsedMillis).isBetween(875L, 2_500L);
   }
 
   @Test
   @Timeout(5)
   void sleepPausesForTheGivenDuration() throws Exception {
-    Method sleep = DigiDocTslRefreshJob.class.getDeclaredMethod("sleep", long.class);
+    Method sleep = DigiDocTslRefreshJob.class.getDeclaredMethod("sleep", Duration.class);
     sleep.setAccessible(true);
 
     long start = System.nanoTime();
-    sleep.invoke(digiDocTslRefreshJob, 1L);
+    sleep.invoke(digiDocTslRefreshJob, Duration.ofMillis(250));
     long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
 
-    assertThat(elapsedMillis).isGreaterThanOrEqualTo(900L);
+    assertThat(elapsedMillis).isGreaterThanOrEqualTo(225L);
   }
 
   @Test
   @Timeout(5)
   void sleepPreservesTheInterruptedFlagWhenInterrupted() throws Exception {
-    Method sleep = DigiDocTslRefreshJob.class.getDeclaredMethod("sleep", long.class);
+    Method sleep = DigiDocTslRefreshJob.class.getDeclaredMethod("sleep", Duration.class);
     sleep.setAccessible(true);
     AtomicBoolean interruptedAfterSleep = new AtomicBoolean();
     Thread worker =
         new Thread(
             () -> {
               try {
-                sleep.invoke(digiDocTslRefreshJob, 10L);
+                sleep.invoke(digiDocTslRefreshJob, Duration.ofSeconds(10));
               } catch (ReflectiveOperationException e) {
                 throw new RuntimeException(e);
               }

@@ -2,11 +2,9 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static ee.tuleva.onboarding.testsupport.ProductionClasses.PRODUCTION_CLASSES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,12 +38,6 @@ class TransactionModuleBoundaryTest {
   private static final String PORTFOLIO_PACKAGE = TRANSACTION_PACKAGE + ".portfolio..";
   private static final String CALCULATION_PACKAGE = TRANSACTION_PACKAGE + ".calculation..";
   private static final String EXPORT_PACKAGE = TRANSACTION_PACKAGE + ".export..";
-
-  private static final JavaClasses PRODUCTION_CLASSES =
-      new ClassFileImporter()
-          .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-          .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_JARS)
-          .importPackages("ee.tuleva.onboarding");
 
   @Test
   void publicApiClassesArePresentInPackageRoot() {

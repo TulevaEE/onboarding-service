@@ -2,25 +2,19 @@ package db.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 class V1_331DepotFeeAccrualsOnTheNetBaseBeforeFeesTest {
 
-  private static final String URL =
-      "jdbc:h2:mem:depotnetbasemigration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
-  private static final String[] FLYWAY_LOCATIONS = {
-    "classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2"
-  };
   private static final String JUST_BEFORE_THE_REWRITE_EVEN_IF_NO_MIGRATION_HOLDS_IT = "1.330?";
   private static final String THE_REWRITE = "1.331";
 
@@ -33,20 +27,27 @@ class V1_331DepotFeeAccrualsOnTheNetBaseBeforeFeesTest {
   private static final BigDecimal MANAGEMENT_RATE = new BigDecimal("0.00250000");
   private static final BigDecimal DEPOT_RATE = new BigDecimal("0.01000000");
 
+  private static H2MigrationSnapshot justBeforeTheRewrite;
+
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnceUpToJustBeforeTheRewrite() {
+    justBeforeTheRewrite =
+        H2MigrationSnapshot.migratedTo(
+            "depotnetbasemigration", JUST_BEFORE_THE_REWRITE_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  }
+
   @BeforeEach
-  void migrateAFreshDatabaseUpToJustBeforeTheRewrite() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    migrateTo(JUST_BEFORE_THE_REWRITE_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  void restoreTheDatabaseAsItWasJustBeforeTheRewrite() {
+    dataSource = justBeforeTheRewrite.restore();
     jdbcClient = JdbcClient.create(dataSource);
   }
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test
@@ -130,13 +131,7 @@ class V1_331DepotFeeAccrualsOnTheNetBaseBeforeFeesTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations(FLYWAY_LOCATIONS)
-        .baselineOnMigrate(true)
-        .target(version)
-        .load()
-        .migrate();
+    H2MigrationSnapshot.migrate(dataSource, version);
   }
 
   private void givenAccrual(

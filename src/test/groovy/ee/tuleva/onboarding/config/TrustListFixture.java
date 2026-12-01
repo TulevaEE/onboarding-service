@@ -43,13 +43,13 @@ final class TrustListFixture {
   static final String ESTONIAN_TRUSTED_LIST_URL = "https://tl.test/EE.xml";
   private static final String TRUSTSTORE_PASSWORD = "test-truststore";
 
-  private final KeyPair listOfTrustedListsSigner = rsaKeyPair();
-  private final X509Certificate listOfTrustedListsSignerCertificate =
-      selfSigned("CN=Test List of Trusted Lists Signer", listOfTrustedListsSigner);
-  private final KeyPair trustedListSigner = rsaKeyPair();
-  private final X509Certificate trustedListSignerCertificate =
-      selfSigned("CN=Test Estonian Trusted List Signer", trustedListSigner);
-  private final X509Certificate qualifiedCaCertificate =
+  private static final KeyPair LIST_OF_TRUSTED_LISTS_SIGNER = rsaKeyPair();
+  private static final X509Certificate LIST_OF_TRUSTED_LISTS_SIGNER_CERTIFICATE =
+      selfSigned("CN=Test List of Trusted Lists Signer", LIST_OF_TRUSTED_LISTS_SIGNER);
+  private static final KeyPair TRUSTED_LIST_SIGNER = rsaKeyPair();
+  private static final X509Certificate TRUSTED_LIST_SIGNER_CERTIFICATE =
+      selfSigned("CN=Test Estonian Trusted List Signer", TRUSTED_LIST_SIGNER);
+  private static final X509Certificate QUALIFIED_CA_CERTIFICATE =
       selfSigned("CN=Test Qualified CA", rsaKeyPair());
   private final Map<String, byte[]> publishedLists;
   private final Path truststore;
@@ -62,10 +62,13 @@ final class TrustListFixture {
             LIST_OF_TRUSTED_LISTS_URL,
             sign(
                 listOfTrustedLists(nextUpdate),
-                listOfTrustedListsSigner,
-                listOfTrustedListsSignerCertificate),
+                LIST_OF_TRUSTED_LISTS_SIGNER,
+                LIST_OF_TRUSTED_LISTS_SIGNER_CERTIFICATE),
             ESTONIAN_TRUSTED_LIST_URL,
-            sign(estonianTrustedList(nextUpdate), trustedListSigner, trustedListSignerCertificate));
+            sign(
+                estonianTrustedList(nextUpdate),
+                TRUSTED_LIST_SIGNER,
+                TRUSTED_LIST_SIGNER_CERTIFICATE));
     truststore = writeTruststore(directory.resolve("lotl-truststore.p12"));
   }
 
@@ -98,7 +101,7 @@ final class TrustListFixture {
   }
 
   CertificateToken qualifiedCa() {
-    return new CertificateToken(qualifiedCaCertificate);
+    return new CertificateToken(QUALIFIED_CA_CERTIFICATE);
   }
 
   private DSSDocument download(String url) {
@@ -156,7 +159,7 @@ final class TrustListFixture {
         """
         .formatted(
             schemeOperator("Test list of trusted lists"),
-            base64(trustedListSignerCertificate),
+            base64(TRUSTED_LIST_SIGNER_CERTIFICATE),
             ESTONIAN_TRUSTED_LIST_URL,
             issueDate(),
             nextUpdate.truncatedTo(ChronoUnit.SECONDS));
@@ -211,7 +214,7 @@ final class TrustListFixture {
             issueDate(),
             nextUpdate.truncatedTo(ChronoUnit.SECONDS),
             address("TSPAddress"),
-            base64(qualifiedCaCertificate),
+            base64(QUALIFIED_CA_CERTIFICATE),
             issueDate());
   }
 
@@ -271,7 +274,7 @@ final class TrustListFixture {
   private Path writeTruststore(Path path) {
     KeyStore keyStore = KeyStore.getInstance("PKCS12");
     keyStore.load(null, null);
-    keyStore.setCertificateEntry("lotl-signer", listOfTrustedListsSignerCertificate);
+    keyStore.setCertificateEntry("lotl-signer", LIST_OF_TRUSTED_LISTS_SIGNER_CERTIFICATE);
     try (var out = new FileOutputStream(path.toFile())) {
       keyStore.store(out, TRUSTSTORE_PASSWORD.toCharArray());
     }

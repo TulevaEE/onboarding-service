@@ -57,7 +57,7 @@ class CertificateRevocationCheckTest {
   private static final MediaType OCSP_RESPONSE =
       MediaType.parseMediaType("application/ocsp-response");
 
-  private final OcspResponderFixture fixture = new OcspResponderFixture();
+  private static final OcspResponderFixture fixture = new OcspResponderFixture();
   private final RestClient.Builder restClientBuilder = RestClient.builder();
   private final MockRestServiceServer responder =
       MockRestServiceServer.bindTo(restClientBuilder).build();

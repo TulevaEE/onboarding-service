@@ -3,30 +3,24 @@ package db.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.testsupport.H2MigrationSnapshot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.flywaydb.core.Flyway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 
 class V1_323RemoveIndexGroupLimitsAndRequireIsinTest {
 
-  private static final String URL =
-      "jdbc:h2:mem:indexgrouplimitremoval;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
-          + ";DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=KEY,VALUE;DB_CLOSE_DELAY=-1";
-  private static final String[] FLYWAY_LOCATIONS = {
-    "classpath:/db/migration", "classpath:/db/dev", "classpath:/db/h2"
-  };
   private static final String JUST_BEFORE_THE_REMOVAL_EVEN_IF_NO_MIGRATION_HOLDS_IT = "1.322?";
   private static final String THE_REMOVAL = "1.323";
 
@@ -40,20 +34,27 @@ class V1_323RemoveIndexGroupLimitsAndRequireIsinTest {
   private static final LocalDate FIRST_VERSION = LocalDate.of(2025, 6, 30);
   private static final LocalDate RETIRED_VERSION = LocalDate.of(2026, 3, 30);
 
+  private static H2MigrationSnapshot justBeforeTheRemoval;
+
   private SingleConnectionDataSource dataSource;
   private JdbcClient jdbcClient;
 
+  @BeforeAll
+  static void migrateOnceUpToJustBeforeTheRemoval() {
+    justBeforeTheRemoval =
+        H2MigrationSnapshot.migratedTo(
+            "indexgrouplimitremoval", JUST_BEFORE_THE_REMOVAL_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  }
+
   @BeforeEach
-  void migrateAFreshDatabaseUpToJustBeforeTheRemoval() {
-    dataSource = new SingleConnectionDataSource(URL, "sa", "", true);
-    migrateTo(JUST_BEFORE_THE_REMOVAL_EVEN_IF_NO_MIGRATION_HOLDS_IT);
+  void restoreTheDatabaseAsItWasJustBeforeTheRemoval() {
+    dataSource = justBeforeTheRemoval.restore();
     jdbcClient = JdbcClient.create(dataSource);
   }
 
   @AfterEach
   void dropTheDatabase() {
-    new JdbcTemplate(dataSource).execute("DROP ALL OBJECTS");
-    dataSource.destroy();
+    H2MigrationSnapshot.drop(dataSource);
   }
 
   @Test
@@ -91,13 +92,7 @@ class V1_323RemoveIndexGroupLimitsAndRequireIsinTest {
   }
 
   private void migrateTo(String version) {
-    Flyway.configure()
-        .dataSource(dataSource)
-        .locations(FLYWAY_LOCATIONS)
-        .baselineOnMigrate(true)
-        .target(version)
-        .load()
-        .migrate();
+    H2MigrationSnapshot.migrate(dataSource, version);
   }
 
   private long givenGroupLimit(String fundCode, String indexGroup, LocalDate effective) {

@@ -57,14 +57,13 @@ class InstrumentFeeAccrualRepositoryIT {
         .param("isin", ISIN)
         .update();
     providerAgreementId =
-        inserted(
-            "INSERT INTO investment_provider_agreement (created_at) VALUES (CURRENT_TIMESTAMP)");
+        inserted("INSERT INTO investment_provider_agreement (name) VALUES ('Synthetic provider')");
     versionId =
         inserted(
             """
             INSERT INTO investment_provider_agreement_version
-              (provider_agreement_id, accrual_method, payment_period, payer_label, valid_from)
-            VALUES (%d, 'DAILY_HOLDING', 'MONTH', 'Synthetic payer', DATE '2026-01-01')
+              (provider_agreement_id, accrual_method, valid_from)
+            VALUES (%d, 'DAILY_HOLDING', DATE '2026-01-01')
             """
                 .formatted(providerAgreementId));
     instrumentFeeId =
@@ -103,6 +102,15 @@ class InstrumentFeeAccrualRepositoryIT {
         .sql("DELETE FROM instrument_reference WHERE isin = :isin")
         .param("isin", ISIN)
         .update();
+  }
+
+  @Test
+  void aProviderIsNamedOnce() {
+    assertThatThrownBy(
+            () ->
+                inserted(
+                    "INSERT INTO investment_provider_agreement (name) VALUES ('Synthetic provider')"))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test

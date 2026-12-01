@@ -799,7 +799,7 @@ class InstrumentOcfServiceIT {
   private long linkedToAProviderAgreement() {
     var keyHolder = new GeneratedKeyHolder();
     jdbcClient
-        .sql("INSERT INTO investment_provider_agreement (created_at) VALUES (CURRENT_TIMESTAMP)")
+        .sql("INSERT INTO investment_provider_agreement (name) VALUES ('Synthetic provider')")
         .update(keyHolder, "id");
     var providerAgreementId = requireNonNull(keyHolder.getKey()).longValue();
     jdbcClient

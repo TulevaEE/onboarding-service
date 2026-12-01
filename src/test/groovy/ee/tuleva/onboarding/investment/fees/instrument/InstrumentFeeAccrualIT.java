@@ -587,7 +587,7 @@ class InstrumentFeeAccrualIT {
   private long aProviderAgreement() {
     var keyHolder = new GeneratedKeyHolder();
     jdbcClient
-        .sql("INSERT INTO investment_provider_agreement (created_at) VALUES (CURRENT_TIMESTAMP)")
+        .sql("INSERT INTO investment_provider_agreement (name) VALUES ('Synthetic provider')")
         .update(keyHolder, "id");
     return requireNonNull(keyHolder.getKey()).longValue();
   }
@@ -598,8 +598,8 @@ class InstrumentFeeAccrualIT {
         .sql(
             """
             INSERT INTO investment_provider_agreement_version
-              (provider_agreement_id, accrual_method, payment_period, payer_label, valid_from)
-            VALUES (:providerAgreementId, :method, 'MONTH', 'Synthetic payer', :validFrom)
+              (provider_agreement_id, accrual_method, valid_from)
+            VALUES (:providerAgreementId, :method, :validFrom)
             """)
         .param("providerAgreementId", providerAgreementId)
         .param("method", method)

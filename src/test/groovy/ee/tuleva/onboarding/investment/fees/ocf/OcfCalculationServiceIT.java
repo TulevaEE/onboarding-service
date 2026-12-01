@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationBasis.MONTH
 import static ee.tuleva.onboarding.investment.fees.ocf.UnderlyingWeightBasis.MONTH_AVERAGE;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
+import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INTEREST_INCOME;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
@@ -133,17 +134,11 @@ class OcfCalculationServiceIT {
 
   @BeforeEach
   void theFundsBankStatementsAreInTheLedgerFromJanuary2026() {
-    new BankStatementLedgerLines(jdbcClient)
-        .book(
-            TUK75,
-            "INTEREST_RECEIVED",
-            LocalDateTime.of(2026, 1, 15, 8, 0),
-            INTEREST_INCOME,
-            "-0.01");
+    sebAccountLine(LocalDateTime.of(2026, 1, 15, 8, 0));
   }
 
   @Test
-  void theBankFeesAndOverdraftInterestInTheLedgerAreAnnualisedOverTheMonthsItCoversIntoTheOcf() {
+  void bankChargesFirstBookedInSeptemberAreAnnualisedOverTheLedgerSinceJanuaryIntoTheOcf() {
     publishedNav(TUESDAY_SEPTEMBER_29);
     publishedNav(WEDNESDAY_SEPTEMBER_30);
     var ledger = new BankStatementLedgerLines(jdbcClient);
@@ -170,21 +165,37 @@ class OcfCalculationServiceIT {
   }
 
   @Test
+  void statementsWithoutAnyBankChargeGiveAZeroRateAndKeepTheSnapshotComplete() {
+    publishedNav(TUESDAY_SEPTEMBER_29);
+    publishedNav(WEDNESDAY_SEPTEMBER_30);
+
+    service.calculateOcf(TUK75, SEPTEMBER);
+
+    var stored = storedSnapshot(SEPTEMBER);
+    assertThat(stored.bankChargesRate()).isEqualByComparingTo("0");
+    assertThat(stored.complete()).isTrue();
+    assertThat(stored.checks()).doesNotContain("BANK_CHARGES_NOT_IN_LEDGER");
+    assertThat(stored.audit().bankChargesWindowStart()).isEqualTo(LocalDate.of(2026, 1, 1));
+    assertThat(stored.audit().bankFees()).isEqualByComparingTo("0");
+    assertThat(stored.audit().overdraftInterest()).isEqualByComparingTo("0");
+  }
+
+  @Test
   void aMonthBeforeTheFundsBankStatementsReachTheLedgerIsIncompleteUntilAnEarlierOneIsBooked() {
     var november2025 = YearMonth.of(2025, 11);
     service.calculateOcf(TUK75, november2025);
     assertThat(storedSnapshot(november2025).checks()).contains("BANK_CHARGES_NOT_IN_LEDGER");
 
-    new BankStatementLedgerLines(jdbcClient)
-        .book(
-            TUK75,
-            "INTEREST_RECEIVED",
-            LocalDateTime.of(2025, 6, 10, 8, 0),
-            INTEREST_INCOME,
-            "-0.01");
+    sebAccountLine(LocalDateTime.of(2025, 6, 10, 8, 0));
     service.calculateOcf(TUK75, november2025);
 
     assertThat(storedSnapshot(november2025).checks()).doesNotContain("BANK_CHARGES_NOT_IN_LEDGER");
+  }
+
+  private void sebAccountLine(LocalDateTime bookedAtUtc) {
+    new BankStatementLedgerLines(jdbcClient)
+        .book(
+            TUK75, "REGISTRAR_CONTRIBUTION", bookedAtUtc, FUND_INVESTMENT_CASH_CLEARING, "100.00");
   }
 
   @Test

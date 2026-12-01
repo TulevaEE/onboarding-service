@@ -114,23 +114,8 @@ class SebHoldingsTest {
     assertThat(holdings.settledUnitsOf(ISIN)).isEmpty();
   }
 
-  @Test
-  void withoutANavToFallBackOnAnInstrumentSebNeitherHoldsNorTradesIsNotHeld() {
-    var holdings = holdings(Map.of(), new OpenTrades(List.of(), Set.of(), List.of()));
-
-    assertThat(holdings.settledUnitsTakingAnUnreportedInstrumentAsNotHeld(ISIN))
-        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("0"));
-  }
-
-  @Test
-  void withoutANavToFallBackOnAReportWithTheFundsRowsUnreadStillLeavesTheUnitsUnknown() {
-    var holdings = holdings(Map.of(), new OpenTrades(List.of(), Set.of(TUK75), List.of()));
-
-    assertThat(holdings.settledUnitsTakingAnUnreportedInstrumentAsNotHeld(ISIN)).isEmpty();
-  }
-
   private static SebHoldings holdings(Map<String, BigDecimal> positionUnits, OpenTrades trades) {
-    return new SebHoldings(TUK75, new SebPositions(POSITION_DATE, positionUnits, Set.of()), trades);
+    return new SebHoldings(TUK75, POSITION_DATE, positionUnits, Set.of(), trades);
   }
 
   private static OpenTrade trade(

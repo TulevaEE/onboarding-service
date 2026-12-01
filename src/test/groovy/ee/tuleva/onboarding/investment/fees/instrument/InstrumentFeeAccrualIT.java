@@ -405,7 +405,7 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
-  void aFundWithANavOverAWeekOldAndNoSebPositionReportFailsItsDayAndKeepsItsStoredAccruals() {
+  void aFundWhoseLastNavIsOverAWeekOldFailsItsDayAndKeepsTheDaysStoredAccruals() {
     agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
     givenTheRate(RESOLVED, resolvedRateId);
     navOn(FRIDAY, "1000.000", "12.00");
@@ -423,60 +423,18 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
-  void beforeANavOfOursTheDailyHoldingAccruesOnSebsLatestPositionReport() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
-    givenTheRate(RESOLVED, resolvedRateId);
-    sebPositionOn(FRIDAY, "1000.000");
-    ownPrice("12.34");
-
-    service.accrueSince(SUNDAY);
-
-    assertThat(stored())
-        .singleElement()
-        .satisfies(
-            accrual -> {
-              assertThat(accrual.fundCode()).isEqualTo("TUK75");
-              assertThat(accrual.units()).isEqualTo("1000.00000000");
-              assertThat(accrual.unitsSource()).isEqualTo("SEB_POSITION_REPORT");
-              assertThat(accrual.unitsDate()).isEqualTo(FRIDAY);
-              assertThat(accrual.price()).isEqualTo("12.34000000");
-              assertThat(accrual.priceSource()).isEqualTo("BLACKROCK");
-            });
-  }
-
-  @Test
-  void beforeANavOfOursTheMonthEndHoldingAccruesOnSettledUnitsFromSebsReports() {
+  void aStartedFundWithoutAPublishedNavFailsItsDayEvenOnSettledUnitsFromFreshSebReports() {
     agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
     givenTheRate(PROVISIONAL, null);
     sebPositionOn(FRIDAY, "1000.000");
     given(openTradeSource.openTrades(FRIDAY))
-        .willReturn(
-            Optional.of(
-                new OpenTrades(
-                    List.of(
-                        new OpenTrade(
-                            TUK75,
-                            BUY,
-                            new BigDecimal("1440.00"),
-                            null,
-                            ISIN,
-                            FRIDAY.plusDays(3),
-                            new BigDecimal("120.000"),
-                            null)),
-                    Set.of(),
-                    List.of())));
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
     ownPrice("12.34");
 
-    service.accrueSince(SUNDAY);
+    var run = service.accrueSince(SUNDAY);
 
-    assertThat(stored())
-        .singleElement()
-        .satisfies(
-            accrual -> {
-              assertThat(accrual.units()).isEqualTo("880.00000000");
-              assertThat(accrual.unitsSource()).isEqualTo("SETTLED");
-              assertThat(accrual.unitsDate()).isEqualTo(FRIDAY);
-            });
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored()).isEmpty();
   }
 
   @Test

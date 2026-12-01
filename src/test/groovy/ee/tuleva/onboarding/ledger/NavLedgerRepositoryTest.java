@@ -215,6 +215,36 @@ class NavLedgerRepositoryTest {
   }
 
   @Test
+  void findManagementFeePaymentsBetween_leavesOutAPaymentAnAdjustmentWithItsReferenceTookOff() {
+    var adjustedByHand = randomUUID();
+    payment(TKF100, adjustedByHand, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, adjustedByHand, "-50.25", "2026-06-20", ADJUSTMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments).isEmpty();
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_countsWhatAPartlyAdjustedPaymentLeavesOnTheManagementFee() {
+    var partlyAdjusted = randomUUID();
+    payment(TKF100, partlyAdjusted, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, partlyAdjusted, "-20.00", "2026-06-20", ADJUSTMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::transactionDate, LedgerEntryAmount::amount)
+        .containsExactly(tuple(instantAt("2026-06-02"), new BigDecimal("30.25")));
+  }
+
+  @Test
   void existsTransactionRecordedAfter_findsOneRecordedLaterAndDatedOnTheGivenDay() {
     var earlier = recordedAt(otherTransaction(), "2026-06-01T15:00");
     recordedAt(adjustmentDated("2026-06-01"), "2026-06-01T16:00");

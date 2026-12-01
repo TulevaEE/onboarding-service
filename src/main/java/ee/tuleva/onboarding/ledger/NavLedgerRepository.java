@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.ledger;
 
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
-import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.MANAGEMENT_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.SECURITIES_UNITS;
 
@@ -121,27 +120,31 @@ public class NavLedgerRepository {
     return jdbcClient
         .sql(
             """
-            SELECT t.id AS transaction_id, t.transaction_date, e.amount
-            FROM ledger.entry e
-            JOIN ledger.account a ON e.account_id = a.id
-            JOIN ledger.transaction t ON e.transaction_id = t.id
-            WHERE a.name = :accountName
-              AND a.purpose = 'SYSTEM_ACCOUNT'
-              AND t.transaction_type = CAST(:payment AS ledger.transaction_type)
-              AND t.transaction_date >= :fromInclusive
-              AND t.transaction_date < :toExclusive
-              AND NOT EXISTS (
-                SELECT 1
-                FROM ledger.transaction moved
-                JOIN ledger.entry moved_entry ON moved_entry.transaction_id = moved.id
-                WHERE moved.external_reference = t.external_reference
-                  AND moved.transaction_type = CAST(:movedToUnderlyingFundFee AS ledger.transaction_type)
-                  AND moved_entry.account_id = a.id)
-            ORDER BY t.transaction_date, t.id
+            SELECT transaction_id, transaction_date, amount
+            FROM (
+              SELECT t.id AS transaction_id, t.transaction_date,
+                     e.amount + COALESCE((
+                       SELECT SUM(correction_entry.amount)
+                       FROM ledger.transaction correction
+                       JOIN ledger.entry correction_entry
+                         ON correction_entry.transaction_id = correction.id
+                       WHERE correction.external_reference = t.external_reference
+                         AND correction.transaction_type <> t.transaction_type
+                         AND correction_entry.account_id = a.id), 0) AS amount
+              FROM ledger.entry e
+              JOIN ledger.account a ON e.account_id = a.id
+              JOIN ledger.transaction t ON e.transaction_id = t.id
+              WHERE a.name = :accountName
+                AND a.purpose = 'SYSTEM_ACCOUNT'
+                AND t.transaction_type = CAST(:payment AS ledger.transaction_type)
+                AND t.transaction_date >= :fromInclusive
+                AND t.transaction_date < :toExclusive
+            ) left_on_the_management_fee
+            WHERE amount <> 0
+            ORDER BY transaction_date, transaction_id
             """)
         .param("accountName", MANAGEMENT_FEE.getAccountName(fund))
         .param("payment", MANAGEMENT_FEE_PAYMENT.name())
-        .param("movedToUnderlyingFundFee", UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT.name())
         .param("fromInclusive", Timestamp.from(fromInclusive))
         .param("toExclusive", Timestamp.from(toExclusive))
         .query(NavLedgerRepository::entryAmount)

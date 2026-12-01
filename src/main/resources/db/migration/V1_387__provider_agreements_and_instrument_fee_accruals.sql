@@ -77,7 +77,7 @@ CREATE TABLE investment_instrument_fee_accrual (
         CHECK ((rate_status = 'RESOLVED') = (instrument_fee_rate_id IS NOT NULL)),
     CONSTRAINT chk_instrument_fee_accrual_units_source
         CHECK (units_source IN ('NAV_REPORT', 'SETTLED', 'NAV_REPORT_WITHOUT_SEB_REPORTS',
-                                'NAV_REPORT_SEB_REPORTS_INCOMPLETE')),
+                                'NAV_REPORT_SEB_REPORTS_INCOMPLETE', 'SEB_POSITION_REPORT')),
     CONSTRAINT chk_instrument_fee_accrual_rebate_is_a_discount CHECK (rebate_rate >= 0),
     CONSTRAINT chk_instrument_fee_accrual_invoiced_is_a_charge CHECK (invoiced_fee_rate >= 0),
     CONSTRAINT chk_instrument_fee_accrual_holds_units CHECK (units > 0),

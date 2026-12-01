@@ -3,10 +3,7 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static java.math.BigDecimal.ZERO;
-import static java.util.stream.Collectors.toMap;
-import static java.util.stream.Collectors.toSet;
 
-import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.transaction.OpenTrade;
 import ee.tuleva.onboarding.investment.transaction.OpenTrades;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
@@ -14,50 +11,13 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Stream;
 
-record SebHoldings(
-    TulevaFund fund,
-    LocalDate positionDate,
-    Map<String, BigDecimal> positionUnits,
-    Set<String> isinsReportedWithoutAQuantity,
-    OpenTrades openTrades) {
+record SebHoldings(TulevaFund fund, SebPositions positions, OpenTrades openTrades) {
 
-  static SebHoldings of(
-      TulevaFund fund,
-      LocalDate positionDate,
-      List<FundPosition> securities,
-      OpenTrades openTrades) {
-    return new SebHoldings(
-        fund,
-        positionDate,
-        positionUnits(securities),
-        isinsReportedWithoutAQuantity(securities),
-        openTrades);
-  }
-
-  private static Map<String, BigDecimal> positionUnits(List<FundPosition> securities) {
-    return securities.stream()
-        .flatMap(SebHoldings::unitsOf)
-        .collect(toMap(Map.Entry::getKey, Map.Entry::getValue, BigDecimal::add));
-  }
-
-  private static Stream<Map.Entry<String, BigDecimal>> unitsOf(FundPosition position) {
-    var isin = position.getAccountId();
-    var quantity = position.getQuantity();
-    return isin == null || quantity == null ? Stream.empty() : Stream.of(Map.entry(isin, quantity));
-  }
-
-  private static Set<String> isinsReportedWithoutAQuantity(List<FundPosition> securities) {
-    return securities.stream()
-        .filter(position -> position.getQuantity() == null)
-        .map(FundPosition::getAccountId)
-        .filter(Objects::nonNull)
-        .collect(toSet());
+  LocalDate positionDate() {
+    return positions.positionDate();
   }
 
   boolean everyRowIsRead() {
@@ -67,19 +27,32 @@ record SebHoldings(
   }
 
   Optional<BigDecimal> settledUnitsOf(String isin) {
-    var openTradesOfTheInstrument =
-        openTrades.of(fund).stream().filter(trade -> isin.equals(trade.isin())).toList();
+    var openTradesOfTheInstrument = openTradesOf(isin);
     if (!everyRowIsRead()
-        || isinsReportedWithoutAQuantity.contains(isin)
+        || positions.quantityUnknown(isin)
         || openTradesOfTheInstrument.stream().map(OpenTrade::quantity).anyMatch(Objects::isNull)
-        || (openTradesOfTheInstrument.isEmpty() && !positionUnits.containsKey(isin))) {
+        || (openTradesOfTheInstrument.isEmpty() && !positions.reports(isin))) {
       return Optional.empty();
     }
     return Optional.of(
-        positionUnits
+        positions
+            .units()
             .getOrDefault(isin, ZERO)
             .subtract(quantity(openTradesOfTheInstrument, BUY))
             .add(quantity(openTradesOfTheInstrument, SELL)));
+  }
+
+  Optional<BigDecimal> settledUnitsTakingAnUnreportedInstrumentAsNotHeld(String isin) {
+    return everyRowIsRead()
+            && !positions.reports(isin)
+            && !positions.quantityUnknown(isin)
+            && openTradesOf(isin).isEmpty()
+        ? Optional.of(ZERO)
+        : settledUnitsOf(isin);
+  }
+
+  private List<OpenTrade> openTradesOf(String isin) {
+    return openTrades.of(fund).stream().filter(trade -> isin.equals(trade.isin())).toList();
   }
 
   private static BigDecimal quantity(List<OpenTrade> trades, TransactionType side) {

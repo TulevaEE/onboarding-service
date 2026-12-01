@@ -232,9 +232,10 @@ class InvestmentReportPublisherTest {
     verify(wordPressClient, times(3)).upload(any(), any());
     assertThat(result.errors())
         .containsExactly(
-            "WordPress page update failed, so this run did not link the uploaded report; link it,"
-                + " or delete it from the media library after checking that no fund page links it:"
-                + " fund=TUK00, file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
+            "WordPress page update failed, so this run did not link the uploaded report; link it"
+                + " only if the fund page links no newer report, or delete it from the media"
+                + " library after checking that no fund page links it: fund=TUK00,"
+                + " file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
                 + " cause=RuntimeException");
     assertThat(result.wordPressUrls()).hasSize(2).doesNotContainKey("TUK00");
     assertThat(result.emailSent()).isFalse();
@@ -387,8 +388,9 @@ class InvestmentReportPublisherTest {
 
     var storedButUnusable =
         "WordPress stored the upload but its answer could not be used, so this run did not link"
-            + " it; link this attachment, or delete it from the media library after checking that"
-            + " no fund page links it: fund=TUK00, attachmentId=77, cause=IllegalStateException";
+            + " it; link this attachment only if the fund page links no newer report, or delete it"
+            + " from the media library after checking that no fund page links it: fund=TUK00,"
+            + " attachmentId=77, cause=IllegalStateException";
     assertThat(result.errors())
         .containsExactly(
             storedButUnusable, TUK75_UPLOAD_LEFT_UNLINKED, TUV100_UPLOAD_LEFT_UNLINKED);
@@ -458,32 +460,26 @@ class InvestmentReportPublisherTest {
                     alert
                         .getText()
                         .equals(
-                            String.join(
-                                System.lineSeparator(),
-                                "Investment report publish for 2026-03 did not finish.",
-                                "Fund pages updated: []",
-                                "Errors: [WordPress upload failed but may have stored the report;"
-                                    + " in the media library delete only an attachment uploaded"
-                                    + " at uploadedAt that no fund page links, and keep"
-                                    + " linkedReport, which the fund page links: fund=TUK00,"
-                                    + " uploadedAt=10.04.2026 10:00, linkedReport="
-                                    + LIVE_TUK00_REPORT
-                                    + ", cause=HttpServerErrorException, This run did not link"
-                                    + " the uploaded report; link it, or delete it from the media"
-                                    + " library after checking that no fund page links it:"
-                                    + " fund=TUK75, file="
-                                    + TUK75_NEW_UPLOAD
-                                    + ", This run did not link the uploaded report; link it, or"
-                                    + " delete it from the media library after checking that no"
-                                    + " fund page links it: fund=TUV100, file="
-                                    + TUV100_NEW_UPLOAD
-                                    + "]",
-                                "Uploads this run did not link; delete one from the media"
-                                    + " library only after checking that no fund page links it: ["
-                                    + TUK75_NEW_UPLOAD
-                                    + ", "
-                                    + TUV100_NEW_UPLOAD
-                                    + "]"))));
+                            alertText(
+                                List.of(
+                                    "WordPress upload failed but may have stored the report; in"
+                                        + " the media library delete only an attachment uploaded"
+                                        + " at uploadedAt that no fund page links, and keep"
+                                        + " linkedReport, which the fund page links: fund=TUK00,"
+                                        + " uploadedAt=10.04.2026 10:00, linkedReport="
+                                        + LIVE_TUK00_REPORT
+                                        + ", cause=HttpServerErrorException",
+                                    "This run did not link the uploaded report; link it only if"
+                                        + " the fund page links no newer report, or delete it"
+                                        + " from the media library after checking that no fund"
+                                        + " page links it: fund=TUK75, file="
+                                        + TUK75_NEW_UPLOAD,
+                                    "This run did not link the uploaded report; link it only if"
+                                        + " the fund page links no newer report, or delete it"
+                                        + " from the media library after checking that no fund"
+                                        + " page links it: fund=TUV100, file="
+                                        + TUV100_NEW_UPLOAD),
+                                TUK75_NEW_UPLOAD + ", " + TUV100_NEW_UPLOAD))));
   }
 
   private static String alertText(List<String> errors, String uploadsLeftUnlinked) {
@@ -504,8 +500,9 @@ class InvestmentReportPublisherTest {
   }
 
   private static String thisRunDidNotLink(String fund, String file) {
-    return "This run did not link the uploaded report; link it, or delete it from the media"
-        + " library after checking that no fund page links it: fund="
+    return "This run did not link the uploaded report; link it only if the fund page links no"
+        + " newer report, or delete it from the media library after checking that no fund page"
+        + " links it: fund="
         + fund
         + ", file="
         + file;
@@ -707,6 +704,33 @@ class InvestmentReportPublisherTest {
   }
 
   @Test
+  void aPublishThatLostItsLockToAPublishOfANewerMonthAdvisesLinkingOnlyOverNoNewerReport() {
+    givenEveryReportCanBeProduced();
+    givenTheLockIsHeldFor(2);
+
+    publisher.publish(MARCH_2026, NOTHING_TO_REPLACE);
+
+    verify(emailService)
+        .sendSystemEmail(
+            argThat(
+                alert ->
+                    alert
+                        .getText()
+                        .equals(
+                            alertText(
+                                List.of("TUK75", "TUK00"),
+                                List.of(
+                                    "The publish lost its lock, so this fund page was not"
+                                        + " repointed: fund=TUV100",
+                                    "This run did not link the uploaded report; link it only if"
+                                        + " the fund page links no newer report, or delete it"
+                                        + " from the media library after checking that no fund"
+                                        + " page links it: fund=TUV100, file="
+                                        + SAMPLE_UPLOAD.sourceUrl()),
+                                SAMPLE_UPLOAD.sourceUrl()))));
+  }
+
+  @Test
   void aPublishThatLostItsLockBeforeTheEmailAlertsInsteadOfEmailingTheReports() {
     givenEveryReportCanBeProduced();
     givenTheLockIsHeldFor(3);
@@ -802,8 +826,9 @@ class InvestmentReportPublisherTest {
                 false,
                 List.of(
                     "WordPress page update failed, so this run did not link the uploaded report;"
-                        + " link it, or delete it from the media library after checking that no"
-                        + " fund page links it: fund=TUK00,"
+                        + " link it only if the fund page links no newer report, or delete it from"
+                        + " the media library after checking that no fund page links it:"
+                        + " fund=TUK00,"
                         + " file=https://tuleva.ee/wp-content/uploads/2026/04/test.pdf,"
                         + " cause=HttpClientErrorException")));
   }

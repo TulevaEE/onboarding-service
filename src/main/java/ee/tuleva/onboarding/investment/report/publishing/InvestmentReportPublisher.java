@@ -37,16 +37,17 @@ public class InvestmentReportPublisher {
       "The publish lost its lock after repointing the fund pages, so the reports were not"
           + " e-mailed: month=%s";
   private static final String UPDATE_NOT_LINKED =
-      "WordPress page update failed, so this run did not link the uploaded report; link it, or"
-          + " delete it from the media library after checking that no fund page links it:"
-          + " fund=%s, file=%s, cause=%s";
+      "WordPress page update failed, so this run did not link the uploaded report; link it only"
+          + " if the fund page links no newer report, or delete it from the media library after"
+          + " checking that no fund page links it: fund=%s, file=%s, cause=%s";
   private static final String UPDATE_OUTCOME_UNKNOWN =
       "WordPress page update did not finish in a way the page shows, so whether it links the"
           + " uploaded report is unknown; check the fund page before deleting anything:"
           + " fund=%s, file=%s, cause=%s";
   private static final String UPLOAD_NOT_LINKED =
-      "This run did not link the uploaded report; link it, or delete it from the media library"
-          + " after checking that no fund page links it: fund=%s, file=%s";
+      "This run did not link the uploaded report; link it only if the fund page links no newer"
+          + " report, or delete it from the media library after checking that no fund page links"
+          + " it: fund=%s, file=%s";
   private static final String KEPT_THE_REPORT_THE_PAGE_LINKS =
       "This run did not link the uploaded report, so as not to replace a report that may be"
           + " newer; keep the report the fund page links, and delete the upload from the media"

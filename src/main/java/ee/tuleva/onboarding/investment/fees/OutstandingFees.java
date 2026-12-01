@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.fees;
 
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.MANAGEMENT_FEE_PAYMENT_THRESHOLD;
-import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.groupingBy;
@@ -9,7 +8,6 @@ import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.ledger.NavLedgerRepository;
-import ee.tuleva.onboarding.ledger.SystemAccount;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -111,11 +109,7 @@ public class OutstandingFees {
       return List.of();
     }
     return navLedgerRepository
-        .findEntriesByTransactionTypeBetween(
-            SystemAccount.MANAGEMENT_FEE.getAccountName(fund),
-            MANAGEMENT_FEE_PAYMENT,
-            startOf(from),
-            startOf(date.plusDays(1)))
+        .findManagementFeePaymentsBetween(fund, startOf(from), startOf(date.plusDays(1)))
         .stream()
         .map(
             debit ->

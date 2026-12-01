@@ -1,9 +1,14 @@
 package ee.tuleva.onboarding.ledger;
 
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT;
+import static ee.tuleva.onboarding.ledger.SystemAccount.MANAGEMENT_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.SECURITIES_UNITS;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
@@ -107,13 +112,47 @@ public class NavLedgerRepository {
         .param("transactionType", transactionType.name())
         .param("fromInclusive", Timestamp.from(fromInclusive))
         .param("toExclusive", Timestamp.from(toExclusive))
-        .query(
-            (rs, rowNum) ->
-                new LedgerEntryAmount(
-                    rs.getObject("transaction_id", UUID.class),
-                    rs.getTimestamp("transaction_date").toInstant(),
-                    rs.getBigDecimal("amount")))
+        .query(NavLedgerRepository::entryAmount)
         .list();
+  }
+
+  public List<LedgerEntryAmount> findManagementFeePaymentsBetween(
+      TulevaFund fund, Instant fromInclusive, Instant toExclusive) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT t.id AS transaction_id, t.transaction_date, e.amount
+            FROM ledger.entry e
+            JOIN ledger.account a ON e.account_id = a.id
+            JOIN ledger.transaction t ON e.transaction_id = t.id
+            WHERE a.name = :accountName
+              AND a.purpose = 'SYSTEM_ACCOUNT'
+              AND t.transaction_type = CAST(:payment AS ledger.transaction_type)
+              AND t.transaction_date >= :fromInclusive
+              AND t.transaction_date < :toExclusive
+              AND NOT EXISTS (
+                SELECT 1
+                FROM ledger.transaction moved
+                JOIN ledger.entry moved_entry ON moved_entry.transaction_id = moved.id
+                WHERE moved.external_reference = t.external_reference
+                  AND moved.transaction_type = CAST(:movedToUnderlyingFundFee AS ledger.transaction_type)
+                  AND moved_entry.account_id = a.id)
+            ORDER BY t.transaction_date, t.id
+            """)
+        .param("accountName", MANAGEMENT_FEE.getAccountName(fund))
+        .param("payment", MANAGEMENT_FEE_PAYMENT.name())
+        .param("movedToUnderlyingFundFee", UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT.name())
+        .param("fromInclusive", Timestamp.from(fromInclusive))
+        .param("toExclusive", Timestamp.from(toExclusive))
+        .query(NavLedgerRepository::entryAmount)
+        .list();
+  }
+
+  private static LedgerEntryAmount entryAmount(ResultSet rs, int rowNum) throws SQLException {
+    return new LedgerEntryAmount(
+        rs.getObject("transaction_id", UUID.class),
+        rs.getTimestamp("transaction_date").toInstant(),
+        rs.getBigDecimal("amount"));
   }
 
   public boolean existsTransactionRecordedAfter(

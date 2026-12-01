@@ -582,4 +582,6 @@ tasks.withType<Test> {
     // CircleCI Large (Docker): 8GB RAM, 2 forks × 2GB = 4GB, leaves 4GB for OS/Gradle/PostgreSQL
     // Local dev: 16GB RAM, 3 forks × 2GB = 6GB, leaves 10GB for OS/IDE
     maxHeapSize = "2g"
+    // A test JVM gets ~4x slower per Spring context after ~300 test classes as contexts accumulate; recycle it
+    forkEvery = 250
 }

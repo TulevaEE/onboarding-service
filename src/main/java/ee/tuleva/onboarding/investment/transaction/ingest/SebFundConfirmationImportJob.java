@@ -17,7 +17,6 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import software.amazon.awssdk.services.s3.model.S3Object;
 
 @Slf4j
 @Component
@@ -40,29 +39,29 @@ class SebFundConfirmationImportJob {
   @SchedulerLock(name = LOCK, lockAtMostFor = "15m", lockAtLeastFor = "1m")
   public void run() {
     List<SebFundConfirmationCheckFailure> failures = new ArrayList<>();
-    List<S3Object> pdfs;
+    List<String> keys;
     try {
-      pdfs = s3Source.recentPdfs();
+      keys = s3Source.recentKeys();
     } catch (RuntimeException e) {
       reportUnlistedConfirmations(e);
       return;
     }
     Uploads uploads = new Uploads();
-    pdfs.forEach(
-        pdf ->
-            read(pdf.key(), uploads, failures)
+    keys.forEach(
+        key ->
+            read(key, uploads, failures)
                 .ifPresent(
-                    confirmation ->
+                    upload ->
                         uploads
                             .latestByReference()
-                            .put(
-                                confirmation.tradeReference(),
-                                new SebFundConfirmationUpload(
-                                    pdf.key(), pdf.lastModified(), confirmation))));
+                            .merge(
+                                upload.tradeReference(),
+                                upload,
+                                SebFundConfirmationUpload::later)));
 
     List<SebFundConfirmationOutcome> outcomes =
         uploads.latestByReference().values().stream()
-            .map(upload -> verify(upload.confirmation(), failures))
+            .map(upload -> verify(upload, failures))
             .flatMap(Optional::stream)
             .toList();
     outcomes.forEach(outcome -> record(outcome, failures));
@@ -72,15 +71,11 @@ class SebFundConfirmationImportJob {
         .forEach(upload -> pricingDateKeeper.keep(upload).ifPresent(failures::add));
 
     digest.publish(
-        outcomes,
-        missing(uploads.confirmedReferences(), failures),
-        uploads.unreadable(),
-        uploads.misnamed(),
-        failures);
+        outcomes, missing(uploads, failures), uploads.unreadable(), uploads.misnamed(), failures);
     log.info(
         "SEB fund confirmation check completed: objectCount={}, tradeCount={}, verifiedCount={},"
             + " unreadableCount={}, misnamedCount={}, failureCount={}",
-        pdfs.size(),
+        keys.size(),
         uploads.latestByReference().size(),
         outcomes.size(),
         uploads.unreadable().size(),
@@ -88,15 +83,15 @@ class SebFundConfirmationImportJob {
         failures.size());
   }
 
-  private Optional<SebFundConfirmation> read(
+  private Optional<SebFundConfirmationUpload> read(
       String key, Uploads uploads, List<SebFundConfirmationCheckFailure> failures) {
     String nameReference = SebFundConfirmationS3Source.tradeReference(key);
-    Optional<SebFundConfirmation> confirmation =
-        download(key, failures).flatMap(bytes -> parse(key, bytes, uploads.unreadable()));
+    Optional<SebFundConfirmationUpload> upload =
+        download(key, failures).flatMap(downloaded -> parse(key, downloaded, uploads.unreadable()));
     uploads
         .confirmedReferences()
-        .add(confirmation.map(SebFundConfirmation::tradeReference).orElse(nameReference));
-    confirmation
+        .add(upload.map(SebFundConfirmationUpload::tradeReference).orElse(nameReference));
+    upload
         .filter(read -> !nameReference.equals(read.tradeReference()))
         .ifPresent(
             read ->
@@ -105,7 +100,7 @@ class SebFundConfirmationImportJob {
                     .add(
                         new MisnamedSebFundConfirmation(
                             key, nameReference, read.tradeReference())));
-    return confirmation;
+    return upload;
   }
 
   private void reportUnlistedConfirmations(RuntimeException e) {
@@ -119,13 +114,14 @@ class SebFundConfirmationImportJob {
             new SebFundConfirmationCheckFailure("kinnituste nimekirja lugemine S3-st", reason(e))));
   }
 
-  private Optional<byte[]> download(String key, List<SebFundConfirmationCheckFailure> failures) {
+  private Optional<DownloadedSebFundConfirmation> download(
+      String key, List<SebFundConfirmationCheckFailure> failures) {
     try {
-      Optional<byte[]> bytes = s3Source.get(key);
-      if (bytes.isEmpty()) {
+      Optional<DownloadedSebFundConfirmation> downloaded = s3Source.get(key);
+      if (downloaded.isEmpty()) {
         log.warn("SEB fund confirmation PDF disappeared before fetch: key={}", key);
       }
-      return bytes;
+      return downloaded;
     } catch (RuntimeException e) {
       log.error(
           "SEB fund confirmation PDF failed to download: key={}, error={}", key, e.getMessage(), e);
@@ -135,10 +131,14 @@ class SebFundConfirmationImportJob {
     }
   }
 
-  private Optional<SebFundConfirmation> parse(
-      String key, byte[] bytes, List<UnreadableSebFundConfirmation> unreadable) {
+  private Optional<SebFundConfirmationUpload> parse(
+      String key,
+      DownloadedSebFundConfirmation downloaded,
+      List<UnreadableSebFundConfirmation> unreadable) {
     try {
-      return Optional.of(parser.parse(bytes));
+      return Optional.of(
+          new SebFundConfirmationUpload(
+              key, downloaded.uploadedAt(), parser.parse(downloaded.pdf())));
     } catch (RuntimeException e) {
       log.error(
           "SEB fund confirmation PDF failed to parse: key={}, error={}", key, e.getMessage(), e);
@@ -148,19 +148,20 @@ class SebFundConfirmationImportJob {
   }
 
   private Optional<SebFundConfirmationOutcome> verify(
-      SebFundConfirmation confirmation, List<SebFundConfirmationCheckFailure> failures) {
+      SebFundConfirmationUpload upload, List<SebFundConfirmationCheckFailure> failures) {
     try {
       return Optional.of(
-          new SebFundConfirmationOutcome(confirmation, verificationService.verify(confirmation)));
+          new SebFundConfirmationOutcome(
+              upload.confirmation(), verificationService.verify(upload.confirmation())));
     } catch (RuntimeException e) {
       log.error(
           "SEB fund confirmation verification failed: tradeReference={}, error={}",
-          confirmation.tradeReference(),
+          upload.tradeReference(),
           e.getMessage(),
           e);
       failures.add(
           new SebFundConfirmationCheckFailure(
-              "tehingu " + confirmation.tradeReference() + " kontroll", reason(e)));
+              "tehingu " + upload.tradeReference() + " kontroll", reason(e)));
       return Optional.empty();
     }
   }
@@ -183,9 +184,10 @@ class SebFundConfirmationImportJob {
   }
 
   private List<MissingSebFundConfirmation> missing(
-      Set<String> confirmedReferences, List<SebFundConfirmationCheckFailure> failures) {
+      Uploads uploads, List<SebFundConfirmationCheckFailure> failures) {
     try {
-      SebFundConfirmationMissingScan scan = missingFinder.find(Set.copyOf(confirmedReferences));
+      SebFundConfirmationMissingScan scan =
+          missingFinder.find(Set.copyOf(uploads.confirmedReferences()));
       scan.incompleteReportsFailure().ifPresent(failures::add);
       return scan.missing().stream()
           .filter(trade -> !auditRecorder.wasVerified(trade.tradeReference()))

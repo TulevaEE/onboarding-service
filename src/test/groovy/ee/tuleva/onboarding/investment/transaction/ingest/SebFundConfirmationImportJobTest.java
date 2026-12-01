@@ -28,7 +28,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.dao.OptimisticLockingFailureException;
-import software.amazon.awssdk.services.s3.model.S3Object;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -67,9 +66,9 @@ class SebFundConfirmationImportJobTest {
             auditRecorder,
             new SebFundConfirmationPricingDateKeeper(confirmationRecorder, navDateWriter),
             digest);
-    given(s3Source.recentPdfs()).willReturn(List.of(pdf(FIRST_KEY), pdf(SECOND_KEY)));
-    given(s3Source.get(FIRST_KEY)).willReturn(Optional.of(FIRST_PDF));
-    given(s3Source.get(SECOND_KEY)).willReturn(Optional.of(SECOND_PDF));
+    given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY));
+    given(s3Source.get(FIRST_KEY)).willReturn(downloaded(FIRST_PDF));
+    given(s3Source.get(SECOND_KEY)).willReturn(downloaded(SECOND_PDF));
     given(parser.parse(FIRST_PDF)).willReturn(confirmation("DLA0000001"));
     given(parser.parse(SECOND_PDF)).willReturn(confirmation("DLA0000002"));
     given(verificationService.verify(any())).willReturn(clean());
@@ -148,7 +147,7 @@ class SebFundConfirmationImportJobTest {
 
   @Test
   void run_reportsThatTheConfirmationsCouldNotBeListed() {
-    willThrow(new IllegalStateException("S3 unavailable")).given(s3Source).recentPdfs();
+    willThrow(new IllegalStateException("S3 unavailable")).given(s3Source).recentKeys();
 
     job.run();
 
@@ -166,7 +165,7 @@ class SebFundConfirmationImportJobTest {
 
   @Test
   void run_doesNotLookForMissingConfirmationsWhenItCouldNotListTheUploadedOnes() {
-    willThrow(new IllegalStateException("S3 unavailable")).given(s3Source).recentPdfs();
+    willThrow(new IllegalStateException("S3 unavailable")).given(s3Source).recentKeys();
 
     job.run();
 
@@ -177,9 +176,8 @@ class SebFundConfirmationImportJobTest {
   void run_checksOnlyTheLatestUploadOfATradeSebConfirmedTwice() {
     String correctedKey = "seb-confirmations/DLA0000001-002.pdf";
     byte[] correctedPdf = {3};
-    given(s3Source.recentPdfs())
-        .willReturn(List.of(pdf(FIRST_KEY), pdf(SECOND_KEY), pdf(correctedKey)));
-    given(s3Source.get(correctedKey)).willReturn(Optional.of(correctedPdf));
+    given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY, correctedKey));
+    given(s3Source.get(correctedKey)).willReturn(downloaded(correctedPdf));
     given(parser.parse(correctedPdf)).willReturn(confirmation("DLA0000001", "12.5"));
 
     job.run();
@@ -236,9 +234,8 @@ class SebFundConfirmationImportJobTest {
   void run_recordsOnlyTheLatestUploadOfATradeSebConfirmedTwice() {
     String correctedKey = "seb-confirmations/DLA0000001-002.pdf";
     byte[] correctedPdf = {3};
-    given(s3Source.recentPdfs())
-        .willReturn(List.of(pdf(FIRST_KEY), pdf(SECOND_KEY), pdf(correctedKey)));
-    given(s3Source.get(correctedKey)).willReturn(Optional.of(correctedPdf));
+    given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY, correctedKey));
+    given(s3Source.get(correctedKey)).willReturn(downloaded(correctedPdf));
     given(parser.parse(correctedPdf)).willReturn(confirmation("DLA0000001", "12.5"));
 
     job.run();
@@ -364,7 +361,7 @@ class SebFundConfirmationImportJobTest {
 
   @Test
   void run_stillLooksForMissingConfirmationsWhenNoPdfArrives() {
-    given(s3Source.recentPdfs()).willReturn(List.of());
+    given(s3Source.recentKeys()).willReturn(List.of());
     given(missingFinder.find(Set.of()))
         .willReturn(new SebFundConfirmationMissingScan(List.of(MISSING_TRADE), List.of()));
 
@@ -469,7 +466,7 @@ class SebFundConfirmationImportJobTest {
         1);
   }
 
-  private static S3Object pdf(String key) {
-    return S3Object.builder().key(key).lastModified(UPLOADED_AT).build();
+  private static Optional<DownloadedSebFundConfirmation> downloaded(byte[] pdf) {
+    return Optional.of(new DownloadedSebFundConfirmation(pdf, UPLOADED_AT));
   }
 }

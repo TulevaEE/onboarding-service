@@ -62,6 +62,7 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 class SebFundConfirmationBackfillJobIT {
 
   private static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
+  private static final Instant LISTED_FROM = Instant.parse("2026-01-08T10:00:00Z");
   private static final String ISIN = "IE00BKPTWY98";
   private static final String FIRST_UPLOAD = "seb-confirmations/DLA0000001-001.pdf";
   private static final String RESENT_UPLOAD = "seb-confirmations/DLA0000001-002.pdf";
@@ -259,9 +260,7 @@ class SebFundConfirmationBackfillJobIT {
   @Test
   void backfill_keepsAStoredCorrectionAndItsNavDateWhenTheTradesNewestPdfCannotBeReadOnARerun() {
     TransactionExecution execution = backfillACorrectedTrade();
-    given(s3Client.getObjectAsBytes(requestFor(RESENT_UPLOAD)))
-        .willReturn(
-            ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[] {1, 2, 3}));
+    s3Serves(RESENT_UPLOAD, new byte[] {1, 2, 3}, LISTED_FROM.plusSeconds(1));
 
     assertThatThrownBy(job::backfill)
         .isInstanceOfSatisfying(
@@ -271,6 +270,63 @@ class SebFundConfirmationBackfillJobIT {
                     .isEqualTo(new LeftOut(List.of(RESENT_UPLOAD), List.of())));
 
     assertTheCorrectionIsKept(execution);
+  }
+
+  @Test
+  void backfill_recordsAPdfOverwrittenAfterItWasListedWithTheUploadTimeOfTheRevisionItDownloaded() {
+    Instant overwrittenAt = LISTED_FROM.plusSeconds(300);
+    s3Lists(listed(FIRST_UPLOAD, LISTED_FROM));
+    s3Serves(FIRST_UPLOAD, pdf("DLA0000001", "07/01/26"), overwrittenAt);
+
+    job.backfill();
+
+    assertThat(recorded("DLA0000001"))
+        .hasValueSatisfying(
+            confirmation -> {
+              assertThat(confirmation.pricingDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+              assertThat(confirmation.sourceUploadedAt()).isEqualTo(overwrittenAt);
+            });
+  }
+
+  @Test
+  void backfill_recordsTheRevisionUploadedLastWhenAPdfWasOverwrittenAfterItWasListed() {
+    s3Lists(listed(FIRST_UPLOAD, LISTED_FROM), listed(RESENT_UPLOAD, LISTED_FROM.plusSeconds(60)));
+    s3Serves(FIRST_UPLOAD, pdf("DLA0000001", "07/01/26"), LISTED_FROM.plusSeconds(300));
+    s3Serves(RESENT_UPLOAD, pdf("DLA0000001", "06/01/26"), LISTED_FROM.plusSeconds(60));
+    TransactionExecution execution = registerExecution("DLA0000001");
+
+    job.backfill();
+
+    assertThat(recorded("DLA0000001"))
+        .hasValueSatisfying(
+            confirmation -> {
+              assertThat(confirmation.pricingDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+              assertThat(confirmation.sourceFileKey()).isEqualTo(FIRST_UPLOAD);
+            });
+    assertThat(reloaded(execution).getNavDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+  }
+
+  @Test
+  void backfill_keepsACorrectionOverwrittenAfterItWasListedWhenOnlyAnEarlierUploadIsReadOnARerun() {
+    Instant correctedAt = LISTED_FROM.plusSeconds(300);
+    Instant resentAt = LISTED_FROM.plusSeconds(60);
+    s3Lists(listed(FIRST_UPLOAD, LISTED_FROM));
+    s3Serves(FIRST_UPLOAD, pdf("DLA0000001", "07/01/26"), correctedAt);
+    TransactionExecution execution = registerExecution("DLA0000001");
+    job.backfill();
+    s3Lists(listed(RESENT_UPLOAD, resentAt), listed(FIRST_UPLOAD, correctedAt));
+    s3Serves(RESENT_UPLOAD, pdf("DLA0000001", "06/01/26"), resentAt);
+    given(s3Client.getObjectAsBytes(requestFor(FIRST_UPLOAD)))
+        .willThrow(SdkClientException.create("S3 unavailable"));
+
+    assertThatThrownBy(job::backfill)
+        .isInstanceOfSatisfying(
+            SebFundConfirmationBackfillIncompleteException.class,
+            failure ->
+                assertThat(failure.leftOut())
+                    .isEqualTo(new LeftOut(List.of(), List.of(FIRST_UPLOAD))));
+
+    assertTheCorrectionIsKept(execution, FIRST_UPLOAD);
   }
 
   private TransactionExecution backfillACorrectedTrade() {
@@ -287,11 +343,15 @@ class SebFundConfirmationBackfillJobIT {
   }
 
   private void assertTheCorrectionIsKept(TransactionExecution execution) {
+    assertTheCorrectionIsKept(execution, RESENT_UPLOAD);
+  }
+
+  private void assertTheCorrectionIsKept(TransactionExecution execution, String correctionKey) {
     assertThat(recorded("DLA0000001"))
         .hasValueSatisfying(
             confirmation -> {
               assertThat(confirmation.pricingDate()).isEqualTo(LocalDate.of(2026, 1, 7));
-              assertThat(confirmation.sourceFileKey()).isEqualTo(RESENT_UPLOAD);
+              assertThat(confirmation.sourceFileKey()).isEqualTo(correctionKey);
             });
     assertThat(reloaded(execution).getNavDate()).isEqualTo(LocalDate.of(2026, 1, 7));
     assertThat(auditEventRepository.findByEventTypeAndDedupKey(NAV_DATE_SET, "DLA0000001"))
@@ -357,20 +417,32 @@ class SebFundConfirmationBackfillJobIT {
   private void s3Holds(Map<String, byte[]> pdfs, String... keysOldestFirst) {
     List<S3Object> objects =
         IntStream.range(0, keysOldestFirst.length)
-            .mapToObj(
-                index ->
-                    S3Object.builder()
-                        .key(keysOldestFirst[index])
-                        .lastModified(Instant.parse("2026-01-08T10:00:00Z").plusSeconds(index))
-                        .build())
+            .mapToObj(index -> listed(keysOldestFirst[index], LISTED_FROM.plusSeconds(index)))
             .toList();
+    s3Lists(objects.toArray(S3Object[]::new));
+    objects.stream()
+        .filter(object -> pdfs.containsKey(object.key()))
+        .forEach(object -> s3Serves(object.key(), pdfs.get(object.key()), object.lastModified()));
+  }
+
+  private void s3Lists(S3Object... objectsOldestFirst) {
     given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
-        .willReturn(ListObjectsV2Response.builder().contents(objects).isTruncated(false).build());
-    pdfs.forEach(
-        (key, bytes) ->
-            given(s3Client.getObjectAsBytes(requestFor(key)))
-                .willReturn(
-                    ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), bytes)));
+        .willReturn(
+            ListObjectsV2Response.builder()
+                .contents(objectsOldestFirst)
+                .isTruncated(false)
+                .build());
+  }
+
+  private static S3Object listed(String key, Instant lastModified) {
+    return S3Object.builder().key(key).lastModified(lastModified).build();
+  }
+
+  private void s3Serves(String key, byte[] bytes, Instant lastModified) {
+    given(s3Client.getObjectAsBytes(requestFor(key)))
+        .willReturn(
+            ResponseBytes.fromByteArray(
+                GetObjectResponse.builder().lastModified(lastModified).build(), bytes));
   }
 
   private static GetObjectRequest requestFor(String key) {

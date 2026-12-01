@@ -73,6 +73,8 @@ class SebFundConfirmationImportJobIT {
   private static final String NAV_TOLERANCE = "SEB_FUND_CONFIRMATION_NAV_TOLERANCE";
   private static final String ISIN_WITH_ITS_OWN_TOLERANCE = "ZZ0000000001";
   private static final Instant NOW = Instant.parse("2026-01-08T10:00:00Z");
+  private static final Instant LISTED_AT = NOW.minusSeconds(3600);
+  private static final String FIRST_UPLOAD = "seb-confirmations/DLA0000001-001.pdf";
   private static final SebFundConfirmationProperties PROPERTIES =
       new SebFundConfirmationProperties(2, 2, LocalDate.of(2026, 1, 5));
 
@@ -460,6 +462,36 @@ class SebFundConfirmationImportJobIT {
   }
 
   @Test
+  void run_recordsAPdfOverwrittenAfterItWasListedWithTheUploadTimeOfTheRevisionItDownloaded() {
+    Instant overwrittenAt = LISTED_AT.plusSeconds(300);
+    s3Serves(FIRST_UPLOAD, confirmation(fieldsForFirstTrade()), overwrittenAt);
+
+    job.run();
+
+    assertThat(confirmationRepository().findByTradeReference("DLA0000001"))
+        .hasValueSatisfying(
+            confirmation -> assertThat(confirmation.sourceUploadedAt()).isEqualTo(overwrittenAt));
+  }
+
+  @Test
+  void run_recordsTheRevisionUploadedLastWhenAPdfWasOverwrittenAfterItWasListed() {
+    String resentUpload = "seb-confirmations/DLA0000001-002.pdf";
+    Instant overwrittenAt = LISTED_AT.plusSeconds(300);
+    s3Lists(listed(FIRST_UPLOAD, LISTED_AT), listed(resentUpload, LISTED_AT.plusSeconds(60)));
+    s3Serves(FIRST_UPLOAD, confirmation(fieldsForFirstTradeAt("12.5", "12,500.00")), overwrittenAt);
+    s3Serves(resentUpload, confirmation(fieldsForFirstTrade()), LISTED_AT.plusSeconds(60));
+
+    job.run();
+
+    assertThat(confirmationRepository().findByTradeReference("DLA0000001"))
+        .hasValueSatisfying(
+            confirmation -> {
+              assertThat(confirmation.sourceFileKey()).isEqualTo(FIRST_UPLOAD);
+              assertThat(confirmation.sourceUploadedAt()).isEqualTo(overwrittenAt);
+            });
+  }
+
+  @Test
   void run_checksAConfirmationReceivedBeforeAlertsFromOnlyAgainstTheRegistry() {
     job = jobWith(new SebFundConfirmationProperties(2, 2, LocalDate.of(2026, 1, 6)));
     seedTwoTradesAndANavBelowTheConfirmedPrice();
@@ -637,14 +669,35 @@ class SebFundConfirmationImportJobIT {
   }
 
   private void s3Holds(String key, byte[] pdf) {
+    s3Lists(listed(key, LISTED_AT));
+    given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+        .willReturn(revisionUploadedAt(LISTED_AT, pdf));
+  }
+
+  private void s3Lists(S3Object... objectsOldestFirst) {
     given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
         .willReturn(
             ListObjectsV2Response.builder()
-                .contents(S3Object.builder().key(key).lastModified(NOW.minusSeconds(3600)).build())
+                .contents(objectsOldestFirst)
                 .isTruncated(false)
                 .build());
-    given(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
-        .willReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), pdf));
+  }
+
+  private static S3Object listed(String key, Instant lastModified) {
+    return S3Object.builder().key(key).lastModified(lastModified).build();
+  }
+
+  private void s3Serves(String key, byte[] pdf, Instant lastModified) {
+    given(
+            s3Client.getObjectAsBytes(
+                GetObjectRequest.builder().bucket("tuleva-investment-reports").key(key).build()))
+        .willReturn(revisionUploadedAt(lastModified, pdf));
+  }
+
+  private static ResponseBytes<GetObjectResponse> revisionUploadedAt(
+      Instant lastModified, byte[] pdf) {
+    return ResponseBytes.fromByteArray(
+        GetObjectResponse.builder().lastModified(lastModified).build(), pdf);
   }
 
   private void insertNav(LocalDate date, String value) {

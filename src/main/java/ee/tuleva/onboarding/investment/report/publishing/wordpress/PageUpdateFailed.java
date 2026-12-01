@@ -8,23 +8,20 @@ public abstract sealed class PageUpdateFailed extends RuntimeException
         PageUpdateFailed.NotLinked,
         PageUpdateFailed.LinkUnknown {
 
-  private final String failedBecause;
-  private final List<String> reasonsNotToRepoint;
+  private final RuntimeException decidingFailure;
 
   private PageUpdateFailed(String outcome, String pageSlug, RuntimeException decidingFailure) {
     super(
         "Fund page update failed: outcome=" + outcome + ", pageSlug=" + pageSlug, decidingFailure);
-    this.failedBecause = InnermostCause.nameOf(decidingFailure);
-    this.reasonsNotToRepoint =
-        decidingFailure instanceof RepointRefused refused ? refused.reasons() : List.of();
+    this.decidingFailure = decidingFailure;
   }
 
   public String failedBecause() {
-    return failedBecause;
+    return InnermostCause.nameOf(decidingFailure);
   }
 
   public List<String> reasonsNotToRepoint() {
-    return reasonsNotToRepoint;
+    return decidingFailure instanceof RepointRefused refused ? refused.reasons() : List.of();
   }
 
   public static final class LeftUnchanged extends PageUpdateFailed {

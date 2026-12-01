@@ -14,6 +14,7 @@ import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.fees.FeeCalculationService;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.NavFeeAccrualLedger;
+import ee.tuleva.onboarding.ledger.SavingsFundLedger;
 import ee.tuleva.onboarding.ledger.UnderlyingFundFeeMoves;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -25,6 +26,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +64,7 @@ class FeeSettlementCheckIntegrationTest {
   @Autowired private JdbcClient jdbcClient;
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private UnderlyingFundFeeMoves underlyingFundFeeMoves;
+  @Autowired private SavingsFundLedger savingsFundLedger;
 
   @Autowired private OperationsNotificationService notificationService;
 
@@ -236,14 +239,38 @@ class FeeSettlementCheckIntegrationTest {
 
   @Test
   void aBrTasudPaymentMovedOffTheManagementFeeNoLongerPaysTheMonthItHadCleared() {
+    assertTakingTheBrTasudPaymentOffTheManagementFeeReopensTheMonthItCleared(
+        reference ->
+            underlyingFundFeeMoves.move(
+                underlyingFundFeeMoves.findManagementFeePayments(TUK75).getFirst()));
+  }
+
+  @Test
+  void aBrTasudPaymentAdjustedByHandOffTheManagementFeeNoLongerPaysTheMonthItHadCleared() {
+    assertTakingTheBrTasudPaymentOffTheManagementFeeReopensTheMonthItCleared(
+        reference ->
+            savingsFundLedger.recordAdjustment(
+                "UNDERLYING_FUND_MANAGEMENT_FEE:TUK75",
+                null,
+                "MANAGEMENT_FEE:TUK75",
+                null,
+                NOVEMBER_FEE,
+                reference,
+                "BR tasud moved by hand",
+                "test"));
+  }
+
+  private void assertTakingTheBrTasudPaymentOffTheManagementFeeReopensTheMonthItCleared(
+      Consumer<UUID> takeOffTheManagementFee) {
     accrueFor(TUK75, NOVEMBER_30);
+    var reference = UUID.randomUUID();
     fundBankLedger.recordManagementFeePayment(
-        TUK75, NOVEMBER_FEE, UUID.randomUUID(), "BR tasud TUK75", DECEMBER_1);
+        TUK75, NOVEMBER_FEE, reference, "BR tasud TUK75", DECEMBER_1);
     var whileBookedAsTheManagementFee =
         feeCalculationService.calculateFeesForNav(TUK75, DECEMBER_1, BASE_VALUE, null);
     var settledWhileBookedAsTheManagementFee = managementFeeSettledOnTheLedger();
 
-    underlyingFundFeeMoves.move(underlyingFundFeeMoves.findManagementFeePayments(TUK75).getFirst());
+    takeOffTheManagementFee.accept(reference);
     var afterTheMove =
         feeCalculationService.calculateFeesForNav(TUK75, DECEMBER_2, BASE_VALUE, null);
     feeCheckService.runDailyChecks(List.of(TUK75), DECEMBER_2);

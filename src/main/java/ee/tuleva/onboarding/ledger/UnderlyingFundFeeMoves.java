@@ -8,11 +8,14 @@ import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.DESCRIPT
 import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.OPERATION_TYPE;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.ledger.LedgerTransactionService.LedgerEntryDto;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +40,14 @@ public class UnderlyingFundFeeMoves {
         .stream()
         .map(payment -> booked(fund, payment))
         .sorted(comparing(BookedManagementFeePayment::transactionDate))
+        .collect(
+            toMap(
+                BookedManagementFeePayment::externalReference,
+                identity(),
+                (firstBooking, laterBooking) -> firstBooking,
+                LinkedHashMap::new))
+        .values()
+        .stream()
         .toList();
   }
 

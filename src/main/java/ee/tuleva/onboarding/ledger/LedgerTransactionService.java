@@ -94,6 +94,11 @@ class LedgerTransactionService {
         transactionType, accountName);
   }
 
+  BigDecimal sumByExternalReferenceAndAccountName(UUID externalReference, String accountName) {
+    return ledgerTransactionRepository.sumByExternalReferenceAndAccountName(
+        externalReference, accountName);
+  }
+
   List<LedgerTransaction> findReferencedByTransactionTypeAndAccountName(
       TransactionType transactionType, String accountName) {
     return ledgerTransactionRepository.findReferencedByTransactionTypeAndAccountName(

@@ -81,8 +81,8 @@ class StuckPaymentAlertJobTest {
             PAYMENT_NOT_RESERVED,
             WARNING,
             paymentId.toString(),
-            "an inbound payment received before the 2025-09-30T13:00:00Z cutoff has been in"
-                + " VERIFIED since 2025-10-01T09:00:00Z and is not reserved for issuing");
+            "an inbound payment received before the 2025-09-30 16:00 cutoff has been in"
+                + " VERIFIED since 2025-10-01 12:00 and is not reserved for issuing");
   }
 
   @Test

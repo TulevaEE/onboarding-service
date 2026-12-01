@@ -11,7 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.investment.fees.FeeCalculationService;
+import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.NavFeeAccrualLedger;
+import ee.tuleva.onboarding.ledger.UnderlyingFundFeeMoves;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -44,6 +46,7 @@ class FeeSettlementCheckIntegrationTest {
   private static final LocalDate DECEMBER_1 = LocalDate.of(2026, 12, 1);
   private static final LocalDate DECEMBER_2 = LocalDate.of(2026, 12, 2);
   private static final BigDecimal NOVEMBER_FEE = new BigDecimal("6849.32");
+  private static final BigDecimal TWO_DECEMBER_DAYS_FEE = new BigDecimal("13698.63");
   private static final LocalDate OCTOBER_30 = LocalDate.of(2026, 10, 30);
   private static final LocalDate OCTOBER_31 = LocalDate.of(2026, 10, 31);
   private static final LocalDate NOVEMBER_2 = LocalDate.of(2026, 11, 2);
@@ -56,6 +59,8 @@ class FeeSettlementCheckIntegrationTest {
   @Autowired private FeeCalculationService feeCalculationService;
   @Autowired private NavFeeAccrualLedger navFeeAccrualLedger;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private FundBankLedger fundBankLedger;
+  @Autowired private UnderlyingFundFeeMoves underlyingFundFeeMoves;
 
   @MockitoBean private OperationsNotificationService notificationService;
 
@@ -229,6 +234,29 @@ class FeeSettlementCheckIntegrationTest {
   }
 
   @Test
+  void aBrTasudPaymentMovedOffTheManagementFeeNoLongerPaysTheMonthItHadCleared() {
+    accrueFor(TUK75, NOVEMBER_30);
+    fundBankLedger.recordManagementFeePayment(
+        TUK75, NOVEMBER_FEE, UUID.randomUUID(), "BR tasud TUK75", DECEMBER_1);
+    var whileBookedAsTheManagementFee =
+        feeCalculationService.calculateFeesForNav(TUK75, DECEMBER_1, BASE_VALUE, null);
+    var settledWhileBookedAsTheManagementFee = managementFeeSettledOnTheLedger();
+
+    underlyingFundFeeMoves.move(underlyingFundFeeMoves.findManagementFeePayments(TUK75).getFirst());
+    var afterTheMove =
+        feeCalculationService.calculateFeesForNav(TUK75, DECEMBER_2, BASE_VALUE, null);
+    feeCheckService.runDailyChecks(List.of(TUK75), DECEMBER_2);
+
+    assertThat(whileBookedAsTheManagementFee.managementFeeAccrual())
+        .isEqualByComparingTo(NOVEMBER_FEE);
+    assertThat(settledWhileBookedAsTheManagementFee).isEqualByComparingTo(NOVEMBER_FEE);
+    assertThat(afterTheMove.managementFeeAccrual())
+        .isEqualByComparingTo(NOVEMBER_FEE.add(TWO_DECEMBER_DAYS_FEE));
+    assertThat(managementFeeSettledOnTheLedger()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(severityOf(TUK75, "CASH_SETTLEMENT_OBSERVED", "MANAGEMENT")).isEqualTo("WARNING");
+  }
+
+  @Test
   void aMonthItsDebitClearedFailsWhileTheLedgerHasNotSettledIt() {
     accrueNovember30And(TUK75, DECEMBER_1);
     insertManagementFeePayment(TUK75, DECEMBER_1, NOVEMBER_FEE);
@@ -348,6 +376,21 @@ class FeeSettlementCheckIntegrationTest {
 
   private void accrueFor(TulevaFund fund, LocalDate date) {
     feeCalculationService.calculateFeesForNav(fund, date, BASE_VALUE, null);
+  }
+
+  private BigDecimal managementFeeSettledOnTheLedger() {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COALESCE(SUM(e.amount), 0)
+            FROM ledger.entry e
+            JOIN ledger.account a ON e.account_id = a.id
+            JOIN ledger.transaction t ON e.transaction_id = t.id
+            WHERE a.name = 'MANAGEMENT_FEE_ACCRUAL:TUK75'
+              AND t.transaction_type = CAST('FEE_SETTLEMENT' AS ledger.transaction_type)
+            """)
+        .query(BigDecimal.class)
+        .single();
   }
 
   private BigDecimal managementFeeBalanceBefore(LocalDate date) {

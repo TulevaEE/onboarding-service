@@ -7,11 +7,16 @@ import static ee.tuleva.onboarding.ledger.LedgerAccount.AssetType.EUR;
 import static ee.tuleva.onboarding.ledger.LedgerAccount.AssetType.FUND_UNIT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.ADJUSTMENT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.FEE_ACCRUAL;
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
+import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -149,6 +155,63 @@ class NavLedgerRepositoryTest {
         .containsExactly(
             tuple(inside, new BigDecimal("-5.89")),
             tuple(instantAt("2026-06-03"), new BigDecimal("-1.11")));
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_returnsTheFundsPaymentsInsideTheHalfOpenWindow() {
+    var paidOnJune2 = randomUUID();
+    var paidOnJune3 = randomUUID();
+    payment(TKF100, paidOnJune2, "100.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, paidOnJune3, "40.75", "2026-06-03", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, randomUUID(), "9.99", "2026-06-02", ADJUSTMENT);
+    payment(TKF100, randomUUID(), "7.77", "2026-06-04", MANAGEMENT_FEE_PAYMENT);
+    payment(TUK75, randomUUID(), "5.55", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-02"), instantAt("2026-06-04"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::transactionDate, LedgerEntryAmount::amount)
+        .containsExactly(
+            tuple(instantAt("2026-06-02"), new BigDecimal("100.25")),
+            tuple(instantAt("2026-06-03"), new BigDecimal("40.75")));
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_leavesOutAPaymentMovedToTheUnderlyingFundFee() {
+    var managementFee = randomUUID();
+    var underlyingFundFee = randomUUID();
+    payment(TKF100, managementFee, "100.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TKF100, underlyingFundFee, "50.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(
+        TKF100, underlyingFundFee, "-50.25", "2026-06-02", UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::amount)
+        .containsExactly(new BigDecimal("100.25"));
+  }
+
+  @Test
+  void findManagementFeePaymentsBetween_keepsAPaymentWhoseReferenceMovedOnAnotherFund() {
+    var reference = randomUUID();
+    payment(TKF100, reference, "100.25", "2026-06-02", MANAGEMENT_FEE_PAYMENT);
+    payment(TUK75, reference, "-100.25", "2026-06-02", UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT);
+    entityManager.flush();
+
+    var payments =
+        navLedgerRepository.findManagementFeePaymentsBetween(
+            TKF100, instantAt("2026-06-01"), instantAt("2026-06-30"));
+
+    assertThat(payments)
+        .extracting(LedgerEntryAmount::amount)
+        .containsExactly(new BigDecimal("100.25"));
   }
 
   @Test
@@ -323,18 +386,44 @@ class NavLedgerRepositoryTest {
     return transaction;
   }
 
+  private void payment(
+      TulevaFund fund,
+      UUID externalReference,
+      String amountOnTheManagementFee,
+      String date,
+      LedgerTransaction.TransactionType transactionType) {
+    persistWithEntries(
+        LedgerTransaction.builder()
+            .transactionType(transactionType)
+            .transactionDate(instantAt(date))
+            .externalReference(externalReference)
+            .build(),
+        systemAccount(MANAGEMENT_FEE.getAccountName(fund)),
+        systemAccount(FUND_INVESTMENT_CASH_CLEARING.getAccountName(fund)),
+        new BigDecimal(amountOnTheManagementFee));
+  }
+
   private LedgerTransaction createSystemAccountEntry(
       LedgerAccount account,
       LedgerAccount counterAccount,
       BigDecimal amount,
       Instant timestamp,
       LedgerTransaction.TransactionType transactionType) {
-    var transaction =
+    return persistWithEntries(
         LedgerTransaction.builder()
             .transactionType(transactionType)
             .transactionDate(timestamp)
-            .build();
+            .build(),
+        account,
+        counterAccount,
+        amount);
+  }
 
+  private LedgerTransaction persistWithEntries(
+      LedgerTransaction transaction,
+      LedgerAccount account,
+      LedgerAccount counterAccount,
+      BigDecimal amount) {
     var entry =
         LedgerEntry.builder()
             .amount(amount)
@@ -358,28 +447,7 @@ class NavLedgerRepositoryTest {
 
   private void createSystemAccountEntry(
       LedgerAccount account, LedgerAccount counterAccount, BigDecimal amount, Instant timestamp) {
-    var transaction =
-        LedgerTransaction.builder().transactionType(ADJUSTMENT).transactionDate(timestamp).build();
-
-    var entry =
-        LedgerEntry.builder()
-            .amount(amount)
-            .assetType(EUR)
-            .account(account)
-            .transaction(transaction)
-            .build();
-
-    var counterEntry =
-        LedgerEntry.builder()
-            .amount(amount.negate())
-            .assetType(EUR)
-            .account(counterAccount)
-            .transaction(transaction)
-            .build();
-
-    transaction.getEntries().add(entry);
-    transaction.getEntries().add(counterEntry);
-    entityManager.persist(transaction);
+    createSystemAccountEntry(account, counterAccount, amount, timestamp, ADJUSTMENT);
   }
 
   private void createSecuritiesUnitsBalance(String isin, BigDecimal amount) {

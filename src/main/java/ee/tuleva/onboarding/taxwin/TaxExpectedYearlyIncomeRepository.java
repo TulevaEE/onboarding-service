@@ -26,7 +26,7 @@ interface TaxExpectedYearlyIncomeRepository extends CrudRepository<TaxExpectedYe
         select consent from TaxDataConsent consent
         where consent.userId = yearly.userId
           and consent.status = ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.APPROVED
-          and consent.refreshedAt >= :refreshedSince)
+          and consent.confirmedAt >= :confirmedSince)
       """)
-  int deleteWithoutConsentRefreshedSince(@Param("refreshedSince") Instant refreshedSince);
+  int deleteWithoutConsentConfirmedSince(@Param("confirmedSince") Instant confirmedSince);
 }

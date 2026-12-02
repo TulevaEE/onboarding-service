@@ -1,10 +1,12 @@
 package ee.tuleva.onboarding.taxwin;
 
+import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.APPROVED;
 import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.SIGNED;
 import static java.time.temporal.ChronoUnit.MILLIS;
 
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.error.NotFoundException;
+import ee.tuleva.onboarding.user.UserService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,6 +27,7 @@ class TaxDataConsentService {
   private final TaxDataConsentRepository repository;
   private final ConsentServiceClient consentServiceClient;
   private final TaxIncomeStore incomeStore;
+  private final UserService userService;
   private final Clock estonianClock;
 
   TaxDataConsentResponse create(AuthenticatedPerson person, Locale locale) {
@@ -38,7 +41,8 @@ class TaxDataConsentService {
         existing.orElseGet(() -> new TaxDataConsent(userId, estonianClock.instant()));
     switch (consentServiceClient.requestConsent(person.getPersonalCode(), locale)) {
       case ConsentDocument document -> consent.awaitSignatureOf(document, estonianClock.instant());
-      case ConsentAlreadyApproved() -> consent.approve(referenceOf(person));
+      case ConsentAlreadyApproved() ->
+          consent.approve(referenceOf(person), estonianClock.instant());
     }
     return TaxDataConsentResponse.from(repository.save(consent));
   }
@@ -81,7 +85,7 @@ class TaxDataConsentService {
             consent.confirmReferenceOrThrow(), consent.signedContainerOrThrow());
       }
       String approvedReference = reference.orElseGet(() -> referenceOf(person));
-      return save(get(id, person), approved -> approved.approve(approvedReference));
+      return save(get(id, person), approved -> approved.approve(approvedReference, now));
     } catch (ConsentRejectedException e) {
       log.warn("Tax data consent was rejected: id={}", id, e);
       incomeStore.deleteAll(person.getUserIdOrThrow());
@@ -93,6 +97,34 @@ class TaxDataConsentService {
     } catch (RuntimeException e) {
       repository.releaseLease(id, leaseUntil);
       throw e;
+    }
+  }
+
+  void confirm(ConsentToConfirm consent) {
+    Long id = consent.id();
+    Long userId = consent.userId();
+    Instant now = estonianClock.instant();
+    Instant leaseUntil = leaseUntil(now);
+    if (repository.claimLease(id, now, leaseUntil) == 0) {
+      return;
+    }
+    try {
+      TaxDataConsent current = repository.findById(id).orElseThrow();
+      if (!current.is(APPROVED)) {
+        return;
+      }
+      consentServiceClient
+          .findReference(userService.getByIdOrThrow(userId).getPersonalCode())
+          .ifPresentOrElse(
+              reference -> current.approve(reference, now),
+              () -> {
+                log.info("Tax data consent is no longer valid: id={}", id);
+                incomeStore.deleteAll(userId);
+                current.invalidate();
+              });
+      repository.save(current);
+    } finally {
+      repository.releaseLease(id, leaseUntil);
     }
   }
 

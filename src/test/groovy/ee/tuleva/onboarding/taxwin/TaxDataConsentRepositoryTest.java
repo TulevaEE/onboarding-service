@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.taxwin;
 
+import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.APPROVED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.Map;
@@ -51,6 +53,21 @@ class TaxDataConsentRepositoryTest {
     consentRepository.releaseLease(id, NOW.plusSeconds(30));
 
     assertThat(consentRepository.claimLease(id, NOW.plusSeconds(40), NOW.plusSeconds(70))).isZero();
+  }
+
+  @Test
+  void onlyApprovedConsentsNotConfirmedLatelyAreDueForConfirmation() {
+    User person = user("38001085718");
+    var due = approvedAt(person, NOW.minus(Duration.ofDays(15)));
+    approvedAt(user("39901019992"), NOW.minus(Duration.ofDays(13)));
+    var invalid = approvedAt(user("60001019906"), NOW.minus(Duration.ofDays(15)));
+    invalid.invalidate();
+    consentRepository.save(invalid);
+
+    assertThat(
+            consentRepository.findAllByStatusAndConfirmedAtBefore(
+                APPROVED, NOW.minus(Duration.ofDays(14))))
+        .containsExactly(new ConsentToConfirm(due.getIdOrThrow(), person.getId()));
   }
 
   @Test
@@ -103,9 +120,19 @@ class TaxDataConsentRepositoryTest {
     return new DeclaredMonth(new BigDecimal(income), new BigDecimal("72.00"));
   }
 
+  private TaxDataConsent approvedAt(User person, Instant at) {
+    var consent = new TaxDataConsent(person.getId(), at);
+    consent.approve("consent-reference", at);
+    return consentRepository.save(consent);
+  }
+
   private User user() {
+    return user("38001085718");
+  }
+
+  private User user(String personalCode) {
     User user = new User();
-    user.setPersonalCode("38001085718");
+    user.setPersonalCode(personalCode);
     user.setFirstName("Näidis");
     user.setLastName("Isik");
     return entityManager.persist(user);

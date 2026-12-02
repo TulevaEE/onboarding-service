@@ -45,7 +45,7 @@ public class RestConsentServiceClient implements ConsentServiceClient {
   private static final String PROCESSING_FAILED = "CONSENT_SIGNED_CONTAINER_PROCESSING_FAILED";
   private static final String NO_APPROVED_CONSENT = "HTTP_NOT_FOUND";
   private static final String DEFAULT_LANGUAGE = "et";
-  private static final Set<String> LANGUAGES = Set.of(DEFAULT_LANGUAGE, "en", "ru");
+  private static final Set<String> LANGUAGES = Set.of(DEFAULT_LANGUAGE, "en");
   private static final Pattern ERROR_CODE = Pattern.compile("\\b[A-Z]+(?:_[A-Z]+)+\\b");
 
   private static final RetryTemplate RETRY_ONCE_WHEN_UNAVAILABLE =

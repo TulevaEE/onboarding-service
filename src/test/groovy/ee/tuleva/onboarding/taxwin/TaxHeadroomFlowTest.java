@@ -38,6 +38,7 @@ import ee.tuleva.onboarding.taxwin.income.SoapTaxCertificateClient;
 import ee.tuleva.onboarding.taxwin.income.TaxDataConfiguration;
 import ee.tuleva.onboarding.time.MutableClock;
 import ee.tuleva.onboarding.user.User;
+import ee.tuleva.onboarding.user.UserService;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -92,6 +93,7 @@ class TaxHeadroomFlowTest {
   private final GenericSessionStore sessionStore = mock(GenericSessionStore.class);
   private final ThirdPillarContributionsThisYear contributionsThisYear =
       mock(ThirdPillarContributionsThisYear.class);
+  private final UserService userService = mock(UserService.class);
 
   private MockRestServiceServer consentServer;
   private MockWebServiceServer taxDataServer;
@@ -116,7 +118,8 @@ class TaxHeadroomFlowTest {
     var incomeStore =
         new TaxIncomeStore(incomeMonthRepository, correctionRepository, yearlyIncomeRepository);
     consentService =
-        new TaxDataConsentService(consentRepository, consentClient, incomeStore, clock);
+        new TaxDataConsentService(
+            consentRepository, consentClient, incomeStore, userService, clock);
     signingService =
         new TaxDataConsentSignatureService(consentService, signatureService, sessionStore);
     headroomService =
@@ -129,7 +132,9 @@ class TaxHeadroomFlowTest {
             contributionsThisYear,
             clock);
 
-    person = authenticatedPersonFromUser(user()).build();
+    User user = user();
+    person = authenticatedPersonFromUser(user).build();
+    given(userService.getByIdOrThrow(user.getId())).willReturn(user);
     given(contributionsThisYear.forPerson(person)).willReturn(new BigDecimal("3260.00"));
   }
 
@@ -273,23 +278,71 @@ class TaxHeadroomFlowTest {
 
   @Test
   void withdrawingTheConsentAtEestiEeRemovesTheIncomeAndTheHeadroom() throws IOException {
-    expectConsentDocument();
+    expectSigningAndTheFirstRefresh();
     expectNoConsentReferenceYet();
-    expectSignedContainerApproved();
-    expectConsentReference();
-    expectConsentReference();
-    expectTaxCertificate();
-    expectNoConsentReferenceYet();
-    Long id = consentService.create(person, Locale.of("et")).id();
-    consentService.markSigned(id, person, SIGNED_CONTAINER);
-    consentService.completeApproval(id, person);
-    assertThat(headroomService.headroom(person)).isPresent();
+    signConsentAndSeeHeadroom();
 
     clock.tick(25, HOURS);
 
     assertThat(headroomService.headroom(person)).isEmpty();
     assertThat(incomeMonthRepository.findAllByUserId(person.getUserIdOrThrow())).isEmpty();
     assertThat(correctionRepository.findAllByUserId(person.getUserIdOrThrow())).isEmpty();
+  }
+
+  @Test
+  void withdrawingTheConsentAtEestiEeRemovesTheIncomeOfAPersonWhoNeverComesBack()
+      throws IOException {
+    expectSigningAndTheFirstRefresh();
+    expectNoConsentReferenceYet();
+    signConsentAndSeeHeadroom();
+    clock.tick(15, DAYS);
+
+    new TaxDataConsentConfirmationJob(consentRepository, consentService, clock).confirmConsents();
+
+    assertThat(incomeMonthRepository.findAllByUserId(person.getUserIdOrThrow())).isEmpty();
+    assertThat(consentRepository.findByUserId(person.getUserIdOrThrow()))
+        .get()
+        .extracting(TaxDataConsent::getStatus)
+        .isEqualTo(TaxDataConsentStatus.INVALID);
+  }
+
+  @Test
+  void incomeStaysWhileTheConsentIsValidEvenWhenThePersonDoesNotComeBack() throws IOException {
+    expectSigningAndTheFirstRefresh();
+    expectConsentReference();
+    signConsentAndSeeHeadroom();
+    var confirmationJob =
+        new TaxDataConsentConfirmationJob(consentRepository, consentService, clock);
+    var retentionJob =
+        new TaxDataRetentionJob(
+            consentRepository,
+            incomeMonthRepository,
+            correctionRepository,
+            yearlyIncomeRepository,
+            clock);
+    clock.tick(400, DAYS);
+
+    confirmationJob.confirmConsents();
+    retentionJob.deleteExpiredData();
+    confirmationJob.confirmConsents();
+
+    assertThat(incomeMonthRepository.findAllByUserId(person.getUserIdOrThrow())).isNotEmpty();
+  }
+
+  private void expectSigningAndTheFirstRefresh() throws IOException {
+    expectConsentDocument();
+    expectNoConsentReferenceYet();
+    expectSignedContainerApproved();
+    expectConsentReference();
+    expectConsentReference();
+    expectTaxCertificate();
+  }
+
+  private void signConsentAndSeeHeadroom() {
+    Long id = consentService.create(person, Locale.of("et")).id();
+    consentService.markSigned(id, person, SIGNED_CONTAINER);
+    consentService.completeApproval(id, person);
+    assertThat(headroomService.headroom(person)).isPresent();
   }
 
   private void expectConsentDocument() {

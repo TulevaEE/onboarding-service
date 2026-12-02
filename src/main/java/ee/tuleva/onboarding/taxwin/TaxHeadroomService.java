@@ -102,7 +102,7 @@ class TaxHeadroomService {
               IncomeWindow.endingBefore(YearMonth.now(estonianClock))));
       incomeExpectations.spreadYearlyIncomeAgain(userId, YearMonth.now(estonianClock));
       TaxDataConsent refreshed = consentRepository.findById(id).orElseThrow();
-      refreshed.approve(reference.get());
+      refreshed.approve(reference.get(), now);
       refreshed.refreshed(now);
       return Optional.of(consentRepository.save(refreshed));
     } catch (InvalidTaxDataConsentException e) {

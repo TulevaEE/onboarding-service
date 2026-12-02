@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.taxwin;
 
-import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.APPROVED;
 import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.AWAITING_SIGNATURE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -60,9 +59,11 @@ class TaxDataRetentionJobTest {
   }
 
   @Test
-  void keepsTheIncomeOfAPersonWhoseConsentWasConfirmedWithinThirtyDays() {
+  void keepsTheIncomeOfAPersonWhoseConsentWasConfirmedWithinThirtyDaysHoweverOldTheIncomeIs() {
     User person = user("38001085718");
-    approved(person, NOW.minus(Duration.ofDays(29)));
+    var consent = approved(person, NOW.minus(Duration.ofDays(3000)));
+    consent.approve("consent-reference", NOW.minus(Duration.ofDays(29)));
+    consentRepository.save(consent);
     storeIncome(person);
 
     job.deleteExpiredData();
@@ -73,7 +74,22 @@ class TaxDataRetentionJobTest {
   }
 
   @Test
-  void deletesTheIncomeOfAPersonWhoWithdrewAndNeverCameBack() {
+  void deletesTheIncomeOfAPersonWhoseConsentIsNoLongerValid() {
+    User person = user("38001085718");
+    var consent = approved(person, NOW.minus(Duration.ofDays(3)));
+    consent.invalidate();
+    consentRepository.save(consent);
+    storeIncome(person);
+
+    job.deleteExpiredData();
+
+    assertThat(incomeStore.declared(person.getId())).isEmpty();
+    assertThat(incomeStore.corrections(person.getId())).isEmpty();
+    assertThat(incomeStore.yearlyIncome(person.getId())).isEmpty();
+  }
+
+  @Test
+  void deletesTheIncomeOfAPersonWhoseConsentCouldNotBeConfirmedForThirtyDays() {
     User person = user("38001085718");
     approved(person, NOW.minus(Duration.ofDays(31)));
     storeIncome(person);
@@ -103,11 +119,11 @@ class TaxDataRetentionJobTest {
     return consentRepository.save(consent).getIdOrThrow();
   }
 
-  private void approved(User person, Instant refreshedAt) {
-    var consent = new TaxDataConsent(person.getId(), refreshedAt);
-    consent.approve("consent-reference");
-    consent.refreshed(refreshedAt);
-    assertThat(consentRepository.save(consent).getStatus()).isEqualTo(APPROVED);
+  private TaxDataConsent approved(User person, Instant at) {
+    var consent = new TaxDataConsent(person.getId(), at);
+    consent.approve("consent-reference", at);
+    consent.refreshed(at);
+    return consentRepository.save(consent);
   }
 
   private void storeIncome(User person) {

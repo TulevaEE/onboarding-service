@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class TaxDataRetentionJob {
 
-  private static final Duration INCOME_WITHOUT_REFRESH_RETENTION = Duration.ofDays(30);
+  private static final Duration INCOME_WITHOUT_CONFIRMED_CONSENT_RETENTION = Duration.ofDays(30);
 
   private final TaxDataConsentRepository consentRepository;
   private final TaxIncomeMonthRepository incomeMonthRepository;
@@ -41,10 +41,10 @@ class TaxDataRetentionJob {
         consentRepository.deleteByStatusInAndCreatedAtBefore(
             List.of(AWAITING_SIGNATURE, SIGNED, INVALID),
             now.minus(CONSENT_SERVICE_SIGNATURE_WINDOW));
-    Instant refreshedSince = now.minus(INCOME_WITHOUT_REFRESH_RETENTION);
-    int incomeMonths = incomeMonthRepository.deleteWithoutConsentRefreshedSince(refreshedSince);
-    int corrections = correctionRepository.deleteWithoutConsentRefreshedSince(refreshedSince);
-    int yearlyIncomes = yearlyIncomeRepository.deleteWithoutConsentRefreshedSince(refreshedSince);
+    Instant confirmedSince = now.minus(INCOME_WITHOUT_CONFIRMED_CONSENT_RETENTION);
+    int incomeMonths = incomeMonthRepository.deleteWithoutConsentConfirmedSince(confirmedSince);
+    int corrections = correctionRepository.deleteWithoutConsentConfirmedSince(confirmedSince);
+    int yearlyIncomes = yearlyIncomeRepository.deleteWithoutConsentConfirmedSince(confirmedSince);
     log.info(
         "Deleted expired tax data: consents={}, incomeMonths={}, corrections={}, yearlyIncomes={}",
         consents,

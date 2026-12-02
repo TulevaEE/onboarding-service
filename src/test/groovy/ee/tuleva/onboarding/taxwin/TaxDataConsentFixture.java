@@ -28,7 +28,7 @@ final class TaxDataConsentFixture {
 
   static TaxDataConsent approved(Long id, Long userId) {
     var consent = awaitingSignature(id, userId);
-    consent.approve(CONSENT_REFERENCE);
+    consent.approve(CONSENT_REFERENCE, CREATED_AT);
     return consent;
   }
 

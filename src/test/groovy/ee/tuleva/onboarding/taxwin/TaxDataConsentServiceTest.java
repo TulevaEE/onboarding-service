@@ -26,6 +26,7 @@ import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.role.Role;
 import ee.tuleva.onboarding.auth.role.RoleType;
 import ee.tuleva.onboarding.error.NotFoundException;
+import ee.tuleva.onboarding.user.UserService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,11 +51,13 @@ class TaxDataConsentServiceTest {
   @Mock private TaxDataConsentRepository repository;
   @Mock private ConsentServiceClient consentServiceClient;
   @Mock private TaxIncomeStore incomeStore;
+  @Mock private UserService userService;
 
   private TaxDataConsentService service;
   private final AuthenticatedPerson person =
       authenticatedPersonFromUser(sampleUser().build()).build();
   private final Long userId = person.getUserIdOrThrow();
+  private final ConsentToConfirm toConfirm = new ConsentToConfirm(ID, userId);
 
   @BeforeEach
   void setUp() {
@@ -63,6 +66,7 @@ class TaxDataConsentServiceTest {
             repository,
             consentServiceClient,
             incomeStore,
+            userService,
             Clock.fixed(NOW, ZoneId.of("Europe/Tallinn")));
   }
 
@@ -131,6 +135,7 @@ class TaxDataConsentServiceTest {
             repository,
             consentServiceClient,
             incomeStore,
+            userService,
             Clock.fixed(NOW.plus(Duration.ofHours(25)), ZoneId.of("Europe/Tallinn")));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
@@ -231,6 +236,83 @@ class TaxDataConsentServiceTest {
     givenConsents(approved(ID, userId));
 
     assertThatThrownBy(() -> service.document(ID, person)).isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void aConsentThatIsStillValidKeepsTheIncome() {
+    var consent = approved(ID, userId);
+    givenLeasedForConfirmation(consent);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willReturn(Optional.of(CONSENT_REFERENCE));
+
+    service.confirm(toConfirm);
+
+    assertThat(consent.getConfirmedAt()).isEqualTo(NOW);
+    assertThat(consent.is(APPROVED)).isTrue();
+    then(repository).should().save(consent);
+    then(repository).should().releaseLease(ID, leaseUntil(NOW));
+    then(incomeStore).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aWithdrawnOrExpiredConsentTakesTheIncomeWithIt() {
+    var consent = approved(ID, userId);
+    givenLeasedForConfirmation(consent);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willReturn(Optional.empty());
+
+    service.confirm(toConfirm);
+
+    assertThat(consent.is(INVALID)).isTrue();
+    then(incomeStore).should().deleteAll(userId);
+    then(repository).should().save(consent);
+  }
+
+  @Test
+  void anUnreachableConsentServiceDeletesNothingAndFreesTheLease() {
+    var consent = approved(ID, userId);
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(repository.findById(ID)).willReturn(Optional.of(consent));
+    given(userService.getByIdOrThrow(userId)).willReturn(sampleUser().build());
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willThrow(new ConsentServiceUnavailableException("down"));
+
+    assertThatThrownBy(() -> service.confirm(toConfirm))
+        .isInstanceOf(ConsentServiceUnavailableException.class);
+
+    then(repository).should().releaseLease(ID, leaseUntil(NOW));
+    then(repository).should(never()).save(any());
+    then(incomeStore).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aConsentThePersonIsSigningAgainByNowIsLeftAlone() {
+    var signedAgain = signed(ID, userId);
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(repository.findById(ID)).willReturn(Optional.of(signedAgain));
+
+    service.confirm(toConfirm);
+
+    assertThat(signedAgain.is(SIGNED)).isTrue();
+    then(consentServiceClient).shouldHaveNoInteractions();
+    then(repository).should(never()).save(any());
+    then(repository).should().releaseLease(ID, leaseUntil(NOW));
+  }
+
+  @Test
+  void aConsentThePersonIsUsingRightNowIsLeftAlone() {
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(0);
+
+    service.confirm(toConfirm);
+
+    then(consentServiceClient).shouldHaveNoInteractions();
+    then(incomeStore).shouldHaveNoInteractions();
+  }
+
+  private void givenLeasedForConfirmation(TaxDataConsent consent) {
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(userService.getByIdOrThrow(userId)).willReturn(sampleUser().build());
+    given(repository.findById(ID)).willReturn(Optional.of(consent));
   }
 
   private void givenConsents(TaxDataConsent first, TaxDataConsent... next) {

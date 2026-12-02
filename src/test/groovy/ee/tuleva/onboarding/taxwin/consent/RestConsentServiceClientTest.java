@@ -25,6 +25,8 @@ import java.util.Base64;
 import java.util.Locale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -75,8 +77,9 @@ class RestConsentServiceClientTest {
     assertThat(document.pdf()).isEqualTo(PDF);
   }
 
-  @Test
-  void aLanguageTheConsentServiceDoesNotSpeakFallsBackToEstonian() {
+  @ParameterizedTest
+  @ValueSource(strings = {"fr", "ru"})
+  void aLanguageTheConsentTextIsNotInFallsBackToEstonian(String language) {
     server
         .expect(requestTo(CONSENT_API + "/third-party"))
         .andExpect(content().json("{\"language\":\"et\"}", LENIENT))
@@ -86,7 +89,7 @@ class RestConsentServiceClientTest {
                     .formatted(CONFIRM_REFERENCE),
                 APPLICATION_JSON));
 
-    client.requestConsent("38888888888", Locale.FRENCH);
+    client.requestConsent("38888888888", Locale.of(language));
   }
 
   @Test

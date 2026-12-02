@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.taxwin;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +15,9 @@ interface TaxDataConsentRepository extends CrudRepository<TaxDataConsent, Long> 
   Optional<TaxDataConsent> findByUserId(Long userId);
 
   Optional<TaxDataConsent> findByIdAndUserId(Long id, Long userId);
+
+  List<ConsentToConfirm> findAllByStatusAndConfirmedAtBefore(
+      TaxDataConsentStatus status, Instant confirmedBefore);
 
   @Transactional
   @Modifying(clearAutomatically = true, flushAutomatically = true)

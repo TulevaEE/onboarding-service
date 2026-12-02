@@ -43,6 +43,8 @@ class TaxDataConsent {
 
   private @Nullable String consentReference;
 
+  private @Nullable Instant confirmedAt;
+
   private @Nullable Instant refreshedAt;
 
   private @Nullable Instant leaseUntil;
@@ -57,6 +59,10 @@ class TaxDataConsent {
 
   TaxDataConsentStatus getStatus() {
     return status;
+  }
+
+  @Nullable Instant getConfirmedAt() {
+    return confirmedAt;
   }
 
   @Nullable Instant getRefreshedAt() {
@@ -88,13 +94,13 @@ class TaxDataConsent {
     signedContainer = container;
   }
 
-  void approve(String reference) {
-    if (status == APPROVED && reference.equals(consentReference)) {
-      return;
+  void approve(String reference, Instant at) {
+    if (status != APPROVED || !reference.equals(consentReference)) {
+      clear();
+      status = APPROVED;
+      consentReference = reference;
     }
-    clear();
-    status = APPROVED;
-    consentReference = reference;
+    confirmedAt = at;
   }
 
   void refreshed(Instant at) {
@@ -144,6 +150,7 @@ class TaxDataConsent {
     consentDocument = null;
     signedContainer = null;
     consentReference = null;
+    confirmedAt = null;
     refreshedAt = null;
     leaseUntil = null;
   }

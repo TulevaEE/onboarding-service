@@ -7,6 +7,7 @@ CREATE TABLE tax_data_consent
     consent_document          bytea,
     signed_container          bytea,
     consent_reference         text,
+    confirmed_at              timestamptz,
     refreshed_at              timestamptz,
     lease_until               timestamptz,
     created_at                timestamptz NOT NULL,

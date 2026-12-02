@@ -7,14 +7,19 @@ import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Configuration
 @EnableScheduling
-@EnableSchedulerLock(defaultLockAtMostFor = "10m")
+@EnableSchedulerLock(
+    defaultLockAtMostFor = "10m",
+    order = SchedulerLockConfiguration.TAKE_THE_LOCK_BEFORE_ANY_OTHER_ADVICE_RUNS)
 @ConditionalOnProperty(name = "scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulerLockConfiguration {
+
+  static final int TAKE_THE_LOCK_BEFORE_ANY_OTHER_ADVICE_RUNS = Ordered.HIGHEST_PRECEDENCE;
 
   @Bean
   public LockProvider lockProvider(DataSource dataSource) {

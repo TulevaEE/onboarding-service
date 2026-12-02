@@ -13,6 +13,10 @@ class HealthCheckAlertOutbox {
   private final HealthCheckAlertRepository alertRepository;
   private final Clock clock;
 
+  void lockTransitionsUntilCommit() {
+    alertRepository.lockTransitionsUntilCommit();
+  }
+
   void raise(ReportProvider provider, LocalDate reportDate, String message) {
     alertRepository.recordNotPosted(provider, reportDate, message, clock.instant());
   }

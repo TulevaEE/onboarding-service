@@ -30,8 +30,17 @@ class HealthCheckAlertRepository {
   }
 
   private static final int FIRST_ATTEMPT = 1;
+  private static final long TRANSITIONS_LOCK_KEY = "investment_health_check_event".hashCode();
 
   private final JdbcClient jdbcClient;
+
+  void lockTransitionsUntilCommit() {
+    jdbcClient
+        .sql("SELECT pg_advisory_xact_lock(:key)")
+        .param("key", TRANSITIONS_LOCK_KEY)
+        .query((rs, rowNum) -> 0)
+        .optional();
+  }
 
   long recordNotPosted(
       ReportProvider provider, LocalDate reportDate, String message, Instant foundAt) {

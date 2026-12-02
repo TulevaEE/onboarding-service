@@ -41,6 +41,13 @@ class HealthCheckAlertOutboxTest {
   }
 
   @Test
+  void locksTheTransitionsOfOtherImportsUntilThisTransactionEnds() {
+    outbox.lockTransitionsUntilCommit();
+
+    then(alertRepository).should().lockTransitionsUntilCommit();
+  }
+
+  @Test
   void anAlertThatCannotBeSavedIsNotPostedInsteadButFailsSoItsTransactionRollsBack() {
     given(alertRepository.recordNotPosted(SEB, REPORT_DATE, MESSAGE, FOUND_AT))
         .willThrow(new DataAccessResourceFailureException("database down"));

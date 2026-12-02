@@ -50,6 +50,47 @@ class SebHoldingsTest {
   }
 
   @Test
+  void aFirstPurchaseWhosePendingQuantitySebRoundedDownHasNoSettledUnits() {
+    var holdings =
+        holdings(
+            Map.of(ISIN, new BigDecimal("18811874.104")),
+            new OpenTrades(List.of(trade(TUK75, BUY, ISIN, "18811874.1")), Set.of(), List.of()));
+
+    assertThat(holdings.settledUnitsOf(ISIN))
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("0"));
+  }
+
+  @Test
+  void twoPendingBuysEachRoundedBySebHaveNoSettledUnitsBetweenThem() {
+    var holdings =
+        holdings(
+            Map.of(ISIN, new BigDecimal("37623748.192")),
+            new OpenTrades(
+                List.of(
+                    trade(TUK75, BUY, ISIN, "18811874.1"), trade(TUK75, BUY, ISIN, "18811874.1")),
+                Set.of(),
+                List.of()));
+
+    assertThat(holdings.settledUnitsOf(ISIN))
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("0"));
+  }
+
+  @Test
+  void aPendingBuyAndSaleEachRoundedBySebNetToNoSettledUnits() {
+    var holdings =
+        holdings(
+            Map.of(ISIN, new BigDecimal("0.096")),
+            new OpenTrades(
+                List.of(
+                    trade(TUK75, BUY, ISIN, "18811874.1"), trade(TUK75, SELL, ISIN, "18811874")),
+                Set.of(),
+                List.of()));
+
+    assertThat(holdings.settledUnitsOf(ISIN))
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("0"));
+  }
+
+  @Test
   void anUnsettledBuyBeyondSebsRoundingOfThePositionLeavesTheSettledUnitsNegative() {
     var holdings =
         holdings(

@@ -44,7 +44,7 @@ class OperatorStatementFilter extends OncePerRequestFilter {
     try {
       buffered.setAttribute(
           StatedOperator.ATTRIBUTE,
-          verifier.verify(statement, request.getMethod(), request.getRequestURI(), body));
+          verifier.verify(statement, request.getMethod(), signedPathOf(request), body));
     } catch (OperatorStatementRefusedException e) {
       log.warn(
           "Operator statement refused: refusal={}, method={}, path={}",
@@ -55,5 +55,10 @@ class OperatorStatementFilter extends OncePerRequestFilter {
       return;
     }
     chain.doFilter(buffered, response);
+  }
+
+  private static String signedPathOf(HttpServletRequest request) {
+    String query = request.getQueryString();
+    return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
   }
 }

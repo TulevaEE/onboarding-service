@@ -180,6 +180,34 @@ class OperatorStatementFilterTest {
   }
 
   @Test
+  void aQueryStringTheStatementDoesNotCoverIsUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post(PATH + "?batch=8")
+                .with(csrf())
+                .header("X-Operator-Statement", signedByTheDashboard(claims(NOW).build()))
+                .contentType(APPLICATION_JSON)
+                .content(BODY))
+        .andExpect(status().isUnauthorized());
+    then(uses).should(never()).firstUse(anyString());
+  }
+
+  @Test
+  void aStatementCoveringTheQueryStringIsVerified() throws Exception {
+    var statement = signedByTheDashboard(claims(NOW).claim("path", PATH + "?batch=8").build());
+
+    mockMvc
+        .perform(
+            post(PATH + "?batch=8")
+                .with(csrf())
+                .header("X-Operator-Statement", statement)
+                .contentType(APPLICATION_JSON)
+                .content(BODY))
+        .andExpect(status().isOk())
+        .andExpect(content().string(STATED + " " + new String(BODY, US_ASCII)));
+  }
+
+  @Test
   void aReplayedStatementIsUnauthorized() throws Exception {
     var statement = signedByTheDashboard(claims(NOW).build());
     given(uses.firstUse(anyString())).willReturn(true, false);

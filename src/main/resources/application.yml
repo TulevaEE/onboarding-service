@@ -292,8 +292,9 @@ transaction-registry:
       to: ${TRANSACTION_REGISTRY_CUSTODIAN_ORDER_EMAIL_UUID_TO:}
       cc: ${TRANSACTION_REGISTRY_CUSTODIAN_ORDER_EMAIL_UUID_CC:}
   settlement-check:
-    # How far back the daily settlement check scans SENT/EXECUTED orders. Bounds the
-    # scan because orders never transition to SETTLED, so the EXECUTED backlog grows.
+    # How far back (by order time) the settlement check, the pending-report settlement
+    # detection and the bank settlement listener scan for orders not yet SETTLED. A settled
+    # order leaves the scan by its status; one older than this drops out unsettled.
     scan-lookback-days: 60
   seb-fund-confirmation:
     max-nav-dates-after-receipt: 2

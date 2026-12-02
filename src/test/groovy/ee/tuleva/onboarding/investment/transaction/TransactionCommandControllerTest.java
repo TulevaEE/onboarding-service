@@ -652,7 +652,7 @@ class TransactionCommandControllerTest {
                 .with(csrf())
                 .requestAttr(
                     StatedOperator.ATTRIBUTE,
-                    new StatedOperator("operator@tuleva.ee", "Test Operator"))
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
                 .contentType(APPLICATION_JSON)
                 .content(THE_DAYS_TWO_BATCHES))
         .andExpect(status().isOk())

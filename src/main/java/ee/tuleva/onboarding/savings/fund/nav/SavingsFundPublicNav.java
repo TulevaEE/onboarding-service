@@ -21,6 +21,8 @@ class SavingsFundPublicNav {
   private static final String NAV_PROVIDER = "TULEVA";
   private static final int INDEX_VALUES_DECIMAL_PLACES = 5;
   private static final int AUM_DECIMAL_PLACES = 2;
+  private static final String THE_WEBSITE_ISSUING_AND_REDEMPTIONS_WAIT =
+      "The website still shows the previous NAV, and issuing and redemptions wait until this one is released.";
 
   private final FundValueWriter fundValueWriter;
   private final FundValueQueries fundValueQueries;
@@ -90,8 +92,7 @@ class SavingsFundPublicNav {
     }
     PublicNavOfTheDate stored = storedFor(result.fund(), result.positionReportDate());
     if (stored.isMissing()) {
-      return Optional.of(
-          "The website still shows the previous NAV, and issuing and redemptions wait until this one is released.");
+      return Optional.of(THE_WEBSITE_ISSUING_AND_REDEMPTIONS_WAIT);
     }
     if (stored.matches(result.navPerUnit(), result.aum())) {
       return Optional.of(
@@ -100,6 +101,18 @@ class SavingsFundPublicNav {
     return Optional.of(
         "index_values holds another NAV for this date (%s): correct it by hand first, the release refuses while it differs."
             .formatted(stored.describe()));
+  }
+
+  Optional<String> whatAnUnsentNavMeansForThePublicNav(UnsentNav nav) {
+    TulevaFund fund = TulevaFund.fromCode(nav.fundCode());
+    if (!fund.isSavingsFund()) {
+      return Optional.empty();
+    }
+    if (storedValue(fund.getIsin(), nav.navDate()) == null) {
+      return Optional.of(THE_WEBSITE_ISSUING_AND_REDEMPTIONS_WAIT);
+    }
+    return Optional.of(
+        "The website, issuing and redemptions already use the NAV in index_values for this date, but SEB does not have it yet.");
   }
 
   private @Nullable BigDecimal storedValue(String key, LocalDate navDate) {

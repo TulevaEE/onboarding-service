@@ -1,11 +1,16 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
+import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toMap;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 final class NavReviewMessages {
 
@@ -105,23 +110,38 @@ final class NavReviewMessages {
         .formatted(deadline, fundCodesOf(navs), WHY_NOT_SENT_TODAY, howToRelease(navs));
   }
 
-  static String notSentToSebFromAnEarlierDay(List<UnsentNav> navs) {
+  static String notSentToSebFromAnEarlierDay(
+      List<UnsentNav> navs, Function<UnsentNav, Optional<String>> whatItMeansForThePublicNav) {
+    Map<UnsentNav, Optional<String>> publicNavLines =
+        navs.stream()
+            .collect(
+                toMap(
+                    identity(),
+                    whatItMeansForThePublicNav,
+                    (first, second) -> first,
+                    LinkedHashMap::new));
     return """
         🔴 NAV calculated on an earlier day but NOT sent to SEB.
-        Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has.
+        Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has%s.
         Either it is held for review (see its 🔴 HELD message in #nav-teated, and the funds@tuleva.ee review email if one was sent), or the email to SEB failed. Check #nav-teated for which.
         A release sends it either way (two approvers).
         %s"""
         .formatted(
-            navs.stream()
-                .map(
-                    nav ->
-                        "fund=%s, navDate=%s\n%s"
-                            .formatted(
-                                nav.fundCode(),
-                                nav.navDate(),
-                                howToRelease(nav.fundCode(), nav.navDate())))
+            publicNavLines.values().stream().anyMatch(Optional::isPresent)
+                ? ", except TKF100's website, issuing and redemptions (see under TKF100 below)"
+                : "",
+            publicNavLines.entrySet().stream()
+                .map(entry -> reminded(entry.getKey(), entry.getValue()))
                 .collect(joining("\n")));
+  }
+
+  private static String reminded(UnsentNav nav, Optional<String> whatItMeansForThePublicNav) {
+    return "fund=%s, navDate=%s\n%s%s"
+        .formatted(
+            nav.fundCode(),
+            nav.navDate(),
+            whatItMeansForThePublicNav.map(line -> "   " + line + "\n").orElse(""),
+            howToRelease(nav.fundCode(), nav.navDate()));
   }
 
   private static String fundCodesOf(List<UnsentNav> navs) {

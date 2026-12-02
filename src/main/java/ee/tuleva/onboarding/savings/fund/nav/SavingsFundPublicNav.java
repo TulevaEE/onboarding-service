@@ -57,11 +57,27 @@ class SavingsFundPublicNav {
   }
 
   @Transactional(propagation = REQUIRES_NEW)
-  boolean write(
+  void write(
       TulevaFund fund, LocalDate navDate, BigDecimal navPerUnit, BigDecimal aum, Instant at) {
     fundValueWriter.save(new FundValue(fund.getIsin(), navDate, navPerUnit, NAV_PROVIDER, at));
     fundValueWriter.save(new FundValue(fund.getAumKey(), navDate, aum, NAV_PROVIDER, at));
-    return storedFor(fund, navDate).matches(navPerUnit, aum);
+    PublicNavOfTheDate stored = storedFor(fund, navDate);
+    if (!stored.matches(navPerUnit, aum)) {
+      throw new PublicNavNotStoredException(
+          "Public NAV not stored as a pair, nothing written: fund=%s, navDate=%s, navPerUnit=%s, aum=%s, %s"
+              .formatted(
+                  fund.getCode(),
+                  navDate,
+                  navPerUnit.toPlainString(),
+                  aum.toPlainString(),
+                  stored.describe()));
+    }
+  }
+
+  static class PublicNavNotStoredException extends RuntimeException {
+    PublicNavNotStoredException(String message) {
+      super(message);
+    }
   }
 
   PublicNavOfTheDate storedFor(TulevaFund fund, LocalDate navDate) {

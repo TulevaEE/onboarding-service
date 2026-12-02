@@ -9,6 +9,7 @@ import static java.util.Objects.requireNonNull;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.NavCalculationCompleted;
+import ee.tuleva.onboarding.savings.fund.nav.SavingsFundPublicNav.PublicNavNotStoredException;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -87,8 +88,11 @@ public class NavReleaseService {
     if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
       return current;
     }
-    if (!savingsFundPublicNav.write(
-        fund, current.navDate(), current.navPerUnit(), current.aum(), clock.instant())) {
+    try {
+      savingsFundPublicNav.write(
+          fund, current.navDate(), current.navPerUnit(), current.aum(), clock.instant());
+    } catch (PublicNavNotStoredException e) {
+      log.error("Release refused, its public NAV was not stored: {}", e.getMessage());
       throw refusal("was not taken into index_values", current);
     }
     log.info(

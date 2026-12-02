@@ -51,6 +51,7 @@ class NavPublisherPublicNavCommitIT {
     }
   }
 
+  private static final LocalDate PREVIOUS_NAV_DATE = LocalDate.of(2031, 3, 13);
   private static final LocalDate NAV_DATE = LocalDate.of(2031, 3, 14);
   private static final Instant CALCULATED_AT = Instant.parse("2031-03-17T13:20:00Z");
   private static final String NAV_PER_UNIT = "1.20000";
@@ -73,8 +74,8 @@ class NavPublisherPublicNavCommitIT {
     navReportRepository.deleteAll(
         navReportRepository.findByFundCodeAndNavDateOrderById(TKF100.getCode(), NAV_DATE));
     jdbcClient
-        .sql("DELETE FROM index_values WHERE date = :date AND key IN (:keys)")
-        .param("date", NAV_DATE)
+        .sql("DELETE FROM index_values WHERE date IN (:dates) AND key IN (:keys)")
+        .param("dates", List.of(PREVIOUS_NAV_DATE, NAV_DATE))
         .param("keys", List.of(TKF100.getIsin(), TKF100.getAumKey()))
         .update();
   }
@@ -98,6 +99,29 @@ class NavPublisherPublicNavCommitIT {
         .hasValueSatisfying(aum -> assertThat(aum).isEqualByComparingTo(AUM));
     assertThat(navReportRepository.existsPublishedByNavDateAndFundCode(NAV_DATE, TKF100.getCode()))
         .isFalse();
+  }
+
+  @Test
+  void
+      aTkf100NavThatPassedTheCheckButTheAnomalyGuardRefuses_leavesNeitherNavNorAum_andStillGoesToSeb() {
+    fundValues.save(
+        new FundValue(
+            TKF100.getIsin(),
+            PREVIOUS_NAV_DATE,
+            new BigDecimal("0.90000"),
+            "TULEVA",
+            CALCULATED_AT));
+    var result = result();
+    given(navReportMapper.map(result)).willReturn(rows());
+    given(trackingDifferenceGate.check(TKF100, NAV_DATE)).willReturn(Optional.empty());
+    given(navReportEmailSender.send(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    assertThat(fundValues.getValueForDate(TKF100.getIsin(), NAV_DATE)).isEmpty();
+    assertThat(fundValues.getValueForDate(TKF100.getAumKey(), NAV_DATE)).isEmpty();
+    assertThat(navReportRepository.existsPublishedByNavDateAndFundCode(NAV_DATE, TKF100.getCode()))
+        .isTrue();
   }
 
   private static NavCalculationResult result() {

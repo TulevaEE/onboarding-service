@@ -7,6 +7,7 @@ ANYONE DELETE /v1/mobile-id/login/remembered-person
 LOGGED_IN_CALLER DELETE /v1/savings/payments/{id}
 LOGGED_IN_CALLER DELETE /v1/savings/redemptions/{id}
 ANYONE DELETE /v1/smart-id/login/remembered-account
+LOGGED_IN_CALLER DELETE /v1/third-pillar/tax-headroom/expected-income/{month}
 ADMIN_TOKEN_HOLDER GET /admin/dashboard/daily-summary
 ADMIN_TOKEN_HOLDER GET /admin/dashboard/settlement-warnings
 ADMIN_TOKEN_HOLDER GET /admin/kid/{fund}
@@ -94,6 +95,11 @@ ANYONE GET /v1/smart-id/login/qr-code
 ANYONE GET /v1/smart-id/login/remembered-account
 ANYONE GET /v1/statistics/investor-count
 ANYONE GET /v1/status
+LOGGED_IN_CALLER GET /v1/tax-data-consents/{id}/document
+LOGGED_IN_CALLER GET /v1/tax-data-consents/{id}/signature/id-card/status
+LOGGED_IN_CALLER GET /v1/tax-data-consents/{id}/signature/mobile-id/status
+LOGGED_IN_CALLER GET /v1/tax-data-consents/{id}/signature/smart-id/status
+LOGGED_IN_CALLER GET /v1/third-pillar/tax-headroom
 LOGGED_IN_CALLER GET /v1/transactions
 LOGGED_IN_CALLER GET /v1/withdrawals/eligibility
 LOGGED_IN_CALLER GET /v1/withdrawals/fund-pension-status
@@ -199,6 +205,7 @@ LOGGED_IN_CALLER POST /v1/second-pillar-payment-rates
 ANYONE POST /v1/smart-id/login
 ANYONE POST /v1/smart-id/login/callback
 LOGGED_IN_CALLER POST /v1/t
+LOGGED_IN_CALLER POST /v1/tax-data-consents
 LOGGED_IN_CALLER POST /v1/third-pillar-payment-reminders/cancellations
 LOGGED_IN_CALLER POST /v1/tokens
 LOGGED_IN_CALLER PUT /v1/capital-transfer-contracts/{id}/signature/id-card
@@ -218,3 +225,9 @@ LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/id-card/signature
 LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/mobile-id
 LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/smart-id
 LOGGED_IN_CALLER PUT /v1/savings-fund/investment-account
+LOGGED_IN_CALLER PUT /v1/tax-data-consents/{id}/signature/id-card
+LOGGED_IN_CALLER PUT /v1/tax-data-consents/{id}/signature/id-card/signature
+LOGGED_IN_CALLER PUT /v1/tax-data-consents/{id}/signature/mobile-id
+LOGGED_IN_CALLER PUT /v1/tax-data-consents/{id}/signature/smart-id
+LOGGED_IN_CALLER PUT /v1/third-pillar/tax-headroom/expected-income/{month}
+LOGGED_IN_CALLER PUT /v1/third-pillar/tax-headroom/yearly-income

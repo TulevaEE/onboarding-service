@@ -176,15 +176,19 @@ class InstrumentFeeAccrualService {
 
   private static boolean held(Holding holding, TulevaFund fund, String isin, LocalDate day) {
     if (holding.units().signum() < 0) {
-      log.warn(
-          "Instrument not accrued, its units are negative: fund={}, isin={}, day={}, units={},"
-              + " unitsSource={}, unitsDate={}",
-          fund,
-          isin,
-          day,
-          holding.units(),
-          holding.source(),
-          holding.unitsDate());
+      throw new IllegalStateException(
+          "Instrument units negative, the fund's day is not accrued: fund="
+              + fund
+              + ", isin="
+              + isin
+              + ", day="
+              + day
+              + ", units="
+              + holding.units()
+              + ", unitsSource="
+              + holding.source()
+              + ", unitsDate="
+              + holding.unitsDate());
     }
     return holding.units().signum() > 0;
   }

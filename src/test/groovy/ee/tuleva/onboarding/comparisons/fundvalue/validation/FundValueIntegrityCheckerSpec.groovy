@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.validation
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIntegrityThresholds
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository
 import ee.tuleva.onboarding.instrument.InstrumentReference
@@ -75,6 +76,12 @@ class FundValueIntegrityCheckerSpec extends Specification {
   InstrumentReferenceService instrumentReferenceService = Stub {
     activeInstruments() >> INSTRUMENTS
   }
+  FundValueIntegrityThresholds thresholds = Stub {
+    maxSourceLagWorkingDays(_) >> 3
+    crossProviderTolerancePercent(_) >> 0.001
+    roundedPriceTolerancePercent(_) >> 0.1
+    deutscheBoerseRoundingAllowance(_) >> 0.0005
+  }
 
   FundValueIntegrityChecker checker = new FundValueIntegrityChecker(
       fundValueRepository,
@@ -82,7 +89,8 @@ class FundValueIntegrityCheckerSpec extends Specification {
       publicHolidays,
       instrumentReferenceService,
       clock,
-      notificationService
+      notificationService,
+      thresholds
   )
 
   // Source freshness checks — a provider whose latest stored value stops advancing

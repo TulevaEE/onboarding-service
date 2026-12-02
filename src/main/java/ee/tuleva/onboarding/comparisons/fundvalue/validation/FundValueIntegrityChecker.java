@@ -13,6 +13,7 @@ import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIntegrityThresholds;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
@@ -45,12 +46,8 @@ import org.springframework.stereotype.Service;
 public class FundValueIntegrityChecker {
 
   private static final int DATABASE_SCALE = 5;
-  private static final BigDecimal CROSS_PROVIDER_THRESHOLD_PERCENT = new BigDecimal("0.001");
-  private static final BigDecimal NAV_ROUNDING_THRESHOLD_PERCENT = new BigDecimal("0.1");
-  static final int MAX_SOURCE_LAG_WORKING_DAYS = 3;
   private static final int MORNINGSTAR_SCALE = 2;
   private static final int EUFUND_SCALE = 3;
-  private static final BigDecimal HALF_UNIT_OF_THREE_DECIMAL_CHART_CLOSE = new BigDecimal("0.0005");
   private static final LocalDate CROSS_PROVIDER_CHECK_START_DATE = LocalDate.of(2026, 2, 11);
 
   private final FundValueRepository fundValueRepository;
@@ -59,6 +56,12 @@ public class FundValueIntegrityChecker {
   private final InstrumentReferenceService instrumentReferenceService;
   private final Clock clock;
   private final OperationsNotificationService notificationService;
+  private final FundValueIntegrityThresholds thresholds;
+
+  private record CrossProviderTolerances(
+      BigDecimal fullPrecisionPercent,
+      BigDecimal roundedPricePercent,
+      BigDecimal deutscheBoerseRoundingAllowance) {}
 
   record InstrumentCheckResult(
       InstrumentReference instrument,
@@ -100,6 +103,8 @@ public class FundValueIntegrityChecker {
   }
 
   private List<InstrumentCheckResult> collectAllResults(LocalDate startDate, LocalDate endDate) {
+    int maxSourceLagWorkingDays = thresholds.maxSourceLagWorkingDays(endDate);
+    CrossProviderTolerances tolerances = crossProviderTolerances(endDate);
     return instrumentReferenceService.activeInstruments().stream()
         .map(
             instrument -> {
@@ -111,15 +116,23 @@ public class FundValueIntegrityChecker {
                       .map(InstrumentSource::name)
                       .collect(toSet()),
                   sources.stream().map(values -> values.source().name()).collect(toSet()),
-                  checkSourceFreshness(instrument, endDate),
-                  crossProviderDiscrepancies(instrument, sources));
+                  staleSources(instrument, endDate, maxSourceLagWorkingDays),
+                  crossProviderDiscrepancies(instrument, sources, tolerances));
             })
         .toList();
   }
 
   List<Discrepancy> checkCrossProviderIntegrity(
       InstrumentReference instrument, LocalDate startDate, LocalDate endDate) {
-    return crossProviderDiscrepancies(instrument, loadSources(instrument, startDate, endDate));
+    return crossProviderDiscrepancies(
+        instrument, loadSources(instrument, startDate, endDate), crossProviderTolerances(endDate));
+  }
+
+  private CrossProviderTolerances crossProviderTolerances(LocalDate asOf) {
+    return new CrossProviderTolerances(
+        thresholds.crossProviderTolerancePercent(asOf),
+        thresholds.roundedPriceTolerancePercent(asOf),
+        thresholds.deutscheBoerseRoundingAllowance(asOf));
   }
 
   private List<InstrumentSource> instrumentSources(InstrumentReference instrument) {
@@ -133,24 +146,22 @@ public class FundValueIntegrityChecker {
 
   private InstrumentSource instrumentSource(PriceSource source, String storageKey) {
     return switch (source) {
-      case BLACKROCK -> new InstrumentSource("BlackRock", "BlackRock", storageKey, DATABASE_SCALE);
+      case BLACKROCK ->
+          new InstrumentSource(source, "BlackRock", "BlackRock", storageKey, DATABASE_SCALE);
       case MORNINGSTAR ->
-          new InstrumentSource("Morningstar", "Morningstar", storageKey, MORNINGSTAR_SCALE);
+          new InstrumentSource(source, "Morningstar", "Morningstar", storageKey, MORNINGSTAR_SCALE);
       case EODHD ->
           new InstrumentSource(
+              source,
               "EODHD",
               "EODHD",
               storageKey,
               storageKey.endsWith(".EUFUND") ? EUFUND_SCALE : DATABASE_SCALE);
       case DEUTSCHE_BOERSE ->
-          new InstrumentSource(
-              "Exchange",
-              "Deutsche Börse",
-              storageKey,
-              DATABASE_SCALE,
-              HALF_UNIT_OF_THREE_DECIMAL_CHART_CLOSE);
-      case EURONEXT -> new InstrumentSource("Exchange", "Euronext", storageKey, DATABASE_SCALE);
-      case YAHOO -> new InstrumentSource("Yahoo", "Yahoo", storageKey, DATABASE_SCALE);
+          new InstrumentSource(source, "Exchange", "Deutsche Börse", storageKey, DATABASE_SCALE);
+      case EURONEXT ->
+          new InstrumentSource(source, "Exchange", "Euronext", storageKey, DATABASE_SCALE);
+      case YAHOO -> new InstrumentSource(source, "Yahoo", "Yahoo", storageKey, DATABASE_SCALE);
     };
   }
 
@@ -169,12 +180,14 @@ public class FundValueIntegrityChecker {
   }
 
   private List<Discrepancy> crossProviderDiscrepancies(
-      InstrumentReference instrument, List<SourceValues> sources) {
+      InstrumentReference instrument,
+      List<SourceValues> sources,
+      CrossProviderTolerances tolerances) {
     if (sources.size() < 2) {
       return List.of();
     }
     return allDates(sources).stream()
-        .flatMap(date -> discrepanciesOnDate(instrument, sources, date).stream())
+        .flatMap(date -> discrepanciesOnDate(instrument, sources, date, tolerances).stream())
         .toList();
   }
 
@@ -185,7 +198,10 @@ public class FundValueIntegrityChecker {
   }
 
   private List<Discrepancy> discrepanciesOnDate(
-      InstrumentReference instrument, List<SourceValues> sources, LocalDate date) {
+      InstrumentReference instrument,
+      List<SourceValues> sources,
+      LocalDate date,
+      CrossProviderTolerances tolerances) {
     List<SourceValues> present =
         sources.stream().filter(source -> source.valuesByDate().containsKey(date)).toList();
     if (present.size() < 2) {
@@ -198,7 +214,9 @@ public class FundValueIntegrityChecker {
     SourceValues anchor = present.getFirst();
     return present.stream()
         .skip(1)
-        .map(compared -> compareOnDate(instrument, date, anchor, compared, allSourceValues))
+        .map(
+            compared ->
+                compareOnDate(instrument, date, anchor, compared, allSourceValues, tolerances))
         .flatMap(Optional::stream)
         .toList();
   }
@@ -208,18 +226,19 @@ public class FundValueIntegrityChecker {
       LocalDate date,
       SourceValues anchor,
       SourceValues compared,
-      List<SourceValue> allSourceValues) {
+      List<SourceValue> allSourceValues,
+      CrossProviderTolerances tolerances) {
     int scale = Math.min(anchor.source().scale(), compared.source().scale());
     BigDecimal thresholdPercent =
-        scale < DATABASE_SCALE ? NAV_ROUNDING_THRESHOLD_PERCENT : CROSS_PROVIDER_THRESHOLD_PERCENT;
+        scale < DATABASE_SCALE
+            ? tolerances.roundedPricePercent()
+            : tolerances.fullPrecisionPercent();
     BigDecimal anchorValue = anchor.valueOn(date).setScale(scale, HALF_UP);
     BigDecimal comparedValue = compared.valueOn(date).setScale(scale, HALF_UP);
     BigDecimal percentageDiff = calculatePercentageDifference(anchorValue, comparedValue);
     BigDecimal difference = anchorValue.subtract(comparedValue).abs();
-    BigDecimal roundingTolerance =
-        anchor.source().roundingTolerance().max(compared.source().roundingTolerance());
-    if (percentageDiff.compareTo(thresholdPercent) <= 0
-        || difference.compareTo(roundingTolerance) <= 0) {
+    BigDecimal allowance = roundingAllowance(anchor, compared, tolerances);
+    if (percentageDiff.compareTo(thresholdPercent) <= 0 || difference.compareTo(allowance) <= 0) {
       return Optional.empty();
     }
     Severity severity = compared.source().name().equals("Yahoo") ? INFO : CRITICAL;
@@ -241,15 +260,30 @@ public class FundValueIntegrityChecker {
             allSourceValues));
   }
 
+  private BigDecimal roundingAllowance(
+      SourceValues anchor, SourceValues compared, CrossProviderTolerances tolerances) {
+    return anchor.source().isDeutscheBoerse() || compared.source().isDeutscheBoerse()
+        ? tolerances.deutscheBoerseRoundingAllowance()
+        : ZERO;
+  }
+
   List<StaleSource> checkSourceFreshness(InstrumentReference instrument, LocalDate endDate) {
+    return staleSources(instrument, endDate, thresholds.maxSourceLagWorkingDays(endDate));
+  }
+
+  private List<StaleSource> staleSources(
+      InstrumentReference instrument, LocalDate endDate, int maxSourceLagWorkingDays) {
     return instrumentSources(instrument).stream()
-        .map(source -> staleSourceFor(instrument, source, endDate))
+        .map(source -> staleSourceFor(instrument, source, endDate, maxSourceLagWorkingDays))
         .flatMap(Optional::stream)
         .toList();
   }
 
   private Optional<StaleSource> staleSourceFor(
-      InstrumentReference instrument, InstrumentSource source, LocalDate endDate) {
+      InstrumentReference instrument,
+      InstrumentSource source,
+      LocalDate endDate,
+      int maxSourceLagWorkingDays) {
     return fundValueRepository
         .findLastValueForFund(source.storageKey())
         .map(FundValue::date)
@@ -261,7 +295,7 @@ public class FundValueIntegrityChecker {
                     source.storageKey(),
                     lastDate,
                     publicHolidays.countWorkingDaysBehind(lastDate, endDate)))
-        .filter(staleSource -> staleSource.workingDaysBehind() > MAX_SOURCE_LAG_WORKING_DAYS);
+        .filter(staleSource -> staleSource.workingDaysBehind() > maxSourceLagWorkingDays);
   }
 
   private Map<LocalDate, BigDecimal> convertToDateValueMap(List<FundValue> fundValues) {

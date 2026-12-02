@@ -69,7 +69,7 @@ class HealthCheckAlertRepository {
             SELECT id, provider, report_date, message, found_at, attempts, last_attempt_at
             FROM investment_health_check_alert
             WHERE status = :notPosted
-            ORDER BY found_at, id
+            ORDER BY id
             """)
         .param("notPosted", NOT_POSTED.name())
         .query(

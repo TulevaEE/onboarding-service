@@ -28,12 +28,12 @@ class HealthCheckAlertRepositoryTest {
   @Autowired JdbcClient jdbcClient;
 
   @Test
-  void findsEveryAlertNotPostedOldestFirstWithItsAttempts() {
-    var later = repository.recordNotPosted(SEB, REPORT_DATE, "later", TEN_PAST_NINE);
-    var earlier = repository.recordNotPosted(SEB, REPORT_DATE, "earlier", NINE);
+  void findsEveryAlertNotPostedInTheOrderTheyWereSavedWithItsAttempts() {
+    var first = repository.recordNotPosted(SEB, REPORT_DATE, "first", NINE);
     var posted = repository.recordNotPosted(SEB, REPORT_DATE, "posted", NINE);
     var givenUp = repository.recordNotPosted(SEB, REPORT_DATE, "given up", NINE);
-    repository.claimAttempt(earlier, 0, FIVE_PAST_NINE);
+    var second = repository.recordNotPosted(SEB, REPORT_DATE, "second", TEN_PAST_NINE);
+    repository.claimAttempt(first, 0, FIVE_PAST_NINE);
     repository.markPosted(posted, FIVE_PAST_NINE);
     repository.giveUp(givenUp);
 
@@ -41,8 +41,18 @@ class HealthCheckAlertRepositoryTest {
 
     assertThat(notPosted)
         .containsExactly(
-            new HealthCheckAlert(earlier, SEB, REPORT_DATE, "earlier", NINE, 1, FIVE_PAST_NINE),
-            new HealthCheckAlert(later, SEB, REPORT_DATE, "later", TEN_PAST_NINE, 0, null));
+            new HealthCheckAlert(first, SEB, REPORT_DATE, "first", NINE, 1, FIVE_PAST_NINE),
+            new HealthCheckAlert(second, SEB, REPORT_DATE, "second", TEN_PAST_NINE, 0, null));
+  }
+
+  @Test
+  void anAlertSavedLaterIsFoundAfterAnEarlierOneEvenWhenItsClockReadEarlier() {
+    var savedFirst = repository.recordNotPosted(SEB, REPORT_DATE, "cleared", TEN_PAST_NINE);
+    var savedSecond = repository.recordNotPosted(SEB, REPORT_DATE, "warning", NINE);
+
+    var notPosted = repository.findNotPosted();
+
+    assertThat(notPosted).extracting(HealthCheckAlert::id).containsExactly(savedFirst, savedSecond);
   }
 
   @Test

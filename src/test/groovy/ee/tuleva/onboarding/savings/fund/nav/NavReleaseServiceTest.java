@@ -44,6 +44,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
@@ -78,6 +79,15 @@ class NavReleaseServiceTest {
 
   @MockitoBean private NavReportEmailSender navReportEmailSender;
   @MockitoBean private OperationsNotificationService notificationService;
+
+  @AfterTransaction
+  void removeThePublicNavsTheReleasesCommittedOnTheirOwn() {
+    jdbcClient
+        .sql("DELETE FROM index_values WHERE date = :date AND key IN (:keys)")
+        .param("date", NAV_DATE)
+        .param("keys", List.of(TKF100.getIsin(), TKF100.getAumKey()))
+        .update();
+  }
 
   @Test
   void status_ofANavHeldForReview_isHeldWithTheValuesToApprove() {

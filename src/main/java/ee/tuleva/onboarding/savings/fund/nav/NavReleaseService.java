@@ -51,10 +51,6 @@ public class NavReleaseService {
   }
 
   public NavReleaseStatus release(TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    if (fund.isSavingsFund()) {
-      transactionTemplate.executeWithoutResult(
-          transaction -> writeThePublicNavOfAHeldSavingsFundNav(fund, navDate, approval));
-    }
     NavReleaseStatus released =
         requireNonNull(
             transactionTemplate.execute(transaction -> sendAndStamp(fund, navDate, approval)));
@@ -72,35 +68,36 @@ public class NavReleaseService {
         released.publicAum());
   }
 
-  private void writeThePublicNavOfAHeldSavingsFundNav(
-      TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    NavReleaseStatus current =
-        releasableStatusOf(fund, navDate, lockTheLatestCalculation(fund, navDate), approval);
-    if (current.state() != HELD || current.hasItsPublicNav()) {
-      return;
-    }
-    if (!savingsFundPublicNav.write(
-        fund, navDate, current.navPerUnit(), current.aum(), clock.instant())) {
-      throw refusal("was not taken into index_values", current);
-    }
-    log.info(
-        "Public NAV written for a released NAV, before its report goes to SEB: fund={}, navDate={}, calculationId={}, navPerUnit={}",
-        fund.getCode(),
-        navDate,
-        current.calculationId(),
-        current.navPerUnit());
-  }
-
   private NavReleaseStatus sendAndStamp(
       TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
     List<NavReportRow> rows = lockTheLatestCalculation(fund, navDate);
-    NavReleaseStatus current = releasableStatusOf(fund, navDate, rows, approval);
+    NavReleaseStatus current =
+        writeThePublicNavOfAHeldSavingsFundNav(
+            fund, rows, releasableStatusOf(fund, navDate, rows, approval));
 
     if (!sendToTheTrustee(rows, fund, navDate)) {
       throw new NavReleaseEmailFailedException(emailFailedMessage(current));
     }
     navReportRepository.markAsPublished(current.calculationId());
     return current;
+  }
+
+  private NavReleaseStatus writeThePublicNavOfAHeldSavingsFundNav(
+      TulevaFund fund, List<NavReportRow> rows, NavReleaseStatus current) {
+    if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
+      return current;
+    }
+    if (!savingsFundPublicNav.write(
+        fund, current.navDate(), current.navPerUnit(), current.aum(), clock.instant())) {
+      throw refusal("was not taken into index_values", current);
+    }
+    log.info(
+        "Public NAV written for a released NAV, before its report goes to SEB: fund={}, navDate={}, calculationId={}, navPerUnit={}",
+        fund.getCode(),
+        current.navDate(),
+        current.calculationId(),
+        current.navPerUnit());
+    return statusOf(fund, current.navDate(), rows);
   }
 
   private List<NavReportRow> lockTheLatestCalculation(TulevaFund fund, LocalDate navDate) {

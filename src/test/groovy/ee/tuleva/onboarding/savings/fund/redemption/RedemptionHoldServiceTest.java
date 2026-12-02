@@ -1,9 +1,13 @@
 package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.banking.payment.OutgoingPaymentStatus.SUBMITTED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.HIGH_RISK;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.MANUAL;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SANCTION;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.RELEASED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.RELEASED_PAYOUT_FAILED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.SKIPPED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.SYSTEM;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestFixture.redemptionRequestFixture;
@@ -12,22 +16,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentLookup;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentStatus;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.time.TestClockHolder;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,6 +48,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class RedemptionHoldServiceTest {
+
+  private static final Instant HOLD_AT = Instant.parse("2026-12-01T09:00:00.123456Z");
+  private static final String BY = "specialist@example.com";
+  private static final String REASON = "Contact person agreed";
 
   @Mock private RedemptionRequestRepository repository;
   @Mock private RedemptionStatusService redemptionStatusService;
@@ -188,7 +204,7 @@ class RedemptionHoldServiceTest {
         redemptionRequestFixture()
             .id(requestId)
             .status(VERIFIED)
-            .cashAmount(new java.math.BigDecimal("25.00"))
+            .cashAmount(new BigDecimal("25.00"))
             .batchId(batchId)
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
@@ -208,7 +224,7 @@ class RedemptionHoldServiceTest {
         redemptionRequestFixture()
             .id(requestId)
             .status(VERIFIED)
-            .cashAmount(new java.math.BigDecimal("25.00"))
+            .cashAmount(new BigDecimal("25.00"))
             .batchId(batchId)
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
@@ -230,7 +246,7 @@ class RedemptionHoldServiceTest {
         redemptionRequestFixture()
             .id(requestId)
             .status(VERIFIED)
-            .cashAmount(new java.math.BigDecimal("25.00"))
+            .cashAmount(new BigDecimal("25.00"))
             .batchId(batchId)
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
@@ -250,7 +266,7 @@ class RedemptionHoldServiceTest {
         redemptionRequestFixture()
             .id(requestId)
             .status(VERIFIED)
-            .cashAmount(new java.math.BigDecimal("25.00"))
+            .cashAmount(new BigDecimal("25.00"))
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
     given(notifier.notifyPayoutHold(request)).willReturn(true);
@@ -286,7 +302,7 @@ class RedemptionHoldServiceTest {
   }
 
   @Test
-  void release_frozenOrder_recordsTheReviewAndPutsItBackInTheQueue() {
+  void releaseFrozen_recordsTheReviewAndPutsItBackInTheQueue() {
     runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
@@ -297,7 +313,7 @@ class RedemptionHoldServiceTest {
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
 
-    service.release(requestId, "Contact person", "False positive, namesake");
+    service.releaseFrozen(requestId, "Contact person", "False positive, namesake");
 
     assertThat(request.getReviewedBy()).isEqualTo("Contact person");
     assertThat(request.getReviewReason()).isEqualTo("False positive, namesake");
@@ -310,144 +326,289 @@ class RedemptionHoldServiceTest {
     verify(payoutService, never()).payOutHeld(any());
   }
 
-  @Test
-  void release_flaggedVerifiedRequest_clearsTheHoldWithoutChangingTheStatusOrDealingDay() {
+  @ParameterizedTest
+  @EnumSource(
+      value = RedemptionRequest.Status.class,
+      names = {"VERIFIED", "PAYOUT_HELD", "FAILED"})
+  void releaseFrozen_refusesAHeldPayoutWhichTheAmlAppReleases(RedemptionRequest.Status status) {
     runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
-        redemptionRequestFixture().id(requestId).status(VERIFIED).holdReasons(Set.of(PEP)).build();
+        redemptionRequestFixture()
+            .id(requestId)
+            .status(status)
+            .cashAmount(new BigDecimal("25.00"))
+            .holdReasons(Set.of(PEP))
+            .holdAt(HOLD_AT)
+            .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
 
-    service.release(requestId, "AML Specialist", "Source of funds confirmed");
+    assertThatThrownBy(() -> service.releaseFrozen(requestId, "Ops", "reviewed"))
+        .isInstanceOf(RedemptionReleaseRefusedException.class)
+        .hasMessage(
+            "Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+                + " released in the AML app: id="
+                + requestId
+                + ", status="
+                + status);
 
-    assertThat(request.hasActiveHold()).isFalse();
-    assertThat(request.getReviewedBy()).isEqualTo("AML Specialist");
-    assertThat(request.getHoldReleasedAt()).isEqualTo(TestClockHolder.now);
-    assertThat(request.getRequeuedAt()).isNull();
+    assertThat(request.hasActiveHold()).isTrue();
+    assertThat(request.getReviewedBy()).isNull();
+    verify(repository, never()).save(any());
     verify(redemptionStatusService, never()).changeStatus(any(), any());
-    verify(payoutService, never()).payOutHeld(any());
-    verify(notifier).notifyReleased(requestId);
-  }
-
-  @Test
-  void release_heldPayout_recordsTheReviewThenPaysOut() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request =
-        redemptionRequestFixture()
-            .id(requestId)
-            .status(PAYOUT_HELD)
-            .holdReasons(Set.of(PEP))
-            .build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-
-    service.release(requestId, "AML Specialist", "Source of funds confirmed");
-
-    assertThat(request.hasActiveHold()).isFalse();
-    assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now);
-    verify(payoutService).payOutHeld(requestId);
-    verify(redemptionStatusService, never()).changeStatus(any(), any());
-  }
-
-  @Test
-  void release_heldPayoutWhoseHoldWasReleasedDuringTheBatch_stillPaysOut() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request =
-        redemptionRequestFixture()
-            .id(requestId)
-            .status(PAYOUT_HELD)
-            .holdReasons(Set.of(PEP))
-            .holdReleasedAt(TestClockHolder.now.minusSeconds(60))
-            .reviewedBy("AML Specialist")
-            .reviewReason("Source of funds confirmed")
-            .reviewedAt(TestClockHolder.now.minusSeconds(60))
-            .build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-
-    service.release(requestId, "Ops", "second attempt");
-
-    assertThat(request.getReviewedBy()).isEqualTo("AML Specialist");
-    assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now.minusSeconds(60));
-    verify(payoutService).payOutHeld(requestId);
-  }
-
-  @Test
-  void release_failedPayoutUnderHold_clearsTheHoldSoTheAdminRetryCanSendIt() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request =
-        redemptionRequestFixture()
-            .id(requestId)
-            .status(FAILED)
-            .cashAmount(new java.math.BigDecimal("25.00"))
-            .holdReasons(Set.of(PEP))
-            .build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-
-    service.release(requestId, "AML Specialist", "Source of funds confirmed");
-
-    assertThat(request.hasActiveHold()).isFalse();
-    assertThat(request.getStatus()).isEqualTo(FAILED);
-    verify(payoutService, never()).payOutHeld(any());
-    verify(redemptionStatusService, never()).changeStatus(any(), any());
-  }
-
-  @Test
-  void release_rejectsFailedRequestWithoutAnActiveHold() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request = redemptionRequestFixture().id(requestId).status(FAILED).build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-
-    assertThatThrownBy(() -> service.release(requestId, "AML Specialist", "reason"))
-        .isInstanceOf(IllegalStateException.class);
-  }
-
-  @Test
-  void release_reportsFailureWhenTheReleasedPayoutCouldNotBeSent() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request =
-        redemptionRequestFixture()
-            .id(requestId)
-            .status(PAYOUT_HELD)
-            .holdReasons(Set.of(PEP))
-            .build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-    given(payoutService.payOutHeld(requestId))
-        .willReturn(RedemptionPayoutService.Outcome.FAILED_TO_SEND);
-
-    assertThatThrownBy(() -> service.release(requestId, "AML Specialist", "confirmed"))
-        .isInstanceOf(IllegalStateException.class);
-  }
-
-  @Test
-  void release_rejectsVerifiedRequestWithoutAnActiveHold() {
-    runTransactionsInline();
-    var requestId = UUID.randomUUID();
-    var request = redemptionRequestFixture().id(requestId).status(VERIFIED).build();
-    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
-
-    assertThatThrownBy(() -> service.release(requestId, "AML Specialist", "reason"))
-        .isInstanceOf(IllegalStateException.class);
-
     verify(notifier, never()).notifyReleased(any());
     verify(payoutService, never()).payOutHeld(any());
   }
 
   @Test
-  void release_rejectsRequestWhosePayoutIsAlreadySent() {
+  void releaseFrozen_refusesARequestWithNoHoldInForce() {
     runTransactionsInline();
     var requestId = UUID.randomUUID();
-    var request =
-        redemptionRequestFixture().id(requestId).status(REDEEMED).holdReasons(Set.of(PEP)).build();
+    var request = redemptionRequestFixture().id(requestId).status(VERIFIED).build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
 
-    assertThatThrownBy(() -> service.release(requestId, "AML Specialist", "reason"))
-        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.releaseFrozen(requestId, "Ops", "reviewed"))
+        .isInstanceOf(RedemptionReleaseRefusedException.class)
+        .hasMessage(
+            "Nothing to release, the redemption has no hold in force: id="
+                + requestId
+                + ", status=VERIFIED");
 
-    assertThat(request.getReviewedAt()).isNull();
+    assertThat(request.getReviewedBy()).isNull();
+    verify(repository, never()).save(any());
+    verify(notifier, never()).notifyReleased(any());
+  }
+
+  @Test
+  void releaseFrozen_throwsWhenRedemptionNotFound() {
+    runTransactionsInline();
+    var requestId = UUID.randomUUID();
+    given(repository.findByIdForUpdate(requestId)).willReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.releaseFrozen(requestId, "Contact person", "reason"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void release_verifiedRequest_clearsTheHoldWithoutChangingTheStatusOrDealingDay() {
+    runTransactionsInline();
+    var request = heldRequest(VERIFIED, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(RELEASED);
+
+    assertThat(request.hasActiveHold()).isFalse();
+    assertThat(request.getReviewedBy()).isEqualTo(BY);
+    assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now);
+    assertThat(request.getHoldReleasedAt()).isEqualTo(TestClockHolder.now);
+    assertThat(request.getRequeuedAt()).isNull();
+    assertThat(request.getHoldReasons()).containsExactly(PEP);
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+    verify(payoutService, never()).payOutHeld(any());
+    verify(notifier).notifyReleased(request.getId());
+  }
+
+  @Test
+  void release_heldPayout_recordsTheReviewThenPaysOut() {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(HIGH_RISK, PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "HIGH_RISK", "PEP")))
+        .isEqualTo(RELEASED);
+
+    assertThat(request.hasActiveHold()).isFalse();
+    assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now);
+    verify(payoutService).payOutHeld(request.getId());
+    verify(notifier).notifyReleased(request.getId());
+    verify(notifier, never()).notifyPayoutNotCompleted(any());
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void release_failedPayoutUnderHold_clearsTheHoldAndTellsOpsThePayoutDidNotComplete() {
+    runTransactionsInline();
+    var request = heldRequest(FAILED, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(RELEASED);
+
+    assertThat(request.hasActiveHold()).isFalse();
+    assertThat(request.getStatus()).isEqualTo(FAILED);
+    verify(notifier).notifyPayoutNotCompleted(request.getId());
+    verify(notifier, never()).notifyReleased(any());
+    verify(payoutService, never()).payOutHeld(any());
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void release_storesWhoReleasedItAndWhyVerbatimForAmlServiceToCloseItsAlert() {
+    runTransactionsInline();
+    var request = heldRequest(VERIFIED, Set.of(PEP));
+    var by = " Specialist@Example.com";
+    var reason = "  Kontaktisik nõustus.\n";
+
+    service.release(new RedemptionRelease(7L, request.getId(), HOLD_AT, Set.of("PEP"), by, reason));
+
+    assertThat(request.getReviewedBy()).isEqualTo(by);
+    assertThat(request.getReviewReason()).isEqualTo(reason);
+  }
+
+  @Test
+  void release_releasesAHoldOlderThanTheRecordOfWhenHoldsBegin() {
+    runTransactionsInline();
+    var request = heldRequest(VERIFIED, Set.of(PEP));
+    request.setHoldAt(null);
+
+    assertThat(service.release(approvedRelease(request.getId(), null, "PEP"))).isEqualTo(RELEASED);
+
+    assertThat(request.hasActiveHold()).isFalse();
+  }
+
+  @Test
+  void release_releasesAHoldThatBeganExactlyWhenTheReleasedOneDid() {
+    runTransactionsInline();
+    var request = heldRequest(VERIFIED, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(RELEASED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "2026-12-01T09:00:00.123455Z",
+        "2026-12-01T09:00:00.123457Z",
+        "2026-12-01T09:00:00.123456001Z"
+      })
+  void release_skipsAHoldThatBeganAtAnotherTime(String heldAt) {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), Instant.parse(heldAt), "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @Test
+  void release_skipsAHoldOlderThanTheRecordOfWhenHoldsBeginForAReleaseOfALaterOne() {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(PEP));
+    request.setHoldAt(null);
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @Test
+  void release_skipsAHoldWithATimeForAReleaseOfAHoldOlderThanTheRecord() {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), null, "PEP"))).isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @Test
+  void release_skipsAHoldAReasonWasMergedIntoSinceItsRelease() {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(PEP, MANUAL));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @Test
+  void release_skipsAHoldWithFewerReasonsThanTheReleaseApproved() {
+    runTransactionsInline();
+    var request = heldRequest(VERIFIED, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP", "MANUAL")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @Test
+  void release_skipsAFrozenRequestWhichOnlyTheAdminReleases() {
+    runTransactionsInline();
+    var request = heldRequest(FROZEN, Set.of(SANCTION));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "SANCTION")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+    assertThat(request.getStatus()).isEqualTo(FROZEN);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = RedemptionRequest.Status.class,
+      names = {"VERIFIED", "PAYOUT_HELD", "FAILED"})
+  void release_skipsAHoldReleasedAlready(RedemptionRequest.Status status) {
+    runTransactionsInline();
+    var request = heldRequest(status, Set.of(PEP));
+    var releasedAt = TestClockHolder.now.minusSeconds(60);
+    request.setHoldReleasedAt(releasedAt);
+    request.setReviewedBy("specialist@example.com");
+    request.setReviewReason("Contact person agreed");
+    request.setReviewedAt(releasedAt);
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThat(request.getReviewedAt()).isEqualTo(releasedAt);
+    assertThat(request.getHoldReleasedAt()).isEqualTo(releasedAt);
+    verify(repository, never()).save(any());
+    verify(notifier, never()).notifyReleased(any());
+    verify(payoutService, never()).payOutHeld(any());
+  }
+
+  @Test
+  void release_tellsOpsAReleasedPayoutDidNotComplete() {
+    runTransactionsInline();
+    var request = heldRequest(PAYOUT_HELD, Set.of(PEP));
+    willThrow(new IllegalStateException("payout could not be sent"))
+        .given(payoutService)
+        .payOutHeld(request.getId());
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(RELEASED_PAYOUT_FAILED);
+
+    assertThat(request.hasActiveHold()).isFalse();
+    assertThat(request.getReviewedBy()).isEqualTo(BY);
+    verify(notifier).notifyReleased(request.getId());
+    verify(notifier).notifyPayoutNotCompleted(request.getId());
+  }
+
+  @Test
+  void release_skipsARequestTheClientCancelledAfterAmlServiceListedIt() {
+    runTransactionsInline();
+    var request = heldRequest(CANCELLED, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = RedemptionRequest.Status.class,
+      names = {"RESERVED", "REDEEMED", "PROCESSED"})
+  void release_skipsARequestOfAStatusThatIsNotReleasable(RedemptionRequest.Status status) {
+    runTransactionsInline();
+    var request = heldRequest(status, Set.of(PEP));
+
+    assertThat(service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
+        .isEqualTo(SKIPPED);
+
+    assertThatTheHoldIsUntouched(request);
   }
 
   @Test
@@ -456,7 +617,7 @@ class RedemptionHoldServiceTest {
     var requestId = UUID.randomUUID();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.release(requestId, "AML Specialist", "reason"))
+    assertThatThrownBy(() -> service.release(approvedRelease(requestId, HOLD_AT, "PEP")))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -486,6 +647,38 @@ class RedemptionHoldServiceTest {
     verify(repository).markHoldNotified(frozen.getId(), TestClockHolder.now);
     verify(repository, never()).markHoldNotified(eq(held.getId()), any());
     verify(repository, never()).save(any());
+  }
+
+  private RedemptionRequest heldRequest(
+      RedemptionRequest.Status status, Set<RedemptionHoldReason> reasons) {
+    var request =
+        redemptionRequestFixture()
+            .id(UUID.randomUUID())
+            .status(status)
+            .cashAmount(new BigDecimal("25.00"))
+            .holdReasons(reasons)
+            .holdAt(HOLD_AT)
+            .heldBy(SYSTEM)
+            .build();
+    given(repository.findByIdForUpdate(request.getId())).willReturn(Optional.of(request));
+    return request;
+  }
+
+  private static RedemptionRelease approvedRelease(
+      UUID requestId, @Nullable Instant heldAt, String... reasons) {
+    return new RedemptionRelease(7L, requestId, heldAt, Set.of(reasons), BY, REASON);
+  }
+
+  private void assertThatTheHoldIsUntouched(RedemptionRequest request) {
+    assertThat(request.hasActiveHold()).isTrue();
+    assertThat(request.getReviewedBy()).isNull();
+    assertThat(request.getReviewReason()).isNull();
+    assertThat(request.getReviewedAt()).isNull();
+    verify(repository, never()).save(any());
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+    verify(notifier, never()).notifyReleased(any());
+    verify(notifier, never()).notifyPayoutNotCompleted(any());
+    verify(payoutService, never()).payOutHeld(any());
   }
 
   private void runTransactionsInline() {

@@ -1,8 +1,12 @@
 package ee.tuleva.onboarding.savings.fund.admin;
 
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.PAYOUT_HELD;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestFixture.redemptionRequestFixture;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,12 +30,14 @@ import ee.tuleva.onboarding.savings.fund.nav.NavCalculationService;
 import ee.tuleva.onboarding.savings.fund.nav.NavPublisher;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionBatchJob;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionReleaseRefusedException;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -269,7 +275,7 @@ class SavingsFundAdminControllerTest {
   }
 
   @Test
-  void releaseRedemption_withOpsToken_delegatesToService() throws Exception {
+  void releaseRedemption_withOpsToken_releasesAFrozenRedemption() throws Exception {
     var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
 
     mockMvc
@@ -282,7 +288,36 @@ class SavingsFundAdminControllerTest {
         .andExpect(status().isOk());
 
     verify(redemptionHoldService)
-        .release(requestId, "AML Specialist", "reviewed, source of funds clear");
+        .releaseFrozen(requestId, "AML Specialist", "reviewed, source of funds clear");
+  }
+
+  @Test
+  void releaseRedemption_ofAHeldPayoutWhichTheAmlAppReleases_returnsConflict() throws Exception {
+    var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
+    var heldPayout =
+        redemptionRequestFixture()
+            .id(requestId)
+            .status(PAYOUT_HELD)
+            .holdReasons(Set.of(PEP))
+            .build();
+    willThrow(new RedemptionReleaseRefusedException(heldPayout))
+        .given(redemptionHoldService)
+        .releaseFrozen(requestId, "AML Specialist", "reviewed");
+
+    mockMvc
+        .perform(
+            post("/admin/redemptions/{id}/release", requestId)
+                .with(csrf())
+                .header("X-Admin-Token", "ops-token")
+                .param("by", "AML Specialist")
+                .param("reason", "reviewed"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            content()
+                .string(
+                    "Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+                        + " released in the AML app: id=2db696b5-00ee-4937-87b4-8192c675e4b5,"
+                        + " status=PAYOUT_HELD"));
   }
 
   @Test
@@ -298,7 +333,7 @@ class SavingsFundAdminControllerTest {
                 .param("reason", " "))
         .andExpect(status().isBadRequest());
 
-    verify(redemptionHoldService, never()).release(any(), any(), any());
+    verify(redemptionHoldService, never()).releaseFrozen(any(), any(), any());
   }
 
   @Test
@@ -314,7 +349,7 @@ class SavingsFundAdminControllerTest {
                 .param("reason", "reviewed"))
         .andExpect(status().isBadRequest());
 
-    verify(redemptionHoldService, never()).release(any(), any(), any());
+    verify(redemptionHoldService, never()).releaseFrozen(any(), any(), any());
   }
 
   @Test
@@ -330,7 +365,7 @@ class SavingsFundAdminControllerTest {
                 .param("reason", "reviewed"))
         .andExpect(status().isUnauthorized());
 
-    verify(redemptionHoldService, never()).release(any(), any(), any());
+    verify(redemptionHoldService, never()).releaseFrozen(any(), any(), any());
   }
 
   @Test

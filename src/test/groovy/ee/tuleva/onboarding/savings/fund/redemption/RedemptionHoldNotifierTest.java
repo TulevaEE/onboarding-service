@@ -18,9 +18,9 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -31,7 +31,12 @@ class RedemptionHoldNotifierTest {
 
   @Mock private OperationsNotificationService notificationService;
 
-  @InjectMocks private RedemptionHoldNotifier notifier;
+  private RedemptionHoldNotifier notifier;
+
+  @BeforeEach
+  void setUp() {
+    notifier = new RedemptionHoldNotifier(notificationService, "https://aml-service.test");
+  }
 
   @Test
   void notifyHold_describesAFrozenOrderAsASanctionsHit() {
@@ -67,7 +72,7 @@ class RedemptionHoldNotifierTest {
         .sendMessage(
             "AML: redemption will be executed but the payout is held for review: "
                 + "id=2db696b5-00ee-4937-87b4-8192c675e4b5, amount=10.00 EUR, reasons=[PEP, HIGH_RISK]. "
-                + "Release: POST /admin/redemptions/2db696b5-00ee-4937-87b4-8192c675e4b5/release",
+                + "Vabasta AML rakenduses: https://aml-service.test",
             AML);
   }
 
@@ -97,6 +102,19 @@ class RedemptionHoldNotifierTest {
 
     verify(notificationService)
         .sendMessage("AML: redemption released: id=2db696b5-00ee-4937-87b4-8192c675e4b5", AML);
+  }
+
+  @Test
+  void notifyPayoutNotCompleted_asksOpsToCheckTheBankBeforeRetryingWithOnlyTheRequestId() {
+    assertThat(notifier.notifyPayoutNotCompleted(REQUEST_ID)).isTrue();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: redemption released, but its payout did not complete: "
+                + "id=2db696b5-00ee-4937-87b4-8192c675e4b5. Check its error and whether the bank"
+                + " received it before any retry: "
+                + "POST /admin/redemptions/2db696b5-00ee-4937-87b4-8192c675e4b5/retry-payout",
+            AML);
   }
 
   @Test

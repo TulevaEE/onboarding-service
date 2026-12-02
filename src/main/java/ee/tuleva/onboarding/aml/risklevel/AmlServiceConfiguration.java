@@ -31,8 +31,9 @@ class AmlServiceConfiguration {
       log.warn(
           "aml-service API token is not configured, so every KYC survey submission fails, every"
               + " person and company redemption that screening does not freeze is held, at its"
-              + " screening deadline at the latest, until it is, and no savings fund onboarding"
-              + " held for review moves on: missing=api-token (AML_SERVICE_API_TOKEN)");
+              + " screening deadline at the latest, until it is, no savings fund onboarding"
+              + " held for review moves on and no held redemption payout is released:"
+              + " missing=api-token (AML_SERVICE_API_TOKEN)");
     }
   }
 

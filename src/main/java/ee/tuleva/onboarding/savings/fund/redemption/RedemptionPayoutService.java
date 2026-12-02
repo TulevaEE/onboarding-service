@@ -74,10 +74,16 @@ class RedemptionPayoutService {
         : claim.outcome();
   }
 
-  Outcome payOutHeld(UUID requestId) {
-    RedemptionRequest claimed =
-        requireNonNull(transactionTemplate.execute(tx -> claimHeldPayout(requestId)));
-    return send(claimed, claimed.getBatchId());
+  void payOutHeld(UUID requestId) {
+    sendReleasedPayout(
+        requireNonNull(transactionTemplate.execute(tx -> claimHeldPayout(lockOrThrow(requestId)))));
+  }
+
+  void sendReleasedPayout(RedemptionRequest claimed) {
+    if (send(claimed, claimed.getBatchId()) == Outcome.FAILED_TO_SEND) {
+      throw new IllegalStateException(
+          "Released payout could not be sent, retry it: id=" + claimed.getId());
+    }
   }
 
   void payOutOnRetry(RedemptionRequest request) {
@@ -121,14 +127,17 @@ class RedemptionPayoutService {
 
   private record Claim(Outcome outcome, @Nullable RedemptionRequest request) {}
 
-  private RedemptionRequest claimHeldPayout(UUID requestId) {
-    RedemptionRequest request = lockOrThrow(requestId);
+  RedemptionRequest claimHeldPayout(RedemptionRequest request) {
+    UUID requestId = request.getId();
     if (request.getStatus() != PAYOUT_HELD) {
       throw new IllegalStateException(
           "Cannot pay out, payout is not held: id="
               + requestId
               + ", status="
               + request.getStatus());
+    }
+    if (request.hasActiveHold()) {
+      throw new IllegalStateException("Cannot pay out, payout is on AML hold: id=" + requestId);
     }
     if (request.getCashAmount() == null) {
       throw new IllegalStateException("Cannot pay out, not priced: id=" + requestId);

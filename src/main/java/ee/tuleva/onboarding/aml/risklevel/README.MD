@@ -70,6 +70,18 @@ Anything else, such as a pending or completed onboarding, is left as it is. A fa
 nothing and the next run asks again; one person's failure does not stop the others. In dev and
 staging `DevOnboardingReviews` answers no reviews.
 
+A held TKF redemption payout is released by the AML specialist in aml-service ("Vabasta
+väljamakse"), which raises an alert for each hold. `RedemptionReleaseJob` (savings module) polls
+`AmlServiceRedemptionReleases` for `GET /v1/redemption-releases` and hands each release to
+`RedemptionHoldService`. The answer can be stale by the time it is applied, so a release applies
+only to the hold the specialist saw, checked under the row lock
+(`RedemptionRequest.isReleasableAs`); otherwise the request stays held and the release is skipped.
+`by` and `reason` are stored verbatim in `reviewed_by` and `review_reason`: aml-service closes its
+alert by matching them. There is no acknowledgement: a released hold drops out of the answer. A
+frozen request (a sanctions hit) is released only through the admin endpoint, which refuses any
+other. A failed read applies nothing; one release's failure does not stop the others. In dev and
+staging `DevRedemptionReleases` answers no releases.
+
 The population register wants a natural person in `X-Road-UserId`, even for a query nobody started
 by hand, so the person the automatic guardian lookups (party module) ask as is designated in
 aml-service. `AmlServiceRegisterRequester` asks `GET /v1/register-requester` at each run, so a new

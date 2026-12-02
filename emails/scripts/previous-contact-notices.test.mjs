@@ -36,9 +36,9 @@ const previousContactActivity = {
   et: {
     required: [
       'Sinu Tuleva kontol esitati avaldus kogutud raha väljamaksmiseks.',
-      'Saatsime selle kirja sinu varasemale e-posti aadressile, sest sinu kontaktandmed muutusid hiljuti.',
+      'Kuna sinu kontaktandmeid on hiljuti muudetud, saadame turvalisuse huvides selle teavituse sinu varasemale e-posti aadressile.',
       'Kui esitasid avalduse ise, ei pea sa midagi tegema.',
-      'Kui see polnud sina, võta meiega kohe ühendust: tuleva@tuleva.ee või 644&nbsp;5100',
+      'Kui sa pole väljamakseks avaldust esitanud, võta meiega koheselt ühendust telefonil 644&nbsp;5100 või kirjuta tuleva@tuleva.ee',
     ],
     submitted: 'esitati',
     signed: 'allkirj',
@@ -47,9 +47,9 @@ const previousContactActivity = {
   en: {
     required: [
       'An application to pay out your savings was submitted in your Tuleva account.',
-      'We are sending this to your previous email address because your contact details changed recently.',
+      'Because your contact details were changed recently, we are sending this notice to your previous email address for your security.',
       'If you submitted it yourself, there is nothing you need to do.',
-      "If it wasn't you, contact us right away: tuleva@tuleva.ee or 644&nbsp;5100",
+      'If you did not submit a withdrawal application, contact us right away by phone at 644&nbsp;5100 or write to tuleva@tuleva.ee',
     ],
     submitted: 'submitted',
     signed: 'signed',

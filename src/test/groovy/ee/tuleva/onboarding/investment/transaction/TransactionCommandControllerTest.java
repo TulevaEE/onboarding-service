@@ -810,7 +810,8 @@ class TransactionCommandControllerTest {
   void previewBatches_returnsTheDaysFilesAndTheirFingerprint() throws Exception {
     given(
             adminService.previewDay(
-                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)), "operator-7"))
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new TokenOperator("operator-7")))
         .willReturn(
             new DayFilesPreview(
                 A_FINGERPRINT,
@@ -836,6 +837,40 @@ class TransactionCommandControllerTest {
             jsonPath("$.files[0].mimeType")
                 .value("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
         .andExpect(jsonPath("$.files[0].content").value("AQI="));
+  }
+
+  @Test
+  void previewBatches_givesTheOperatorTheDashboardStatedTheDaysFiles() throws Exception {
+    given(
+            adminService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fingerprint").value(A_FINGERPRINT));
+  }
+
+  @Test
+  void previewBatches_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
   }
 
   private static String theDaysTwoBatchesConfirmedAs(String fingerprint) {

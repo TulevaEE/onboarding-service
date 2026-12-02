@@ -85,7 +85,7 @@ public class NavReleaseService {
 
   private NavReleaseStatus writeThePublicNavOfAHeldSavingsFundNav(
       TulevaFund fund, List<NavReportRow> rows, NavReleaseStatus current) {
-    if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
+    if (!current.isAHeldSavingsFundNavWithoutItsPublicNav()) {
       return current;
     }
     try {
@@ -123,7 +123,7 @@ public class NavReleaseService {
 
   private static String emailFailedMessage(NavReleaseStatus current) {
     String what =
-        current.hasItsPublicNav() && current.state() == HELD
+        current.isHeldWithItsPublicNav()
             ? "the NAV is in index_values, so issuing and redemptions use it; release it again to send it to SEB"
             : "nothing released";
     return "NAV report email to the trustee failed, %s: fund=%s, navDate=%s, calculationId=%s"
@@ -220,7 +220,7 @@ public class NavReleaseService {
               .formatted(approval.navPerUnit(), approval.aum()),
           current);
     }
-    if (current.state() == HELD && current.hasAnotherPublicNav()) {
+    if (current.isHeldWithAnotherPublicNav()) {
       throw refusal(
           "differs from the public NAV of the date in index_values, correct it by hand first: publicNav=%s, publicAum=%s"
               .formatted(current.publicNavPerUnit(), current.publicAum()),

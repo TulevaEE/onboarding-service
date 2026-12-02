@@ -82,6 +82,11 @@ public class AuthenticatedPerson implements Person, Serializable {
     return role == null || role.code().equals(personalCode);
   }
 
+  @JsonIgnore
+  public boolean isRepresentingAnotherPerson() {
+    return !getRepresentedPersonalCode().equals(personalCode);
+  }
+
   public boolean isMinorActingAsSelf(LocalDate today) {
     return isActingAsSelf() && PersonalCode.isMinor(personalCode, today);
   }

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.mandate.batch;
 
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
+import static ee.tuleva.onboarding.auth.role.RoleType.PERSON;
 import static ee.tuleva.onboarding.mandate.MandateFixture.*;
 import static ee.tuleva.onboarding.mandate.MandateType.FUND_PENSION_OPENING;
 import static ee.tuleva.onboarding.mandate.MandateType.PARTIAL_WITHDRAWAL;
@@ -20,6 +21,7 @@ import static org.mockito.Mockito.*;
 import ee.tuleva.onboarding.auth.AuthenticatedPersonFixture;
 import ee.tuleva.onboarding.auth.ClientConnection;
 import ee.tuleva.onboarding.auth.ClientOrigin;
+import ee.tuleva.onboarding.auth.role.Role;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
 import ee.tuleva.onboarding.mandate.Mandate;
@@ -27,6 +29,7 @@ import ee.tuleva.onboarding.mandate.MandateFileService;
 import ee.tuleva.onboarding.mandate.WithdrawalReadiness;
 import ee.tuleva.onboarding.mandate.batch.poller.MandateBatchProcessingPoller;
 import ee.tuleva.onboarding.mandate.event.MandateBatchSignatureStored;
+import ee.tuleva.onboarding.mandate.exception.InvalidMandateException;
 import ee.tuleva.onboarding.mandate.exception.MandateProcessingException;
 import ee.tuleva.onboarding.mandate.generic.GenericMandateService;
 import ee.tuleva.onboarding.mandate.processor.MandateProcessorService;
@@ -165,6 +168,27 @@ public class MandateBatchServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> mandateBatchService.createMandateBatch(authenticatedPerson, aMandateBatchDto));
+  }
+
+  @Test
+  void aBatchOfAPersonRepresentingAnotherPersonIsRefusedBeforeAnythingIsStored() {
+    var representative =
+        AuthenticatedPersonFixture.authenticatedPersonFromUser(sampleUser().build())
+            .role(new Role(PERSON, "61506150006", "Child Name"))
+            .build();
+    var batch =
+        MandateBatchDto.from(
+            MandateBatchFixture.aMandateBatch()
+                .mandates(List.of(sampleFundPensionOpeningMandate()))
+                .build());
+
+    assertThatThrownBy(() -> mandateBatchService.createMandateBatch(representative, batch))
+        .isInstanceOfSatisfying(
+            InvalidMandateException.class,
+            refusal ->
+                assertThat(refusal.getErrorsResponse().getErrors().getFirst().getCode())
+                    .isEqualTo("invalid.mandate.representing.another.person"));
+    verifyNoInteractions(mandateBatchRepository, genericMandateService);
   }
 
   @Test

@@ -4,6 +4,7 @@ import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.mandate.*;
 import ee.tuleva.onboarding.mandate.batch.MandateBatch;
 import ee.tuleva.onboarding.mandate.details.MandateDetails;
+import ee.tuleva.onboarding.mandate.exception.InvalidMandateException;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserService;
 import java.util.List;
@@ -20,6 +21,9 @@ public class GenericMandateService {
   @SuppressWarnings("unchecked")
   public <T extends MandateDetails> Mandate createGenericMandate(
       AuthenticatedPerson authenticatedPerson, MandateDto<?> mandateCreationDto) {
+    if (authenticatedPerson.isRepresentingAnotherPerson()) {
+      throw InvalidMandateException.representingAnotherPerson();
+    }
     MandateType mandateType = mandateCreationDto.getDetails().getMandateType();
 
     Mandate mandate =

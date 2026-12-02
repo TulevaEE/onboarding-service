@@ -14,6 +14,7 @@ import ee.tuleva.onboarding.mandate.MandateFileService;
 import ee.tuleva.onboarding.mandate.WithdrawalReadiness;
 import ee.tuleva.onboarding.mandate.batch.poller.MandateBatchProcessingPoller;
 import ee.tuleva.onboarding.mandate.event.MandateBatchSignatureStored;
+import ee.tuleva.onboarding.mandate.exception.InvalidMandateException;
 import ee.tuleva.onboarding.mandate.exception.MandateProcessingException;
 import ee.tuleva.onboarding.mandate.generic.GenericMandateService;
 import ee.tuleva.onboarding.mandate.generic.MandateDto;
@@ -73,6 +74,10 @@ public class MandateBatchService {
 
   public MandateBatch createMandateBatch(
       AuthenticatedPerson authenticatedPerson, MandateBatchDto mandateBatchDto) {
+
+    if (authenticatedPerson.isRepresentingAnotherPerson()) {
+      throw InvalidMandateException.representingAnotherPerson();
+    }
 
     if (mandateBatchDto.getMandates().isEmpty()) {
       throw new IllegalArgumentException("Mandate batch must have at least one mandate");

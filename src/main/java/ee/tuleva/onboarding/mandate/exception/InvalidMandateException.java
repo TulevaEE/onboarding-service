@@ -29,6 +29,13 @@ public class InvalidMandateException extends ErrorsResponseException {
             "Future contributions cannot be made to the same fund."));
   }
 
+  public static InvalidMandateException representingAnotherPerson() {
+    return new InvalidMandateException(
+        ErrorsResponse.ofSingleError(
+            "invalid.mandate.representing.another.person",
+            "Switch to your own account to sign your own applications."));
+  }
+
   public static InvalidMandateException rejoinNotPending() {
     return new InvalidMandateException(
         ErrorsResponse.ofSingleError(

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,6 +20,46 @@ class AdminTokenAuthenticatorTest {
                 "shared", "ops-token", Map.of("taavi", "taavi-token", "marju", "marju-token")));
 
     assertThat(authenticator.resolveActor("marju-token")).isEqualTo("marju");
+  }
+
+  @Test
+  void theOperatorTheDashboardStatedActsInsteadOfAnyTokenPresented() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+
+    assertThat(authenticator.resolveActor(new StatedOperator("operator@tuleva.ee"), "taavi-token"))
+        .isEqualTo("operator@tuleva.ee");
+  }
+
+  @Test
+  void theOperatorTheDashboardStatedActsEvenWhenNoAdminTokensAreConfigured() {
+    var authenticator =
+        new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
+
+    assertThat(authenticator.resolveActor(new StatedOperator("operator@tuleva.ee"), null))
+        .isEqualTo("operator@tuleva.ee");
+  }
+
+  @Test
+  void withoutAStatedOperatorTheTokenNamesTheActor() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+
+    assertThat(authenticator.resolveActor(null, "taavi-token")).isEqualTo("taavi");
+  }
+
+  @Test
+  void withNeitherAStatedOperatorNorATokenNobodyActs() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+
+    assertThatThrownBy(() -> authenticator.resolveActor(null, null))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+        .isEqualTo(UNAUTHORIZED);
   }
 
   @Test

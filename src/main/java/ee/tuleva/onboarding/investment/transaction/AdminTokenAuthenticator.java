@@ -4,11 +4,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -20,6 +22,16 @@ public class AdminTokenAuthenticator {
   static final String SHARED_TOKEN_ACTOR = "shared-admin-token";
 
   private final AdminTokenProperties properties;
+
+  public String resolveActor(@Nullable StatedOperator statedOperator, @Nullable String token) {
+    if (statedOperator != null) {
+      return statedOperator.email();
+    }
+    if (token == null) {
+      throw new ResponseStatusException(UNAUTHORIZED, "Admin token or operator statement missing");
+    }
+    return resolveActor(token);
+  }
 
   public String resolveActor(String token) {
     if (properties.apiToken().isBlank() && properties.operatorTokens().isEmpty()) {

@@ -423,12 +423,37 @@ class FundPositionImportJobTest {
 
     assertThat(result.changedRowsByFund()).containsOnlyKeys(TUV100);
     verify(repository, times(1)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
 
     verify(fundPositionLedgerService).recordPositionsToLedger(TUV100, date);
     verify(eventPublisher).publishEvent(new NavPositionsUpdated(TUV100, date, 1));
     verify(fundPositionLedgerService, never()).recordPositionsToLedger(TUK75, date);
     verify(fundPositionLedgerService, never()).rerecordPositionsFromDate(TUK75, date);
+  }
+
+  @Test
+  void importForProviderAndDate_tellsTheNotifierWhenItStartedReadingTheReport() {
+    LocalDate date = LocalDate.of(2026, 1, 5);
+    var startedAt = Instant.parse("2026-01-06T07:10:00Z");
+    var results = List.of(isinMatchFail(TUK75, date));
+    given(reportService.getReport(SEB, POSITIONS, date))
+        .willReturn(Optional.of(createSebReport(date)));
+    given(healthCheckService.check(any(), anyList(), anyInt())).willReturn(results);
+    var jobStartedAtAFixedTime =
+        new FundPositionImportJob(
+            sebParser,
+            importService,
+            reportService,
+            fundPositionLedgerService,
+            healthCheckService,
+            healthCheckNotifier,
+            Clock.fixed(startedAt, ZoneOffset.UTC),
+            eventPublisher,
+            pipelineTracker);
+
+    jobStartedAtAFixedTime.importForProviderAndDate(SEB, date);
+
+    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(), startedAt);
   }
 
   @Test
@@ -444,7 +469,8 @@ class FundPositionImportJobTest {
 
     job.importForProviderAndDate(SEB, date);
 
-    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(TUK75, importedAt));
+    verify(healthCheckNotifier)
+        .notify(eq(SEB), eq(date), eq(results), eq(Map.of(TUK75, importedAt)), any());
   }
 
   @Test
@@ -468,7 +494,8 @@ class FundPositionImportJobTest {
 
     job.importForProviderAndDate(SEB, date);
 
-    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(TUK00, importedAt));
+    verify(healthCheckNotifier)
+        .notify(eq(SEB), eq(date), eq(results), eq(Map.of(TUK00, importedAt)), any());
   }
 
   @Test
@@ -484,7 +511,7 @@ class FundPositionImportJobTest {
     assertThat(result.imported()).isEqualTo(0);
     assertThat(result.updated()).isEqualTo(0);
     verify(repository, never()).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test
@@ -555,7 +582,7 @@ class FundPositionImportJobTest {
     job.importForProviderAndDate(SEB, date);
 
     verify(repository, times(3)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test
@@ -580,7 +607,7 @@ class FundPositionImportJobTest {
     job.importForProviderAndDate(SEB, date);
 
     verify(repository, times(3)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test

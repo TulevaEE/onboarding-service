@@ -37,6 +37,7 @@ class HealthCheckNotifierTest {
 
   private static final LocalDate DATE = LocalDate.of(2026, 4, 15);
   private static final Instant NOW = Instant.parse("2026-04-16T06:10:00Z");
+  private static final Instant CHECKED_AT = Instant.parse("2026-04-16T06:09:58Z");
 
   @Mock HealthCheckEventRepository eventRepository;
   @Mock HealthCheckAlertRepository alertRepository;
@@ -47,7 +48,7 @@ class HealthCheckNotifierTest {
   void setUp() {
     notifier =
         new HealthCheckNotifier(
-            eventRepository,
+            new HealthCheckEventLog(eventRepository),
             new HealthCheckAlertOutbox(alertRepository, Clock.fixed(NOW, UTC)),
             new TransactionTemplate(transactionManager));
   }
@@ -56,7 +57,7 @@ class HealthCheckNotifierTest {
   void silentWhenNoIssuesAndNoPriorState() {
     var result = new HealthCheckResult(TUK75, DATE, List.of());
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isFalse();
     verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
@@ -67,7 +68,7 @@ class HealthCheckNotifierTest {
     var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "TUK75: unknown ISIN");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("IMPORT BLOCKED"), eq(NOW));
@@ -81,7 +82,11 @@ class HealthCheckNotifierTest {
     var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "TUK75: unknown ISIN");
 
     notifier.notify(
-        SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))), Map.of());
+        SEB,
+        DATE,
+        List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))),
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -106,7 +111,8 @@ class HealthCheckNotifierTest {
             new HealthCheckResult(TUK75, DATE, List.of(failed)),
             new HealthCheckResult(TUV100, DATE, List.of(warned)),
             new HealthCheckResult(TUK00, DATE, List.of())),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -132,7 +138,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of()),
             HealthCheckResult.missingFromReport(DATE, missing)),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -160,7 +167,8 @@ class HealthCheckNotifierTest {
                 DATE, new HealthCheckFinding(TUK75, FUND_IN_REPORT, WARNING, rowsNotRead)),
             HealthCheckResult.notReadFromReport(
                 DATE, new HealthCheckFinding(TUV100, FUND_IN_REPORT, WARNING, rowsNotRead))),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -196,7 +204,8 @@ class HealthCheckNotifierTest {
                 List.of(
                     new HealthCheckFinding(
                         TUV100, NAV_FLOW_CONSISTENCY, NOT_RUN, thresholdMissing)))),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -225,7 +234,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of()),
             new HealthCheckResult(TUV100, DATE, List.of())),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -250,7 +260,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of()),
             HealthCheckResult.missingFromReport(DATE, missing)),
-        Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")));
+        Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -277,7 +288,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of(failed)),
             HealthCheckResult.missingFromReport(DATE, missing)),
-        Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")));
+        Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -302,7 +314,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of(failed)),
             new HealthCheckResult(TUV100, DATE, List.of(warned))),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -329,7 +342,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of(stalePayable)),
             new HealthCheckResult(TUV100, DATE, List.of(unknownIsin))),
-        Map.of(TUK75, Instant.parse("2026-04-16T06:10:00Z")));
+        Map.of(TUK75, Instant.parse("2026-04-16T06:10:00Z")),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(
@@ -347,7 +361,7 @@ class HealthCheckNotifierTest {
     var finding = new HealthCheckFinding(TUK75, COMPLETENESS, WARNING, "TUK75: no CASH");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("Import warning"), eq(NOW));
@@ -363,7 +377,7 @@ class HealthCheckNotifierTest {
             TUK75, NAV_FLOW_CONSISTENCY, NOT_RUN, "TUK75: unpricedHoldings=IE00A");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("could not run"), eq(NOW));
@@ -375,7 +389,7 @@ class HealthCheckNotifierTest {
     var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "test");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    notifier.notify(SEB, DATE, List.of(result), Map.of());
+    notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("SEB"), eq(NOW));
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("2026-04-15"), eq(NOW));
@@ -387,7 +401,7 @@ class HealthCheckNotifierTest {
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
     givenPreviousSeverity(ISIN_MATCH, FAIL);
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isFalse();
     verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
@@ -399,7 +413,7 @@ class HealthCheckNotifierTest {
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
     givenPreviousSeverity(ISIN_MATCH, FAIL);
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("Import warning"), eq(NOW));
@@ -410,7 +424,7 @@ class HealthCheckNotifierTest {
     var result = new HealthCheckResult(TUK75, DATE, List.of());
     givenPreviousSeverity(ISIN_MATCH, FAIL);
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), contains("Import cleared"), eq(NOW));
@@ -418,11 +432,40 @@ class HealthCheckNotifierTest {
   }
 
   @Test
+  void resultsOfAnImportThatStartedBeforeOneThatAlreadySavedItsOwnAreDroppedUnsaved() {
+    given(eventRepository.existsByFundAndCheckDateAndCreatedAtAfter(TUK75, DATE, CHECKED_AT))
+        .willReturn(true);
+    var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "TUK75: unknown ISIN");
+
+    var notified =
+        notifier.notify(
+            SEB,
+            DATE,
+            List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))),
+            Map.of(),
+            CHECKED_AT);
+
+    assertThat(notified).isFalse();
+    var inOrder = inOrder(alertRepository, eventRepository, transactionManager);
+    inOrder.verify(alertRepository).lockTransitionsUntilCommit();
+    inOrder
+        .verify(eventRepository)
+        .existsByFundAndCheckDateAndCreatedAtAfter(TUK75, DATE, CHECKED_AT);
+    inOrder.verify(transactionManager).commit(any());
+    verify(eventRepository, never()).save(any(HealthCheckEvent.class));
+    verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
+  }
+
+  @Test
   void savesAnEventForEveryCheckTypeWithTheSeverityItsFindingsGive() {
     var missingCash = new HealthCheckFinding(TUK75, COMPLETENESS, FAIL, "missing CASH");
 
     notifier.notify(
-        SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(missingCash))), Map.of());
+        SEB,
+        DATE,
+        List.of(new HealthCheckResult(TUK75, DATE, List.of(missingCash))),
+        Map.of(),
+        CHECKED_AT);
 
     verify(eventRepository)
         .save(
@@ -433,6 +476,7 @@ class HealthCheckNotifierTest {
                 .issuesFound(true)
                 .severity(FAIL)
                 .result(Map.of("findings", List.of(missingCash)))
+                .createdAt(CHECKED_AT)
                 .build());
     verify(eventRepository)
         .save(
@@ -443,6 +487,7 @@ class HealthCheckNotifierTest {
                 .issuesFound(false)
                 .severity(PASS)
                 .result(Map.of("findings", List.of()))
+                .createdAt(CHECKED_AT)
                 .build());
     verify(eventRepository, times(HealthCheckType.values().length))
         .save(any(HealthCheckEvent.class));
@@ -455,7 +500,11 @@ class HealthCheckNotifierTest {
             TUV100, FUND_IN_REPORT, WARNING, "TUV100: not in SEB's position report");
 
     notifier.notify(
-        SEB, DATE, List.of(HealthCheckResult.missingFromReport(DATE, missing)), Map.of());
+        SEB,
+        DATE,
+        List.of(HealthCheckResult.missingFromReport(DATE, missing)),
+        Map.of(),
+        CHECKED_AT);
 
     verify(eventRepository)
         .save(
@@ -467,6 +516,7 @@ class HealthCheckNotifierTest {
                 .severity(WARNING)
                 .result(
                     Map.of("findings", List.of(missing), "reportPresence", "MISSING_FROM_REPORT"))
+                .createdAt(CHECKED_AT)
                 .build());
     verify(eventRepository).save(any(HealthCheckEvent.class));
   }
@@ -477,7 +527,11 @@ class HealthCheckNotifierTest {
 
     var notified =
         notifier.notify(
-            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))), Map.of());
+            SEB,
+            DATE,
+            List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))),
+            Map.of(),
+            CHECKED_AT);
 
     assertThat(notified).isTrue();
     var inOrder = inOrder(transactionManager, eventRepository, alertRepository);
@@ -494,11 +548,15 @@ class HealthCheckNotifierTest {
 
   @Test
   void anotherImportWaitsForThisOneBeforeItSavesEventsOrReadsTheEarlierOnes() {
-    notifier.notify(SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of())), Map.of());
+    notifier.notify(
+        SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of())), Map.of(), CHECKED_AT);
 
     var inOrder = inOrder(transactionManager, alertRepository, eventRepository);
     inOrder.verify(transactionManager).getTransaction(any());
     inOrder.verify(alertRepository).lockTransitionsUntilCommit();
+    inOrder
+        .verify(eventRepository)
+        .existsByFundAndCheckDateAndCreatedAtAfter(TUK75, DATE, CHECKED_AT);
     inOrder
         .verify(eventRepository, times(HealthCheckType.values().length))
         .save(any(HealthCheckEvent.class));
@@ -512,7 +570,11 @@ class HealthCheckNotifierTest {
   void theEventsOfAStateThatNeedsNoAlertAreStillCommitted() {
     var notified =
         notifier.notify(
-            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of())), Map.of());
+            SEB,
+            DATE,
+            List.of(new HealthCheckResult(TUK75, DATE, List.of())),
+            Map.of(),
+            CHECKED_AT);
 
     assertThat(notified).isFalse();
     verify(eventRepository, times(HealthCheckType.values().length))
@@ -529,7 +591,11 @@ class HealthCheckNotifierTest {
 
     var notified =
         notifier.notify(
-            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))), Map.of());
+            SEB,
+            DATE,
+            List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))),
+            Map.of(),
+            CHECKED_AT);
 
     assertThat(notified).isFalse();
     var inOrder = inOrder(transactionManager, eventRepository, alertRepository);
@@ -551,7 +617,7 @@ class HealthCheckNotifierTest {
     var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "test");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT);
 
     assertThat(notified).isFalse();
     verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
@@ -573,7 +639,7 @@ class HealthCheckNotifierTest {
             "could not be reconciled: unexplainedExits=IE00A");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    assertThat(notifier.notify(SEB, DATE, List.of(result), Map.of())).isTrue();
+    assertThat(notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT)).isTrue();
   }
 
   @Test
@@ -585,7 +651,7 @@ class HealthCheckNotifierTest {
         HealthCheckResult.notReadFromReport(
             DATE, new HealthCheckFinding(TUK75, FUND_IN_REPORT, WARNING, "rows not read"));
 
-    assertThat(notifier.notify(SEB, DATE, List.of(notRead), Map.of())).isTrue();
+    assertThat(notifier.notify(SEB, DATE, List.of(notRead), Map.of(), CHECKED_AT)).isTrue();
     verify(alertRepository)
         .recordNotPosted(
             eq(SEB),
@@ -604,7 +670,7 @@ class HealthCheckNotifierTest {
         HealthCheckResult.missingFromReport(
             DATE, new HealthCheckFinding(TUK75, FUND_IN_REPORT, WARNING, "resend"));
 
-    assertThat(notifier.notify(SEB, DATE, List.of(stillMissing), Map.of())).isFalse();
+    assertThat(notifier.notify(SEB, DATE, List.of(stillMissing), Map.of(), CHECKED_AT)).isFalse();
   }
 
   @Test
@@ -620,7 +686,8 @@ class HealthCheckNotifierTest {
             SEB,
             DATE,
             List.of(new HealthCheckResult(TKF100, DATE, List.of()), stillMissing),
-            Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")));
+            Map.of(TUV100, Instant.parse("2026-04-16T06:10:00Z")),
+            CHECKED_AT);
 
     assertThat(notified).isTrue();
     verify(alertRepository)
@@ -641,7 +708,7 @@ class HealthCheckNotifierTest {
             DATE, new HealthCheckFinding(TUK75, FUND_IN_REPORT, WARNING, "resend"));
     givenPreviousPresence(stillMissing);
 
-    notifier.notify(SEB, DATE, List.of(stillMissing), Map.of());
+    notifier.notify(SEB, DATE, List.of(stillMissing), Map.of(), CHECKED_AT);
 
     verify(eventRepository)
         .findTop2ByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(TUK75, DATE, FUND_IN_REPORT);
@@ -658,7 +725,7 @@ class HealthCheckNotifierTest {
             "could not be reconciled: no threshold configured");
     var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
 
-    assertThat(notifier.notify(SEB, DATE, List.of(result), Map.of())).isFalse();
+    assertThat(notifier.notify(SEB, DATE, List.of(result), Map.of(), CHECKED_AT)).isFalse();
   }
 
   @Test
@@ -673,7 +740,8 @@ class HealthCheckNotifierTest {
         List.of(
             new HealthCheckResult(TUK75, DATE, List.of(unchangedFail)),
             new HealthCheckResult(TUV100, DATE, List.of(newFail))),
-        Map.of());
+        Map.of(),
+        CHECKED_AT);
 
     verify(alertRepository)
         .recordNotPosted(

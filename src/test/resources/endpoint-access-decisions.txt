@@ -9,6 +9,7 @@ LOGGED_IN_CALLER DELETE /v1/savings/redemptions/{id}
 ANYONE DELETE /v1/smart-id/login/remembered-account
 ADMIN_TOKEN_HOLDER GET /admin/dashboard/daily-summary
 ADMIN_TOKEN_HOLDER GET /admin/dashboard/settlement-warnings
+ADMIN_TOKEN_HOLDER GET /admin/investment-reports/{fund}/{month}
 ADMIN_TOKEN_HOLDER GET /admin/kid/{fund}
 ADMIN_TOKEN_HOLDER GET /admin/kid/{fund}/calculations
 ADMIN_TOKEN_HOLDER GET /admin/kid/{fund}/past-performance
@@ -128,7 +129,6 @@ ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/preview
 ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/review
 ADMIN_TOKEN_HOLDER POST /admin/override-kyb-check
 ADMIN_TOKEN_HOLDER POST /admin/parent-child-link
-ADMIN_TOKEN_HOLDER POST /admin/publish-investment-reports
 ADMIN_TOKEN_HOLDER POST /admin/reclassifications
 ADMIN_TOKEN_HOLDER POST /admin/reclassify-suspense
 ADMIN_TOKEN_HOLDER POST /admin/redemptions/{id}/hold

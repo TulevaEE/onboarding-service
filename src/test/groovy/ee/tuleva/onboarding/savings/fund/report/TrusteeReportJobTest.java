@@ -152,7 +152,7 @@ class TrusteeReportJobTest {
             """
             🔴 TKF100 unit register extract has not reached SEB by 17:45: date=2020-01-02
             Cause: the TKF100 NAV of 2019-12-31 is not in index_values
-            Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55.""",
+            Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55; after that the next working day's extract carries this day's rows.""",
             SAVINGS);
   }
 
@@ -229,7 +229,7 @@ class TrusteeReportJobTest {
             """
             🔴 TKF100 unit register extract has not reached SEB by 17:45: date=2020-01-02
             Cause: the e-mail to SEB failed
-            Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55.""",
+            Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55; after that the next working day's extract carries this day's rows.""",
             SAVINGS);
   }
 

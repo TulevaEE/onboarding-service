@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -728,6 +729,121 @@ class TransactionCommandControllerTest {
                 .content(THE_DAYS_TWO_BATCHES)
                 .header("X-Admin-Token", "valid-token"))
         .andExpect(status().isConflict());
+  }
+
+  private static final String A_FINGERPRINT = "ab".repeat(32);
+
+  @Test
+  void sendBatches_withAConfirmedFingerprint_sendsOnlyAgainstThatFingerprint() throws Exception {
+    given(
+            adminService.confirmAndSend(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DayFilesFingerprint(A_FINGERPRINT),
+                new TokenOperator("operator-7")))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_aStatedOperatorWithAConfirmedFingerprint_sendsOnlyAgainstThatFingerprint()
+      throws Exception {
+    given(
+            adminService.confirmAndSend(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DayFilesFingerprint(A_FINGERPRINT),
+                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_filesChangedSinceTheConfirmedFingerprint_returnsConflict() throws Exception {
+    given(adminService.confirmAndSend(any(), any(DayFilesFingerprint.class), any()))
+        .willThrow(new TransactionBatchRefusedException("the day's files changed"));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void sendBatches_aConfirmedFingerprintThatIsNotASha256_isRejectedBeforeTheService()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs("not-a-fingerprint"))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void previewBatches_returnsTheDaysFilesAndTheirFingerprint() throws Exception {
+    given(
+            adminService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)), "operator-7"))
+        .willReturn(
+            new DayFilesPreview(
+                A_FINGERPRINT,
+                List.of(
+                    new DayFilesPreview.PreviewedFile(
+                        "ftEtfXlsx",
+                        "FT_ETF_orders_10062026.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "AQI="))));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES)
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fingerprint").value(A_FINGERPRINT))
+        .andExpect(jsonPath("$.files[0].type").value("ftEtfXlsx"))
+        .andExpect(jsonPath("$.files[0].fileName").value("FT_ETF_orders_10062026.xlsx"))
+        .andExpect(
+            jsonPath("$.files[0].mimeType")
+                .value("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .andExpect(jsonPath("$.files[0].content").value("AQI="));
+  }
+
+  private static String theDaysTwoBatchesConfirmedAs(String fingerprint) {
+    return """
+        {"batches": [{"id": 10, "version": 3}, {"id": 11, "version": 5}],
+         "confirmedFingerprint": "%s"}
+        """
+        .formatted(fingerprint);
   }
 
   @Test

@@ -4,6 +4,7 @@ import static java.util.Comparator.comparing;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -39,6 +41,7 @@ class TransactionAdminService {
   private final TransactionOrderRepository orderRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TransactionBatchFinalizer batchFinalizer;
+  private final DayFilesBuilder dayFilesBuilder;
   private final BatchConfirmations batchConfirmations;
   private final Clock clock;
 
@@ -72,8 +75,45 @@ class TransactionAdminService {
     return responseOf(batch);
   }
 
+  @Transactional(readOnly = true)
+  DayFilesPreview previewDay(List<ReviewedBatch> reviewedBatches, String actor) {
+    SendRequestChecks.requireEachBatchOnce(reviewedBatches);
+    List<TransactionBatch> batches =
+        reviewedBatches.stream()
+            .sorted(BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER)
+            .map(reviewed -> reviewedDraft(reviewed, actor))
+            .toList();
+    SendRequestChecks.requireOneBatchPerFund(batches);
+    Instant previewedAt = Instant.now(clock);
+    return DayFilesPreview.of(
+        dayFilesBuilder.build(batches, previewedAt).brokerFiles(), previewedAt);
+  }
+
+  private TransactionBatch reviewedDraft(ReviewedBatch reviewed, String actor) {
+    TransactionBatch batch = draftBatch(reviewed.id());
+    TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewed.version(), actor);
+    return batch;
+  }
+
   @Transactional
   List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, Actor actor) {
+    return confirmAndFinalize(reviewedBatches, actor, batchFinalizer::finalizeConfirmedBatches);
+  }
+
+  @Transactional
+  List<TransactionBatchResponse> confirmAndSend(
+      List<ReviewedBatch> reviewedBatches, DayFilesFingerprint confirmedFingerprint, Actor actor) {
+    return confirmAndFinalize(
+        reviewedBatches,
+        actor,
+        (batches, sender) ->
+            batchFinalizer.finalizeConfirmedBatches(batches, sender, confirmedFingerprint));
+  }
+
+  private List<TransactionBatchResponse> confirmAndFinalize(
+      List<ReviewedBatch> reviewedBatches,
+      Actor actor,
+      BiConsumer<List<TransactionBatch>, OrderSender> finalizeTheDay) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<ReviewedDraft> drafts =
         reviewedBatches.stream()
@@ -96,7 +136,7 @@ class TransactionAdminService {
     Instant confirmedAt = Instant.now(clock);
     List<TransactionBatch> batches = drafts.stream().map(ReviewedDraft::batch).toList();
     batches.forEach(batch -> confirm(batch, actor.recordedAs(), confirmedAt));
-    batchFinalizer.finalizeConfirmedBatches(batches, sender);
+    finalizeTheDay.accept(batches, sender);
     return batches.stream().map(this::responseOf).toList();
   }
 

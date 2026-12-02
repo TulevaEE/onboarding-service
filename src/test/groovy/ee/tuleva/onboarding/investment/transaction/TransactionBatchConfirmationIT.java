@@ -75,6 +75,7 @@ class TransactionBatchConfirmationIT {
 
   @MockitoBean private TransactionPreparationService preparationService;
   @MockitoBean private TransactionBatchFinalizer batchFinalizer;
+  @MockitoBean private DayFilesBuilder dayFilesBuilder;
 
   @TestConfiguration
   static class NamedOperatorsConfig {

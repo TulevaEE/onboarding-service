@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -128,7 +129,27 @@ public class TransactionCommandController {
         request.batches().stream().map(ReviewedBatch::id).toList(),
         sender.loggedAs());
 
-    return adminService.confirmAndSend(request.batches(), sender);
+    String confirmedFingerprint = request.confirmedFingerprint();
+    if (confirmedFingerprint == null) {
+      return adminService.confirmAndSend(request.batches(), sender);
+    }
+    return adminService.confirmAndSend(
+        request.batches(), new DayFilesFingerprint(confirmedFingerprint), sender);
+  }
+
+  @PostMapping("/transaction-batches/preview")
+  public DayFilesPreview previewBatches(
+      @RequestHeader("X-Admin-Token") String token,
+      @Valid @RequestBody SendTransactionBatchesRequest request) {
+
+    var actor = authenticator.resolveActor(token);
+
+    log.info(
+        "Admin previewed the day's files: ids={}, actor={}",
+        request.batches().stream().map(ReviewedBatch::id).toList(),
+        actor);
+
+    return adminService.previewDay(request.batches(), actor);
   }
 
   @PostMapping("/transaction-batches/{id}/cancel")

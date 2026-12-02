@@ -79,7 +79,7 @@ class TransactionBatchFinalizerTest {
                 orderRepository,
                 settlementDateCalculator,
                 brokerFileGenerator,
-                modelPortfolioAllocationRepository,
+                new InstrumentNamesLookup(modelPortfolioAllocationRepository),
                 orderFactory),
             exportService,
             eventPublisher,

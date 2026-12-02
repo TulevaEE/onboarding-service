@@ -54,7 +54,7 @@ class DayFilesBuilderTest {
             orderRepository,
             settlementDateCalculator,
             brokerFileGenerator,
-            modelPortfolioAllocationRepository,
+            new InstrumentNamesLookup(modelPortfolioAllocationRepository),
             new TransactionOrderFactory(positionPriceResolver));
   }
 

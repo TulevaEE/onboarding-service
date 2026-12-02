@@ -103,7 +103,7 @@ class TransactionBatchFinalizerDayFilesTest {
                 orderRepository,
                 settlementDateCalculator,
                 new BrokerFileGenerator(exportService),
-                modelPortfolioAllocationRepository,
+                new InstrumentNamesLookup(modelPortfolioAllocationRepository),
                 new TransactionOrderFactory(positionPriceResolver)),
             exportService,
             eventPublisher,

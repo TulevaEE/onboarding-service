@@ -420,6 +420,20 @@ class ChildRoleAwareKycIntegrationTest {
         .sql("DELETE FROM parent_child_link WHERE child_personal_code = :code")
         .param("code", CHILD_CODE)
         .update();
+    jdbcClient
+        .sql("DELETE FROM savings_fund_onboarding_status_change WHERE code IN (:codes)")
+        .param("codes", personalCodes)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IN"
+                + " (SELECT id FROM ledger.party WHERE owner_id IN (:codes))")
+        .param("codes", personalCodes)
+        .update();
+    jdbcClient
+        .sql("DELETE FROM ledger.party WHERE owner_id IN (:codes)")
+        .param("codes", personalCodes)
+        .update();
     userRepository.deleteAll(List.of(parent, child));
   }
 

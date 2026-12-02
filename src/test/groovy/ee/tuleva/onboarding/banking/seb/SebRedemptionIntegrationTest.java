@@ -18,6 +18,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ee.tuleva.onboarding.banking.payment.OutgoingPaymentRepository;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.FundNavProvider;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.AfterTransaction;
 
 @SebIntegrationTest
 class SebRedemptionIntegrationTest {
@@ -58,6 +60,7 @@ class SebRedemptionIntegrationTest {
   @Autowired SavingsFundOnboardingRepository savingsFundOnboardingRepository;
   @Autowired UserRepository userRepository;
   @Autowired SavingFundPaymentRepository savingFundPaymentRepository;
+  @Autowired OutgoingPaymentRepository outgoingPaymentRepository;
 
   @MockitoBean SebGatewayClient sebGatewayClient;
   @MockitoBean FundNavProvider navProvider;
@@ -83,6 +86,11 @@ class SebRedemptionIntegrationTest {
   @AfterEach
   void tearDown() {
     ClockHolder.setDefaultClock();
+  }
+
+  @AfterTransaction
+  void deleteTheOutgoingPaymentsRecordedInTheirOwnTransactions() {
+    outgoingPaymentRepository.deleteAll();
   }
 
   @Test

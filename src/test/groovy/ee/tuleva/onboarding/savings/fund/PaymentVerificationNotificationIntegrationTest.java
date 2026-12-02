@@ -100,6 +100,15 @@ class PaymentVerificationNotificationIntegrationTest {
         .forEach(parentChildLinkRepository::delete);
     userRepository.findByPersonalCode(REMITTER_CODE).ifPresent(userRepository::delete);
     userRepository.findByPersonalCode(CHILD_CODE).ifPresent(userRepository::delete);
+    jdbcClient
+        .sql("delete from aml_check where personal_code = :code")
+        .param("code", REMITTER_CODE)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
+        .update();
   }
 
   @Test

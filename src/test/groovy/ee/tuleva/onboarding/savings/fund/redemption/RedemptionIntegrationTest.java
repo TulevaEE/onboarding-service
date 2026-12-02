@@ -106,6 +106,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -204,6 +205,11 @@ class RedemptionIntegrationTest {
       rollBackATestTransactionLeftOpen();
       deleteWhatCommittedTestsLeft();
     }
+  }
+
+  @AfterTransaction
+  void deleteTheOutgoingPaymentsRecordedInTheirOwnTransactions() {
+    jdbcClient.sql("DELETE FROM outgoing_payment").update();
   }
 
   @Test
@@ -1448,6 +1454,7 @@ class RedemptionIntegrationTest {
         this::deleteLedgerPartiesAndAccounts,
         this::deletePayoutsSentForTheRedemptions,
         this::deleteHoldReasonsOfTheRedemptions,
+        this::deleteSystemAccounts,
         this::deleteRedemptionRequests,
         this::deleteDepositPayments,
         this::deleteOnboardingStatusChanges,
@@ -1535,6 +1542,14 @@ class RedemptionIntegrationTest {
             "DELETE FROM redemption_hold_reason WHERE redemption_request_id IN"
                 + " (SELECT id FROM redemption_request WHERE party_code IN (:codes))")
         .param("codes", PARTY_CODES)
+        .update();
+  }
+
+  private void deleteSystemAccounts() {
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
         .update();
   }
 

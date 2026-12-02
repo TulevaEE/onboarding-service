@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +21,11 @@ class LongRunningTransactionMonitorIntegrationTest {
 
   @Autowired DataSource dataSource;
   @Autowired Clock clock;
+
+  @AfterEach
+  void deleteTheRecordedAlerts() {
+    JdbcClient.create(dataSource).sql("DELETE FROM long_running_transaction_alert").update();
+  }
 
   @Test
   void detectsOpenTransactionExceedingThreshold() throws SQLException {

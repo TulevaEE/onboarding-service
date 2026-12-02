@@ -59,7 +59,7 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(alertRepository);
+    verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
   }
 
   @Test
@@ -390,7 +390,7 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(alertRepository);
+    verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
   }
 
   @Test
@@ -493,6 +493,22 @@ class HealthCheckNotifierTest {
   }
 
   @Test
+  void anotherImportWaitsForThisOneBeforeItSavesEventsOrReadsTheEarlierOnes() {
+    notifier.notify(SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of())), Map.of());
+
+    var inOrder = inOrder(transactionManager, alertRepository, eventRepository);
+    inOrder.verify(transactionManager).getTransaction(any());
+    inOrder.verify(alertRepository).lockTransitionsUntilCommit();
+    inOrder
+        .verify(eventRepository, times(HealthCheckType.values().length))
+        .save(any(HealthCheckEvent.class));
+    inOrder
+        .verify(eventRepository, times(HealthCheckType.values().length))
+        .findTop2ByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(any(), any(), any());
+    inOrder.verify(transactionManager).commit(any());
+  }
+
+  @Test
   void theEventsOfAStateThatNeedsNoAlertAreStillCommitted() {
     var notified =
         notifier.notify(
@@ -538,7 +554,7 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(alertRepository);
+    verify(alertRepository, never()).recordNotPosted(any(), any(), any(), any());
     verify(transactionManager).rollback(any());
     verify(transactionManager, never()).commit(any());
   }

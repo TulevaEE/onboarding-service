@@ -12,7 +12,9 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.time.ZoneOffset.UTC;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.AdditionalMatchers.and;
 import static org.mockito.AdditionalMatchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,6 +25,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.clearInvocations;
@@ -52,6 +55,7 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -61,7 +65,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +108,7 @@ class FundMissingFromReportIntegrationTest {
   @Autowired HealthCheckAlertPostingJob postingJob;
   @Autowired NavReportRepository navReportRepository;
   @Autowired JdbcClient jdbcClient;
+  @Autowired DataSource dataSource;
 
   @MockitoSpyBean HealthCheckAlertRepository alertRepository;
   @MockitoBean OperationsNotificationService notificationService;
@@ -193,6 +203,53 @@ class FundMissingFromReportIntegrationTest {
             eq(INVESTMENT));
     verifyNoMoreInteractions(notificationService);
     assertThat(alertRows()).containsExactly("POSTED, attempts 1", "POSTED, attempts 1");
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aWarningFoundWhileAClearedLineIsStillBeingSavedWaitsForItAndIsPostedAfterIt()
+      throws Exception {
+    assumeTrue(isPostgres(), "The advisory lock is a no-op on H2");
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    importReport("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+    clearInvocations(notificationService);
+    var clearedLineIsBeingSaved = new CountDownLatch(1);
+    var letTheClearedLineCommit = new CountDownLatch(1);
+    willAnswer(
+            invocation -> {
+              clearedLineIsBeingSaved.countDown();
+              letTheClearedLineCommit.await(30, SECONDS);
+              return invocation.callRealMethod();
+            })
+        .given(alertRepository)
+        .recordNotPosted(any(), any(), startsWith("✅ Import cleared"), any());
+    var imports = Executors.newFixedThreadPool(2);
+    try {
+      var cleared =
+          imports.submit(
+              () -> raiseAlerts("2026-10-31T07:10:00Z", complete(TUK75, TUK00, TUV100, TKF100)));
+      assertThat(clearedLineIsBeingSaved.await(30, SECONDS)).isTrue();
+      var warning =
+          imports.submit(() -> raiseAlerts("2026-10-31T07:11:00Z", complete(TUK75, TUK00, TKF100)));
+      waitBrieflyFor(warning);
+      letTheClearedLineCommit.countDown();
+
+      assertThat(cleared.get(30, SECONDS)).isTrue();
+      assertThat(warning.get(30, SECONDS)).isTrue();
+    } finally {
+      imports.shutdownNow();
+    }
+    runJobAt("2026-10-31T07:11:30Z");
+
+    var inOrder = inOrder(notificationService);
+    inOrder
+        .verify(notificationService)
+        .sendMessage(startsWith("✅ Import cleared: SEB 2026-10-30\n"), eq(INVESTMENT));
+    inOrder
+        .verify(notificationService)
+        .sendMessage(
+            startsWith("Import warning: SEB 2026-10-30 — TUV100 not imported\n"), eq(INVESTMENT));
+    verifyNoMoreInteractions(notificationService);
   }
 
   @Test
@@ -707,6 +764,21 @@ class FundMissingFromReportIntegrationTest {
     ClockHolder.setClock(Clock.fixed(Instant.parse(at), UTC));
     var results = healthCheckService.check(NAV_DATE, positions, positionRows);
     return notifier.notify(SEB, NAV_DATE, results, earlierImports);
+  }
+
+  private static void waitBrieflyFor(Future<Boolean> importThatMayBeWaitingForALock)
+      throws Exception {
+    try {
+      importThatMayBeWaitingForALock.get(2, SECONDS);
+    } catch (TimeoutException waitingForTheLock) {
+      assertThat(importThatMayBeWaitingForALock).isNotDone();
+    }
+  }
+
+  private boolean isPostgres() throws SQLException {
+    try (var connection = dataSource.getConnection()) {
+      return connection.getMetaData().getDatabaseProductName().toLowerCase().contains("postgresql");
+    }
   }
 
   private void alertSaveFailsOnce() {

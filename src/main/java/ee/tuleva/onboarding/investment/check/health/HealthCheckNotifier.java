@@ -64,6 +64,7 @@ public class HealthCheckNotifier {
       LocalDate date,
       List<HealthCheckResult> results,
       Map<TulevaFund, Instant> earlierImports) {
+    alertOutbox.lockTransitionsUntilCommit();
     results.forEach(this::saveEvents);
     var transitions = new ArrayList<Transition>();
     for (var result : results) {

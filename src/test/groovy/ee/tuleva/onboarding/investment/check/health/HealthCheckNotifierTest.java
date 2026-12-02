@@ -17,7 +17,6 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
-import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class HealthCheckNotifierTest {
@@ -36,17 +38,18 @@ class HealthCheckNotifierTest {
   private static final LocalDate DATE = LocalDate.of(2026, 4, 15);
   private static final Instant NOW = Instant.parse("2026-04-16T06:10:00Z");
 
-  @Mock OperationsNotificationService notificationService;
   @Mock HealthCheckEventRepository eventRepository;
   @Mock HealthCheckAlertRepository alertRepository;
+  @Mock PlatformTransactionManager transactionManager;
   HealthCheckNotifier notifier;
 
   @BeforeEach
   void setUp() {
     notifier =
         new HealthCheckNotifier(
-            new HealthCheckAlertOutbox(notificationService, alertRepository, Clock.fixed(NOW, UTC)),
-            eventRepository);
+            eventRepository,
+            new HealthCheckAlertOutbox(alertRepository, Clock.fixed(NOW, UTC)),
+            new TransactionTemplate(transactionManager));
   }
 
   @Test
@@ -56,7 +59,7 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(notificationService, alertRepository);
+    verifyNoInteractions(alertRepository);
   }
 
   @Test
@@ -387,7 +390,7 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(notificationService, alertRepository);
+    verifyNoInteractions(alertRepository);
   }
 
   @Test
@@ -415,20 +418,116 @@ class HealthCheckNotifierTest {
   }
 
   @Test
-  void aTransitionIsSavedForThePostingJobWithoutBeingPosted() {
-    var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "test");
-    var result = new HealthCheckResult(TUK75, DATE, List.of(finding));
+  void savesAnEventForEveryCheckTypeWithTheSeverityItsFindingsGive() {
+    var missingCash = new HealthCheckFinding(TUK75, COMPLETENESS, FAIL, "missing CASH");
 
-    var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
+    notifier.notify(
+        SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(missingCash))), Map.of());
 
-    assertThat(notified).isTrue();
-    verify(alertRepository)
-        .recordNotPosted(eq(SEB), eq(DATE), startsWith("IMPORT BLOCKED"), eq(NOW));
-    verifyNoInteractions(notificationService);
+    verify(eventRepository)
+        .save(
+            HealthCheckEvent.builder()
+                .fund(TUK75)
+                .checkDate(DATE)
+                .checkType(COMPLETENESS)
+                .issuesFound(true)
+                .severity(FAIL)
+                .result(Map.of("findings", List.of(missingCash)))
+                .build());
+    verify(eventRepository)
+        .save(
+            HealthCheckEvent.builder()
+                .fund(TUK75)
+                .checkDate(DATE)
+                .checkType(ISIN_MATCH)
+                .issuesFound(false)
+                .severity(PASS)
+                .result(Map.of("findings", List.of()))
+                .build());
+    verify(eventRepository, times(HealthCheckType.values().length))
+        .save(any(HealthCheckEvent.class));
   }
 
   @Test
-  void aCheckWhoseEarlierStateCannotBeReadRaisesNoAlertAndDoesNotStopTheImport() {
+  void aFundMissingFromTheReportGetsItsPresenceWarningSavedAsItsOnlyEvent() {
+    var missing =
+        new HealthCheckFinding(
+            TUV100, FUND_IN_REPORT, WARNING, "TUV100: not in SEB's position report");
+
+    notifier.notify(
+        SEB, DATE, List.of(HealthCheckResult.missingFromReport(DATE, missing)), Map.of());
+
+    verify(eventRepository)
+        .save(
+            HealthCheckEvent.builder()
+                .fund(TUV100)
+                .checkDate(DATE)
+                .checkType(FUND_IN_REPORT)
+                .issuesFound(true)
+                .severity(WARNING)
+                .result(
+                    Map.of("findings", List.of(missing), "reportPresence", "MISSING_FROM_REPORT"))
+                .build());
+    verify(eventRepository).save(any(HealthCheckEvent.class));
+  }
+
+  @Test
+  void theChecksEventsAndTheirAlertAreSavedInOneTransaction() {
+    var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "TUK75: unknown ISIN");
+
+    var notified =
+        notifier.notify(
+            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))), Map.of());
+
+    assertThat(notified).isTrue();
+    var inOrder = inOrder(transactionManager, eventRepository, alertRepository);
+    inOrder.verify(transactionManager).getTransaction(any());
+    inOrder
+        .verify(eventRepository, times(HealthCheckType.values().length))
+        .save(any(HealthCheckEvent.class));
+    inOrder
+        .verify(alertRepository)
+        .recordNotPosted(eq(SEB), eq(DATE), startsWith("IMPORT BLOCKED"), eq(NOW));
+    inOrder.verify(transactionManager).commit(any());
+    verifyNoMoreInteractions(transactionManager);
+  }
+
+  @Test
+  void theEventsOfAStateThatNeedsNoAlertAreStillCommitted() {
+    var notified =
+        notifier.notify(
+            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of())), Map.of());
+
+    assertThat(notified).isFalse();
+    verify(eventRepository, times(HealthCheckType.values().length))
+        .save(any(HealthCheckEvent.class));
+    verify(transactionManager).commit(any());
+    verify(transactionManager, never()).rollback(any());
+  }
+
+  @Test
+  void anAlertThatCannotBeSavedRollsBackTheEventsSavedWithItAndDoesNotStopTheImport() {
+    given(alertRepository.recordNotPosted(eq(SEB), eq(DATE), anyString(), eq(NOW)))
+        .willThrow(new DataAccessResourceFailureException("database down"));
+    var finding = new HealthCheckFinding(TUK75, ISIN_MATCH, FAIL, "TUK75: unknown ISIN");
+
+    var notified =
+        notifier.notify(
+            SEB, DATE, List.of(new HealthCheckResult(TUK75, DATE, List.of(finding))), Map.of());
+
+    assertThat(notified).isFalse();
+    var inOrder = inOrder(transactionManager, eventRepository, alertRepository);
+    inOrder.verify(transactionManager).getTransaction(any());
+    inOrder
+        .verify(eventRepository, times(HealthCheckType.values().length))
+        .save(any(HealthCheckEvent.class));
+    inOrder.verify(alertRepository).recordNotPosted(eq(SEB), eq(DATE), anyString(), eq(NOW));
+    inOrder.verify(transactionManager).rollback(any());
+    verifyNoMoreInteractions(transactionManager);
+  }
+
+  @Test
+  void aCheckWhoseEarlierStateCannotBeReadRollsBackItsEventsRaisesNoAlertAndDoesNotStopTheImport() {
     given(
             eventRepository.findTop2ByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(
                 any(), any(), any()))
@@ -439,7 +538,9 @@ class HealthCheckNotifierTest {
     var notified = notifier.notify(SEB, DATE, List.of(result), Map.of());
 
     assertThat(notified).isFalse();
-    verifyNoInteractions(notificationService, alertRepository);
+    verifyNoInteractions(alertRepository);
+    verify(transactionManager).rollback(any());
+    verify(transactionManager, never()).commit(any());
   }
 
   // A check that could not run for a new reason needs saying out loud: the reasons call for

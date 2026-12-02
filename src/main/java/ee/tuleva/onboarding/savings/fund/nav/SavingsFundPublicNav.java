@@ -56,6 +56,7 @@ class SavingsFundPublicNav {
     }
   }
 
+  @Transactional(propagation = REQUIRES_NEW)
   boolean write(
       TulevaFund fund, LocalDate navDate, BigDecimal navPerUnit, BigDecimal aum, Instant at) {
     fundValueWriter.save(new FundValue(fund.getIsin(), navDate, navPerUnit, NAV_PROVIDER, at));

@@ -8,6 +8,7 @@ import static org.mockito.BDDMockito.given;
 import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceFixture;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportRefusedException;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisService;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisSnapshot;
 import java.math.BigDecimal;
@@ -222,8 +223,7 @@ class InvestmentReportDataServiceTest {
         .willReturn(null);
 
     assertThatThrownBy(() -> service.getReportData(TUK75, MARCH_2026))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("No published NAV data");
+        .isInstanceOf(InvestmentReportRefusedException.class);
   }
 
   @Test
@@ -245,7 +245,48 @@ class InvestmentReportDataServiceTest {
         .willReturn(List.of(sec));
 
     assertThatThrownBy(() -> service.getReportData(TUK75, MARCH_2026))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(InvestmentReportRefusedException.class);
+  }
+
+  @Test
+  void getReportDataRefusesAPublishedNavWithNoRows() {
+    given(
+            navReportRepository.findLatestPublishedNavDate(
+                "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
+        .willReturn(NAV_DATE);
+    given(navReportRepository.findPublishedByNavDateAndFundCode(NAV_DATE, "TUK75"))
+        .willReturn(List.of());
+
+    assertThatThrownBy(() -> service.getReportData(TUK75, MARCH_2026))
+        .isInstanceOf(InvestmentReportRefusedException.class);
+  }
+
+  @Test
+  void getReportDataRefusesAUnitsRowWithoutValue() {
+    var units = navRow("UNITS", "Total", null, null, null, null);
+    given(
+            navReportRepository.findLatestPublishedNavDate(
+                "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
+        .willReturn(NAV_DATE);
+    given(navReportRepository.findPublishedByNavDateAndFundCode(NAV_DATE, "TUK75"))
+        .willReturn(List.of(units));
+
+    assertThatThrownBy(() -> service.getReportData(TUK75, MARCH_2026))
+        .isInstanceOf(InvestmentReportRefusedException.class);
+  }
+
+  @Test
+  void getReportDataRefusesANavThatIsNotPositive() {
+    var units = navRow("UNITS", "Total", null, null, null, BigDecimal.ZERO);
+    given(
+            navReportRepository.findLatestPublishedNavDate(
+                "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
+        .willReturn(NAV_DATE);
+    given(navReportRepository.findPublishedByNavDateAndFundCode(NAV_DATE, "TUK75"))
+        .willReturn(List.of(units));
+
+    assertThatThrownBy(() -> service.getReportData(TUK75, MARCH_2026))
+        .isInstanceOf(InvestmentReportRefusedException.class);
   }
 
   @Test
@@ -409,6 +450,48 @@ class InvestmentReportDataServiceTest {
   }
 
   @Test
+  void getReportDataTreatsAPreviousMonthUnitsRowWithoutValueAsNoPreviousData() {
+    var sec =
+        navRow(
+            "SECURITY",
+            "Fund A",
+            "IE0009FT4LX4",
+            new BigDecimal("100"),
+            new BigDecimal("60"),
+            new BigDecimal("6000"));
+    var units = navRow("UNITS", "Total", null, null, null, new BigDecimal("10000"));
+
+    given(
+            navReportRepository.findLatestPublishedNavDate(
+                "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
+        .willReturn(NAV_DATE);
+    given(navReportRepository.findPublishedByNavDateAndFundCode(NAV_DATE, "TUK75"))
+        .willReturn(List.of(sec, units));
+    given(costBasisService.snapshotForFundAndDate(TUK75, NAV_DATE)).willReturn(List.of());
+
+    var prevDate = LocalDate.of(2026, 2, 28);
+    given(
+            navReportRepository.findLatestPublishedNavDate(
+                "TUK75", LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)))
+        .willReturn(prevDate);
+    var prevSec =
+        navRow(
+            "SECURITY",
+            "Fund A",
+            "IE0009FT4LX4",
+            new BigDecimal("100"),
+            new BigDecimal("50"),
+            new BigDecimal("5000"));
+    var prevUnits = navRow("UNITS", "Total", null, null, null, null);
+    given(navReportRepository.findPublishedByNavDateAndFundCode(prevDate, "TUK75"))
+        .willReturn(List.of(prevSec, prevUnits));
+
+    var ctx = service.getReportData(TUK75, MARCH_2026);
+
+    assertThat(ctx.securitiesSections().getFirst().totalChange()).isNull();
+  }
+
+  @Test
   void getReportDataExcludesUnsettledReceivablesTotalRowFromPreviousMonthChange() {
     var sec =
         navRow(
@@ -511,29 +594,23 @@ class InvestmentReportDataServiceTest {
   }
 
   @Test
-  void findNavDatesForAllFundsReturnsAvailableDates() {
+  void findNavDateAnswersTheFundsLatestPublishedNavDateInTheMonth() {
     given(
             navReportRepository.findLatestPublishedNavDate(
                 "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
         .willReturn(NAV_DATE);
+
+    assertThat(service.findNavDate(TUK75, MARCH_2026)).contains(NAV_DATE);
+  }
+
+  @Test
+  void findNavDateAnswersNothingWhenTheFundHasNoPublishedNavInTheMonth() {
     given(
             navReportRepository.findLatestPublishedNavDate(
-                "TUK00", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
-        .willReturn(NAV_DATE);
-    given(
-            navReportRepository.findLatestPublishedNavDate(
-                "TUV100", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
-        .willReturn(NAV_DATE);
-    given(
-            navReportRepository.findLatestPublishedNavDate(
-                "TKF100", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
+                "TUK75", MARCH_2026.atDay(1), MARCH_2026.atEndOfMonth()))
         .willReturn(null);
 
-    var result = service.findNavDatesForAllFunds(MARCH_2026);
-
-    assertThat(result).hasSize(3);
-    assertThat(result).containsKeys("TUK75", "TUK00", "TUV100");
-    assertThat(result).doesNotContainKey("TKF100");
+    assertThat(service.findNavDate(TUK75, MARCH_2026)).isEmpty();
   }
 
   @Test

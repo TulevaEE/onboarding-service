@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.report.publishing.data;
 
 import ee.tuleva.onboarding.investment.report.publishing.FundReportMapping;
+import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportRefusedException;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportContext;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportContext.SecuritySection;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportRow;
@@ -13,9 +14,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -34,19 +33,10 @@ public class InvestmentReportDataService {
   private final PortfolioCostBasisService costBasisService;
   private final InvestmentReportRowsBuilder rowsBuilder;
 
-  public Map<String, LocalDate> findNavDatesForAllFunds(YearMonth month) {
-    var startDate = month.atDay(1);
-    var endDate = month.atEndOfMonth();
-    var result = new LinkedHashMap<String, LocalDate>();
-    for (var mapping : FundReportMapping.all()) {
-      var navDate =
-          navReportRepository.findLatestPublishedNavDate(
-              mapping.fund().getCode(), startDate, endDate);
-      if (navDate != null) {
-        result.put(mapping.fund().getCode(), navDate);
-      }
-    }
-    return result;
+  public Optional<LocalDate> findNavDate(TulevaFund fund, YearMonth month) {
+    return Optional.ofNullable(
+        navReportRepository.findLatestPublishedNavDate(
+            fund.getCode(), month.atDay(1), month.atEndOfMonth()));
   }
 
   public List<String> validateQuantities(TulevaFund fund, YearMonth month) {
@@ -94,18 +84,20 @@ public class InvestmentReportDataService {
     var navDate =
         navReportRepository.findLatestPublishedNavDate(fund.getCode(), startDate, endDate);
     if (navDate == null) {
-      throw new IllegalStateException(
-          "No published NAV data for fund=%s, month=%s".formatted(fund.getCode(), month));
+      throw new InvestmentReportRefusedException(
+          "%s has no published NAV in %s, so its report cannot be made"
+              .formatted(fund.getCode(), month));
     }
 
     var currentRows =
         navReportRepository.findPublishedByNavDateAndFundCode(navDate, fund.getCode());
     if (currentRows.isEmpty()) {
-      throw new IllegalStateException(
-          "No NAV report rows for fund=%s, navDate=%s".formatted(fund.getCode(), navDate));
+      throw new InvestmentReportRefusedException(
+          "%s's published NAV of %s has no rows, so its report cannot be made"
+              .formatted(fund.getCode(), navDate));
     }
 
-    var fundNav = findFundNav(currentRows);
+    var fundNav = findFundNav(fund, navDate, currentRows);
 
     var prevMonth = month.minusMonths(1);
     var prevPctMap = buildPreviousMonthPercentages(fund, prevMonth);
@@ -191,17 +183,25 @@ public class InvestmentReportDataService {
         fundNav);
   }
 
-  private BigDecimal findFundNav(List<NavReportView> rows) {
+  private BigDecimal findFundNav(TulevaFund fund, LocalDate navDate, List<NavReportView> rows) {
     var fundNav =
-        rows.stream()
-            .filter(r -> "UNITS".equals(r.getAccountType()))
-            .map(NavReportView::getMarketValue)
-            .findFirst()
-            .orElseThrow(() -> new IllegalStateException("No UNITS row in NAV report"));
+        unitsRowOf(rows)
+            .orElseThrow(
+                () ->
+                    new InvestmentReportRefusedException(
+                        "%s's published NAV of %s has no UNITS row, so its report cannot be made"
+                            .formatted(fund.getCode(), navDate)))
+            .getMarketValue();
     if (fundNav == null || fundNav.signum() <= 0) {
-      throw new IllegalStateException("Fund NAV must be positive: " + fundNav);
+      throw new InvestmentReportRefusedException(
+          "%s's NAV on %s is %s, not positive, so its report cannot be made"
+              .formatted(fund.getCode(), navDate, fundNav));
     }
     return fundNav;
+  }
+
+  private static Optional<NavReportView> unitsRowOf(List<NavReportView> rows) {
+    return rows.stream().filter(row -> "UNITS".equals(row.getAccountType())).findFirst();
   }
 
   private PrevMonthPercentages buildPreviousMonthPercentages(TulevaFund fund, YearMonth prevMonth) {
@@ -228,12 +228,7 @@ public class InvestmentReportDataService {
       return Optional.empty();
     }
 
-    var prevNav =
-        prevRows.stream()
-            .filter(r -> "UNITS".equals(r.getAccountType()))
-            .map(NavReportView::getMarketValue)
-            .findFirst()
-            .orElse(null);
+    var prevNav = unitsRowOf(prevRows).map(NavReportView::getMarketValue).orElse(null);
     if (prevNav == null || prevNav.signum() == 0) {
       return Optional.empty();
     }

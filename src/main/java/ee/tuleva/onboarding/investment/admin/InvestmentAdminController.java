@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.admin;
 
 import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 import ee.tuleva.onboarding.admin.AdminTokenValidator;
 import ee.tuleva.onboarding.investment.check.tracking.PeriodType;
@@ -15,8 +14,6 @@ import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.report.ReportImportJob;
 import ee.tuleva.onboarding.investment.report.ReportProvider;
 import ee.tuleva.onboarding.investment.report.publishing.FundReportMapping;
-import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportPublisher;
-import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportPublishingResult;
 import ee.tuleva.onboarding.investment.report.publishing.data.InvestmentReportDataService;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportPdfGenerator;
 import ee.tuleva.onboarding.savings.NavFeeBackfill;
@@ -28,7 +25,6 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -59,7 +55,6 @@ public class InvestmentAdminController {
   private final FundPositionRepository fundPositionRepository;
   private final ReportImportJob reportImportJob;
   private final NavFeeBackfill navFeeBackfill;
-  private final Optional<InvestmentReportPublisher> investmentReportPublisher;
   private final InvestmentReportDataService investmentReportDataService;
   private final InvestmentReportPdfGenerator investmentReportPdfGenerator;
   private final PeriodicTdAttributionService tdAttributionService;
@@ -159,28 +154,6 @@ public class InvestmentAdminController {
     navFeeBackfill.backfillFees(fund, from, to);
 
     return "Backfilled fees for " + fundCode + " from " + from + " to " + to;
-  }
-
-  @PostMapping("/publish-investment-reports")
-  public InvestmentReportPublishingResult publishInvestmentReports(
-      @RequestHeader("X-Admin-Token") String token,
-      @RequestParam(required = false) @Nullable Integer month,
-      @RequestParam(required = false) @Nullable Integer year) {
-    tokenValidator.validate(token);
-
-    var publisher =
-        investmentReportPublisher.orElseThrow(
-            () ->
-                new ResponseStatusException(
-                    SERVICE_UNAVAILABLE, "Investment report publishing not enabled"));
-
-    var targetMonth =
-        (month != null && year != null)
-            ? parseReportMonth(year, month)
-            : YearMonth.now(clock).minusMonths(1);
-
-    log.info("Admin triggered investment report publishing: month={}", targetMonth);
-    return publisher.publish(targetMonth);
   }
 
   @GetMapping("/preview-investment-report")

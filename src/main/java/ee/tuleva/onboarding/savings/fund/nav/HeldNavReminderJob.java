@@ -4,10 +4,12 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Ch
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,9 +48,20 @@ public class HeldNavReminderJob {
     }
     log.warn("NAV calculated on an earlier day but not sent to SEB: unsent={}", unsent);
     notificationService.sendMessage(
-        NavReviewMessages.notSentToSebFromAnEarlierDay(
-            unsent, savingsFundPublicNav::whatAnUnsentNavMeansForThePublicNav),
+        NavReviewMessages.notSentToSebFromAnEarlierDay(unsent, this::whatItMeansForThePublicNav),
         SAVINGS);
+  }
+
+  private Optional<String> whatItMeansForThePublicNav(UnsentNav nav) {
+    return navReportRepository
+        .findLatestUnsentUnitsRow(nav.fundCode(), nav.navDate())
+        .flatMap(
+            units ->
+                savingsFundPublicNav.whatAnUnsentNavMeansForThePublicNav(
+                    TulevaFund.fromCode(nav.fundCode()),
+                    nav.navDate(),
+                    units.getMarketPrice(),
+                    units.getMarketValue()));
   }
 
   private LocalDate firstNavDateReminded(LocalDate today) {

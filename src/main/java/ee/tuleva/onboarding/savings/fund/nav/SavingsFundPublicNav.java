@@ -107,32 +107,43 @@ class SavingsFundPublicNav {
   }
 
   Optional<String> whatAHoldMeansForThePublicNav(NavCalculationResult result) {
-    if (!result.fund().isSavingsFund()) {
+    return whatItMeansForThePublicNav(
+        result.fund(),
+        result.positionReportDate(),
+        result.navPerUnit(),
+        result.aum(),
+        "The website, issuing and redemptions already use this NAV (it is in index_values), but SEB does not have it yet: release it again to send it to SEB.");
+  }
+
+  Optional<String> whatAnUnsentNavMeansForThePublicNav(
+      TulevaFund fund, LocalDate navDate, BigDecimal navPerUnit, BigDecimal aum) {
+    return whatItMeansForThePublicNav(
+        fund,
+        navDate,
+        navPerUnit,
+        aum,
+        "The website, issuing and redemptions already use the NAV in index_values for this date, but SEB does not have it yet.");
+  }
+
+  private Optional<String> whatItMeansForThePublicNav(
+      TulevaFund fund,
+      LocalDate navDate,
+      BigDecimal navPerUnit,
+      BigDecimal aum,
+      String alreadyPublic) {
+    if (!fund.isSavingsFund()) {
       return Optional.empty();
     }
-    PublicNavOfTheDate stored = storedFor(result.fund(), result.positionReportDate());
+    PublicNavOfTheDate stored = storedFor(fund, navDate);
     if (stored.isMissing()) {
       return Optional.of(THE_WEBSITE_ISSUING_AND_REDEMPTIONS_WAIT);
     }
-    if (stored.matches(result.navPerUnit(), result.aum())) {
-      return Optional.of(
-          "The website, issuing and redemptions already use this NAV (it is in index_values), but SEB does not have it yet: release it again to send it to SEB.");
+    if (stored.matches(navPerUnit, aum)) {
+      return Optional.of(alreadyPublic);
     }
     return Optional.of(
         "index_values holds another NAV for this date (%s): correct it by hand first, the release refuses while it differs."
             .formatted(stored.describe()));
-  }
-
-  Optional<String> whatAnUnsentNavMeansForThePublicNav(UnsentNav nav) {
-    TulevaFund fund = TulevaFund.fromCode(nav.fundCode());
-    if (!fund.isSavingsFund()) {
-      return Optional.empty();
-    }
-    if (storedValue(fund.getIsin(), nav.navDate()) == null) {
-      return Optional.of(THE_WEBSITE_ISSUING_AND_REDEMPTIONS_WAIT);
-    }
-    return Optional.of(
-        "The website, issuing and redemptions already use the NAV in index_values for this date, but SEB does not have it yet.");
   }
 
   private @Nullable BigDecimal storedValue(String key, LocalDate navDate) {

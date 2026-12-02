@@ -119,7 +119,7 @@ class HeldNavReminderJobIT {
   void
       aTkf100NavInIndexValuesThatSebDoesNotHave_isRemindedAsAlreadyUsedByTheWebsiteIssuingAndRedemptions() {
     navReports.calculation(TKF100, FRIDAY);
-    publicNav(TKF100, FRIDAY);
+    publicNav(TKF100, FRIDAY, NavReportFixture.NAV_PER_UNIT, NavReportFixture.AUM);
 
     jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
 
@@ -130,6 +130,26 @@ class HeldNavReminderJobIT {
                 "\nfund=TKF100, navDate=2026-11-27\n"
                     + "   The website, issuing and redemptions already use the NAV in index_values"
                     + " for this date, but SEB does not have it yet.\n"
+                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
+            eq(SAVINGS));
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void aTkf100DateWhoseIndexValuesHoldAnotherNav_isRemindedToCorrectItByHandBeforeTheRelease() {
+    navReports.calculation(TKF100, FRIDAY);
+    publicNav(TKF100, FRIDAY, "1.25000", NavReportFixture.AUM);
+
+    jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "\nfund=TKF100, navDate=2026-11-27\n"
+                    + "   index_values holds another NAV for this date (publicNav=1.25000,"
+                    + " publicAum=900000.00000): correct it by hand first, the release refuses"
+                    + " while it differs.\n"
                     + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
             eq(SAVINGS));
     then(notificationService).shouldHaveNoMoreInteractions();
@@ -198,12 +218,12 @@ class HeldNavReminderJobIT {
     then(notificationService).shouldHaveNoInteractions();
   }
 
-  private void publicNav(TulevaFund fund, LocalDate navDate) {
+  private void publicNav(TulevaFund fund, LocalDate navDate, String navPerUnit, String aum) {
     var fundValues = fundValues(Clock.fixed(TUESDAY_AT_09_30, TALLINN));
     var at = TUESDAY_AT_09_30;
     fundValues.save(
-        new FundValue(fund.getIsin(), navDate, new BigDecimal("1.20000"), "TULEVA", at));
-    fundValues.save(new FundValue(fund.getAumKey(), navDate, new BigDecimal("1.20"), "TULEVA", at));
+        new FundValue(fund.getIsin(), navDate, new BigDecimal(navPerUnit), "TULEVA", at));
+    fundValues.save(new FundValue(fund.getAumKey(), navDate, new BigDecimal(aum), "TULEVA", at));
   }
 
   private JdbcFundValueRepository fundValues(Clock clock) {

@@ -25,6 +25,7 @@ class ExpectedErrorCodesSpec extends Specification {
     "mobile.id.phone.number.invalid" || true
     "mobile.id.phone.number.required" || true
     "invalid.mandate.checks.missing" || true
+    "invalid.mandate.representing.another.person" || true
     "new.user.flow.signup.error.email.duplicate" || true
     "gift.amount.invalid"            || true
     "payment.channel.invalid"        || true

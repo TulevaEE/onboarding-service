@@ -72,6 +72,30 @@ class AuthenticatedPersonTest {
   }
 
   @Test
+  void representsAnotherPersonWhenTheRoleIsAnotherPerson() {
+    var person =
+        sampleAuthenticatedPersonAndMember()
+            .role(new Role(PERSON, "61506150006", "Child Name"))
+            .build();
+
+    assertThat(person.isRepresentingAnotherPerson()).isTrue();
+  }
+
+  @Test
+  void representsNoOtherPersonAsThemselvesForACompanyOrWithoutARole() {
+    assertThat(sampleAuthenticatedPersonAndMember().build().isRepresentingAnotherPerson())
+        .isFalse();
+    assertThat(sampleAuthenticatedPersonLegalEntity().build().isRepresentingAnotherPerson())
+        .isFalse();
+    assertThat(
+            AuthenticatedPerson.builder()
+                .personalCode("38501010002")
+                .build()
+                .isRepresentingAnotherPerson())
+        .isFalse();
+  }
+
+  @Test
   void isActingAsSelfWhenRoleIsNull() {
     var person = AuthenticatedPerson.builder().personalCode("38501010002").build();
 

@@ -6,6 +6,7 @@ import ee.tuleva.onboarding.applicationtype.ApplicationType
 import ee.tuleva.onboarding.auth.ClientConnection
 import ee.tuleva.onboarding.auth.ClientOrigin
 import ee.tuleva.onboarding.aml.exception.AmlChecksMissingException
+import ee.tuleva.onboarding.auth.role.Role
 import ee.tuleva.onboarding.conversion.UserConversionService
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService
 import ee.tuleva.onboarding.deadline.PublicHolidays
@@ -46,6 +47,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.authenticatedPersonFromUser
+import static ee.tuleva.onboarding.auth.role.RoleType.PERSON
 import static ee.tuleva.onboarding.conversion.ConversionResponseFixture.fullyConverted
 import static ee.tuleva.onboarding.mandate.MandateContactDetailsFixture.contactDetailsFixture
 import static ee.tuleva.onboarding.mandate.MandateFixture.*
@@ -103,6 +105,23 @@ class MandateServiceSpec extends Specification {
 
     then:
     saved.locale == ENGLISH
+  }
+
+  def "save: refuses a person representing another person before reading anything about either of them"() {
+    given:
+    def representative = authenticatedPersonFromUser(sampleUser)
+        .role(new Role(PERSON, "61506150006", "Child Name"))
+        .build()
+
+    when:
+    service.save(representative, sampleCreateMandateCommand())
+
+    then:
+    InvalidMandateException exception = thrown()
+    exception.errorsResponse.errors.first().code == "invalid.mandate.representing.another.person"
+    0 * mandateValidator.validate(_, _)
+    0 * conversionService.getConversion(_)
+    0 * mandateContacts.getContactDetails(_)
   }
 
   def "save: Converting create mandate command and persisting a mandate"() {

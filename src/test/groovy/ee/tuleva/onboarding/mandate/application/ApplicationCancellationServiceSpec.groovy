@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.application
 
+import ee.tuleva.onboarding.auth.role.Role
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService
 import ee.tuleva.onboarding.deadline.PublicHolidays
 import ee.tuleva.onboarding.error.NotFoundException
@@ -14,6 +15,8 @@ import java.time.ZoneId
 
 import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.authenticatedPersonFromUser
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser
+import static ee.tuleva.onboarding.auth.role.RoleType.LEGAL_ENTITY
+import static ee.tuleva.onboarding.auth.role.RoleType.PERSON
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleMandate
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleRejoinCancellationMandate
 import static ee.tuleva.onboarding.mandate.application.ApplicationSnapshotFixture.samplePendingRejoinApplicationDto
@@ -46,6 +49,37 @@ class ApplicationCancellationServiceSpec extends Specification {
 
     then:
     response.mandateId == mandate.id
+  }
+
+  def "refuses a person representing another person before reading anyone's applications"() {
+    given:
+    def representative = authenticatedPersonFromUser(sampleUser().build())
+      .role(new Role(PERSON, "61506150006", "Child Name"))
+      .build()
+
+    when:
+    applicationCancellationService.createCancellationMandate(representative, 1L)
+
+    then:
+    InvalidMandateException exception = thrown()
+    exception.errorsResponse.errors.first().code == "invalid.mandate.representing.another.person"
+    0 * mandateGateway.getApplications(_)
+    0 * mandateService.saveCancellation(_, _)
+  }
+
+  def "cancels the application of a person acting for a company, which epis-service sends as their own"() {
+    given:
+    def applicationDTO = sampleTransferApplicationDto()
+    def companyRepresentative = authenticatedPersonFromUser(sampleUser().build())
+      .role(new Role(LEGAL_ENTITY, "12345678", "Acme OÜ"))
+      .build()
+    mandateGateway.getApplications(companyRepresentative) >> [applicationDTO]
+
+    when:
+    applicationCancellationService.createCancellationMandate(companyRepresentative, applicationDTO.id)
+
+    then:
+    1 * mandateService.saveCancellation(companyRepresentative, applicationDTO) >> sampleMandate()
   }
 
   def "returns first application when multiple applications with same id found"() {

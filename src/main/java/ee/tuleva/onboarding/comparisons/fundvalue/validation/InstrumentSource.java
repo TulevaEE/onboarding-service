@@ -1,13 +1,13 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.validation;
 
-import static java.math.BigDecimal.ZERO;
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.DEUTSCHE_BOERSE;
 
-import java.math.BigDecimal;
+import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 
 record InstrumentSource(
-    String name, String displayName, String storageKey, int scale, BigDecimal roundingTolerance) {
+    PriceSource priceSource, String name, String displayName, String storageKey, int scale) {
 
-  InstrumentSource(String name, String displayName, String storageKey, int scale) {
-    this(name, displayName, storageKey, scale, ZERO);
+  boolean isDeutscheBoerse() {
+    return priceSource == DEUTSCHE_BOERSE;
   }
 }

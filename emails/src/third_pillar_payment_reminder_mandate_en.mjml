@@ -17,12 +17,14 @@
         <mj-raw>*|END:IF|*</mj-raw>
         <mj-text>
           Your contribution has not reached the Tuleva III Pillar Pension Fund yet. If you made
-          a payment from your internet bank or set up a recurring payment, your contribution
-          will show up in your pension account one working day after payment.
+          a payment from your internet bank or set up a recurring payment, your new units will
+          appear in your pension account by the end of the next working day. If you made the
+          transfer over the weekend, you’ll see the new units in your pension account by Tuesday
+          evening.
         </mj-text>
         <mj-text>
           As a reminder: the state gives back income tax on third pillar contributions.
-          For example, a 100 euro monthly payment brings back 264&nbsp;euros in the spring.
+          For every €100 you put into your third pillar, you get €22 of income tax back in the spring.
         </mj-text>
         <mj-text>
           <strong>See how you can maximize your tax savings with the third pillar:</strong>

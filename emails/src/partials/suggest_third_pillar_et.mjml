@@ -10,8 +10,8 @@
 </mj-button>
 <mj-raw>*|ELSE:|*</mj-raw>
 <mj-text>
-  Kaval on üles seada ka III&nbsp;sammas. Näiteks kui teed igal kuul
-  100‑eurose sissemakse, annab riik sulle kevadel 264 eurot tulumaksu tagasi.
+  Kaval on üles seada ka III&nbsp;sammas. Iga 100&nbsp;€ kohta, mille III&nbsp;sambasse
+  suunad, saad kevadel 22&nbsp;€ tulumaksu tagasi.
 </mj-text>
 <mj-text><strong>Vaata järele, kui palju sina võidaksid maksudelt:</strong></mj-text>
 <mj-button href="https://tuleva.ee/iii-sammas/?utm_content=nudge_third_pillar">Arvutan&nbsp;oma&nbsp;maksuvõidu</mj-button>

@@ -56,7 +56,7 @@ class TrusteeReportReadiness {
       return Optional.empty();
     }
     return Optional.of(
-        "%d payments from before the %s cutoff are not issued".formatted(notIssued, dealingDay));
+        "%d payment(s) from before the %s cutoff not issued yet".formatted(notIssued, dealingDay));
   }
 
   private Optional<String> redemptionsNotPriced(LocalDate dealingDay, Instant cutoff) {
@@ -65,6 +65,7 @@ class TrusteeReportReadiness {
       return Optional.empty();
     }
     return Optional.of(
-        "%d redemptions from before the %s cutoff are not priced".formatted(notPriced, dealingDay));
+        "%d redemption(s) from before the %s cutoff not priced yet"
+            .formatted(notPriced, dealingDay));
   }
 }

@@ -75,7 +75,7 @@ class TrusteeReportReadinessTest {
                 aPayment().receivedBefore(DEALING_DAY_CUTOFF.minusSeconds(3600)).build()));
 
     assertThat(readiness.whatIsMissing(REPORT_DATE))
-        .hasValue("2 payments from before the 2026-11-26 cutoff are not issued");
+        .hasValue("2 payment(s) from before the 2026-11-26 cutoff not issued yet");
   }
 
   @Test
@@ -87,7 +87,7 @@ class TrusteeReportReadinessTest {
             List.of(redemptionRequestFixture().id(UUID.randomUUID()).status(VERIFIED).build()));
 
     assertThat(readiness.whatIsMissing(REPORT_DATE))
-        .hasValue("1 redemptions from before the 2026-11-26 cutoff are not priced");
+        .hasValue("1 redemption(s) from before the 2026-11-26 cutoff not priced yet");
   }
 
   private void givenThePublicNavOfTheDealingDay() {

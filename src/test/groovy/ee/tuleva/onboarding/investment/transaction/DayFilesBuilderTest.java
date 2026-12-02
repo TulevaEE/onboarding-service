@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.FT;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.FT_ETF;
@@ -86,7 +87,7 @@ class DayFilesBuilderTest {
     var orderAsSent = ftOrder(batch);
     orderAsSent.setOrderTimestamp(SENT_AT);
     orderAsSent.setExpectedSettlementDate(SETTLEMENT);
-    orderAsSent.setOrderStatus(OrderStatus.SENT);
+    orderAsSent.setOrderStatus(SENT);
     then(brokerFileGenerator)
         .should()
         .generate(List.of(orderAsSent), Map.of(), Map.of(), Map.of(), TRADE_DATE_IN_TALLINN);

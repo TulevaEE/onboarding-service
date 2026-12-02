@@ -74,13 +74,28 @@ class RedemptionPayoutService {
         : claim.outcome();
   }
 
-  void payOutHeld(UUID requestId) {
-    sendReleasedPayout(
-        requireNonNull(transactionTemplate.execute(tx -> claimHeldPayout(lockOrThrow(requestId)))));
+  boolean claimReleasedPayout(RedemptionRequest released) {
+    if (released.getStatus() != PAYOUT_HELD) {
+      return false;
+    }
+    try {
+      claimHeldPayout(released);
+      return true;
+    } catch (RedemptionPayoutRefusedException e) {
+      log.error(
+          "Redemption released but its payout could not be claimed, check it before a retry: id={}",
+          released.getId(),
+          e);
+      return false;
+    }
+  }
+
+  boolean paidOutReleased(RedemptionRequest claimed) {
+    return send(claimed, claimed.getBatchId()) == Outcome.PAID;
   }
 
   void sendReleasedPayout(RedemptionRequest claimed) {
-    if (send(claimed, claimed.getBatchId()) == Outcome.FAILED_TO_SEND) {
+    if (!paidOutReleased(claimed)) {
       throw new IllegalStateException(
           "Released payout could not be sent, retry it: id=" + claimed.getId());
     }
@@ -130,17 +145,18 @@ class RedemptionPayoutService {
   RedemptionRequest claimHeldPayout(RedemptionRequest request) {
     UUID requestId = request.getId();
     if (request.getStatus() != PAYOUT_HELD) {
-      throw new IllegalStateException(
+      throw new RedemptionPayoutRefusedException(
           "Cannot pay out, payout is not held: id="
               + requestId
               + ", status="
               + request.getStatus());
     }
     if (request.hasActiveHold()) {
-      throw new IllegalStateException("Cannot pay out, payout is on AML hold: id=" + requestId);
+      throw new RedemptionPayoutRefusedException(
+          "Cannot pay out, payout is on AML hold: id=" + requestId);
     }
     if (request.getCashAmount() == null) {
-      throw new IllegalStateException("Cannot pay out, not priced: id=" + requestId);
+      throw new RedemptionPayoutRefusedException("Cannot pay out, not priced: id=" + requestId);
     }
     requirePayable(request);
     markAsRedeemed(requestId);
@@ -154,7 +170,7 @@ class RedemptionPayoutService {
             reason -> {
               paymentCheckService.recordStoppedPayment(
                   PAYOUT_BLOCKED, request.getId().toString(), reason);
-              throw new IllegalStateException(
+              throw new RedemptionPayoutRefusedException(
                   "Cannot pay out redemption: id=" + request.getId() + ", reason=" + reason);
             });
   }

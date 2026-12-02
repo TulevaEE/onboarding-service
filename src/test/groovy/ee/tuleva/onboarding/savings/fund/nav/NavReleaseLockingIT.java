@@ -14,6 +14,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
@@ -55,6 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
   NavReleaseService.class,
   NavCalendar.class,
   PublicHolidays.class,
+  SavingsFundPublicNav.class,
+  JdbcFundValueRepository.class,
   NavReleaseLockingIT.LongAfterTheNavDate.class
 })
 class NavReleaseLockingIT {

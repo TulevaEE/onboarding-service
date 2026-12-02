@@ -222,6 +222,23 @@ class SebFundConfirmationBackfillJobIT {
   }
 
   @Test
+  void backfill_failsTheTriggerWhenAnUploadVanishedThatSortsAfterTheRecordedOneInTheSameSecond() {
+    s3Lists(
+        listed(FIRST_UPLOAD, LISTED_FROM.plusMillis(900)),
+        listed(RESENT_UPLOAD, LISTED_FROM.plusMillis(100)));
+    s3Serves(FIRST_UPLOAD, pdf("DLA0000001", "06/01/26"), LISTED_FROM);
+    given(s3Client.getObjectAsBytes(requestFor(RESENT_UPLOAD)))
+        .willThrow(NoSuchKeyException.builder().build());
+
+    assertThatThrownBy(job::backfill)
+        .isInstanceOfSatisfying(
+            SebFundConfirmationBackfillIncompleteException.class,
+            failure ->
+                assertThat(failure.leftOut())
+                    .isEqualTo(new LeftOut(List.of(), List.of(RESENT_UPLOAD))));
+  }
+
+  @Test
   void backfill_failsTheTriggerWhenATradesNewestUploadVanishedAndOnlyAnOlderOneWasRecorded() {
     s3Holds(Map.of(FIRST_UPLOAD, pdf("DLA0000001", "06/01/26")), FIRST_UPLOAD, RESENT_UPLOAD);
     given(s3Client.getObjectAsBytes(requestFor(RESENT_UPLOAD)))

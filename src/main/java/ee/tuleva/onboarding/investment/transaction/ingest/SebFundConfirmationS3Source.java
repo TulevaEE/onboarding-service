@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static java.time.temporal.ChronoUnit.SECONDS;
 import static java.util.Comparator.comparing;
 
 import java.time.Clock;
@@ -56,7 +57,10 @@ class SebFundConfirmationS3Source {
           Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
     } while (continuationToken != null);
     List<String> keys =
-        objects.stream().sorted(comparing(S3Object::lastModified)).map(S3Object::key).toList();
+        objects.stream()
+            .sorted(comparing(SebFundConfirmationS3Source::uploadSecond))
+            .map(S3Object::key)
+            .toList();
     log.info(
         "Listed SEB fund confirmation PDFs: bucket={}, prefix={}, count={}",
         BUCKET,
@@ -94,6 +98,10 @@ class SebFundConfirmationS3Source {
       request.continuationToken(continuationToken);
     }
     return request.build();
+  }
+
+  private static Instant uploadSecond(S3Object object) {
+    return object.lastModified().truncatedTo(SECONDS);
   }
 
   private static boolean isUploadedAfter(S3Object object, Instant uploadedAfter) {

@@ -5,6 +5,7 @@ import static org.springframework.transaction.TransactionDefinition.PROPAGATION_
 
 import ee.tuleva.onboarding.investment.transaction.DayFiles.SendingBatch;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.OrderDay;
@@ -18,6 +19,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -68,6 +70,33 @@ public class TransactionBatchFinalizer {
 
   @Transactional
   public void finalizeConfirmedBatches(List<TransactionBatch> batches, OrderSender sender) {
+    finalizeTheDay(batches, sender, theDaysFiles -> {});
+  }
+
+  @Transactional
+  public void finalizeConfirmedBatches(
+      List<TransactionBatch> batches,
+      OrderSender sender,
+      DayFilesFingerprint confirmedFingerprint) {
+    finalizeTheDay(
+        batches, sender, theDaysFiles -> requireConfirmed(theDaysFiles, confirmedFingerprint));
+  }
+
+  private static void requireConfirmed(
+      Map<ExportFile, byte[]> theDaysFiles, DayFilesFingerprint confirmedFingerprint) {
+    DayFilesFingerprint atSend = DayFilesFingerprint.of(theDaysFiles);
+    if (!atSend.equals(confirmedFingerprint)) {
+      throw new TransactionBatchRefusedException(
+          ("The day's files changed since they were previewed, nothing sent, preview them again:"
+                  + " confirmedFingerprint=%s, fingerprintAtSend=%s")
+              .formatted(confirmedFingerprint.value(), atSend.value()));
+    }
+  }
+
+  private void finalizeTheDay(
+      List<TransactionBatch> batches,
+      OrderSender sender,
+      Consumer<Map<ExportFile, byte[]>> theDaysFilesCheck) {
     batches.forEach(TransactionBatchFinalizer::requireUnsent);
     Instant now = Instant.now(clock);
     LocalDate tradeDate = now.atZone(TALLINN).toLocalDate();
@@ -76,6 +105,7 @@ public class TransactionBatchFinalizer {
     log.info("Finalizing batches: ids={}", batchIds);
 
     DayFiles theDay = dayFilesBuilder.build(batches, now);
+    theDaysFilesCheck.accept(theDay.brokerFiles());
     theDay.batches().forEach(sending -> markOrdersSent(sending, now));
     List<TransactionOrder> theDaysOrders = theDay.orders();
     Map<ExportFile, byte[]> brokerFiles = theDay.brokerFiles();

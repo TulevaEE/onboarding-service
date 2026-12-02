@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
+import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderType.MOC;
@@ -15,9 +16,12 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.fund.FundAccounts;
@@ -25,6 +29,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -89,22 +94,25 @@ class TransactionBatchFinalizerDayFilesTest {
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private PlatformTransactionManager transactionManager;
 
+  private DayFilesBuilder dayFilesBuilder;
   private TransactionBatchFinalizer finalizer;
 
   @BeforeEach
   void setUp() {
     var exportService = new TransactionExportService(fundAccounts());
+    dayFilesBuilder =
+        new DayFilesBuilder(
+            orderRepository,
+            settlementDateCalculator,
+            new BrokerFileGenerator(exportService),
+            new InstrumentNamesLookup(modelPortfolioAllocationRepository),
+            new TransactionOrderFactory(positionPriceResolver));
     finalizer =
         new TransactionBatchFinalizer(
             orderRepository,
             batchRepository,
             auditEventRepository,
-            new DayFilesBuilder(
-                orderRepository,
-                settlementDateCalculator,
-                new BrokerFileGenerator(exportService),
-                new InstrumentNamesLookup(modelPortfolioAllocationRepository),
-                new TransactionOrderFactory(positionPriceResolver)),
+            dayFilesBuilder,
             exportService,
             eventPublisher,
             driveProperties,
@@ -119,6 +127,7 @@ class TransactionBatchFinalizerDayFilesTest {
     var tuk75 = confirmedBatch(1L, TUK75);
     var tuv100 = confirmedBatch(2L, TUV100);
     givenTheDaysOrders(tuk75, tuv100);
+    givenTheOrderEmailIsPrepared();
 
     finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER);
 
@@ -334,6 +343,50 @@ class TransactionBatchFinalizerDayFilesTest {
     }
   }
 
+  @Test
+  void aSendWhoseFilesStillMatchTheConfirmedFingerprint_goesThrough() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    givenTheOrderEmailIsPrepared();
+    var confirmedFingerprint = previewedFingerprint(tuk75, tuv100);
+
+    finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER, confirmedFingerprint);
+
+    assertThat(List.of(tuk75, tuv100)).extracting(TransactionBatch::getStatus).containsOnly(SENT);
+    then(custodianOrderEmailSender).should().prepareSend(any());
+  }
+
+  @Test
+  void aSendWhoseFilesChangedSinceTheConfirmedFingerprint_isRefusedAndSendsNothing() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    var confirmedFingerprint = previewedFingerprint(tuk75, tuv100);
+    orderRepository.findByBatchId(1L).getFirst().setOrderQuantity(new BigDecimal("801"));
+
+    assertThatThrownBy(
+            () ->
+                finalizer.finalizeConfirmedBatches(
+                    List.of(tuk75, tuv100), SENDER, confirmedFingerprint))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    assertThat(List.of(tuk75, tuv100))
+        .extracting(TransactionBatch::getStatus)
+        .containsOnly(CONFIRMED);
+    assertThat(orderRepository.findByBatchId(1L))
+        .extracting(TransactionOrder::getOrderStatus)
+        .containsOnly(OrderStatus.DRAFT);
+    then(orderRepository).should(never()).saveAll(any());
+    then(batchRepository).shouldHaveNoInteractions();
+    then(custodianOrderEmailSender).shouldHaveNoInteractions();
+    then(eventPublisher).shouldHaveNoInteractions();
+  }
+
+  private DayFilesFingerprint previewedFingerprint(TransactionBatch... batches) {
+    return DayFilesFingerprint.of(dayFilesBuilder.build(List.of(batches), SENT_AT).brokerFiles());
+  }
+
   private void givenTheDaysOrders(TransactionBatch tuk75, TransactionBatch tuv100) {
     given(orderRepository.findByBatchId(1L))
         .willReturn(
@@ -384,6 +437,9 @@ class TransactionBatchFinalizerDayFilesTest {
                 allocation(TUV100, "IE00FT0000A1", "FT World ESG", "FTW.DE", "FTW GY"),
                 allocation(TUV100, "IE00SEB000C3", "SEB Emerging", "SEM.DE", "SEM GY"),
                 allocation(TUV100, "LU00FUND00F6", "Index Fund F", null, null)));
+  }
+
+  private void givenTheOrderEmailIsPrepared() {
     given(custodianOrderEmailSender.prepareSend(any())).willReturn(() -> {});
   }
 

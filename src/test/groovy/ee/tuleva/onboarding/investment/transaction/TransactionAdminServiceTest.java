@@ -7,8 +7,10 @@ import static ee.tuleva.onboarding.investment.transaction.CommandStatus.FAILED;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
+import static ee.tuleva.onboarding.investment.transaction.export.ExportFile.SEB_FUND;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -23,6 +25,8 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -57,6 +61,7 @@ class TransactionAdminServiceTest {
   @Mock private TransactionOrderRepository orderRepository;
   @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private TransactionBatchFinalizer batchFinalizer;
+  @Mock private DayFilesBuilder dayFilesBuilder;
 
   @Mock private BatchConfirmations batchConfirmations;
 
@@ -385,6 +390,75 @@ class TransactionAdminServiceTest {
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(404);
+  }
+
+  private static final DayFilesFingerprint CONFIRMED_FINGERPRINT =
+      new DayFilesFingerprint("0".repeat(64));
+
+  @Test
+  void confirmAndSend_withAConfirmedFingerprint_letsTheFinalizerCheckTheFilesAgainstIt() {
+    TransactionBatch tuk75 = batch(10L, DRAFT);
+    given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
+    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, OPERATOR_7)).willReturn(SENDER);
+
+    service.confirmAndSend(List.of(new ReviewedBatch(10L, 3L)), CONFIRMED_FINGERPRINT, OPERATOR_7);
+
+    then(batchFinalizer)
+        .should()
+        .finalizeConfirmedBatches(List.of(tuk75), SENDER, CONFIRMED_FINGERPRINT);
+    then(batchFinalizer).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void previewDay_returnsTheDaysFilesInSendOrderWithTheirFingerprint_andConfirmsNothing() {
+    TransactionBatch tuk75 = batch(10L, DRAFT);
+    TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
+    given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
+    given(batchRepository.findById(11L)).willReturn(Optional.of(tuv100));
+    byte[] sebFundFile = "Original reference;Client name\nuuid;fund".getBytes(UTF_8);
+    Map<ExportFile, byte[]> brokerFiles = Map.of(SEB_FUND, sebFundFile);
+    given(dayFilesBuilder.build(List.of(tuk75, tuv100), Instant.parse("2026-06-11T09:00:00Z")))
+        .willReturn(new DayFiles(List.of(), brokerFiles));
+
+    DayFilesPreview preview =
+        service.previewDay(
+            List.of(new ReviewedBatch(11L, 3L), new ReviewedBatch(10L, 3L)), "operator-7");
+
+    assertThat(preview)
+        .isEqualTo(
+            new DayFilesPreview(
+                DayFilesFingerprint.of(brokerFiles).value(),
+                List.of(
+                    new DayFilesPreview.PreviewedFile(
+                        "sebFundXlsx",
+                        "SEB_FUND_ORDERS_11062026.csv",
+                        "text/csv",
+                        Base64.getEncoder().encodeToString(sebFundFile)))));
+    assertStillAnUnconfirmedDraft(tuk75);
+    assertStillAnUnconfirmedDraft(tuv100);
+    then(batchConfirmations).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void previewDay_aBatchChangedSinceItWasReviewed_isAConflictAndBuildsNoFiles() {
+    given(batchRepository.findById(10L)).willReturn(Optional.of(batch(10L, DRAFT)));
+
+    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 2L)), "operator-7"))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
+        .isEqualTo(409);
+    then(dayFilesBuilder).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void previewDay_anAlreadySentBatch_isAConflictAndBuildsNoFiles() {
+    given(batchRepository.findById(10L)).willReturn(Optional.of(batch(10L, BatchStatus.SENT)));
+
+    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 3L)), "operator-7"))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
+        .isEqualTo(409);
+    then(dayFilesBuilder).shouldHaveNoInteractions();
   }
 
   @Test

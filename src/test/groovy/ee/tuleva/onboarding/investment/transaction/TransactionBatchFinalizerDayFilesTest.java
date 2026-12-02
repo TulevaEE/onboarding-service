@@ -99,15 +99,17 @@ class TransactionBatchFinalizerDayFilesTest {
             orderRepository,
             batchRepository,
             auditEventRepository,
-            settlementDateCalculator,
+            new DayFilesBuilder(
+                orderRepository,
+                settlementDateCalculator,
+                new BrokerFileGenerator(exportService),
+                modelPortfolioAllocationRepository,
+                new TransactionOrderFactory(positionPriceResolver)),
             exportService,
-            new BrokerFileGenerator(exportService),
-            modelPortfolioAllocationRepository,
             eventPublisher,
             driveProperties,
             null,
             custodianOrderEmailSender,
-            new TransactionOrderFactory(positionPriceResolver),
             transactionManager,
             Clock.fixed(SENT_AT, ZoneOffset.UTC));
   }

@@ -1,30 +1,23 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
-import static java.util.stream.Collectors.toMap;
 import static org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW;
 
-import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
-import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
-import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
+import ee.tuleva.onboarding.investment.transaction.DayFiles.SendingBatch;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.OrderDay;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportService;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportUploader;
-import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -46,15 +39,12 @@ public class TransactionBatchFinalizer {
   private final TransactionOrderRepository orderRepository;
   private final TransactionBatchRepository batchRepository;
   private final TransactionAuditEventRepository auditEventRepository;
-  private final SettlementDateCalculator settlementDateCalculator;
+  private final DayFilesBuilder dayFilesBuilder;
   private final TransactionExportService exportService;
-  private final BrokerFileGenerator brokerFileGenerator;
-  private final ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
   private final ApplicationEventPublisher eventPublisher;
   private final GoogleDriveProperties driveProperties;
   @Nullable private final TransactionExportUploader exportUploader;
   private final CustodianOrderEmailSender custodianOrderEmailSender;
-  private final TransactionOrderFactory orderFactory;
   private final PlatformTransactionManager transactionManager;
   private final Clock clock;
 
@@ -85,26 +75,16 @@ public class TransactionBatchFinalizer {
     List<Long> batchIds = batches.stream().map(TransactionBatch::getId).toList();
     log.info("Finalizing batches: ids={}", batchIds);
 
-    List<SentBatch> sentBatches = new ArrayList<>();
-    InstrumentNames theDaysNames = InstrumentNames.NONE;
-    for (TransactionBatch batch : batches) {
-      sentBatches.add(new SentBatch(batch, markOrdersSent(batch, now)));
-      theDaysNames = theDaysNames.orElse(instrumentNamesOf(batch.getFund(), tradeDate));
-    }
-    List<TransactionOrder> theDaysOrders =
-        sentBatches.stream().map(SentBatch::orders).flatMap(List::stream).toList();
-
-    Map<ExportFile, byte[]> brokerFiles =
-        brokerFileGenerator.generate(
-            theDaysOrders,
-            theDaysNames.labels(),
-            theDaysNames.rics(),
-            theDaysNames.bbgTickers(),
-            tradeDate);
-    sentBatches.forEach(
-        sent ->
-            markSentWithTheDaysFiles(
-                sent.batch(), sent.orders(), brokerFiles, batchIds, now, tradeDate));
+    DayFiles theDay = dayFilesBuilder.build(batches, now);
+    theDay.batches().forEach(sending -> markOrdersSent(sending, now));
+    List<TransactionOrder> theDaysOrders = theDay.orders();
+    Map<ExportFile, byte[]> brokerFiles = theDay.brokerFiles();
+    theDay
+        .batches()
+        .forEach(
+            sending ->
+                markSentWithTheDaysFiles(
+                    sending.batch(), sending.orders(), brokerFiles, batchIds, now, tradeDate));
     var sendTheOrders =
         custodianOrderEmailSender.prepareSend(
             new OrderDay(batchIds, tradeDate, now, sender, theDaysOrders, brokerFiles));
@@ -118,20 +98,8 @@ public class TransactionBatchFinalizer {
     log.info("Batches finalized: ids={}, orderCount={}", batchIds, orderCount);
   }
 
-  private record SentBatch(TransactionBatch batch, List<TransactionOrder> orders) {}
-
-  private List<TransactionOrder> markOrdersSent(TransactionBatch batch, Instant now) {
-    List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
-    orderFactory.requireQuantitiesForNonAmountOrders(batch, orders);
-    for (TransactionOrder order : orders) {
-      order.setOrderTimestamp(now);
-      order.setExpectedSettlementDate(
-          settlementDateCalculator.calculateSettlementDate(
-              now, order.getInstrumentType(), order.getInstrumentIsin()));
-      order.setOrderStatus(OrderStatus.SENT);
-    }
-    orderRepository.saveAll(orders);
-    return orders;
+  private void markOrdersSent(SendingBatch sending, Instant now) {
+    orderRepository.saveAll(sending.markOrdersSentAt(now));
   }
 
   private void markSentWithTheDaysFiles(
@@ -167,39 +135,6 @@ public class TransactionBatchFinalizer {
                     "sentTogetherWith",
                     sentTogetherWith))
             .build());
-  }
-
-  private InstrumentNames instrumentNamesOf(TulevaFund fund, LocalDate tradeDate) {
-    List<ModelPortfolioAllocation> currentAllocations =
-        modelPortfolioAllocationRepository.findLatestByFundAsOf(fund, tradeDate);
-    List<ModelPortfolioAllocation> previousAllocations =
-        modelPortfolioAllocationRepository.findPreviousByFundAsOf(fund, tradeDate);
-    var mergedAllocations = new ArrayList<>(previousAllocations);
-    mergedAllocations.addAll(currentAllocations);
-    return new InstrumentNames(
-        buildLookupMap(mergedAllocations, ModelPortfolioAllocation::getLabel),
-        buildLookupMap(mergedAllocations, ModelPortfolioAllocation::getTicker),
-        buildLookupMap(mergedAllocations, ModelPortfolioAllocation::getBbgTicker));
-  }
-
-  private record InstrumentNames(
-      Map<String, String> labels, Map<String, String> rics, Map<String, String> bbgTickers) {
-
-    static final InstrumentNames NONE = new InstrumentNames(Map.of(), Map.of(), Map.of());
-
-    InstrumentNames orElse(InstrumentNames other) {
-      return new InstrumentNames(
-          firstWins(labels, other.labels),
-          firstWins(rics, other.rics),
-          firstWins(bbgTickers, other.bbgTickers));
-    }
-
-    private static Map<String, String> firstWins(
-        Map<String, String> first, Map<String, String> second) {
-      Map<String, String> merged = new LinkedHashMap<>(second);
-      merged.putAll(first);
-      return Map.copyOf(merged);
-    }
   }
 
   private void emailTheOrdersThenPublishToDrive(
@@ -269,15 +204,6 @@ public class TransactionBatchFinalizer {
 
   private static String finalizingActor(TransactionBatch batch) {
     return batch.getConfirmedBy() == null ? "system" : batch.getConfirmedBy();
-  }
-
-  private Map<String, String> buildLookupMap(
-      List<ModelPortfolioAllocation> allocations,
-      Function<ModelPortfolioAllocation, @Nullable String> valueExtractor) {
-    return allocations.stream()
-        .filter(
-            allocation -> allocation.getIsin() != null && valueExtractor.apply(allocation) != null)
-        .collect(toMap(ModelPortfolioAllocation::getIsin, valueExtractor, (a, b) -> b));
   }
 
   private Map<String, String> uploadToDrive(

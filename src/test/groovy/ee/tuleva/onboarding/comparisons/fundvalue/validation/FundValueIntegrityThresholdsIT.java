@@ -3,6 +3,10 @@ package ee.tuleva.onboarding.comparisons.fundvalue.validation;
 import static ee.tuleva.onboarding.comparisons.fundvalue.FundValueFixture.aFundValue;
 import static ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResult.Severity.CRITICAL;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
+import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_CROSS_PROVIDER_TOLERANCE_PERCENT;
+import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE;
+import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS;
+import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_ROUNDED_PRICE_TOLERANCE_PERCENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -13,6 +17,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResul
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.config.InvestmentParameter;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
@@ -27,6 +32,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
@@ -59,6 +65,7 @@ class FundValueIntegrityThresholdsIT {
 
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private FundValueIntegrityChecker checker;
+  @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private PriorityPriceProvider priorityPriceProvider;
   @MockitoBean private InstrumentReferenceService instrumentReferenceService;
@@ -135,8 +142,63 @@ class FundValueIntegrityThresholdsIT {
         .containsExactly(tuple("EODHD vs Exchange", CRITICAL));
   }
 
+  @Test
+  void aRaisedMaxSourceLagKeepsASourceFourWorkingDaysBehindFresh() {
+    storeParameter(FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS, TUESDAY, "4");
+    store("ZZONE.F", LocalDate.parse("2026-06-03"), "100.00000");
+
+    assertThat(checker.checkSourceFreshness(ONE_SOURCE_ETF, TUESDAY)).isEmpty();
+  }
+
+  @Test
+  void aTightenedCrossProviderToleranceFlagsFullPrecisionPricesOneThousandthOfAPercentApart() {
+    storeParameter(FUND_VALUE_INTEGRITY_CROSS_PROVIDER_TOLERANCE_PERCENT, PRICE_DATE, "0.0005");
+    store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000");
+    store("ZZPAR.PA.EODHD", PRICE_DATE, "100.00100");
+
+    assertThat(checker.checkCrossProviderIntegrity(EURONEXT_ETF, PRICE_DATE, PRICE_DATE))
+        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
+        .containsExactly(tuple("Exchange vs EODHD", CRITICAL));
+  }
+
+  @Test
+  void aTightenedRoundedPriceToleranceFlagsRoundedPricesATenthOfAPercentApart() {
+    storeParameter(FUND_VALUE_INTEGRITY_ROUNDED_PRICE_TOLERANCE_PERCENT, PRICE_DATE, "0.05");
+    store("ZZ0000000004.BLACKROCK", PRICE_DATE, "100.00000");
+    store("ZZ0000000004.MORNINGSTAR", PRICE_DATE, "100.10000");
+
+    assertThat(checker.checkCrossProviderIntegrity(INDEX_FUND, PRICE_DATE, PRICE_DATE))
+        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
+        .containsExactly(tuple("BlackRock vs Morningstar", CRITICAL));
+  }
+
+  @Test
+  void aReducedDeutscheBoerseAllowanceFlagsACloseHalfAChartUnitFromEodhd() {
+    storeParameter(FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE, PRICE_DATE, "0.0004");
+    store("ZZXET.XETRA", PRICE_DATE, "4.87450");
+    store("ZZ0000000003.XETR", PRICE_DATE, "4.87500");
+
+    assertThat(checker.checkCrossProviderIntegrity(XETRA_ETF, PRICE_DATE, PRICE_DATE))
+        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
+        .containsExactly(tuple("EODHD vs Exchange", CRITICAL));
+  }
+
   private void store(String key, LocalDate date, String value) {
     fundValues.save(aFundValue(key, date, new BigDecimal(value)));
+  }
+
+  private void storeParameter(
+      InvestmentParameter parameter, LocalDate effectiveDate, String value) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_parameter (effective_date, parameter_name, numeric_value)
+            VALUES (:effectiveDate, :name, :numericValue)
+            """)
+        .param("effectiveDate", effectiveDate)
+        .param("name", parameter.name())
+        .param("numericValue", new BigDecimal(value))
+        .update();
   }
 
   @TestConfiguration

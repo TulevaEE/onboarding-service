@@ -24,6 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -622,7 +624,8 @@ class TransactionCommandControllerTest {
   void sendBatches_sendsTheDaysBatchesTogetherInTheOperatorsNameAndReturnsThem() throws Exception {
     given(
             adminService.confirmAndSend(
-                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)), "operator-7"))
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new TokenOperator("operator-7")))
         .willReturn(List.of(batchResponse()));
 
     mockMvc
@@ -643,7 +646,7 @@ class TransactionCommandControllerTest {
     given(
             adminService.confirmAndSend(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
-                "operator@tuleva.ee"))
+                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
         .willReturn(List.of(batchResponse()));
 
     mockMvc

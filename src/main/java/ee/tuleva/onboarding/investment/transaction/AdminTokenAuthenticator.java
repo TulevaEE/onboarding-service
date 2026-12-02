@@ -5,6 +5,8 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Optional;
@@ -23,14 +25,15 @@ public class AdminTokenAuthenticator {
 
   private final AdminTokenProperties properties;
 
-  public String resolveActor(@Nullable StatedOperator statedOperator, @Nullable String token) {
+  Actor resolveSender(@Nullable StatedOperator statedOperator, @Nullable String token) {
     if (statedOperator != null) {
-      return statedOperator.email();
+      return new StatementOperator(
+          statedOperator.email(), statedOperator.name(), statedOperator.jti());
     }
     if (token == null) {
       throw new ResponseStatusException(UNAUTHORIZED, "Admin token or operator statement missing");
     }
-    return resolveActor(token);
+    return new TokenOperator(resolveActor(token));
   }
 
   public String resolveActor(String token) {

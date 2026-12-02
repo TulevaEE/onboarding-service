@@ -77,7 +77,7 @@ class TwoConfirmationsRule {
         && version.longValue() - changes.longValue() == contents;
   }
 
-  private static void requireTheReviewedVersion(
+  static void requireTheReviewedVersion(
       TransactionBatch batch, Long reviewedVersion, String actor) {
     if (!reviewedVersion.equals(batch.getVersion())) {
       throw new ResponseStatusException(

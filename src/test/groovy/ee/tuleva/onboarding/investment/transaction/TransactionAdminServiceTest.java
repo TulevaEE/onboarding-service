@@ -22,6 +22,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -60,6 +61,8 @@ class TransactionAdminServiceTest {
   @Mock private BatchConfirmations batchConfirmations;
 
   @InjectMocks private TransactionAdminService service;
+
+  private static final TokenOperator OPERATOR_7 = new TokenOperator("operator-7");
 
   private static final OrderSender SENDER =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");
@@ -226,8 +229,8 @@ class TransactionAdminServiceTest {
     TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
     given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
     given(batchRepository.findById(11L)).willReturn(Optional.of(tuv100));
-    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, "operator-7")).willReturn(SENDER);
-    given(batchConfirmations.requireAllowedToSend(tuv100, 3L, "operator-7")).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, OPERATOR_7)).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(tuv100, 3L, OPERATOR_7)).willReturn(SENDER);
     willAnswer(
             invocation -> {
               List<TransactionBatch> confirmed = invocation.getArgument(0);
@@ -240,7 +243,7 @@ class TransactionAdminServiceTest {
 
     List<TransactionBatchResponse> responses =
         service.confirmAndSend(
-            List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 3L)), "operator-7");
+            List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 3L)), OPERATOR_7);
 
     then(batchFinalizer).should().finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER);
     assertThat(responses)
@@ -257,11 +260,11 @@ class TransactionAdminServiceTest {
     TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
     given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
     given(batchRepository.findById(11L)).willReturn(Optional.of(tuv100));
-    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, "operator-7")).willReturn(SENDER);
-    given(batchConfirmations.requireAllowedToSend(tuv100, 3L, "operator-7")).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, OPERATOR_7)).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(tuv100, 3L, OPERATOR_7)).willReturn(SENDER);
 
     service.confirmAndSend(
-        List.of(new ReviewedBatch(11L, 3L), new ReviewedBatch(10L, 3L)), "operator-7");
+        List.of(new ReviewedBatch(11L, 3L), new ReviewedBatch(10L, 3L)), OPERATOR_7);
 
     var lockOrder = inOrder(batchRepository);
     then(batchRepository).should(lockOrder).saveAndFlush(tuk75);
@@ -279,7 +282,7 @@ class TransactionAdminServiceTest {
     assertThatThrownBy(
             () ->
                 service.confirmAndSend(
-                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(12L, 3L)), "operator-7"))
+                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(12L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(400);
@@ -294,7 +297,7 @@ class TransactionAdminServiceTest {
     given(batchRepository.findById(999L)).willReturn(Optional.empty());
 
     assertThatThrownBy(
-            () -> service.confirmAndSend(List.of(new ReviewedBatch(999L, 3L)), "operator-7"))
+            () -> service.confirmAndSend(List.of(new ReviewedBatch(999L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(404);
@@ -305,7 +308,7 @@ class TransactionAdminServiceTest {
     assertThatThrownBy(
             () ->
                 service.confirmAndSend(
-                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(10L, 3L)), "operator-7"))
+                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(10L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(400);
@@ -317,13 +320,13 @@ class TransactionAdminServiceTest {
   void confirmAndSend_concurrentlyModifiedBatch_throwsConflictAndNeverFinalizes() {
     TransactionBatch batch = batch(10L, DRAFT);
     given(batchRepository.findById(10L)).willReturn(Optional.of(batch));
-    given(batchConfirmations.requireAllowedToSend(batch, 3L, "operator-7")).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(batch, 3L, OPERATOR_7)).willReturn(SENDER);
     willThrow(new ObjectOptimisticLockingFailureException(TransactionBatch.class, 10L))
         .given(batchRepository)
         .saveAndFlush(batch);
 
     assertThatThrownBy(
-            () -> service.confirmAndSend(List.of(new ReviewedBatch(10L, 3L)), "operator-7"))
+            () -> service.confirmAndSend(List.of(new ReviewedBatch(10L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(409);
@@ -336,15 +339,15 @@ class TransactionAdminServiceTest {
     TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
     given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
     given(batchRepository.findById(11L)).willReturn(Optional.of(tuv100));
-    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, "operator-7")).willReturn(SENDER);
+    given(batchConfirmations.requireAllowedToSend(tuk75, 3L, OPERATOR_7)).willReturn(SENDER);
     willThrow(new ResponseStatusException(FORBIDDEN, "no first confirmation"))
         .given(batchConfirmations)
-        .requireAllowedToSend(tuv100, 3L, "operator-7");
+        .requireAllowedToSend(tuv100, 3L, OPERATOR_7);
 
     assertThatThrownBy(
             () ->
                 service.confirmAndSend(
-                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 3L)), "operator-7"))
+                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(403);
@@ -389,7 +392,7 @@ class TransactionAdminServiceTest {
     given(batchRepository.findById(10L)).willReturn(Optional.of(batch(10L, BatchStatus.SENT)));
 
     assertThatThrownBy(
-            () -> service.confirmAndSend(List.of(new ReviewedBatch(10L, 3L)), "operator-7"))
+            () -> service.confirmAndSend(List.of(new ReviewedBatch(10L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(409);

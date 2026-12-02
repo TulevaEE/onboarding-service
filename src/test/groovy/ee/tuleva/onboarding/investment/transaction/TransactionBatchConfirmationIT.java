@@ -22,6 +22,8 @@ import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -62,6 +64,8 @@ class TransactionBatchConfirmationIT {
   private static final String FUND_MANAGER = "operator-7";
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");
+  private static final StatementOperator THE_DASHBOARDS_STATED_PERSON =
+      new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1");
 
   @Autowired private TransactionAdminService service;
   @Autowired private TransactionBatchRepository batchRepository;
@@ -110,7 +114,8 @@ class TransactionBatchConfirmationIT {
     service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER);
 
     service.confirmAndSend(
-        List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER);
+        List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+        new TokenOperator(FUND_MANAGER));
 
     assertSentBy(FUND_MANAGER, batchId);
   }
@@ -123,7 +128,8 @@ class TransactionBatchConfirmationIT {
     service.setOrderType(order.getId(), NAV, FUND_MANAGER);
 
     service.confirmAndSend(
-        List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER);
+        List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+        new TokenOperator(FUND_MANAGER));
 
     assertSentBy(FUND_MANAGER, batchId);
   }
@@ -139,7 +145,7 @@ class TransactionBatchConfirmationIT {
         List.of(
             new ReviewedBatch(tuk75, currentVersion(tuk75)),
             new ReviewedBatch(tuv100, currentVersion(tuv100))),
-        FUND_MANAGER);
+        new TokenOperator(FUND_MANAGER));
 
     assertThat(batchRepository.findAllById(List.of(tuk75, tuv100)))
         .extracting(TransactionBatch::getStatus, TransactionBatch::getConfirmedBy)
@@ -157,6 +163,45 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void aSendTheDashboardSignedGoesOutWithoutAnyConfirmationHereFromTheStatedPerson() {
+    Long batchId = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+
+    service.confirmAndSend(
+        List.of(new ReviewedBatch(batchId, currentVersion(batchId))), THE_DASHBOARDS_STATED_PERSON);
+
+    assertSentBy(
+        "operator@tuleva.ee", new OrderSender("operator@tuleva.ee", "Test Operator"), batchId);
+  }
+
+  @Test
+  void aSendTheDashboardSignedOfAVersionTheBatchMovedOnFromConflicts() {
+    TransactionOrder order = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
+    Long batchId = order.getBatch().getId();
+    Long reviewedVersion = currentVersion(batchId);
+    service.setOrderType(order.getId(), NAV, PORTFOLIO_MANAGER);
+
+    assertRefusedAndStillADraft(
+        () ->
+            service.confirmAndSend(
+                List.of(new ReviewedBatch(batchId, reviewedVersion)), THE_DASHBOARDS_STATED_PERSON),
+        CONFLICT,
+        batchId);
+  }
+
+  @Test
+  void aTokenSendStillNeedsAnotherOperatorsFirstConfirmation() {
+    Long batchId = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+
+    assertRefusedAndStillADraft(
+        () ->
+            service.confirmAndSend(
+                List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                new TokenOperator(FUND_MANAGER)),
+        FORBIDDEN,
+        batchId);
+  }
+
+  @Test
   void oneFundsBatchWithoutAFirstConfirmationStopsTheWholeDaysSend() {
     Long tuk75 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUK75).getBatch().getId();
     Long tuv100 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUV100).getBatch().getId();
@@ -168,7 +213,7 @@ class TransactionBatchConfirmationIT {
                 List.of(
                     new ReviewedBatch(tuk75, currentVersion(tuk75)),
                     new ReviewedBatch(tuv100, currentVersion(tuv100))),
-                FUND_MANAGER),
+                new TokenOperator(FUND_MANAGER)),
         FORBIDDEN,
         tuv100);
     assertThat(batchRepository.findById(tuk75))
@@ -194,7 +239,7 @@ class TransactionBatchConfirmationIT {
                     List.of(
                         new ReviewedBatch(tuk75, currentVersion(tuk75)),
                         new ReviewedBatch(tuv100, currentVersion(tuv100))),
-                    FUND_MANAGER))
+                    new TokenOperator(FUND_MANAGER)))
         .isInstanceOf(TransactionBatchRefusedException.class);
 
     assertThat(batchRepository.findAllById(List.of(tuk75, tuv100)))
@@ -214,7 +259,8 @@ class TransactionBatchConfirmationIT {
     assertRefusedAndStillADraft(
         () ->
             service.confirmAndSend(
-                List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER),
+                List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                new TokenOperator(FUND_MANAGER)),
         FORBIDDEN,
         batchId);
   }
@@ -228,7 +274,8 @@ class TransactionBatchConfirmationIT {
     assertRefusedAndStillADraft(
         () ->
             service.confirmAndSend(
-                List.of(new ReviewedBatch(batchId, currentVersion(batchId))), PORTFOLIO_MANAGER),
+                List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                new TokenOperator(PORTFOLIO_MANAGER)),
         FORBIDDEN,
         batchId);
   }
@@ -259,7 +306,8 @@ class TransactionBatchConfirmationIT {
     assertRefusedAndStillADraft(
         () ->
             service.confirmAndSend(
-                List.of(new ReviewedBatch(batchId, reviewedVersion)), FUND_MANAGER),
+                List.of(new ReviewedBatch(batchId, reviewedVersion)),
+                new TokenOperator(FUND_MANAGER)),
         CONFLICT,
         batchId);
   }
@@ -308,10 +356,14 @@ class TransactionBatchConfirmationIT {
   }
 
   private void assertSentBy(String sender, Long batchId) {
+    assertSentBy(sender, FUND_MANAGERS_OWN_ADDRESS, batchId);
+  }
+
+  private void assertSentBy(String confirmedBy, OrderSender from, Long batchId) {
     assertThat(batchRepository.findById(batchId))
         .get()
         .extracting(TransactionBatch::getStatus, TransactionBatch::getConfirmedBy)
-        .containsExactly(CONFIRMED, sender);
+        .containsExactly(CONFIRMED, confirmedBy);
     then(batchFinalizer)
         .should()
         .finalizeConfirmedBatches(
@@ -321,7 +373,7 @@ class TransactionBatchConfirmationIT {
                         .map(TransactionBatch::getId)
                         .toList()
                         .equals(List.of(batchId))),
-            eq(FUND_MANAGERS_OWN_ADDRESS));
+            eq(from));
   }
 
   private Long currentVersion(Long batchId) {

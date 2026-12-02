@@ -251,7 +251,9 @@ class NavReleaseLockingIT {
         SENT,
         new BigDecimal(APPROVED_NAV),
         new BigDecimal(APPROVED_AUM),
-        new BigDecimal(APPROVED_NAV));
+        new BigDecimal(APPROVED_NAV),
+        null,
+        null);
   }
 
   private static NavReleaseApproval approval() {

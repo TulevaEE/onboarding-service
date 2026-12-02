@@ -75,10 +75,10 @@ public class DigiDocTslRefreshJob {
         if (attempt < MAX_ATTEMPTS) {
           Duration backoff = backoffAfter(attempt);
           log.warn(
-              "TSL refresh failed: attempt={}, error={}, retrying in {}s",
+              "TSL refresh failed, retrying: attempt={}, error={}, backoffMillis={}",
               attempt,
               e.getMessage(),
-              backoff.toSeconds());
+              backoff.toMillis());
           sleep(backoff);
         } else {
           log.error(

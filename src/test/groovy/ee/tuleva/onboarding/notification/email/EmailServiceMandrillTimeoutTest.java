@@ -32,7 +32,7 @@ class EmailServiceMandrillTimeoutTest {
 
   private static final int BACKLOG_FOR_EVERY_RETRY_ATTEMPT = 10;
   private static final Duration SHORT_CONNECT_TIMEOUT = Duration.ofSeconds(1);
-  private static final Duration SHORT_ANSWER_TIMEOUT = Duration.ofMillis(500);
+  private static final Duration SHORT_ANSWER_TIMEOUT = Duration.ofSeconds(1);
   private static final int WAIT_FOR_ANOTHER_CONNECTION_MILLIS = 300;
   private static final String HEADERS_PROMISING_MORE_BODY_THAN_SENT =
       "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n[";

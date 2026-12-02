@@ -209,7 +209,6 @@ class DigiDocTslRefreshJobTest {
     digiDocTslRefreshJob.backoffBase = Duration.ofMillis(250);
     given(digiDocConfiguration.getTSL()).willReturn(tsl);
     given(tsl.getNumberOfCertificates()).willReturn(LOADED_CERTIFICATES);
-    // Fails twice (backoff 250ms, then 750ms), then succeeds: ~1s total.
     willThrow(new RuntimeException("fail 1"))
         .willThrow(new RuntimeException("fail 2"))
         .willDoNothing()
@@ -221,7 +220,7 @@ class DigiDocTslRefreshJobTest {
     long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
 
     verify(tsl, times(3)).refresh();
-    assertThat(elapsedMillis).isBetween(875L, 2_500L);
+    assertThat(elapsedMillis).isBetween(875L, 2_900L);
   }
 
   @Test

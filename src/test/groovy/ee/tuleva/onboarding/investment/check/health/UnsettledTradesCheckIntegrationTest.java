@@ -50,6 +50,7 @@ class UnsettledTradesCheckIntegrationTest {
   @BeforeEach
   void theMorningAfterTheNavDate() {
     clock.fixAt(Instant.parse("2026-10-21T07:00:00Z"), ZoneId.of("Europe/Tallinn"));
+    sebTradeLists();
   }
 
   @AfterEach
@@ -57,8 +58,7 @@ class UnsettledTradesCheckIntegrationTest {
     clock.reset();
   }
 
-  @BeforeEach
-  void sebTradeLists() {
+  private void sebTradeLists() {
     saveTradeList(
         PREVIOUS_NAV_DATE,
         List.of(

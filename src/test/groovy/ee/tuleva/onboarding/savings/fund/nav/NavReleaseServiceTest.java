@@ -205,6 +205,35 @@ class NavReleaseServiceTest {
     }
   }
 
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aReleaseWhosePublicNavTheAnomalyGuardRefuses_isRefusedAndLeavesNeitherNavNorAumForTheDate() {
+    var previousNavDate = NAV_DATE.minusDays(1);
+    try {
+      fundValues.save(
+          new FundValue(
+              TKF100.getIsin(),
+              previousNavDate,
+              new BigDecimal("1.0000"),
+              "TULEVA",
+              Instant.parse("2026-11-20T13:20:00Z")));
+      calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+
+      assertThatThrownBy(() -> navReleaseService.release(TKF100, NAV_DATE, approval("1.4066")))
+          .isInstanceOf(NavReleaseRefusedException.class);
+
+      then(navReportEmailSender).shouldHaveNoInteractions();
+      assertThat(fundValues.getValueForDate(TKF100.getIsin(), NAV_DATE)).isEmpty();
+      assertThat(fundValues.getValueForDate(TKF100.getAumKey(), NAV_DATE)).isEmpty();
+    } finally {
+      navReportRepository.deleteAll();
+      jdbcClient
+          .sql("DELETE FROM index_values WHERE date IN (:dates)")
+          .param("dates", List.of(previousNavDate, NAV_DATE))
+          .update();
+    }
+  }
+
   private void publicNav(String navPerUnit, String aum) {
     var at = Instant.parse("2026-11-23T13:20:00Z");
     fundValues.save(

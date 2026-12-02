@@ -65,6 +65,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -146,6 +147,11 @@ class SavingsFundPaymentIntegrationTest {
   @AfterEach
   void tearDown() {
     ClockHolder.setDefaultClock();
+  }
+
+  @AfterTransaction
+  void deleteTheOutgoingPaymentsRecordedInTheirOwnTransactions() {
+    jdbcClient.sql("DELETE FROM outgoing_payment").update();
   }
 
   @Test

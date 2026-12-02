@@ -32,8 +32,6 @@ class ReferenceDataMigrationIdempotencyTest {
     fullyMigrated = H2MigrationSnapshot.migratedTo("referencedatamigration", "latest");
   }
 
-  // One connection throughout: H2 rejects every row a table's check constraints guard once the
-  // session that created the table has closed.
   @BeforeEach
   void restoreAFreshlyMigratedDatabase() {
     dataSource = fullyMigrated.restore();

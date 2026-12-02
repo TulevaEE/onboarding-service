@@ -205,7 +205,10 @@ dependencies {
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
 
-    testImplementation("com.h2database:h2")
+    // Ahead of Spring Boot's 2.4.240: in that version a check constraint comparing text stops
+    // working once the connection that created it closes, and every test context shares the
+    // database Flyway migrated on a pooled connection that closes after 10 idle seconds.
+    testImplementation("com.h2database:h2:2.5.252")
     testImplementation("org.springframework.boot:spring-boot-starter-test") {
         exclude(module = "spock-core")
         exclude(module = "junit-vintage-engine")

@@ -4,11 +4,25 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.core.io.Resource;
+import org.springframework.util.unit.DataSize;
 
 @ConfigurationProperties("admin.operator-statement")
-record OperatorStatementProperties(Map<String, Resource> publicKeys) {
+record OperatorStatementProperties(
+    Map<String, Resource> publicKeys, String audience, DataSize maxBodySize) {
 
-  OperatorStatementProperties(@Nullable Map<String, Resource> publicKeys) {
+  static final String THIS_SERVICE = "onboarding-service";
+  static final DataSize LARGEST_ADMIN_REQUEST_BODY = DataSize.ofMegabytes(1);
+
+  OperatorStatementProperties(
+      @Nullable Map<String, Resource> publicKeys,
+      @Nullable String audience,
+      @Nullable DataSize maxBodySize) {
     this.publicKeys = publicKeys == null ? Map.of() : Map.copyOf(publicKeys);
+    this.audience = audience == null ? THIS_SERVICE : audience;
+    this.maxBodySize = maxBodySize == null ? LARGEST_ADMIN_REQUEST_BODY : maxBodySize;
+  }
+
+  int maxBodyBytes() {
+    return Math.toIntExact(maxBodySize.toBytes());
   }
 }

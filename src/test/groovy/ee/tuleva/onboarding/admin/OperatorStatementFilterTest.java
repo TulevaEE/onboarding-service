@@ -2,8 +2,10 @@ package ee.tuleva.onboarding.admin;
 
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.BODY;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR;
+import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR_NAME;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.PATH;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.claims;
+import static ee.tuleva.onboarding.admin.TestOperatorStatements.sha256;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.signedByTheDashboard;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.time.ZoneOffset.UTC;
@@ -47,13 +49,17 @@ import org.springframework.web.bind.annotation.RestController;
   OperatorStatementFilterTest.FixedClockConfig.class
 })
 @TestPropertySource(
-    properties =
-        "admin.operator-statement.public-keys.dashboard-test=classpath:admin/test-dashboard-public-key.pem")
+    properties = {
+      "admin.operator-statement.public-keys.dashboard-test=classpath:admin/test-dashboard-public-key.pem",
+      "admin.operator-statement.max-body-size=64B"
+    })
 @WithMockUser
 class OperatorStatementFilterTest {
 
   private static final Instant NOW = Instant.parse("2026-12-02T09:30:00Z");
   private static final String NON_ADMIN_PATH = "/v1/stated-operator-echo";
+  private static final String STATED = OPERATOR_NAME + " <" + OPERATOR + ">";
+  private static final int MAX_BODY_BYTES = 64;
 
   @TestConfiguration
   static class FixedClockConfig {
@@ -84,7 +90,9 @@ class OperatorStatementFilterTest {
     }
 
     private static String actorOf(@Nullable StatedOperator statedOperator) {
-      return statedOperator == null ? "nobody" : statedOperator.email();
+      return statedOperator == null
+          ? "nobody"
+          : statedOperator.name() + " <" + statedOperator.email() + ">";
     }
   }
 
@@ -108,7 +116,7 @@ class OperatorStatementFilterTest {
                 .contentType(APPLICATION_JSON)
                 .content(BODY))
         .andExpect(status().isOk())
-        .andExpect(content().string(OPERATOR + " " + new String(BODY, US_ASCII)));
+        .andExpect(content().string(STATED + " " + new String(BODY, US_ASCII)));
   }
 
   @Test
@@ -124,7 +132,39 @@ class OperatorStatementFilterTest {
                 .contentType(APPLICATION_JSON)
                 .content(BODY))
         .andExpect(status().isOk())
-        .andExpect(content().string(OPERATOR + " " + new String(BODY, US_ASCII)));
+        .andExpect(content().string(STATED + " " + new String(BODY, US_ASCII)));
+  }
+
+  @Test
+  void aBodyOverTheCapIsRefusedAsTooLargeWithoutVerifyingTheStatement() throws Exception {
+    var body = "x".repeat(MAX_BODY_BYTES + 1).getBytes(US_ASCII);
+    var statement = signedByTheDashboard(claims(NOW).claim("body_sha256", sha256(body)).build());
+
+    mockMvc
+        .perform(
+            post(PATH)
+                .with(csrf())
+                .header("X-Operator-Statement", statement)
+                .contentType(APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isPayloadTooLarge());
+    then(uses).should(never()).firstUse(anyString());
+  }
+
+  @Test
+  void aBodyExactlyAtTheCapIsVerified() throws Exception {
+    var body = "x".repeat(MAX_BODY_BYTES).getBytes(US_ASCII);
+    var statement = signedByTheDashboard(claims(NOW).claim("body_sha256", sha256(body)).build());
+
+    mockMvc
+        .perform(
+            post(PATH)
+                .with(csrf())
+                .header("X-Operator-Statement", statement)
+                .contentType(APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isOk())
+        .andExpect(content().string(STATED + " " + new String(body, US_ASCII)));
   }
 
   @Test

@@ -16,13 +16,9 @@ final class BufferedBodyRequest extends HttpServletRequestWrapper {
 
   private final byte[] body;
 
-  BufferedBodyRequest(HttpServletRequest request) throws IOException {
+  BufferedBodyRequest(HttpServletRequest request, byte[] body) {
     super(request);
-    this.body = request.getInputStream().readAllBytes();
-  }
-
-  byte[] body() {
-    return body.clone();
+    this.body = body.clone();
   }
 
   @Override

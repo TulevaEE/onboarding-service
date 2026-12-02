@@ -88,6 +88,18 @@ class SebFundConfirmationS3SourceTest {
   }
 
   @Test
+  void allKeys_listsPdfsUploadedInTheSameSecondByKeyWhateverTheirMilliseconds() {
+    Instant second = NOW.minusSeconds(3600);
+    S3Object first = object("seb-confirmations/DLA0000001-001.pdf", second.plusMillis(900));
+    S3Object resent = object("seb-confirmations/DLA0000001-002.pdf", second.plusMillis(100));
+    given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+        .willReturn(
+            ListObjectsV2Response.builder().contents(first, resent).isTruncated(false).build());
+
+    assertThat(source.allKeys()).containsExactly(first.key(), resent.key());
+  }
+
+  @Test
   void get_returnsTheObjectBytesWithTheUploadTimeOfTheRevisionItDownloaded() {
     Instant uploadedAt = NOW.minusSeconds(60);
     given(

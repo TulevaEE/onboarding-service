@@ -39,6 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional(propagation = NOT_SUPPORTED)
 @Import({
   TransactionBatchFinalizer.class,
+  DayFilesBuilder.class,
   TransactionBatchFinalizerTransactionTest.DriveEnabledConfig.class
 })
 class TransactionBatchFinalizerTransactionTest {

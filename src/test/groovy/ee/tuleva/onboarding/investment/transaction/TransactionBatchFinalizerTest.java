@@ -75,15 +75,17 @@ class TransactionBatchFinalizerTest {
             orderRepository,
             batchRepository,
             auditEventRepository,
-            settlementDateCalculator,
+            new DayFilesBuilder(
+                orderRepository,
+                settlementDateCalculator,
+                brokerFileGenerator,
+                modelPortfolioAllocationRepository,
+                orderFactory),
             exportService,
-            brokerFileGenerator,
-            modelPortfolioAllocationRepository,
             eventPublisher,
             driveProperties,
             exportUploader,
             custodianOrderEmailSender,
-            orderFactory,
             transactionManager,
             clock);
   }
@@ -141,8 +143,7 @@ class TransactionBatchFinalizerTest {
     when(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, LocalDate.of(2026, 1, 15)))
         .thenReturn(List.of(allocation));
     when(exportService.generateOrdersExport(List.of(order))).thenReturn(new byte[] {1, 2, 3});
-    when(brokerFileGenerator.generate(
-            eq(List.of(order)), any(), any(), any(), eq(LocalDate.of(2026, 1, 15))))
+    when(brokerFileGenerator.generate(any(), any(), any(), any(), eq(LocalDate.of(2026, 1, 15))))
         .thenReturn(
             Map.of(
                 ExportFile.SEB_ETF, new byte[] {6, 7},
@@ -162,6 +163,8 @@ class TransactionBatchFinalizerTest {
                 "sebEtfXlsx", "Bgc=",
                 "uuidWorkbookXlsx", "Cgs="));
     verify(orderRepository).saveAll(List.of(order));
+    verify(brokerFileGenerator)
+        .generate(eq(List.of(order)), any(), any(), any(), eq(LocalDate.of(2026, 1, 15)));
     verify(batchRepository).save(batch);
     verify(auditEventRepository).save(argThat(event -> "system".equals(event.getActor())));
     verify(eventPublisher).publishEvent(any(BatchFinalizedEvent.class));
@@ -488,15 +491,23 @@ class TransactionBatchFinalizerTest {
     Map<ExportFile, byte[]> theDaysFiles = Map.of(ExportFile.FT_ETF, new byte[] {8, 9});
     given(
             brokerFileGenerator.generate(
-                List.of(tuk75Order, tuv100Order),
-                Map.of("IE00A", "ETF A", "IE00B", "ETF B"),
-                Map.of("IE00A", "A.DE", "IE00B", "B.DE"),
-                Map.of("IE00A", "A GY", "IE00B", "B GY"),
-                LocalDate.of(2026, 1, 15)))
+                any(),
+                eq(Map.of("IE00A", "ETF A", "IE00B", "ETF B")),
+                eq(Map.of("IE00A", "A.DE", "IE00B", "B.DE")),
+                eq(Map.of("IE00A", "A GY", "IE00B", "B GY")),
+                eq(LocalDate.of(2026, 1, 15))))
         .willReturn(theDaysFiles);
 
     finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER);
 
+    then(brokerFileGenerator)
+        .should()
+        .generate(
+            eq(List.of(tuk75Order, tuv100Order)),
+            any(),
+            any(),
+            any(),
+            eq(LocalDate.of(2026, 1, 15)));
     then(custodianOrderEmailSender)
         .should()
         .prepareSend(

@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static java.math.BigDecimal.ZERO;
+import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 
@@ -12,6 +13,7 @@ import ee.tuleva.onboarding.investment.transaction.OpenTrades;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,9 @@ record SebHoldings(
     Map<String, BigDecimal> positionUnits,
     Set<String> isinsReportedWithoutAQuantity,
     OpenTrades openTrades) {
+
+  private static final MathContext SIGNIFICANT_DIGITS_SEB_REPORTS_TRADE_QUANTITIES_IN =
+      new MathContext(10, HALF_UP);
 
   static SebHoldings of(
       TulevaFund fund,
@@ -75,11 +80,24 @@ record SebHoldings(
         || (openTradesOfTheInstrument.isEmpty() && !positionUnits.containsKey(isin))) {
       return Optional.empty();
     }
+    var position = positionUnits.getOrDefault(isin, ZERO);
+    var bought = quantity(openTradesOfTheInstrument, BUY);
+    var sold = quantity(openTradesOfTheInstrument, SELL);
+    var settled = position.subtract(bought).add(sold);
     return Optional.of(
-        positionUnits
-            .getOrDefault(isin, ZERO)
-            .subtract(quantity(openTradesOfTheInstrument, BUY))
-            .add(quantity(openTradesOfTheInstrument, SELL)));
+        settled.signum() < 0 && nothingSettledAtTheTradesPrecision(position, bought, sold)
+            ? ZERO
+            : settled);
+  }
+
+  private static boolean nothingSettledAtTheTradesPrecision(
+      BigDecimal position, BigDecimal bought, BigDecimal sold) {
+    return position
+            .round(SIGNIFICANT_DIGITS_SEB_REPORTS_TRADE_QUANTITIES_IN)
+            .subtract(bought)
+            .add(sold)
+            .signum()
+        >= 0;
   }
 
   private static BigDecimal quantity(List<OpenTrade> trades, TransactionType side) {

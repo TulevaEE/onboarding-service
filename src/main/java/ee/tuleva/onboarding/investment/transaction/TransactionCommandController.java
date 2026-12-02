@@ -35,6 +35,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class TransactionCommandController {
 
   private final TransactionAdminService adminService;
+  private final DayFilesPreviewService previewService;
   private final TransactionCommandRunner commandRunner;
   private final AdminTokenAuthenticator authenticator;
 
@@ -151,7 +152,7 @@ public class TransactionCommandController {
         request.batches().stream().map(ReviewedBatch::id).toList(),
         previewer.loggedAs());
 
-    return adminService.previewDay(request.batches(), previewer);
+    return previewService.previewDay(request.batches(), previewer);
   }
 
   @PostMapping("/transaction-batches/{id}/cancel")

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
@@ -7,11 +8,15 @@ import static java.util.stream.Collectors.toMap;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.server.ResponseStatusException;
 
 final class SendRequestChecks {
+
+  static final Comparator<ReviewedBatch> BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER =
+      comparing(ReviewedBatch::id);
 
   private SendRequestChecks() {}
 

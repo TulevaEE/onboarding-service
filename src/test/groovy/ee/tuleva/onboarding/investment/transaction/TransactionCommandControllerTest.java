@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -635,6 +636,38 @@ class TransactionCommandControllerTest {
         .andExpect(jsonPath("$[0].id").value(10))
         .andExpect(jsonPath("$[0].status").value("SENT"))
         .andExpect(jsonPath("$[0].version").value(3));
+  }
+
+  @Test
+  void sendBatches_sendsInTheNameOfTheOperatorTheDashboardStated() throws Exception {
+    given(
+            adminService.confirmAndSend(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                "operator@tuleva.ee"))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, new StatedOperator("operator@tuleva.ee"))
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
   }
 
   @ParameterizedTest

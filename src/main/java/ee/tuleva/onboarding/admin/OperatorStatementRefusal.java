@@ -1,0 +1,15 @@
+package ee.tuleva.onboarding.admin;
+
+enum OperatorStatementRefusal {
+  MALFORMED,
+  UNKNOWN_KEY,
+  BAD_SIGNATURE,
+  EXPIRED,
+  TOO_LONG_LIVED,
+  ISSUED_IN_THE_FUTURE,
+  METHOD_MISMATCH,
+  PATH_MISMATCH,
+  BODY_MISMATCH,
+  NOT_A_TULEVA_ADDRESS,
+  REPLAYED
+}

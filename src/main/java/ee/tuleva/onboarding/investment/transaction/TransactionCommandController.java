@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
@@ -16,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -113,10 +116,12 @@ public class TransactionCommandController {
 
   @PostMapping("/transaction-batches/send")
   public List<TransactionBatchResponse> sendBatches(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody SendTransactionBatchesRequest request) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveActor(statedOperator, token);
 
     log.info(
         "Admin triggered sending transaction batches: ids={}, actor={}",

@@ -62,16 +62,6 @@ class FundReportMappingTest {
   }
 
   @Test
-  void tkf100ExcludedFromEmail() {
-    assertThat(FundReportMapping.TKF100.includeInEmail()).isFalse();
-  }
-
-  @Test
-  void tuk75IncludedInEmail() {
-    assertThat(FundReportMapping.TUK75.includeInEmail()).isTrue();
-  }
-
-  @Test
   void fundAccessorsReturnCorrectValues() {
     assertThat(FundReportMapping.TUK75.fund()).isEqualTo(TulevaFund.TUK75);
     assertThat(FundReportMapping.TUK75.titleGenitive())

@@ -6,11 +6,16 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 class AdminTokenAuthenticatorTest {
+
+  private static final StatedOperator STATED =
+      new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1");
 
   @Test
   void resolvesTheOperatorBehindAPerOperatorToken() {
@@ -23,45 +28,44 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void theOperatorTheDashboardStatedActsInsteadOfAnyTokenPresented() {
+  void theOperatorTheDashboardStatedSendsInsteadOfAnyTokenPresented() {
     var authenticator =
         new AdminTokenAuthenticator(
-            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(
-            authenticator.resolveActor(
-                new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
-                "taavi-token"))
-        .isEqualTo("operator@tuleva.ee");
+    assertThat(authenticator.resolveSender(STATED, "operator-7-token"))
+        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
   }
 
   @Test
-  void theOperatorTheDashboardStatedActsEvenWhenNoAdminTokensAreConfigured() {
+  void theOperatorTheDashboardStatedSendsEvenWhenNoAdminTokensAreConfigured() {
     var authenticator =
         new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
 
-    assertThat(
-            authenticator.resolveActor(
-                new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"), null))
-        .isEqualTo("operator@tuleva.ee");
+    assertThat(authenticator.resolveSender(STATED, null))
+        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
   }
 
   @Test
-  void withoutAStatedOperatorTheTokenNamesTheActor() {
+  void withoutAStatedOperatorTheTokensOperatorSends() {
     var authenticator =
         new AdminTokenAuthenticator(
-            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(authenticator.resolveActor(null, "taavi-token")).isEqualTo("taavi");
+    assertThat(authenticator.resolveSender(null, "operator-7-token"))
+        .isEqualTo(new TokenOperator("operator-7"));
   }
 
   @Test
-  void withNeitherAStatedOperatorNorATokenNobodyActs() {
+  void withNeitherAStatedOperatorNorATokenNobodySends() {
     var authenticator =
         new AdminTokenAuthenticator(
-            new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThatThrownBy(() -> authenticator.resolveActor(null, null))
+    assertThatThrownBy(() -> authenticator.resolveSender(null, null))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
         .isEqualTo(UNAUTHORIZED);

@@ -73,7 +73,7 @@ class TransactionAdminService {
   }
 
   @Transactional
-  List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, String actor) {
+  List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, Actor actor) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<ReviewedDraft> drafts =
         reviewedBatches.stream()
@@ -92,10 +92,10 @@ class TransactionAdminService {
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",
         reviewedBatches.stream().map(ReviewedBatch::id).toList(),
-        actor);
+        actor.loggedAs());
     Instant confirmedAt = Instant.now(clock);
     List<TransactionBatch> batches = drafts.stream().map(ReviewedDraft::batch).toList();
-    batches.forEach(batch -> confirm(batch, actor, confirmedAt));
+    batches.forEach(batch -> confirm(batch, actor.recordedAs(), confirmedAt));
     batchFinalizer.finalizeConfirmedBatches(batches, sender);
     return batches.stream().map(this::responseOf).toList();
   }

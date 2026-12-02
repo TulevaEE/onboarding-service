@@ -51,8 +51,10 @@ public class NavReleaseService {
   }
 
   public NavReleaseStatus release(TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
-    transactionTemplate.executeWithoutResult(
-        transaction -> writeThePublicNavOfAHeldSavingsFundNav(fund, navDate, approval));
+    if (fund.isSavingsFund()) {
+      transactionTemplate.executeWithoutResult(
+          transaction -> writeThePublicNavOfAHeldSavingsFundNav(fund, navDate, approval));
+    }
     NavReleaseStatus released =
         requireNonNull(
             transactionTemplate.execute(transaction -> sendAndStamp(fund, navDate, approval)));
@@ -74,7 +76,7 @@ public class NavReleaseService {
       TulevaFund fund, LocalDate navDate, NavReleaseApproval approval) {
     NavReleaseStatus current =
         releasableStatusOf(fund, navDate, lockTheLatestCalculation(fund, navDate), approval);
-    if (!fund.isSavingsFund() || current.state() != HELD || current.hasItsPublicNav()) {
+    if (current.state() != HELD || current.hasItsPublicNav()) {
       return;
     }
     if (!savingsFundPublicNav.write(

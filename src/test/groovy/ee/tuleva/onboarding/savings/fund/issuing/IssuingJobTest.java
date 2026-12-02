@@ -11,6 +11,7 @@ import static java.time.temporal.ChronoUnit.DAYS;
 import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.Level;
@@ -81,10 +82,11 @@ class IssuingJobTest {
     var dealingDay = LocalDate.of(2025, 1, 14);
     var payment =
         aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
-    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
-    when(navProvider.findDealingDayWaitingForTheRelease(
-            TKF100, dealingDay, List.of(payment.getReceivedBefore())))
-        .thenReturn(Optional.of(dealingDay));
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(payment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .willReturn(Optional.of(dealingDay));
 
     createIssuingJob(now).runJob();
 
@@ -100,10 +102,11 @@ class IssuingJobTest {
     var heldMonday = LocalDate.of(2025, 1, 13);
     var mondayPayment =
         aPayment().receivedBefore(now.minus(2, DAYS).minus(4, HOURS)).status(RESERVED).build();
-    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(mondayPayment));
-    when(navProvider.findDealingDayWaitingForTheRelease(
-            TKF100, dealingDay, List.of(mondayPayment.getReceivedBefore())))
-        .thenReturn(Optional.of(heldMonday));
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(mondayPayment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(mondayPayment.getReceivedBefore())))
+        .willReturn(Optional.of(heldMonday));
 
     createIssuingJob(now).runJob();
 
@@ -117,10 +120,11 @@ class IssuingJobTest {
     var dealingDay = LocalDate.of(2025, 1, 14);
     var payment =
         aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
-    when(paymentRepository.findPaymentsWithStatus(RESERVED)).thenReturn(List.of(payment));
-    when(navProvider.findDealingDayWaitingForTheRelease(
-            TKF100, dealingDay, List.of(payment.getReceivedBefore())))
-        .thenReturn(Optional.empty());
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(payment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .willReturn(Optional.empty());
 
     createIssuingJob(now).runJob();
 

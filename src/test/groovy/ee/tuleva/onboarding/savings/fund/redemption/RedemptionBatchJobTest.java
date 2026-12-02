@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.banking.BankAccounts;
@@ -142,11 +143,12 @@ class RedemptionBatchJobTest {
             .status(VERIFIED)
             .requestedAt(Instant.parse("2025-01-13T12:00:00Z"))
             .build();
-    when(redemptionRequestRepository.findAcceptedBefore(eq(VERIFIED), any()))
-        .thenReturn(List.of(request));
-    when(navProvider.findDealingDayWaitingForTheRelease(
-            TKF100, LocalDate.of(2025, 1, 14), List.of(request.getRequestedAt())))
-        .thenReturn(Optional.of(LocalDate.of(2025, 1, 13)));
+    given(redemptionRequestRepository.findAcceptedBefore(eq(VERIFIED), any()))
+        .willReturn(List.of(request));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, LocalDate.of(2025, 1, 14), List.of(request.getRequestedAt())))
+        .willReturn(Optional.of(LocalDate.of(2025, 1, 13)));
 
     createBatchJob(now).runJob();
 

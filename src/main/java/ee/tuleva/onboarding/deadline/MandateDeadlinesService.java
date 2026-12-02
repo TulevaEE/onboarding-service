@@ -32,6 +32,18 @@ public class MandateDeadlinesService {
         .toLocalDate();
   }
 
+  public LocalDate getTransferMandateCancellationDeadline(LocalDate applicationDate) {
+    return getDeadlines(applicationDate.atStartOfDay(estonianClock.getZone()).toInstant())
+        .getTransferMandateCancellationDeadline()
+        .atZone(estonianClock.getZone())
+        .toLocalDate();
+  }
+
+  public boolean canStillCancelTransferMandate(LocalDate applicationDate) {
+    return !getTransferMandateCancellationDeadline(applicationDate)
+        .isBefore(LocalDate.now(estonianClock));
+  }
+
   public LocalDate getPeriodStartDate(LocalDate date) {
     return getDeadlines(date.atStartOfDay(estonianClock.getZone()).toInstant())
         .getCurrentPeriodStartDate();

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.deadline;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull; // Added for basic check
 
@@ -95,6 +96,39 @@ public class MandateDeadlinesServiceTest {
   }
 
   @Test
+  void canGetTransferMandateCancellationDeadline() {
+    assertThat(service.getTransferMandateCancellationDeadline(LocalDate.parse("2021-03-06")))
+        .isEqualTo(LocalDate.parse("2021-03-31"));
+    assertThat(service.getTransferMandateCancellationDeadline(LocalDate.parse("2021-03-31")))
+        .isEqualTo(LocalDate.parse("2021-03-31"));
+    assertThat(service.getTransferMandateCancellationDeadline(LocalDate.parse("2021-04-01")))
+        .isEqualTo(LocalDate.parse("2021-07-31"));
+    assertThat(service.getTransferMandateCancellationDeadline(LocalDate.parse("2021-08-15")))
+        .isEqualTo(LocalDate.parse("2021-11-30"));
+    assertThat(service.getTransferMandateCancellationDeadline(LocalDate.parse("2021-12-01")))
+        .isEqualTo(LocalDate.parse("2022-03-31"));
+  }
+
+  @Test
+  void transferMandateCanBeCancelledDuringItsPeriod() {
+    assertThat(service.canStillCancelTransferMandate(LocalDate.parse("2020-12-01"))).isTrue();
+  }
+
+  @Test
+  void transferMandateCannotBeCancelledAfterItsPeriodHasEnded() {
+    assertThat(service.canStillCancelTransferMandate(LocalDate.parse("2020-08-01"))).isFalse();
+  }
+
+  @Test
+  void transferMandateCanBeCancelledUntilMidnightOfTheDeadline() {
+    var lastEvening = serviceAt("2021-03-31T20:00:00Z");
+    var firstNight = serviceAt("2021-03-31T21:30:00Z");
+
+    assertThat(lastEvening.canStillCancelTransferMandate(LocalDate.parse("2020-12-01"))).isTrue();
+    assertThat(firstNight.canStillCancelTransferMandate(LocalDate.parse("2020-12-01"))).isFalse();
+  }
+
+  @Test
   void canGetPeriodStartDateForSpecificDate() {
     LocalDate dateInMidPeriod = LocalDate.parse("2021-05-15");
     LocalDate expectedPeriodStart = LocalDate.parse("2021-04-01");
@@ -106,5 +140,10 @@ public class MandateDeadlinesServiceTest {
     LocalDate firstDayOfNewPeriod = LocalDate.parse("2021-08-01");
     LocalDate newPeriodStart = LocalDate.parse("2021-08-01");
     assertEquals(newPeriodStart, service.getPeriodStartDate(firstDayOfNewPeriod));
+  }
+
+  private MandateDeadlinesService serviceAt(String instant) {
+    return new MandateDeadlinesService(
+        Clock.fixed(Instant.parse(instant), ESTONIAN_ZONE), publicHolidays);
   }
 }

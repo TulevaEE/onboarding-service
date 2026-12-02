@@ -16,6 +16,7 @@ public record ExchangeTransactionLeaver(
     @Getter String lastName,
     Double shareAmount,
     Double sharePercentage,
+    LocalDate reportingDate,
     LocalDate dateCreated,
     Double fundOngoingChargesFigure,
     String fundNameEstonian,

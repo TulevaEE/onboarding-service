@@ -4,9 +4,11 @@ import static ee.tuleva.onboarding.analytics.transaction.exchange.ExchangeTransa
 import static ee.tuleva.onboarding.notification.email.EmailType.SECOND_PILLAR_LEAVERS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.analytics.transaction.exchange.ExchangeTransaction;
+import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +28,7 @@ import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec;
 class ExchangeTransactionLeaversRepositoryTest {
 
   @Mock JdbcClient jdbcClient;
+  @Mock MandateDeadlinesService mandateDeadlinesService;
   @InjectMocks ExchangeTransactionLeaversRepository repository;
   @Captor ArgumentCaptor<String> sqlCaptor;
 
@@ -50,6 +53,7 @@ class ExchangeTransactionLeaversRepositoryTest {
     when(statementSpec.param(eq("endDate"), eq(endDate))).thenReturn(statementSpec);
     when(statementSpec.query(ExchangeTransactionLeaver.class)).thenReturn(mappedQuerySpec);
     when(mappedQuerySpec.list()).thenReturn(expectedLeavers);
+    given(mandateDeadlinesService.canStillCancelTransferMandate(any())).willReturn(true);
 
     // WHEN
     List<ExchangeTransactionLeaver> result = repository.fetch(startDate, endDate);
@@ -132,6 +136,7 @@ class ExchangeTransactionLeaversRepositoryTest {
         .lastName(transaction.getName())
         .shareAmount(transaction.getUnitAmount().doubleValue())
         .sharePercentage(transaction.getPercentage().doubleValue())
+        .reportingDate(transaction.getReportingDate())
         .dateCreated(transaction.getReportingDate())
         .fundOngoingChargesFigure(0.01)
         .fundNameEstonian("Test Fund")

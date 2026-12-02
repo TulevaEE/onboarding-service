@@ -2,10 +2,13 @@ package ee.tuleva.onboarding.analytics.leavers;
 
 import static ee.tuleva.onboarding.notification.email.EmailType.SECOND_PILLAR_LEAVERS;
 
+import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
 import ee.tuleva.onboarding.notification.email.EmailType;
 import ee.tuleva.onboarding.notification.email.auto.AutoEmailRepository;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,7 +19,10 @@ import org.springframework.stereotype.Repository;
 public class ExchangeTransactionLeaversRepository
     implements AutoEmailRepository<ExchangeTransactionLeaver> {
 
+  private static final DateTimeFormatter ESTONIAN_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+
   private final JdbcClient jdbcClient;
+  private final MandateDeadlinesService mandateDeadlinesService;
 
   @Override
   public List<ExchangeTransactionLeaver> fetch(LocalDate startDate, LocalDate endDate) {
@@ -30,6 +36,7 @@ public class ExchangeTransactionLeaversRepository
             et.name AS "lastName",
             et.unit_amount AS "shareAmount",
             et.percentage AS "sharePercentage",
+            et.reporting_date AS "reportingDate",
             et.date_created AS "dateCreated",
             fund.ongoing_charges_figure AS "fundOngoingChargesFigure",
             fund.name_estonian AS "fundNameEstonian",
@@ -59,7 +66,7 @@ public class ExchangeTransactionLeaversRepository
             et.percentage >= 10
         GROUP BY
             et.security_from, et.security_to, et.code, et.first_name, et.name,
-            et.unit_amount, et.percentage, et.date_created,
+            et.unit_amount, et.percentage, et.reporting_date, et.date_created,
             fund.ongoing_charges_figure, fund.name_estonian,
             mcmp.email, mcmp.keel, em.type
         ORDER BY et.code;
@@ -74,11 +81,23 @@ public class ExchangeTransactionLeaversRepository
         .list()
         .stream()
         .map(Objects::requireNonNull)
+        .filter(this::canStillCancelApplication)
         .toList();
+  }
+
+  private boolean canStillCancelApplication(ExchangeTransactionLeaver leaver) {
+    return mandateDeadlinesService.canStillCancelTransferMandate(leaver.reportingDate());
   }
 
   @Override
   public EmailType getEmailType() {
     return SECOND_PILLAR_LEAVERS;
+  }
+
+  @Override
+  public Map<String, String> getEmailProperties(ExchangeTransactionLeaver leaver) {
+    var deadline =
+        mandateDeadlinesService.getTransferMandateCancellationDeadline(leaver.reportingDate());
+    return Map.of("cancellation_deadline", deadline.format(ESTONIAN_DATE));
   }
 }

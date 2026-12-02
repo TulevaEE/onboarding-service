@@ -16,6 +16,7 @@ ADMIN_TOKEN_HOLDER GET /admin/missed-mandate-batch-emails
 ADMIN_TOKEN_HOLDER GET /admin/nav/{fund}/{navDate}
 ADMIN_TOKEN_HOLDER GET /admin/preview-investment-report
 ADMIN_TOKEN_HOLDER GET /admin/savings-fund/unit-transfers/awaiting-approval
+ADMIN_TOKEN_HOLDER GET /admin/trade-prep/inputs
 ADMIN_TOKEN_HOLDER GET /admin/transaction-batches/{id}
 ADMIN_TOKEN_HOLDER GET /admin/transaction-batches/{id}/exports/{type}
 ADMIN_TOKEN_HOLDER GET /admin/transaction-commands/{id}

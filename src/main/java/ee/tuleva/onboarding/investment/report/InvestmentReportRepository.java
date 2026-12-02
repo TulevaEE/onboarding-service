@@ -21,6 +21,10 @@ public interface InvestmentReportRepository extends JpaRepository<InvestmentRepo
   Optional<InvestmentReport> findTopByProviderAndReportTypeOrderByReportDateDesc(
       ReportProvider provider, ReportType reportType);
 
+  Optional<InvestmentReport>
+      findTopByProviderAndReportTypeAndReportDateLessThanEqualOrderByReportDateDesc(
+          ReportProvider provider, ReportType reportType, LocalDate date);
+
   @Query(
       """
       SELECT MAX(r.reportDate) FROM InvestmentReport r

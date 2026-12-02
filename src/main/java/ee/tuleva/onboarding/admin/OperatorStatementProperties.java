@@ -19,7 +19,17 @@ record OperatorStatementProperties(
       @Nullable DataSize maxBodySize) {
     this.publicKeys = publicKeys == null ? Map.of() : Map.copyOf(publicKeys);
     this.audience = audience == null ? THIS_SERVICE : audience;
-    this.maxBodySize = maxBodySize == null ? LARGEST_ADMIN_REQUEST_BODY : maxBodySize;
+    this.maxBodySize =
+        readablePastByOneByte(maxBodySize == null ? LARGEST_ADMIN_REQUEST_BODY : maxBodySize);
+  }
+
+  private static DataSize readablePastByOneByte(DataSize maxBodySize) {
+    long bytes = maxBodySize.toBytes();
+    if (bytes < 1 || bytes >= Integer.MAX_VALUE) {
+      throw new IllegalStateException(
+          "Operator statement max body size out of range: maxBodySize=" + maxBodySize);
+    }
+    return maxBodySize;
   }
 
   int maxBodyBytes() {

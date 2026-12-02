@@ -30,7 +30,8 @@ class AdminTokenAuthenticatorTest {
 
     assertThat(
             authenticator.resolveActor(
-                new StatedOperator("operator@tuleva.ee", "Test Operator"), "taavi-token"))
+                new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
+                "taavi-token"))
         .isEqualTo("operator@tuleva.ee");
   }
 
@@ -41,7 +42,7 @@ class AdminTokenAuthenticatorTest {
 
     assertThat(
             authenticator.resolveActor(
-                new StatedOperator("operator@tuleva.ee", "Test Operator"), null))
+                new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"), null))
         .isEqualTo("operator@tuleva.ee");
   }
 

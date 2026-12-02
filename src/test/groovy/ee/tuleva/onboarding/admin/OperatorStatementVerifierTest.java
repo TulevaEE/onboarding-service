@@ -18,6 +18,7 @@ import static ee.tuleva.onboarding.admin.TestOperatorStatements.METHOD;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR_NAME;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.PATH;
+import static ee.tuleva.onboarding.admin.TestOperatorStatements.STATEMENT_ID;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.anotherP256Key;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.claims;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.header;
@@ -68,16 +69,14 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW).build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME, STATEMENT_ID));
   }
 
   @Test
   void anAcceptedStatementSpendsItsJti() {
-    var claims = claims(NOW).jwtID("statement-1").build();
+    verifier.verify(signedByTheDashboard(claims(NOW).build()), METHOD, PATH, BODY);
 
-    verifier.verify(signedByTheDashboard(claims), METHOD, PATH, BODY);
-
-    then(uses).should().firstUse("statement-1");
+    then(uses).should().firstUse(STATEMENT_ID);
   }
 
   @Test
@@ -85,7 +84,7 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW).subject("Operator@Tuleva.EE").build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME, STATEMENT_ID));
   }
 
   @Test
@@ -98,7 +97,7 @@ class OperatorStatementVerifierTest {
                 .build());
 
     assertThat(verifier.verify(statement, "GET", PATH, new byte[0]))
-        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME, STATEMENT_ID));
   }
 
   @Test
@@ -106,7 +105,7 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW.plusSeconds(5)).build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME, STATEMENT_ID));
   }
 
   @Test
@@ -120,7 +119,7 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW).audience("onboarding-service").build());
 
     assertThat(defaultAudience.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME, STATEMENT_ID));
   }
 
   @Test
@@ -223,6 +222,21 @@ class OperatorStatementVerifierTest {
   }
 
   @Test
+  void aStatementExpiringBeforeItWasIssuedIsRefusedAsMalformed() {
+    var statement =
+        signedByTheDashboard(claims(NOW).expirationTime(Date.from(NOW.minusSeconds(1))).build());
+
+    assertRefused(statement, MALFORMED);
+  }
+
+  @Test
+  void aStatementExpiringTheMomentItIsIssuedIsRefusedAsMalformed() {
+    var statement = signedByTheDashboard(claims(NOW).expirationTime(Date.from(NOW)).build());
+
+    assertRefused(statement, MALFORMED);
+  }
+
+  @Test
   void aStatementLivingLongerThanSixtySecondsIsRefusedAsTooLongLived() {
     var statement =
         signedByTheDashboard(claims(NOW).expirationTime(Date.from(NOW.plusSeconds(61))).build());
@@ -292,8 +306,8 @@ class OperatorStatementVerifierTest {
 
   @Test
   void aStatementWhoseJtiWasSpentBeforeIsRefusedAsReplayed() {
-    var claims = claims(NOW).jwtID("statement-1").build();
-    given(uses.firstUse("statement-1")).willReturn(false);
+    var claims = claims(NOW).build();
+    given(uses.firstUse(STATEMENT_ID)).willReturn(false);
 
     assertRefused(signedByTheDashboard(claims), REPLAYED);
   }

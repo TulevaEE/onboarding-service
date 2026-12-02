@@ -21,7 +21,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
-import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 
@@ -33,6 +32,7 @@ final class TestOperatorStatements {
   static final ECKey DASHBOARD_KEY = dashboardKey();
   static final String OPERATOR = "operator@tuleva.ee";
   static final String OPERATOR_NAME = "Test Operator";
+  static final String STATEMENT_ID = "statement-1";
   static final String AUDIENCE = "onboarding-service";
   static final String METHOD = "POST";
   static final String PATH = "/admin/transaction-batches/send";
@@ -55,7 +55,7 @@ final class TestOperatorStatements {
         .claim("body_sha256", sha256(BODY))
         .issueTime(Date.from(issuedAt))
         .expirationTime(Date.from(issuedAt.plusSeconds(60)))
-        .jwtID(UUID.randomUUID().toString());
+        .jwtID(STATEMENT_ID);
   }
 
   static String signedByTheDashboard(JWTClaimsSet claims) {

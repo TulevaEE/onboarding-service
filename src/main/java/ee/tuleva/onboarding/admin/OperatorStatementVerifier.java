@@ -73,8 +73,9 @@ class OperatorStatementVerifier {
     requireTheSameRequest(claims, method, path, body);
     String email = tulevaAddressOf(claims);
     String name = nameOf(claims);
-    requireFirstUse(claims);
-    return new StatedOperator(email, name);
+    String jti = required(claims.getJWTID());
+    requireFirstUse(jti);
+    return new StatedOperator(email, name, jti);
   }
 
   private static SignedJWT parse(String statement) {
@@ -122,6 +123,9 @@ class OperatorStatementVerifier {
     Instant now = clock.instant();
     Instant issuedAt = requiredInstant(claims.getIssueTime());
     Instant expiresAt = requiredInstant(claims.getExpirationTime());
+    if (!expiresAt.isAfter(issuedAt)) {
+      throw new OperatorStatementRefusedException(MALFORMED);
+    }
     if (issuedAt.isAfter(now.plus(CLOCK_SKEW))) {
       throw new OperatorStatementRefusedException(ISSUED_IN_THE_FUTURE);
     }
@@ -163,8 +167,8 @@ class OperatorStatementVerifier {
     return name;
   }
 
-  private void requireFirstUse(JWTClaimsSet claims) {
-    if (!uses.firstUse(required(claims.getJWTID()))) {
+  private void requireFirstUse(String jti) {
+    if (!uses.firstUse(jti)) {
       throw new OperatorStatementRefusedException(REPLAYED);
     }
   }

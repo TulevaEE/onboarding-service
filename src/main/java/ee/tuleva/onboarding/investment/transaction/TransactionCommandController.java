@@ -123,12 +123,21 @@ public class TransactionCommandController {
 
     var actor = authenticator.resolveActor(statedOperator, token);
 
-    log.info(
-        "Admin triggered sending transaction batches: ids={}, actor={}",
-        request.batches().stream().map(ReviewedBatch::id).toList(),
-        actor);
+    logSend(request.batches().stream().map(ReviewedBatch::id).toList(), statedOperator, actor);
 
     return adminService.confirmAndSend(request.batches(), actor);
+  }
+
+  private static void logSend(
+      List<Long> ids, @Nullable StatedOperator statedOperator, String tokenActor) {
+    if (statedOperator != null) {
+      log.info(
+          "Admin triggered sending transaction batches: ids={}, operatorStatementJti={}",
+          ids,
+          statedOperator.jti());
+      return;
+    }
+    log.info("Admin triggered sending transaction batches: ids={}, actor={}", ids, tokenActor);
   }
 
   @PostMapping("/transaction-batches/{id}/cancel")

@@ -39,6 +39,28 @@ class SebHoldingsTest {
   }
 
   @Test
+  void aFirstPurchaseWhosePendingQuantitySebRoundedToTenSignificantDigitsHasNoSettledUnits() {
+    var holdings =
+        holdings(
+            Map.of(ISIN, new BigDecimal("18811874.096")),
+            new OpenTrades(List.of(trade(TUK75, BUY, ISIN, "18811874.1")), Set.of(), List.of()));
+
+    assertThat(holdings.settledUnitsOf(ISIN))
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("0"));
+  }
+
+  @Test
+  void anUnsettledBuyBeyondSebsRoundingOfThePositionLeavesTheSettledUnitsNegative() {
+    var holdings =
+        holdings(
+            Map.of(ISIN, new BigDecimal("18811874.096")),
+            new OpenTrades(List.of(trade(TUK75, BUY, ISIN, "18811874.2")), Set.of(), List.of()));
+
+    assertThat(holdings.settledUnitsOf(ISIN))
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("-0.104"));
+  }
+
+  @Test
   void anotherInstrumentsOrAnotherFundsOpenTradesLeaveTheUnitsAsTheyAre() {
     var holdings =
         holdings(

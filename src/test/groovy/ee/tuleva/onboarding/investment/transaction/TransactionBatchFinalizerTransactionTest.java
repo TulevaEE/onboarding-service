@@ -40,6 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({
   TransactionBatchFinalizer.class,
   DayFilesBuilder.class,
+  InstrumentNamesLookup.class,
   TransactionBatchFinalizerTransactionTest.DriveEnabledConfig.class
 })
 class TransactionBatchFinalizerTransactionTest {

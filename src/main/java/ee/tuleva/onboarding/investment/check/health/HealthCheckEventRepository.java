@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.check.health;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -15,4 +16,7 @@ interface HealthCheckEventRepository extends JpaRepository<HealthCheckEvent, Lon
 
   Optional<HealthCheckEvent> findTopByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(
       TulevaFund fund, LocalDate checkDate, HealthCheckType checkType);
+
+  boolean existsByFundAndCheckDateAndCreatedAtAfter(
+      TulevaFund fund, LocalDate checkDate, Instant createdAt);
 }

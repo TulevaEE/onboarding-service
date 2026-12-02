@@ -92,6 +92,7 @@ import org.springframework.web.client.RestClientException;
   FundInReportChecker.class,
   CompletenessChecker.class,
   HealthCheckNotifier.class,
+  HealthCheckEventLog.class,
   HealthCheckAlertOutbox.class,
   HealthCheckAlertRepository.class,
   HealthCheckAlertPostingJob.class,
@@ -203,6 +204,26 @@ class FundMissingFromReportIntegrationTest {
             eq(INVESTMENT));
     verifyNoMoreInteractions(notificationService);
     assertThat(alertRows()).containsExactly("POSTED, attempts 1", "POSTED, attempts 1");
+  }
+
+  @Test
+  void resultsWorkedOutBeforeALaterImportSavedItsOwnAreDroppedSoTheLaterWarningStaysTheLastWord() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    var everyFund = complete(TUK75, TUK00, TUV100, TKF100);
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-10-31T07:10:00Z"), UTC));
+    var olderResults = healthCheckService.check(NAV_DATE, everyFund, everyFund.size());
+    importReport("2026-10-31T07:11:00Z", complete(TUK75, TUK00, TKF100));
+    clearInvocations(notificationService);
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-10-31T07:12:00Z"), UTC));
+
+    var olderRaised =
+        notifier.notify(
+            SEB, NAV_DATE, olderResults, Map.of(), Instant.parse("2026-10-31T07:10:00Z"));
+    runJobAt("2026-10-31T07:12:30Z");
+
+    assertThat(olderRaised).isFalse();
+    then(notificationService).shouldHaveNoInteractions();
+    assertThat(alertRows()).containsExactly("POSTED, attempts 1");
   }
 
   @Test
@@ -763,7 +784,7 @@ class FundMissingFromReportIntegrationTest {
       Map<TulevaFund, Instant> earlierImports) {
     ClockHolder.setClock(Clock.fixed(Instant.parse(at), UTC));
     var results = healthCheckService.check(NAV_DATE, positions, positionRows);
-    return notifier.notify(SEB, NAV_DATE, results, earlierImports);
+    return notifier.notify(SEB, NAV_DATE, results, earlierImports, Instant.parse(at));
   }
 
   private static void waitBrieflyFor(Future<Boolean> importThatMayBeWaitingForALock)

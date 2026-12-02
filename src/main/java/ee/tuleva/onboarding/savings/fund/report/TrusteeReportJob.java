@@ -133,7 +133,7 @@ class TrusteeReportJob {
           """
           🔴 TKF100 unit register extract has not reached SEB by 17:45: date=%s
           Cause: %s
-          Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55."""
+          Action: release the held NAV or remove the cause; the extract is retried every 5 minutes until 23:55; after that the next working day's extract carries this day's rows."""
               .formatted(today, cause),
           SAVINGS);
     }

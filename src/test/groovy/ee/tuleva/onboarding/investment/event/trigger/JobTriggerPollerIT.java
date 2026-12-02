@@ -2,11 +2,16 @@ package ee.tuleva.onboarding.investment.event.trigger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.event.JobBusyException;
 import ee.tuleva.onboarding.investment.event.RunReportImportRequested;
+import ee.tuleva.onboarding.investment.jobrun.JobRunRecorder;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.time.Clock;
@@ -41,10 +46,20 @@ class JobTriggerPollerIT {
   @Autowired JobTriggerQueue queue;
   @Mock OperationsNotificationService notificationService;
 
+  @Mock(strictness = Mock.Strictness.LENIENT)
+  JobRunRecorder jobRunRecorder;
+
   @BeforeEach
   void fixTheClockOnAnEmptyQueue() {
     ClockHolder.setClock(Clock.fixed(NOW, ZoneOffset.UTC));
     repository.deleteAll();
+    willAnswer(
+            recorded -> {
+              recorded.<Runnable>getArgument(2).run();
+              return null;
+            })
+        .given(jobRunRecorder)
+        .recordTriggered(anyString(), anyLong(), any());
   }
 
   @AfterEach
@@ -75,7 +90,8 @@ class JobTriggerPollerIT {
             repository,
             importDefersTheReconciliationWhoseLockStaysHeld,
             notificationService,
-            new JobTriggerLease());
+            new JobTriggerLease(),
+            jobRunRecorder);
 
     poller.poll();
 
@@ -184,6 +200,6 @@ class JobTriggerPollerIT {
 
   private JobTriggerPoller pollerPublishingTo(ApplicationEventPublisher eventPublisher) {
     return new JobTriggerPoller(
-        repository, eventPublisher, notificationService, new JobTriggerLease());
+        repository, eventPublisher, notificationService, new JobTriggerLease(), jobRunRecorder);
   }
 }

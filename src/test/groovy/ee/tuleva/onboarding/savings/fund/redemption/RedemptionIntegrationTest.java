@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willCallRealMethod;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
@@ -75,11 +76,13 @@ import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.user.UserService;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -125,6 +128,7 @@ class RedemptionIntegrationTest {
   // Monday 2025-09-29 17:00 EET (15:00 UTC) - after 16:00 cutoff
   private static final Instant NOW = Instant.parse("2025-09-29T15:00:00Z");
   private static final String VALID_IBAN = "EE471000001020145685";
+  private static final String IBAN_THE_PARTY_NEVER_PAID_FROM = "EE861010220306591229";
   private static final String NEW_EMAIL = "redemption-new-address@example.com";
   private static final String PERSONAL_CODE = "39901019992";
   private static final String COMPANY_REGISTRY_CODE = "16007788";
@@ -137,7 +141,7 @@ class RedemptionIntegrationTest {
   private static final String AML_SPECIALIST = "specialist@example.com";
 
   @Autowired RedemptionService redemptionService;
-  @Autowired RedemptionStatusService redemptionStatusService;
+  @MockitoSpyBean RedemptionStatusService redemptionStatusService;
   @Autowired RedemptionVerificationService redemptionVerificationService;
   @Autowired RedemptionRequestRepository redemptionRequestRepository;
   @Autowired RedemptionBatchJob redemptionBatchJob;
@@ -158,6 +162,7 @@ class RedemptionIntegrationTest {
   @Autowired EmailPersistenceService emailPersistenceService;
   @Autowired JdbcClient jdbcClient;
   @Autowired EventLogRepository eventLogRepository;
+  @Autowired EntityManager entityManager;
 
   @MockitoSpyBean EmailService emailService;
   @MockitoBean SebGatewayClient sebGatewayClient;
@@ -1063,6 +1068,196 @@ class RedemptionIntegrationTest {
     assertThat(frozen.getReviewedBy()).isNull();
   }
 
+  @Test
+  void amlRelease_paysOutAHeldPayoutBeforeTellingOpsInSlack() {
+    var heldAt = aHeldPayoutCommitted(new BigDecimal("25.00"), VALID_IBAN);
+    willThrow(new Error("the process died during the Slack call"))
+        .given(operationsNotificationService)
+        .sendMessage(any(), any());
+
+    assertThatThrownBy(
+            () ->
+                redemptionHoldService.release(
+                    amlRelease(heldAt.requestId(), heldAt.instant(), "Source of funds", "PEP")))
+        .isInstanceOf(Error.class);
+
+    var paidOut = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(paidOut.getStatus()).isEqualTo(REDEEMED);
+    assertThat(paidOut.hasActiveHold()).isFalse();
+    assertThat(paidOut.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    assertThat(
+            applicationEvents.stream(RequestPaymentEvent.class)
+                .filter(e -> heldAt.requestId().equals(e.sourceId())))
+        .hasSize(1);
+  }
+
+  @Test
+  void amlRelease_keepsTheReleaseOfAHeldPayoutTheBankDidNotTakeAndTellsOpsOnce() {
+    var heldAt = aHeldPayoutCommitted(new BigDecimal("25.00"), VALID_IBAN);
+    willThrow(new IllegalStateException("SEB gateway unavailable"))
+        .given(sebGatewayClient)
+        .submitPaymentFile(any(), any(), any());
+
+    assertThat(
+            redemptionHoldService.release(
+                amlRelease(heldAt.requestId(), heldAt.instant(), "Source of funds", "PEP")))
+        .isEqualTo(RedemptionHoldService.ReleaseOutcome.RELEASED_PAYOUT_FAILED);
+
+    var failed = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(failed.getStatus()).isEqualTo(FAILED);
+    assertThat(failed.getErrorReason()).contains("SEB gateway unavailable");
+    assertThat(failed.hasActiveHold()).isFalse();
+    assertThat(failed.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    verify(operationsNotificationService)
+        .sendMessage(contains("payout did not complete: id=" + heldAt.requestId()), eq(AML));
+    verify(operationsNotificationService, never())
+        .sendMessage(contains("redemption released: id="), any());
+  }
+
+  @Test
+  void amlRelease_keepsTheReleaseOfAHeldPayoutThatCannotBeClaimedAndTellsOps() {
+    var heldAt = aHeldPayoutCommitted(null, VALID_IBAN);
+
+    assertThat(
+            redemptionHoldService.release(
+                amlRelease(heldAt.requestId(), heldAt.instant(), "Source of funds", "PEP")))
+        .isEqualTo(RedemptionHoldService.ReleaseOutcome.RELEASED_PAYOUT_FAILED);
+
+    var released = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(released.getStatus()).isEqualTo(PAYOUT_HELD);
+    assertThat(released.hasActiveHold()).isFalse();
+    assertThat(released.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    verify(operationsNotificationService)
+        .sendMessage(contains("payout did not complete: id=" + heldAt.requestId()), eq(AML));
+  }
+
+  @Test
+  void amlRelease_keepsTheReleaseOfAHeldPayoutTheValidatorBlocksAndTellsOpsOnce() {
+    var heldAt = aHeldPayoutCommitted(new BigDecimal("25.00"), IBAN_THE_PARTY_NEVER_PAID_FROM);
+
+    assertThat(
+            redemptionHoldService.release(
+                amlRelease(heldAt.requestId(), heldAt.instant(), "Source of funds", "PEP")))
+        .isEqualTo(RedemptionHoldService.ReleaseOutcome.RELEASED_PAYOUT_FAILED);
+
+    var released = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(released.getStatus()).isEqualTo(PAYOUT_HELD);
+    assertThat(released.hasActiveHold()).isFalse();
+    assertThat(released.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    assertThat(stoppedPayouts(heldAt.requestId()))
+        .containsExactly("Beneficiary IBAN no longer belongs to the party");
+    verify(operationsNotificationService)
+        .sendMessage(contains("payout did not complete: id=" + heldAt.requestId()), eq(AML));
+    verify(operationsNotificationService, never())
+        .sendMessage(contains("redemption released: id="), any());
+    assertThat(
+            applicationEvents.stream(RequestPaymentEvent.class)
+                .filter(e -> heldAt.requestId().equals(e.sourceId())))
+        .isEmpty();
+  }
+
+  @Test
+  void amlRelease_rollsTheReleaseBackWhenClaimingTheHeldPayoutFailsUnexpectedly() {
+    var heldAt = aHeldPayoutCommitted(new BigDecimal("25.00"), VALID_IBAN);
+    var release = amlRelease(heldAt.requestId(), heldAt.instant(), "Source of funds", "PEP");
+    clearInvocations(operationsNotificationService);
+    willThrow(new IllegalStateException("database connection lost"))
+        .given(redemptionStatusService)
+        .changeStatus(heldAt.requestId(), REDEEMED);
+
+    assertThatThrownBy(() -> redemptionHoldService.release(release))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("database connection lost");
+
+    var stillHeld = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(stillHeld.getStatus()).isEqualTo(PAYOUT_HELD);
+    assertThat(stillHeld.hasActiveHold()).isTrue();
+    assertThat(stillHeld.getHoldReleasedAt()).isNull();
+    assertThat(stillHeld.getReviewedBy()).isNull();
+    assertThat(stillHeld.getReviewReason()).isNull();
+    assertThat(stillHeld.getReviewedAt()).isNull();
+    assertThat(
+            applicationEvents.stream(RequestPaymentEvent.class)
+                .filter(e -> heldAt.requestId().equals(e.sourceId())))
+        .isEmpty();
+    verifyNoInteractions(operationsNotificationService);
+
+    willCallRealMethod().given(redemptionStatusService).changeStatus(heldAt.requestId(), REDEEMED);
+
+    assertThat(redemptionHoldService.release(release))
+        .isEqualTo(RedemptionHoldService.ReleaseOutcome.RELEASED);
+    var paidOut = redemptionRequestRepository.findById(heldAt.requestId()).orElseThrow();
+    assertThat(paidOut.getStatus()).isEqualTo(REDEEMED);
+    assertThat(paidOut.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    assertThat(
+            applicationEvents.stream(RequestPaymentEvent.class)
+                .filter(e -> heldAt.requestId().equals(e.sourceId())))
+        .hasSize(1);
+  }
+
+  @Test
+  void amlRelease_releasesAHoldByItsStartAsTheDatabaseKeepsIt() {
+    var holdStartedAt = Instant.parse("2025-09-26T14:00:00.123456789Z");
+    ClockHolder.setClock(Clock.fixed(holdStartedAt, UTC));
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.holdPayout(requestId, Set.of(PEP));
+    redemptionStatusService.changeStatus(requestId, VERIFIED);
+    entityManager.flush();
+    entityManager.clear();
+    var heldAt = holdAtAsStored(requestId);
+    assertThat(heldAt).isNotEqualTo(holdStartedAt);
+
+    assertThat(
+            redemptionHoldService.release(
+                amlRelease(requestId, heldAt, "Contact person agreed", "PEP")))
+        .isEqualTo(RedemptionHoldService.ReleaseOutcome.RELEASED);
+
+    var released = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(released.hasActiveHold()).isFalse();
+    assertThat(released.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+  }
+
+  private record HeldAt(UUID requestId, Instant instant) {}
+
+  private HeldAt aHeldPayoutCommitted(@Nullable BigDecimal cashAmount, String payoutIban) {
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.holdPayout(requestId, Set.of(PEP));
+    redemptionStatusService.changeStatus(requestId, VERIFIED);
+    redemptionStatusService.changeStatus(requestId, PAYOUT_HELD);
+    var held = redemptionRequestRepository.findById(requestId).orElseThrow();
+    held.setCashAmount(cashAmount);
+    held.setCustomerIban(payoutIban);
+    redemptionRequestRepository.save(held);
+    commitTheTestTransaction();
+    return new HeldAt(requestId, holdAtAsStored(requestId));
+  }
+
+  private List<String> stoppedPayouts(UUID requestId) {
+    return jdbcClient
+        .sql(
+            "SELECT detail FROM payment_check_event"
+                + " WHERE check_type = 'PAYOUT_BLOCKED' AND external_key = :key")
+        .param("key", requestId.toString())
+        .query(String.class)
+        .list();
+  }
+
+  private Instant holdAtAsStored(UUID requestId) {
+    return jdbcClient
+        .sql("SELECT hold_at FROM redemption_request WHERE id = :id")
+        .param("id", requestId)
+        .query((row, rowNumber) -> row.getObject("hold_at", OffsetDateTime.class).toInstant())
+        .single();
+  }
+
   private static RedemptionRelease amlRelease(
       UUID requestId, @Nullable Instant heldAt, String reason, String... reasons) {
     return new RedemptionRelease(1L, requestId, heldAt, Set.of(reasons), AML_SPECIALIST, reason);
@@ -1388,6 +1583,7 @@ class RedemptionIntegrationTest {
         this::deleteLedgerTransactionsOfTheParties,
         this::deleteLedgerPartiesAndAccounts,
         this::deletePayoutsSentForTheRedemptions,
+        this::deleteStoppedPayoutsOfTheRedemptions,
         this::deleteHoldReasonsOfTheRedemptions,
         this::deleteRedemptionRequests,
         this::deleteDepositPayments,
@@ -1466,6 +1662,16 @@ class RedemptionIntegrationTest {
         .sql(
             "DELETE FROM outgoing_payment WHERE source_id IN"
                 + " (SELECT id FROM redemption_request WHERE party_code IN (:codes))")
+        .param("codes", PARTY_CODES)
+        .update();
+  }
+
+  private void deleteStoppedPayoutsOfTheRedemptions() {
+    jdbcClient
+        .sql(
+            "DELETE FROM payment_check_event WHERE external_key IN"
+                + " (SELECT CAST(id AS VARCHAR(36)) FROM redemption_request"
+                + " WHERE party_code IN (:codes))")
         .param("codes", PARTY_CODES)
         .update();
   }

@@ -422,7 +422,7 @@ class TransactionAdminServiceTest {
 
     DayFilesPreview preview =
         service.previewDay(
-            List.of(new ReviewedBatch(11L, 3L), new ReviewedBatch(10L, 3L)), "operator-7");
+            List.of(new ReviewedBatch(11L, 3L), new ReviewedBatch(10L, 3L)), OPERATOR_7);
 
     assertThat(preview)
         .isEqualTo(
@@ -443,7 +443,7 @@ class TransactionAdminServiceTest {
   void previewDay_aBatchChangedSinceItWasReviewed_isAConflictAndBuildsNoFiles() {
     given(batchRepository.findById(10L)).willReturn(Optional.of(batch(10L, DRAFT)));
 
-    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 2L)), "operator-7"))
+    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 2L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(409);
@@ -454,7 +454,7 @@ class TransactionAdminServiceTest {
   void previewDay_anAlreadySentBatch_isAConflictAndBuildsNoFiles() {
     given(batchRepository.findById(10L)).willReturn(Optional.of(batch(10L, BatchStatus.SENT)));
 
-    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 3L)), "operator-7"))
+    assertThatThrownBy(() -> service.previewDay(List.of(new ReviewedBatch(10L, 3L)), OPERATOR_7))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
         .isEqualTo(409);

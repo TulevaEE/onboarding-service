@@ -139,17 +139,19 @@ public class TransactionCommandController {
 
   @PostMapping("/transaction-batches/preview")
   public DayFilesPreview previewBatches(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody SendTransactionBatchesRequest request) {
 
-    var actor = authenticator.resolveActor(token);
+    var previewer = authenticator.resolveSender(statedOperator, token);
 
     log.info(
         "Admin previewed the day's files: ids={}, actor={}",
         request.batches().stream().map(ReviewedBatch::id).toList(),
-        actor);
+        previewer.loggedAs());
 
-    return adminService.previewDay(request.batches(), actor);
+    return adminService.previewDay(request.batches(), previewer);
   }
 
   @PostMapping("/transaction-batches/{id}/cancel")

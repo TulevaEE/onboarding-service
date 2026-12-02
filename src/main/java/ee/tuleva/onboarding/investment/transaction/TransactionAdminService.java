@@ -76,7 +76,7 @@ class TransactionAdminService {
   }
 
   @Transactional(readOnly = true)
-  DayFilesPreview previewDay(List<ReviewedBatch> reviewedBatches, String actor) {
+  DayFilesPreview previewDay(List<ReviewedBatch> reviewedBatches, Actor actor) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<TransactionBatch> batches =
         reviewedBatches.stream()
@@ -89,9 +89,9 @@ class TransactionAdminService {
         dayFilesBuilder.build(batches, previewedAt).brokerFiles(), previewedAt);
   }
 
-  private TransactionBatch reviewedDraft(ReviewedBatch reviewed, String actor) {
+  private TransactionBatch reviewedDraft(ReviewedBatch reviewed, Actor actor) {
     TransactionBatch batch = draftBatch(reviewed.id());
-    TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewed.version(), actor);
+    TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewed.version(), actor.loggedAs());
     return batch;
   }
 

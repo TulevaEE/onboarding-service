@@ -125,17 +125,6 @@ public class FundPositionImportJob {
     return "%d new, %d updated".formatted(totals[0], totals[1]);
   }
 
-  private void notifyHealth(
-      ReportProvider provider,
-      LocalDate date,
-      List<HealthCheckResult> healthResults,
-      Map<TulevaFund, Instant> earlierImports) {
-    var notified = healthCheckNotifier.notify(provider, date, healthResults, earlierImports);
-    if (notified) {
-      pipelineTracker.markHealthNotificationFired();
-    }
-  }
-
   private Map<TulevaFund, Instant> earlierImportsOfFundsImportingNothing(
       List<HealthCheckResult> healthResults) {
     return healthResults.stream()
@@ -155,6 +144,7 @@ public class FundPositionImportJob {
       return ImportResult.none();
     }
 
+    var checkedAt = clock.instant();
     Optional<InvestmentReport> report = reportService.getReport(provider, POSITIONS, date);
     if (report.isEmpty()) {
       log.info("No positions report in database: provider={}, date={}", provider, date);
@@ -194,14 +184,17 @@ public class FundPositionImportJob {
 
     List<FundPosition> importablePositions =
         positions.stream().filter(position -> !blockedFunds.contains(position.getFund())).toList();
-    if (importablePositions.isEmpty()) {
-      notifyHealth(provider, date, healthResults, earlierImports);
-      return ImportResult.none();
+    ImportResult result =
+        importablePositions.isEmpty()
+            ? ImportResult.none()
+            : importService.upsertPositions(importablePositions);
+
+    if (healthCheckNotifier.notify(provider, date, healthResults, earlierImports, checkedAt)) {
+      pipelineTracker.markHealthNotificationFired();
     }
-
-    ImportResult result = importService.upsertPositions(importablePositions);
-
-    notifyHealth(provider, date, healthResults, earlierImports);
+    if (importablePositions.isEmpty()) {
+      return result;
+    }
     if (result.imported() > 0 || result.updated() > 0) {
       pipelineTracker.markChanged();
     }

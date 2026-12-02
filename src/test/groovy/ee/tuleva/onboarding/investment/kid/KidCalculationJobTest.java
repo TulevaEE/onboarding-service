@@ -1,9 +1,12 @@
 package ee.tuleva.onboarding.investment.kid;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
+import ee.tuleva.onboarding.investment.event.JobBusyException;
 import ee.tuleva.onboarding.investment.event.RunKidCalculationRequested;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -47,11 +50,12 @@ class KidCalculationJobTest {
   }
 
   @Test
-  void anAdHocRequestDoesNotRunWhileTheScheduledRunHoldsTheLock() {
+  void anAdHocRequestWhileTheScheduledRunHoldsTheLockIsRefusedAsBusySoItsTriggerIsRetried() {
     lockProvider.available = false;
 
     try (var context = lockedContext()) {
-      context.publishEvent(new RunKidCalculationRequested());
+      assertThatThrownBy(() -> context.publishEvent(new RunKidCalculationRequested()))
+          .isInstanceOf(JobBusyException.class);
     }
 
     assertThat(lockProvider.lockNames).containsExactly("KidCalculationJob");
@@ -62,6 +66,7 @@ class KidCalculationJobTest {
     var context = new AnnotationConfigApplicationContext();
     context.getEnvironment().setActiveProfiles("production");
     context.registerBean(LockProvider.class, () -> lockProvider);
+    context.registerBean(Clock.class, Clock::systemUTC);
     context.registerBean(KidCalculationService.class, () -> service);
     context.registerBean(KidCalculationNotifier.class, () -> notifier);
     context.register(SchedulerLockOnly.class, KidCalculationJob.class);

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.jobrun;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -29,6 +30,13 @@ class JobRunLog {
         .param("finishedAt", Timestamp.from(run.finishedAt()))
         .param("outcome", run.outcome().name())
         .param("errorSummary", run.errorSummary())
+        .update();
+  }
+
+  int deleteStartedBefore(Instant keptFrom) {
+    return jdbcClient
+        .sql("DELETE FROM investment_job_run WHERE started_at < :keptFrom")
+        .param("keptFrom", Timestamp.from(keptFrom))
         .update();
   }
 }

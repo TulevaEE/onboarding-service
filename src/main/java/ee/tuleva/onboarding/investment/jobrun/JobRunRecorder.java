@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.jobrun.JobRunTriggerSource.MANUAL;
 import static ee.tuleva.onboarding.investment.jobrun.JobRunTriggerSource.SCHEDULE;
 
 import ee.tuleva.onboarding.investment.event.JobBusyException;
+import ee.tuleva.onboarding.investment.event.JobLockLostException;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,16 +44,31 @@ public class JobRunRecorder {
   private <E extends Throwable> @Nullable Object record(JobRun.JobRunBuilder run, Job<E> job)
       throws E {
     run.startedAt(clock.instant());
+    var errorsLogged = ErrorsLoggedDuringJobRuns.start();
+    @Nullable Object result;
     try {
-      var result = job.run();
-      save(run.outcome(SUCCEEDED));
-      return result;
-    } catch (JobBusyException busy) {
-      throw busy;
+      result = job.run();
     } catch (Throwable error) {
-      save(run.outcome(FAILED).errorSummary(summaryOf(error)));
+      errorsLogged.end();
+      if (!neverStarted(error)) {
+        save(failed(run, error.toString()));
+      }
       throw error;
     }
+    save(
+        errorsLogged
+            .end()
+            .map(loggedError -> failed(run, loggedError))
+            .orElseGet(() -> run.outcome(SUCCEEDED)));
+    return result;
+  }
+
+  private static boolean neverStarted(Throwable error) {
+    return error instanceof JobBusyException && !(error instanceof JobLockLostException);
+  }
+
+  private static JobRun.JobRunBuilder failed(JobRun.JobRunBuilder run, String error) {
+    return run.outcome(FAILED).errorSummary(cutToTheSummaryLength(error));
   }
 
   private void save(JobRun.JobRunBuilder run) {
@@ -68,10 +84,7 @@ public class JobRunRecorder {
     }
   }
 
-  private static String summaryOf(Throwable error) {
-    var summary = error.toString();
-    return summary.length() > ERROR_SUMMARY_LENGTH
-        ? summary.substring(0, ERROR_SUMMARY_LENGTH)
-        : summary;
+  private static String cutToTheSummaryLength(String error) {
+    return error.length() > ERROR_SUMMARY_LENGTH ? error.substring(0, ERROR_SUMMARY_LENGTH) : error;
   }
 }

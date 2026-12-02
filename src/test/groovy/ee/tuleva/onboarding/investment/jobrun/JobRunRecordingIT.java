@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,9 @@ class JobRunRecordingIT {
   private static final String SUCCEEDING_JOB = "JobRunRecordingIT.SucceedingJob";
   private static final String FAILING_JOB = "JobRunRecordingIT.FailingJob";
   private static final String LOCKED_JOB = "JobRunRecordingIT.LockedJob";
+  private static final String NOTIFYING_JOB = "JobRunRecordingIT.NotifyingJob";
+  private static final IllegalStateException NOTIFIED_ERROR =
+      new IllegalStateException("no positions for the month");
 
   @TestConfiguration
   @EnableAspectJAutoProxy(proxyTargetClass = true)
@@ -68,6 +72,24 @@ class JobRunRecordingIT {
     @Bean
     LockedJob lockedJob() {
       return new LockedJob();
+    }
+
+    @Bean
+    NotifyingJob notifyingJob() {
+      return new NotifyingJob();
+    }
+  }
+
+  @Slf4j
+  static class NotifyingJob {
+    @Scheduled(cron = "-")
+    @SchedulerLock(name = NOTIFYING_JOB, lockAtMostFor = "PT1M")
+    void run() {
+      try {
+        throw NOTIFIED_ERROR;
+      } catch (IllegalStateException e) {
+        log.error("Ownership limit check failed, notifying: month={}", "2026-11", e);
+      }
     }
   }
 
@@ -119,6 +141,7 @@ class JobRunRecordingIT {
   @Autowired SucceedingJob succeedingJob;
   @Autowired FailingJob failingJob;
   @Autowired LockedJob lockedJob;
+  @Autowired NotifyingJob notifyingJob;
   @Autowired JobRunRecorder recorder;
   @Autowired JdbcClient jdbcClient;
 
@@ -152,7 +175,17 @@ class JobRunRecordingIT {
                 NOW,
                 NOW,
                 "FAILED",
-                "java.lang.IllegalStateException: no NAV for the day"));
+                new IllegalStateException("no NAV for the day").toString()));
+  }
+
+  @Test
+  void aScheduledJobThatCatchesItsErrorAndLogsItWritesAFailedRunWithTheErrorClassAndReturns() {
+    notifyingJob.run();
+
+    assertThat(recordedRuns())
+        .containsExactly(
+            new Row(
+                NOTIFYING_JOB, "SCHEDULE", null, NOW, NOW, "FAILED", NOTIFIED_ERROR.toString()));
   }
 
   @Test

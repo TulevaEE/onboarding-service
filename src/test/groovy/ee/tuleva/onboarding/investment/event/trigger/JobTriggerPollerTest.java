@@ -13,6 +13,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mock.Strictness.LENIENT;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 
@@ -58,14 +59,14 @@ import org.springframework.context.ApplicationEventPublisher;
 @ExtendWith(MockitoExtension.class)
 class JobTriggerPollerTest {
 
-  @Mock(strictness = Mock.Strictness.LENIENT)
+  @Mock(strictness = LENIENT)
   JobTriggerRepository repository;
 
   @Mock ApplicationEventPublisher eventPublisher;
   @Mock OperationsNotificationService notificationService;
   @Spy JobTriggerLease jobTriggerLease = new JobTriggerLease();
 
-  @Mock(strictness = Mock.Strictness.LENIENT)
+  @Mock(strictness = LENIENT)
   JobRunRecorder recorder;
 
   @InjectMocks JobTriggerPoller poller;

@@ -68,6 +68,7 @@ class NavReleaseServiceTest {
   }
 
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 11, 20);
+  private static final LocalDate OLDER_NAV_DATE = LocalDate.of(2026, 11, 19);
   private static final LocalDate CALCULATION_DATE = LocalDate.of(2026, 11, 23);
   private static final List<String> APPROVERS = List.of("approver-one", "approver-two");
 
@@ -83,8 +84,8 @@ class NavReleaseServiceTest {
   @AfterTransaction
   void removeThePublicNavsTheReleasesCommittedOnTheirOwn() {
     jdbcClient
-        .sql("DELETE FROM index_values WHERE date = :date AND key IN (:keys)")
-        .param("date", NAV_DATE)
+        .sql("DELETE FROM index_values WHERE date IN (:dates) AND key IN (:keys)")
+        .param("dates", List.of(OLDER_NAV_DATE, NAV_DATE))
         .param("keys", List.of(TKF100.getIsin(), TKF100.getAumKey()))
         .update();
   }
@@ -208,7 +209,7 @@ class NavReleaseServiceTest {
   @Test
   @Transactional(propagation = NOT_SUPPORTED)
   void aReleaseWhosePublicNavTheAnomalyGuardRefuses_isRefusedAndLeavesNeitherNavNorAumForTheDate() {
-    var previousNavDate = NAV_DATE.minusDays(1);
+    var previousNavDate = OLDER_NAV_DATE;
     try {
       fundValues.save(
           new FundValue(
@@ -344,7 +345,7 @@ class NavReleaseServiceTest {
 
   @Test
   void release_ofAnOlderNavDate_doesNotRerunTodaysChecks() {
-    var olderDate = LocalDate.of(2026, 11, 19);
+    var olderDate = OLDER_NAV_DATE;
     calculation(TKF100, olderDate, "1.4066", "16000000.00");
     given(navReportEmailSender.send(anyList(), eq(TKF100), eq(olderDate), eq(NAV_DATE)))
         .willReturn(true);

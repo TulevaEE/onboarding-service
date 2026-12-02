@@ -9,6 +9,7 @@ import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
+import ee.tuleva.onboarding.savings.fund.nav.SavingsFundPublicNav.PublicNavNotStoredException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -229,7 +230,11 @@ public class NavPublisher {
 
   private NavPublication publishAndSendToSeb(
       NavCalculationResult result, List<NavReportRow> reportRows, UUID calculationId) {
-    savingsFundPublicNav.publish(result);
+    try {
+      savingsFundPublicNav.publish(result);
+    } catch (PublicNavNotStoredException e) {
+      log.error("NAV goes to SEB without a public NAV: {}", e.getMessage());
+    }
     return sendToSeb(result, reportRows, calculationId);
   }
 

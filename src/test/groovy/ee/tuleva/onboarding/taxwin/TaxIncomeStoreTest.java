@@ -118,10 +118,7 @@ class TaxIncomeStoreTest {
   }
 
   private User user() {
-    User user = new User();
-    user.setPersonalCode("38001085718");
-    user.setFirstName("Näidis");
-    user.setLastName("Isik");
-    return entityManager.persist(user);
+    return entityManager.persist(
+        User.builder().personalCode("38001085718").firstName("Näidis").lastName("Isik").build());
   }
 }

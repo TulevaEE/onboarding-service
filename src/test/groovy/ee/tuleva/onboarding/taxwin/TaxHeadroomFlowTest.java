@@ -415,11 +415,8 @@ class TaxHeadroomFlowTest {
   }
 
   private User user() {
-    User user = new User();
-    user.setPersonalCode(PERSONAL_CODE);
-    user.setFirstName("Näidis");
-    user.setLastName("Isik");
-    return entityManager.persist(user);
+    return entityManager.persist(
+        User.builder().personalCode(PERSONAL_CODE).firstName("Näidis").lastName("Isik").build());
   }
 
   private static String base64(byte[] bytes) {

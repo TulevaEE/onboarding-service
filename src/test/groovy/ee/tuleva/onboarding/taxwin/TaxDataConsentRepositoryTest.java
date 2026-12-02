@@ -131,10 +131,7 @@ class TaxDataConsentRepositoryTest {
   }
 
   private User user(String personalCode) {
-    User user = new User();
-    user.setPersonalCode(personalCode);
-    user.setFirstName("Näidis");
-    user.setLastName("Isik");
-    return entityManager.persist(user);
+    return entityManager.persist(
+        User.builder().personalCode(personalCode).firstName("Näidis").lastName("Isik").build());
   }
 }

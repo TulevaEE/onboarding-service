@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.analytics.leavers
 
+import ee.tuleva.onboarding.deadline.MandateDeadlinesService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import spock.lang.Specification
 
 import java.time.LocalDate
@@ -11,6 +13,8 @@ import java.time.LocalDate
 import static ee.tuleva.onboarding.analytics.leavers.ExchangeTransactionLeaverFixture.aLeaverWith
 import static ee.tuleva.onboarding.analytics.leavers.ExchangeTransactionLeaverFixture.anotherLeaverWith
 import static ee.tuleva.onboarding.analytics.leavers.ExchangeTransactionLeaverFixture.thirdLeaverWith
+import static org.mockito.ArgumentMatchers.any
+import static org.mockito.BDDMockito.given
 
 
 @JdbcTest
@@ -20,8 +24,15 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
   @Autowired
   JdbcClient jdbcClient
 
+  @MockitoBean
+  MandateDeadlinesService mandateDeadlinesService
+
   @Autowired
   ExchangeTransactionLeaversRepository leaversRepository
+
+  def setup() {
+    given(mandateDeadlinesService.canStillCancelTransferMandate(any(LocalDate))).willReturn(true)
+  }
 
   def "can fetch leavers"() {
     given:
@@ -58,22 +69,26 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
 
   def "does not fetch old reporting date leavers"() {
     given:
-    def aLeaver = aLeaverWith()
-        .lastEmailSentDate(null)
-        .build()
-    def aLeaver2 = anotherLeaverWith()
-        .lastEmailSentDate(null)
-        .build()
-    def aLeaver3 = thirdLeaverWith()
-        .lastEmailSentDate(null)
-        .build()
-
     def oldReportingDate = LocalDate.parse("2016-01-01")
     def previousReportingDate = LocalDate.parse("2021-01-01")
     def currentReportingDate = LocalDate.parse("2021-02-01")
-    insertIntoExchangeTransaction(aLeaver, oldReportingDate)
-    insertIntoExchangeTransaction(aLeaver2, previousReportingDate)
-    insertIntoExchangeTransaction(aLeaver3, currentReportingDate)
+
+    def aLeaver = aLeaverWith()
+        .reportingDate(oldReportingDate)
+        .lastEmailSentDate(null)
+        .build()
+    def aLeaver2 = anotherLeaverWith()
+        .reportingDate(previousReportingDate)
+        .lastEmailSentDate(null)
+        .build()
+    def aLeaver3 = thirdLeaverWith()
+        .reportingDate(currentReportingDate)
+        .lastEmailSentDate(null)
+        .build()
+
+    insertIntoExchangeTransaction(aLeaver)
+    insertIntoExchangeTransaction(aLeaver2)
+    insertIntoExchangeTransaction(aLeaver3)
 
     insertIntoMvCrmMailchimp(aLeaver)
     insertIntoMvCrmMailchimp(aLeaver2)
@@ -94,17 +109,19 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
     def reportingDate = tomorrow
 
     def leaverCreatedToday = aLeaverWith()
+        .reportingDate(reportingDate)
         .dateCreated(today)
         .lastEmailSentDate(null)
         .build()
 
     def leaverCreatedTomorrow = anotherLeaverWith()
+        .reportingDate(reportingDate)
         .dateCreated(tomorrow)
         .lastEmailSentDate(null)
         .build()
 
-    insertIntoExchangeTransaction(leaverCreatedToday, reportingDate)
-    insertIntoExchangeTransaction(leaverCreatedTomorrow, reportingDate)
+    insertIntoExchangeTransaction(leaverCreatedToday)
+    insertIntoExchangeTransaction(leaverCreatedTomorrow)
 
     insertIntoMvCrmMailchimp(leaverCreatedToday)
     insertIntoMvCrmMailchimp(leaverCreatedTomorrow)
@@ -125,17 +142,19 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
     def reportingDate = today.plusMonths(1)
 
     def leaverCreatedYesterday = aLeaverWith()
+        .reportingDate(reportingDate)
         .dateCreated(yesterday)
         .lastEmailSentDate(null)
         .build()
 
     def leaverCreatedToday = anotherLeaverWith()
+        .reportingDate(reportingDate)
         .dateCreated(today)
         .lastEmailSentDate(null)
         .build()
 
-    insertIntoExchangeTransaction(leaverCreatedYesterday, reportingDate)
-    insertIntoExchangeTransaction(leaverCreatedToday, reportingDate)
+    insertIntoExchangeTransaction(leaverCreatedYesterday)
+    insertIntoExchangeTransaction(leaverCreatedToday)
 
     insertIntoMvCrmMailchimp(leaverCreatedYesterday)
     insertIntoMvCrmMailchimp(leaverCreatedToday)
@@ -149,8 +168,39 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
     !leavers.contains(leaverCreatedYesterday)
   }
 
-  private def insertIntoExchangeTransaction(ExchangeTransactionLeaver leaver,
-                                            LocalDate reportingDate = leaver.dateCreated()) {
+  def "leaves out leavers who can no longer cancel their application"() {
+    given:
+    def periodEnded = LocalDate.parse("2020-08-01")
+    def aLeaver = aLeaverWith()
+        .reportingDate(periodEnded)
+        .dateCreated(LocalDate.parse("2020-12-01"))
+        .lastEmailSentDate(null)
+        .build()
+    insertIntoExchangeTransaction(aLeaver)
+    insertIntoMvCrmMailchimp(aLeaver)
+    given(mandateDeadlinesService.canStillCancelTransferMandate(periodEnded)).willReturn(false)
+
+    when:
+    def leavers = leaversRepository.fetch(LocalDate.parse("2020-11-01"), LocalDate.parse("2020-12-02"))
+
+    then:
+    leavers == []
+  }
+
+  def "email properties carry the cancellation deadline of the reporting period, not of the import day"() {
+    given:
+    def importedOnFirstDayOfNextPeriod = aLeaverWith()
+        .reportingDate(LocalDate.parse("2020-12-01"))
+        .dateCreated(LocalDate.parse("2021-04-01"))
+        .build()
+    given(mandateDeadlinesService.getTransferMandateCancellationDeadline(LocalDate.parse("2020-12-01")))
+        .willReturn(LocalDate.parse("2021-03-31"))
+
+    expect:
+    leaversRepository.getEmailProperties(importedOnFirstDayOfNextPeriod) == [cancellation_deadline: "31.03.2021"]
+  }
+
+  private def insertIntoExchangeTransaction(ExchangeTransactionLeaver leaver) {
     jdbcClient.sql("""
     INSERT INTO public.exchange_transaction 
       (code, security_from, security_to, first_name, name, unit_amount, percentage, reporting_date, date_created)
@@ -162,7 +212,7 @@ class ExchangeTransactionLeaversRepositorySpec extends Specification {
         .param("name", leaver.lastName)
         .param("unit_amount", leaver.shareAmount())
         .param("percentage", leaver.sharePercentage())
-        .param("reporting_date", reportingDate)
+        .param("reporting_date", leaver.reportingDate())
         .param("date_created", leaver.dateCreated())
         .update()
   }

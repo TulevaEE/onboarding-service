@@ -316,7 +316,8 @@ class SavingsFundAdminControllerTest {
             content()
                 .string(
                     "Only a frozen redemption (a sanctions hit) is released here, a held payout is"
-                        + " released in the AML app: id=2db696b5-00ee-4937-87b4-8192c675e4b5,"
+                        + " released in the AML app once the redemption is verified:"
+                        + " id=2db696b5-00ee-4937-87b4-8192c675e4b5,"
                         + " status=PAYOUT_HELD"));
   }
 

@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,9 @@ public record DayFilesFingerprint(String value) {
 
   private static final String SEB_FUND_LINE_BREAK = "\n";
   private static final String SEB_FUND_DELIMITER = ";";
+  private static final Comparator<List<String>> CELL_BY_CELL =
+      (first, second) ->
+          Arrays.compare(first.toArray(String[]::new), second.toArray(String[]::new));
 
   public static DayFilesFingerprint of(Map<ExportFile, byte[]> brokerFiles) {
     MessageDigest sha256 = sha256();
@@ -35,6 +39,7 @@ public record DayFilesFingerprint(String value) {
         .forEach(
             file ->
                 fingerprintedCells(file.getKey(), file.getValue())
+                    .map(DayFilesFingerprint::inAnOrderIndependentOfHowTheOrdersWereRead)
                     .ifPresent(rows -> digest(sha256, file.getKey(), rows)));
     return new DayFilesFingerprint(HexFormat.of().formatHex(sha256.digest()));
   }
@@ -47,6 +52,11 @@ public record DayFilesFingerprint(String value) {
       case FT_ETF -> Optional.of(xlsxCells(content));
       case GENERIC_ORDERS, UUID_WORKBOOK -> Optional.empty();
     };
+  }
+
+  private static List<List<String>> inAnOrderIndependentOfHowTheOrdersWereRead(
+      List<List<String>> rows) {
+    return rows.stream().sorted(CELL_BY_CELL).toList();
   }
 
   private static void digest(MessageDigest sha256, ExportFile file, List<List<String>> rows) {

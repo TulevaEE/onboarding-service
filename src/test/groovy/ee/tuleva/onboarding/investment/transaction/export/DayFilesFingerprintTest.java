@@ -85,6 +85,13 @@ class DayFilesFingerprintTest {
   }
 
   @Test
+  void theSameOrdersReadInAnotherOrder_keepTheFingerprint() {
+    var theDay = theDay();
+
+    assertThat(fingerprintOf(theDay.reversed())).isEqualTo(fingerprintOf(theDay));
+  }
+
+  @Test
   void aChangedSebEtfInstructionType_keepsTheFingerprint() {
     var theDay = theDay();
     var before = fingerprintOf(theDay);
@@ -136,6 +143,30 @@ class DayFilesFingerprintTest {
             FUND,
             SEB,
             "75000.50",
+            null,
+            LocalDate.of(2026, 1, 21)),
+        order(
+            "00000000-0000-0000-0000-00000000000d",
+            "IE00FT0000D4",
+            ETF,
+            FT,
+            "50000",
+            "500",
+            ETF_SETTLEMENT),
+        order(
+            "00000000-0000-0000-0000-00000000000e",
+            "IE00SEB000F6",
+            ETF,
+            SEB,
+            "20000",
+            "200",
+            ETF_SETTLEMENT),
+        order(
+            "00000000-0000-0000-0000-00000000000f",
+            "LU00FUND00G7",
+            FUND,
+            SEB,
+            "25000.25",
             null,
             LocalDate.of(2026, 1, 21)));
   }

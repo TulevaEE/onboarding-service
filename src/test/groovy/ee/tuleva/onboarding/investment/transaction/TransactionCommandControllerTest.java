@@ -63,6 +63,7 @@ class TransactionCommandControllerTest {
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private TransactionAdminService adminService;
+  @MockitoBean private DayFilesPreviewService previewService;
   @MockitoBean private TransactionCommandRunner commandRunner;
 
   private static TransactionOrderResponse orderResponse() {
@@ -809,7 +810,7 @@ class TransactionCommandControllerTest {
   @Test
   void previewBatches_returnsTheDaysFilesAndTheirFingerprint() throws Exception {
     given(
-            adminService.previewDay(
+            previewService.previewDay(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
                 new TokenOperator("operator-7")))
         .willReturn(
@@ -842,7 +843,7 @@ class TransactionCommandControllerTest {
   @Test
   void previewBatches_givesTheOperatorTheDashboardStatedTheDaysFiles() throws Exception {
     given(
-            adminService.previewDay(
+            previewService.previewDay(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
                 new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
         .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of()));

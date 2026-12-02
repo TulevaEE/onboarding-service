@@ -1,6 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static java.util.Comparator.comparing;
+import static ee.tuleva.onboarding.investment.transaction.SendRequestChecks.BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,15 +32,11 @@ import org.springframework.web.server.ResponseStatusException;
 @NullMarked
 class TransactionAdminService {
 
-  private static final Comparator<ReviewedBatch>
-      BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER = comparing(ReviewedBatch::id);
-
   private final TransactionCommandRepository commandRepository;
   private final TransactionBatchRepository batchRepository;
   private final TransactionOrderRepository orderRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TransactionBatchFinalizer batchFinalizer;
-  private final DayFilesBuilder dayFilesBuilder;
   private final BatchConfirmations batchConfirmations;
   private final Clock clock;
 
@@ -70,29 +65,9 @@ class TransactionAdminService {
 
   @Transactional
   TransactionBatchResponse giveFirstConfirmation(Long id, Long reviewedVersion, String actor) {
-    TransactionBatch batch = draftBatch(id);
+    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, id);
     batchConfirmations.giveFirst(batch, reviewedVersion, actor);
     return responseOf(batch);
-  }
-
-  @Transactional(readOnly = true)
-  DayFilesPreview previewDay(List<ReviewedBatch> reviewedBatches, Actor actor) {
-    SendRequestChecks.requireEachBatchOnce(reviewedBatches);
-    List<TransactionBatch> batches =
-        reviewedBatches.stream()
-            .sorted(BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER)
-            .map(reviewed -> reviewedDraft(reviewed, actor))
-            .toList();
-    SendRequestChecks.requireOneBatchPerFund(batches);
-    Instant previewedAt = Instant.now(clock);
-    return DayFilesPreview.of(
-        dayFilesBuilder.build(batches, previewedAt).brokerFiles(), previewedAt);
-  }
-
-  private TransactionBatch reviewedDraft(ReviewedBatch reviewed, Actor actor) {
-    TransactionBatch batch = draftBatch(reviewed.id());
-    TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewed.version(), actor.loggedAs());
-    return batch;
   }
 
   @Transactional
@@ -118,7 +93,11 @@ class TransactionAdminService {
     List<ReviewedDraft> drafts =
         reviewedBatches.stream()
             .sorted(BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER)
-            .map(reviewed -> new ReviewedDraft(draftBatch(reviewed.id()), reviewed.version()))
+            .map(
+                reviewed ->
+                    new ReviewedDraft(
+                        DraftBatches.requireDraft(batchRepository, reviewed.id()),
+                        reviewed.version()))
             .toList();
     SendRequestChecks.requireOneBatchPerFund(drafts.stream().map(ReviewedDraft::batch).toList());
     OrderSender sender =
@@ -152,21 +131,6 @@ class TransactionAdminService {
       throw new ResponseStatusException(
           CONFLICT, "Batch was modified concurrently: id=" + batch.getId());
     }
-  }
-
-  private TransactionBatch draftBatch(Long id) {
-    TransactionBatch batch =
-        batchRepository
-            .findById(id)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction batch not found: id=" + id));
-    if (batch.getStatus() != BatchStatus.DRAFT) {
-      throw new ResponseStatusException(
-          CONFLICT, "Batch not in DRAFT status: id=" + id + ", status=" + batch.getStatus());
-    }
-    return batch;
   }
 
   private TransactionBatchResponse responseOf(TransactionBatch batch) {
@@ -224,7 +188,7 @@ class TransactionAdminService {
 
   @Transactional
   TransactionBatchResponse discardBatch(Long id, String actor) {
-    TransactionBatch batch = draftBatch(id);
+    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, id);
     Instant now = Instant.now(clock);
     log.info("Admin discarded transaction batch: id={}, actor={}", id, actor);
     batch.setStatus(BatchStatus.DISCARDED);

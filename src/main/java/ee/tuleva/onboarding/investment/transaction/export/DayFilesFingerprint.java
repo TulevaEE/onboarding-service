@@ -1,8 +1,8 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
-import static ee.tuleva.onboarding.investment.transaction.export.TransactionExportService.SEB_ETF_INSTRUCTION_TYPE_COLUMN;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Map.Entry.comparingByKey;
+import static org.apache.poi.ss.usermodel.Row.MissingCellPolicy.CREATE_NULL_AS_BLANK;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -26,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 public record DayFilesFingerprint(String value) {
 
+  private static final int SEB_ETF_INSTRUCTION_TYPE_COLUMN = 4;
   private static final String SEB_FUND_LINE_BREAK = "\n";
   private static final String SEB_FUND_DELIMITER = ";";
   private static final Comparator<List<String>> CELL_BY_CELL =
@@ -102,15 +103,12 @@ public record DayFilesFingerprint(String value) {
       return List.of();
     }
     return IntStream.range(0, Math.max(row.getLastCellNum(), 0))
-        .mapToObj(row::getCell)
+        .mapToObj(column -> row.getCell(column, CREATE_NULL_AS_BLANK))
         .map(DayFilesFingerprint::cellValue)
         .toList();
   }
 
-  private static String cellValue(@Nullable Cell cell) {
-    if (cell == null) {
-      return "";
-    }
+  private static String cellValue(Cell cell) {
     return switch (cell.getCellType()) {
       case STRING -> cell.getStringCellValue();
       case NUMERIC ->

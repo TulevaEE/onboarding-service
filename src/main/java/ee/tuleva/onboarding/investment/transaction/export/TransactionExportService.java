@@ -94,8 +94,6 @@ public class TransactionExportService {
     "TULEVA III SAMBA PENSIONIFOND"
   };
 
-  static final int SEB_ETF_INSTRUCTION_TYPE_COLUMN = 4;
-
   private static final String SHEET_NAME_OF_THE_GAS_ORDER_FILE = "Sheet1";
   private static final short EXCEL_BUILT_IN_SHORT_DATE_AS_IN_THE_GAS_ORDER_FILE = 14;
   private static final int FT_TOTAL_LABEL_COLUMN_AS_IN_THE_GAS_ORDER_FILE = 6;
@@ -180,7 +178,7 @@ public class TransactionExportService {
         row.createCell(1).setCellValue(fundAccounts.securitiesAccount(order.getFund()));
         row.createCell(2).setCellValue(order.getInstrumentIsin());
         row.createCell(3).setCellValue(ricByIsin.getOrDefault(order.getInstrumentIsin(), ""));
-        row.createCell(SEB_ETF_INSTRUCTION_TYPE_COLUMN).setCellValue(order.getOrderType().name());
+        row.createCell(4).setCellValue(order.getOrderType().name());
         if (order.getOrderQuantity() != null) {
           row.createCell(6).setCellValue(order.getOrderQuantity().doubleValue());
         }

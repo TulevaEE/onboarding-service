@@ -14,6 +14,7 @@ import static ee.tuleva.onboarding.notification.email.EmailType.SAVINGS_FUND_RED
 import static ee.tuleva.onboarding.savings.SavingFundPaymentFixture.aPayment;
 import static ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus.COMPLETED;
 import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.MANUAL;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SANCTION;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
@@ -29,6 +30,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 import static org.springframework.http.HttpHeaders.USER_AGENT;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -38,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.microtripit.mandrillapp.lutung.model.LutungGsonUtils;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
+import ee.tuleva.onboarding.aml.RedemptionRelease;
+import ee.tuleva.onboarding.aml.RedemptionReleases;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.role.Role;
@@ -84,6 +88,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -129,6 +134,7 @@ class RedemptionIntegrationTest {
   static final String WORKER_SECRET = "test-worker-secret";
   private static final String VISITOR_ADDRESS = "203.0.113.7";
   private static final String VISITOR_BROWSER = "Mozilla/5.0 (TestBrowser/123.4)";
+  private static final String AML_SPECIALIST = "specialist@example.com";
 
   @Autowired RedemptionService redemptionService;
   @Autowired RedemptionStatusService redemptionStatusService;
@@ -158,6 +164,8 @@ class RedemptionIntegrationTest {
   @MockitoBean OperationsNotificationService operationsNotificationService;
   @MockitoBean FundNavProvider navProvider;
   @MockitoBean RiskLevels riskLevels;
+  @MockitoBean RedemptionReleases redemptionReleases;
+  @Autowired RedemptionReleaseJob redemptionReleaseJob;
 
   User testUser;
   boolean testDataCommitted;
@@ -915,11 +923,14 @@ class RedemptionIntegrationTest {
                 fundingBatch,
                 "0.00 + 25.00 held = 25.00"));
 
-    redemptionHoldService.release(requestId, "AML Specialist", "Source of funds confirmed");
+    willReturn(List.of(amlRelease(requestId, held.getHoldAt(), "Source of funds confirmed", "PEP")))
+        .given(redemptionReleases)
+        .pending();
+    redemptionReleaseJob.applyReleases();
 
     var released = redemptionRequestRepository.findById(requestId).orElseThrow();
     assertThat(released.getStatus()).isEqualTo(REDEEMED);
-    assertThat(released.getReviewedBy()).isEqualTo("AML Specialist");
+    assertThat(released.getReviewedBy()).isEqualTo(AML_SPECIALIST);
     assertThat(released.getReviewReason()).isEqualTo("Source of funds confirmed");
     assertThat(released.getProcessedAt()).isNotNull();
     var payoutEvent =
@@ -934,6 +945,127 @@ class RedemptionIntegrationTest {
     assertThat(briefVerdictsOn(tuesday))
         .contains(
             batchTie("payouts == transfer to withdrawal account", fundingBatch, "25.00 = 25.00"));
+  }
+
+  @Test
+  void amlRelease_leavesAHoldInForceUntilAReleaseApprovesTheReasonsAddedToItSince() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2025-09-26T14:00:00Z"), UTC));
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.holdPayout(requestId, Set.of(PEP));
+    redemptionStatusService.changeStatus(requestId, VERIFIED);
+    var heldAt = redemptionRequestRepository.findById(requestId).orElseThrow().getHoldAt();
+    redemptionHoldService.holdPayoutManually(requestId, "Ops", "TKF volume alert");
+    willReturn(List.of(amlRelease(requestId, heldAt, "Contact person agreed", "PEP")))
+        .given(redemptionReleases)
+        .pending();
+
+    redemptionReleaseJob.applyReleases();
+
+    var stillHeld = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(stillHeld.hasActiveHold()).isTrue();
+    assertThat(stillHeld.getReviewedBy()).isNull();
+
+    willReturn(List.of(amlRelease(requestId, heldAt, "Volume explained", "MANUAL", "PEP")))
+        .given(redemptionReleases)
+        .pending();
+
+    redemptionReleaseJob.applyReleases();
+
+    var released = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(released.hasActiveHold()).isFalse();
+    assertThat(released.getStatus()).isEqualTo(VERIFIED);
+    assertThat(released.getHoldReasons()).containsExactlyInAnyOrder(PEP, MANUAL);
+    assertThat(released.getReviewedBy()).isEqualTo(AML_SPECIALIST);
+    assertThat(released.getReviewReason()).isEqualTo("Volume explained");
+  }
+
+  @Test
+  void retryPayout_paysOutAReleasedHeldPayoutWhoseSendingNeverHappened() {
+    var friday = Instant.parse("2025-09-26T14:00:00Z");
+    var tuesday = Instant.parse("2025-09-30T15:00:00Z");
+    ClockHolder.setClock(Clock.fixed(friday, UTC));
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.holdPayout(requestId, Set.of(PEP));
+    redemptionStatusService.changeStatus(requestId, VERIFIED);
+    ClockHolder.setClock(Clock.fixed(tuesday, UTC));
+    redemptionBatchJob.runJob();
+    assertThatThrownBy(() -> redemptionBatchJob.retryFailedPayout(requestId))
+        .isInstanceOf(IllegalStateException.class);
+    var releasedButUnsent = redemptionRequestRepository.findById(requestId).orElseThrow();
+    releasedButUnsent.setHoldReleasedAt(tuesday);
+    redemptionRequestRepository.save(releasedButUnsent);
+
+    redemptionBatchJob.retryFailedPayout(requestId);
+
+    var paidOut = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(paidOut.getStatus()).isEqualTo(REDEEMED);
+    assertThat(
+            applicationEvents.stream(RequestPaymentEvent.class)
+                .filter(e -> requestId.equals(e.sourceId())))
+        .singleElement()
+        .satisfies(event -> assertThat(event.batchId()).isEqualTo(paidOut.getBatchId()));
+  }
+
+  @Test
+  void retryPayout_recordsTheFailureOfAReleasedHeldPayoutTheBankDidNotTake() {
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.holdPayout(requestId, Set.of(PEP));
+    redemptionStatusService.changeStatus(requestId, VERIFIED);
+    redemptionStatusService.changeStatus(requestId, PAYOUT_HELD);
+    var releasedButUnsent = redemptionRequestRepository.findById(requestId).orElseThrow();
+    releasedButUnsent.setCashAmount(new BigDecimal("25.00"));
+    releasedButUnsent.setHoldReleasedAt(NOW);
+    redemptionRequestRepository.save(releasedButUnsent);
+    commitTheTestTransaction();
+    willThrow(new IllegalStateException("SEB gateway unavailable"))
+        .given(sebGatewayClient)
+        .submitPaymentFile(any(), any(), any());
+
+    assertThatThrownBy(() -> redemptionBatchJob.retryFailedPayout(requestId))
+        .isInstanceOf(IllegalStateException.class);
+
+    var failed = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(failed.getStatus()).isEqualTo(FAILED);
+    assertThat(failed.getErrorReason()).contains("SEB gateway unavailable");
+  }
+
+  @Test
+  void amlRelease_leavesAFrozenOrderToTheAdminRelease() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2025-09-26T14:00:00Z"), UTC));
+    var requestId =
+        redemptionService
+            .createRedemptionRequest(
+                testAuthenticatedPerson, new BigDecimal("25.00"), EUR, VALID_IBAN)
+            .getId();
+    redemptionHoldService.freeze(requestId);
+    var heldAt = redemptionRequestRepository.findById(requestId).orElseThrow().getHoldAt();
+    willReturn(List.of(amlRelease(requestId, heldAt, "False positive", "SANCTION")))
+        .given(redemptionReleases)
+        .pending();
+
+    redemptionReleaseJob.applyReleases();
+
+    var frozen = redemptionRequestRepository.findById(requestId).orElseThrow();
+    assertThat(frozen.getStatus()).isEqualTo(FROZEN);
+    assertThat(frozen.hasActiveHold()).isTrue();
+    assertThat(frozen.getReviewedBy()).isNull();
+  }
+
+  private static RedemptionRelease amlRelease(
+      UUID requestId, @Nullable Instant heldAt, String reason, String... reasons) {
+    return new RedemptionRelease(1L, requestId, heldAt, Set.of(reasons), AML_SPECIALIST, reason);
   }
 
   private List<PaymentApprovalBrief.Verdict> briefVerdictsOn(Instant instant) {
@@ -980,7 +1112,7 @@ class RedemptionIntegrationTest {
     assertThat(savingsFundLedger.hasPricingEntry(requestId)).isFalse();
     verify(sebGatewayClient, never()).submitPaymentFile(any(), any(), any());
 
-    redemptionHoldService.release(requestId, "Contact person", "False positive, namesake");
+    redemptionHoldService.releaseFrozen(requestId, "Contact person", "False positive, namesake");
 
     var released = redemptionRequestRepository.findById(requestId).orElseThrow();
     assertThat(released.getStatus()).isEqualTo(VERIFIED);
@@ -1255,6 +1387,8 @@ class RedemptionIntegrationTest {
     sweep(
         this::deleteLedgerTransactionsOfTheParties,
         this::deleteLedgerPartiesAndAccounts,
+        this::deletePayoutsSentForTheRedemptions,
+        this::deleteHoldReasonsOfTheRedemptions,
         this::deleteRedemptionRequests,
         this::deleteDepositPayments,
         this::deleteOnboardingStatusChanges,
@@ -1323,6 +1457,24 @@ class RedemptionIntegrationTest {
         .update();
     jdbcClient
         .sql("DELETE FROM ledger.party WHERE owner_id IN (:codes)")
+        .param("codes", PARTY_CODES)
+        .update();
+  }
+
+  private void deletePayoutsSentForTheRedemptions() {
+    jdbcClient
+        .sql(
+            "DELETE FROM outgoing_payment WHERE source_id IN"
+                + " (SELECT id FROM redemption_request WHERE party_code IN (:codes))")
+        .param("codes", PARTY_CODES)
+        .update();
+  }
+
+  private void deleteHoldReasonsOfTheRedemptions() {
+    jdbcClient
+        .sql(
+            "DELETE FROM redemption_hold_reason WHERE redemption_request_id IN"
+                + " (SELECT id FROM redemption_request WHERE party_code IN (:codes))")
         .param("codes", PARTY_CODES)
         .update();
   }

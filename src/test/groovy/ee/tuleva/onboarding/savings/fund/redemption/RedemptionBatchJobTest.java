@@ -77,6 +77,16 @@ class RedemptionBatchJobTest {
     lenient().when(payoutValidator.findBlockingReason(any())).thenReturn(Optional.empty());
   }
 
+  private void runTransactionsInline() {
+    doAnswer(
+            invocation -> {
+              TransactionCallback<?> callback = invocation.getArgument(0);
+              return callback.doInTransaction(null);
+            })
+        .when(transactionTemplate)
+        .execute(any());
+  }
+
   private RedemptionBatchJob createBatchJob(Instant now) {
     var clock = Clock.fixed(now, UTC);
     var payoutService =
@@ -864,6 +874,7 @@ class RedemptionBatchJobTest {
   @Test
   void retryFailedPayout_publishesPaymentEventAndMarksRedeemed() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
 
     var user = sampleUser().build();
     var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
@@ -907,6 +918,7 @@ class RedemptionBatchJobTest {
   @Test
   void retryFailedPayout_sendsThePayoutUnderTheBatchThatFundedIt() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
     var fundingBatch = UUID.fromString("33333333-3333-3333-3333-333333333333");
     var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
     var request =
@@ -937,8 +949,90 @@ class RedemptionBatchJobTest {
   }
 
   @Test
+  void retryFailedPayout_paysOutAReleasedHeldPayoutThatWasNeverSent() {
+    var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
+    var fundingBatch = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
+    var request =
+        redemptionRequestFixture()
+            .id(requestId)
+            .status(PAYOUT_HELD)
+            .cashAmount(new BigDecimal("25.00"))
+            .batchId(fundingBatch)
+            .holdReasons(Set.of(PEP))
+            .holdReleasedAt(Instant.parse("2025-01-15T14:00:00Z"))
+            .build();
+    when(redemptionRequestRepository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+    when(redemptionRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+    when(bankAccounts.getIban(TKF100, WITHDRAWAL_EUR)).thenReturn("withdrawal-IBAN");
+    when(savingFundPaymentRepository.findRemitterNameByIban(any(), any()))
+        .thenReturn(Optional.of("Mari Maasikas"));
+
+    batchJob.retryFailedPayout(requestId);
+
+    var expectedPayment =
+        PaymentRequest.tulevaPaymentBuilder("2db696b500ee493787b48192c675e4b5")
+            .remitterIban("withdrawal-IBAN")
+            .beneficiaryName("Mari Maasikas")
+            .beneficiaryIban(request.getCustomerIban())
+            .amount(new BigDecimal("25.00"))
+            .description("Fondi tagasivõtmine")
+            .build();
+    verify(redemptionStatusService).changeStatus(requestId, REDEEMED);
+    verify(eventPublisher)
+        .publishEvent(new RequestPaymentEvent(expectedPayment, requestId, PAYOUT, fundingBatch));
+  }
+
+  @Test
+  void retryFailedPayout_refusesAHeldPayoutWhoseHoldIsStillInForce() {
+    var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
+    var requestId = UUID.randomUUID();
+    var request =
+        redemptionRequestFixture()
+            .id(requestId)
+            .status(PAYOUT_HELD)
+            .cashAmount(new BigDecimal("25.00"))
+            .holdReasons(Set.of(PEP))
+            .build();
+    when(redemptionRequestRepository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+    assertThatThrownBy(() -> batchJob.retryFailedPayout(requestId))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(eventPublisher, never()).publishEvent(any());
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void retryFailedPayout_reportsAReleasedHeldPayoutThatStillCouldNotBeSent() {
+    var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
+    var requestId = UUID.randomUUID();
+    var request =
+        redemptionRequestFixture()
+            .id(requestId)
+            .status(PAYOUT_HELD)
+            .cashAmount(new BigDecimal("25.00"))
+            .holdReasons(Set.of(PEP))
+            .holdReleasedAt(Instant.parse("2025-01-15T14:00:00Z"))
+            .build();
+    when(redemptionRequestRepository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+    when(redemptionRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+    when(savingFundPaymentRepository.findRemitterNameByIban(any(), any()))
+        .thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> batchJob.retryFailedPayout(requestId))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  @Test
   void retryFailedPayout_refusesARequestThatIsStillOnAmlHold() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
 
     var requestId = UUID.randomUUID();
     var request =
@@ -962,6 +1056,7 @@ class RedemptionBatchJobTest {
   @Test
   void retryFailedPayout_throwsIfStatusNotFailed() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
 
     var requestId = UUID.randomUUID();
     var request =
@@ -983,6 +1078,7 @@ class RedemptionBatchJobTest {
   @Test
   void retryFailedPayout_throwsIfNotPriced() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
 
     var requestId = UUID.randomUUID();
     var request = redemptionRequestFixture().id(requestId).status(FAILED).cashAmount(null).build();
@@ -999,6 +1095,7 @@ class RedemptionBatchJobTest {
   @Test
   void retryFailedPayout_throwsIfNotFound() {
     var batchJob = createBatchJob(Instant.parse("2025-01-15T15:00:00Z"));
+    runTransactionsInline();
 
     var requestId = UUID.randomUUID();
     when(redemptionRequestRepository.findByIdForUpdate(requestId)).thenReturn(Optional.empty());

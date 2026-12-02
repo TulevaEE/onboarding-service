@@ -2,16 +2,23 @@ package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.MANUAL;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SANCTION;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.RELEASED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.RELEASED_PAYOUT_FAILED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.SKIPPED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
+import static java.util.Objects.requireNonNull;
 
+import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentLookup;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentStatus;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -29,12 +36,20 @@ public class RedemptionHoldService {
   private static final List<Status> HOLDABLE_STATUSES =
       List.of(RESERVED, FROZEN, VERIFIED, PAYOUT_HELD);
 
+  private static final Set<Status> STATUSES_BEFORE_PAYOUT = EnumSet.of(RESERVED, VERIFIED);
+
   private final RedemptionRequestRepository repository;
   private final RedemptionStatusService redemptionStatusService;
   private final RedemptionPayoutService payoutService;
   private final RedemptionHoldNotifier notifier;
   private final TransactionTemplate transactionTemplate;
   private final OutgoingPaymentLookup outgoingPaymentLookup;
+
+  enum ReleaseOutcome {
+    RELEASED,
+    RELEASED_PAYOUT_FAILED,
+    SKIPPED
+  }
 
   @Transactional
   public void freeze(UUID id) {
@@ -64,7 +79,7 @@ public class RedemptionHoldService {
   private void holdPayout(
       UUID id, Set<RedemptionHoldReason> reasons, String by, @Nullable String comment) {
     RedemptionRequest request = findForUpdate(id);
-    if (request.getStatus() != RESERVED && request.getStatus() != VERIFIED) {
+    if (!STATUSES_BEFORE_PAYOUT.contains(request.getStatus())) {
       throw new IllegalStateException(
           "Payout can be held only before it is sent: id="
               + id
@@ -85,50 +100,93 @@ public class RedemptionHoldService {
     log.info("Redemption payout held: id={}, reasons={}, by={}", id, reasons, by);
   }
 
-  public void release(UUID id, String by, String reason) {
-    var releasedFrom = transactionTemplate.execute(tx -> recordRelease(id, by, reason));
+  public void releaseFrozen(UUID id, String by, String reason) {
+    release(id, by, reason, RedemptionHoldService::requireFrozen);
+  }
+
+  private static boolean requireFrozen(RedemptionRequest request) {
+    if (request.getStatus() != FROZEN) {
+      throw new RedemptionReleaseRefusedException(request);
+    }
+    return true;
+  }
+
+  ReleaseOutcome release(RedemptionRelease approved) {
+    return release(
+        approved.requestId(),
+        approved.by(),
+        approved.reason(),
+        request -> isReleasableBy(request, approved));
+  }
+
+  private ReleaseOutcome release(
+      UUID id, String by, String reason, Predicate<RedemptionRequest> releasable) {
+    Optional<Status> releasedFrom =
+        requireNonNull(
+            transactionTemplate.execute(
+                tx ->
+                    Optional.of(findForUpdate(id))
+                        .filter(releasable)
+                        .map(request -> recordRelease(request, by, reason))));
+    if (releasedFrom.isEmpty()) {
+      return SKIPPED;
+    }
+    if (releasedFrom.get() == FAILED) {
+      notifier.notifyPayoutNotCompleted(id);
+      return RELEASED;
+    }
     notifier.notifyReleased(id);
-    if (releasedFrom == PAYOUT_HELD
-        && payoutService.payOutHeld(id) == RedemptionPayoutService.Outcome.FAILED_TO_SEND) {
-      throw new IllegalStateException(
-          "Redemption released but its payout could not be sent, retry it: id=" + id);
+    return releasedFrom.get() == PAYOUT_HELD ? payOutReleased(id) : RELEASED;
+  }
+
+  private ReleaseOutcome payOutReleased(UUID id) {
+    try {
+      payoutService.payOutHeld(id);
+      return RELEASED;
+    } catch (RuntimeException e) {
+      log.error(
+          "Redemption released but its payout did not complete, check it before a retry: id={}",
+          id,
+          e);
+      notifier.notifyPayoutNotCompleted(id);
+      return RELEASED_PAYOUT_FAILED;
     }
   }
 
-  private Status recordRelease(UUID id, String by, String reason) {
-    RedemptionRequest request = findForUpdate(id);
+  private Status recordRelease(RedemptionRequest request, String by, String reason) {
     Status status = request.getStatus();
-    switch (status) {
-      case FROZEN -> {
-        request.setRequeuedAt(clock().instant());
-        recordReview(request, by, reason);
-        redemptionStatusService.changeStatus(id, VERIFIED);
-      }
-      case VERIFIED -> {
-        if (!request.hasActiveHold()) {
-          throw new IllegalStateException(
-              "Nothing to release: id=" + id + ", status=" + status + ", no active hold");
-        }
-        recordReview(request, by, reason);
-      }
-      case PAYOUT_HELD -> {
-        if (request.hasActiveHold()) {
-          recordReview(request, by, reason);
-        }
-      }
-      case FAILED -> {
-        if (!request.hasActiveHold()) {
-          throw new IllegalStateException(
-              "Nothing to release: id=" + id + ", status=" + status + ", no active hold");
-        }
-        recordReview(request, by, reason);
-      }
-      default ->
-          throw new IllegalStateException(
-              "Cannot release redemption: id=" + id + ", status=" + status);
+    if (status == FROZEN) {
+      requeue(request, by, reason);
+    } else {
+      recordReview(request, by, reason);
     }
-    log.info("Redemption released: id={}, from={}, by={}", id, status, by);
+    log.info("Redemption released: id={}, from={}, by={}", request.getId(), status, by);
     return status;
+  }
+
+  private void requeue(RedemptionRequest request, String by, String reason) {
+    request.setRequeuedAt(clock().instant());
+    recordReview(request, by, reason);
+    redemptionStatusService.changeStatus(request.getId(), VERIFIED);
+  }
+
+  private static boolean isReleasableBy(RedemptionRequest request, RedemptionRelease approved) {
+    if (request.isReleasableAs(approved.heldAt(), approved.reasons())) {
+      return true;
+    }
+    log.warn(
+        "Redemption release skipped, the request no longer holds what was released: id={},"
+            + " releaseId={}, status={}, activeHold={}, holdAt={}, releasedHoldAt={},"
+            + " holdReasons={}, releasedReasons={}",
+        request.getId(),
+        approved.releaseId(),
+        request.getStatus(),
+        request.hasActiveHold(),
+        request.getHoldAt(),
+        approved.heldAt(),
+        request.getHoldReasons(),
+        approved.reasons());
+    return false;
   }
 
   public void resendUnsentHoldNotifications() {

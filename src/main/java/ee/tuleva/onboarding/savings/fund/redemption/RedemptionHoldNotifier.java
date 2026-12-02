@@ -7,6 +7,7 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Component;
 class RedemptionHoldNotifier {
 
   private final OperationsNotificationService notificationService;
+
+  @Value("${aml-service.url}")
+  private final String amlAppUrl;
 
   boolean notifyHold(RedemptionRequest request) {
     return request.getStatus() == FROZEN ? notifyFrozen(request) : notifyPayoutHold(request);
@@ -31,12 +35,12 @@ class RedemptionHoldNotifier {
   boolean notifyPayoutHold(RedemptionRequest request) {
     return send(
         ("AML: redemption will be executed but the payout is held for review: "
-                + "id=%s, amount=%s EUR, reasons=%s. Release: POST /admin/redemptions/%s/release")
+                + "id=%s, amount=%s EUR, reasons=%s. Vabasta AML rakenduses: %s")
             .formatted(
                 request.getId(),
                 request.getRequestedAmount().toPlainString(),
                 request.getHoldReasons(),
-                request.getId()));
+                amlAppUrl));
   }
 
   boolean notifyPayoutHeldAtPricing(RedemptionRequest request) {
@@ -47,6 +51,14 @@ class RedemptionHoldNotifier {
 
   boolean notifyReleased(UUID requestId) {
     return send("AML: redemption released: id=%s".formatted(requestId));
+  }
+
+  boolean notifyPayoutNotCompleted(UUID requestId) {
+    return send(
+        ("AML: redemption released, but its payout did not complete: id=%s. Check its error and"
+                + " whether the bank received it before any retry:"
+                + " POST /admin/redemptions/%s/retry-payout")
+            .formatted(requestId, requestId));
   }
 
   private boolean send(String message) {

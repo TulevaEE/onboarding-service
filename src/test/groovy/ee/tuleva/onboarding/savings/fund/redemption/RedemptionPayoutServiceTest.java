@@ -124,7 +124,7 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void payOutHeld_marksTheRequestFailedWhenTheBeneficiaryCannotBeResolved() {
+  void payOutHeld_marksTheRequestFailedAndReportsItWhenTheBeneficiaryCannotBeResolved() {
     var user = sampleUser().build();
     var party = new PartyId(PERSON, user.getPersonalCode());
     var requestId = UUID.randomUUID();
@@ -136,7 +136,8 @@ class RedemptionPayoutServiceTest {
         .willReturn(Optional.empty());
     given(userRepository.findByPersonalCode(user.getPersonalCode())).willReturn(Optional.empty());
 
-    service.payOutHeld(requestId);
+    assertThatThrownBy(() -> service.payOutHeld(requestId))
+        .isInstanceOf(IllegalStateException.class);
 
     verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
     verify(redemptionStatusService).changeStatus(requestId, REDEEMED);
@@ -165,6 +166,21 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
+  void payOutHeld_refusesAPayoutWhoseHoldIsStillInForce() {
+    var requestId = UUID.randomUUID();
+    var request = heldRequest(requestId, 1L);
+    request.setHoldReleasedAt(null);
+    given(redemptionRequestRepository.findByIdForUpdate(requestId))
+        .willReturn(Optional.of(request));
+
+    assertThatThrownBy(() -> service.payOutHeld(requestId))
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  @Test
   void payOutHeld_rejectsRequestThatWasNeverPriced() {
     var requestId = UUID.randomUUID();
     var request =
@@ -172,12 +188,14 @@ class RedemptionPayoutServiceTest {
             .id(requestId)
             .status(PAYOUT_HELD)
             .holdReasons(Set.of(PEP))
+            .holdReleasedAt(NOW)
             .build();
     given(redemptionRequestRepository.findByIdForUpdate(requestId))
         .willReturn(Optional.of(request));
 
     assertThatThrownBy(() -> service.payOutHeld(requestId))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Cannot pay out, not priced: id=" + requestId);
 
     verify(redemptionStatusService, never()).changeStatus(any(), any());
   }

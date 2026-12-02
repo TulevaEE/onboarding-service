@@ -1,7 +1,11 @@
 package ee.tuleva.onboarding.savings.fund.redemption;
 
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.FAILED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.PAYOUT_HELD;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.RESERVED;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.VERIFIED;
 import static jakarta.persistence.EnumType.STRING;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import ee.tuleva.onboarding.party.PartyId;
@@ -11,6 +15,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -27,6 +32,9 @@ import org.jspecify.annotations.Nullable;
 @NoArgsConstructor
 @AllArgsConstructor
 public class RedemptionRequest {
+
+  private static final Set<Status> STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN =
+      EnumSet.of(VERIFIED, PAYOUT_HELD, FAILED);
 
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
@@ -153,6 +161,17 @@ public class RedemptionRequest {
 
   public boolean hasActiveHold() {
     return !holdReasons.isEmpty() && holdReleasedAt == null;
+  }
+
+  public boolean isReleasableAs(@Nullable Instant releasedHoldAt, Set<String> releasedReasons) {
+    return hasActiveHold()
+        && STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN.contains(status)
+        && Objects.equals(holdAt, releasedHoldAt)
+        && holdReasonNames().equals(releasedReasons);
+  }
+
+  private Set<String> holdReasonNames() {
+    return holdReasons.stream().map(Enum::name).collect(toUnmodifiableSet());
   }
 
   public boolean amountReconciles() {

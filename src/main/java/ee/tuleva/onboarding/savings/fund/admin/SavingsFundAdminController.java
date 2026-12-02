@@ -102,7 +102,7 @@ public class SavingsFundAdminController {
     requireText(reason, "reason");
 
     log.info("Admin releasing redemption: id={}, by={}", id, by);
-    redemptionHoldService.release(id, by, reason);
+    redemptionHoldService.releaseFrozen(id, by, reason);
 
     return "Released redemption: id=" + id;
   }

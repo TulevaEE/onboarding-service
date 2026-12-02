@@ -32,7 +32,10 @@
 
     <mj-section padding="0 24px">
       <mj-column>
-        <mj-text padding-top="12px">Tuleva</mj-text>
+        <mj-text padding-top="12px">
+          Tõnu Pekk<br />
+          Founder and fund manager of Tuleva
+        </mj-text>
       </mj-column>
     </mj-section>
     <mj-include path="./partials/footer_bottom_fund.mjml" />

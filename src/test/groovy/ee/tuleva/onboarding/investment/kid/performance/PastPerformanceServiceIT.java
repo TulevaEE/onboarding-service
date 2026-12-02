@@ -39,6 +39,7 @@ class PastPerformanceServiceIT {
   @BeforeEach
   void dayAfterTheLastNav() {
     clock.fixAt(Instant.parse("2026-10-22T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
+    storeTheSeries();
   }
 
   @AfterEach
@@ -46,8 +47,7 @@ class PastPerformanceServiceIT {
     clock.reset();
   }
 
-  @BeforeEach
-  void storeTheSeries() {
+  private void storeTheSeries() {
     fundValues.saveAll(SyntheticNavSeries.benchmark("MSCI_ACWI"));
     fundValues.saveAll(SyntheticNavSeries.bond("EURO_AGGREGATE_BOND"));
     fundValues.saveAll(

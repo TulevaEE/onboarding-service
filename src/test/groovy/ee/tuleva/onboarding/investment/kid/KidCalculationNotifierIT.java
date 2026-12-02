@@ -48,6 +48,7 @@ class KidCalculationNotifierIT {
   @BeforeEach
   void dayAfterTheSeptemberPeriodEnds() {
     clock.fixAt(NOW, ZoneId.of("Europe/Tallinn"));
+    pricesAndAnOcfInForceFromSeptember();
   }
 
   @AfterEach
@@ -55,8 +56,7 @@ class KidCalculationNotifierIT {
     clock.reset();
   }
 
-  @BeforeEach
-  void pricesAndAnOcfInForceFromSeptember() {
+  private void pricesAndAnOcfInForceFromSeptember() {
     fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
     KidOcfFigures.inForceFrom(jdbcClient, LocalDate.of(2026, 9, 18), "0.00500000");
   }

@@ -92,6 +92,7 @@ class TrackingDifferenceServiceGapFillIT {
   @BeforeEach
   void fixTheClock() {
     clock.fixAt(Instant.parse("2026-04-10T16:00:00Z"), ZoneId.of("Europe/Tallinn"));
+    storeTheTrackingParameters();
   }
 
   @AfterEach
@@ -99,8 +100,7 @@ class TrackingDifferenceServiceGapFillIT {
     clock.reset();
   }
 
-  @BeforeEach
-  void storeTheTrackingParameters() {
+  private void storeTheTrackingParameters() {
     storeParameter(TRACKING_BREACH_THRESHOLD, new BigDecimal("0.002"));
     storeParameter(TRACKING_MAX_DAILY_RETURN, new BigDecimal("0.5"));
   }

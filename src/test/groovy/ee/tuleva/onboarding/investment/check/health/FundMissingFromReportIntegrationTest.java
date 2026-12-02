@@ -33,6 +33,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
@@ -71,6 +72,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
@@ -123,6 +125,74 @@ class FundMissingFromReportIntegrationTest {
   @AfterEach
   void resetClock() {
     ClockHolder.setDefaultClock();
+  }
+
+  @AfterEach
+  void deleteTheRowsATestWithoutATransactionCommitted() {
+    jdbcClient.sql("DELETE FROM investment_health_check_alert").update();
+    jdbcClient.sql("DELETE FROM investment_health_check_event").update();
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aWarningWhoseAlertCannotBeSavedLeavesNoCheckEventsSoTheNextImportRaisesItAgain() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    var eventsBefore = eventRows();
+    alertSaveFailsOnce();
+
+    var raised = raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+
+    assertThat(raised).isFalse();
+    assertThat(eventRows()).isEqualTo(eventsBefore);
+    assertThat(alertRows()).isEmpty();
+    then(notificationService).shouldHaveNoInteractions();
+
+    var raisedAgain = importReport("2026-10-31T07:05:00Z", complete(TUK75, TUK00, TKF100));
+
+    assertThat(raisedAgain).isTrue();
+    verify(notificationService)
+        .sendMessage(
+            and(
+                startsWith("Import warning: SEB 2026-10-30 — TUV100 not imported\nFunds: "),
+                contains(missingLine(TUV100, "15:20"))),
+            eq(INVESTMENT));
+    verifyNoMoreInteractions(notificationService);
+    assertThat(alertRows()).containsExactly("POSTED, attempts 1");
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void
+      aClearedLineWhoseAlertCannotBeSavedIsNotPostedAheadOfTheWaitingWarningButRaisedAgainAfterIt() {
+    importReport("2026-10-31T06:30:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    raiseAlerts("2026-10-31T07:00:00Z", complete(TUK75, TUK00, TKF100));
+    alertSaveFailsOnce();
+
+    var clearedRaised = raiseAlerts("2026-10-31T07:00:10Z", complete(TUK75, TUK00, TUV100, TKF100));
+
+    assertThat(clearedRaised).isFalse();
+    then(notificationService).shouldHaveNoInteractions();
+
+    runJobAt("2026-10-31T07:00:30Z");
+    var clearedRaisedAgain =
+        raiseAlerts("2026-10-31T07:05:00Z", complete(TUK75, TUK00, TUV100, TKF100));
+    runJobAt("2026-10-31T07:05:30Z");
+
+    assertThat(clearedRaisedAgain).isTrue();
+    var inOrder = inOrder(notificationService);
+    inOrder
+        .verify(notificationService)
+        .sendMessage(
+            startsWith("Import warning: SEB 2026-10-30 — TUV100 not imported\n"), eq(INVESTMENT));
+    inOrder
+        .verify(notificationService)
+        .sendMessage(
+            and(
+                startsWith("✅ Import cleared: SEB 2026-10-30\n"),
+                contains("\n[CLEARED] FUND_IN_REPORT TUV100")),
+            eq(INVESTMENT));
+    verifyNoMoreInteractions(notificationService);
+    assertThat(alertRows()).containsExactly("POSTED, attempts 1", "POSTED, attempts 1");
   }
 
   @Test
@@ -639,6 +709,13 @@ class FundMissingFromReportIntegrationTest {
     return notifier.notify(SEB, NAV_DATE, results, earlierImports);
   }
 
+  private void alertSaveFailsOnce() {
+    willThrow(new DataAccessResourceFailureException("database down"))
+        .willCallRealMethod()
+        .given(alertRepository)
+        .recordNotPosted(any(), any(), anyString(), any());
+  }
+
   private void slackIsDown() {
     willThrow(new RestClientException("Slack is down"))
         .given(notificationService)
@@ -659,6 +736,20 @@ class FundMissingFromReportIntegrationTest {
     return jdbcClient
         .sql("SELECT status, attempts FROM investment_health_check_alert ORDER BY id")
         .query((rs, rowNum) -> rs.getString("status") + ", attempts " + rs.getInt("attempts"))
+        .list();
+  }
+
+  private List<String> eventRows() {
+    return jdbcClient
+        .sql(
+            "SELECT fund_code, check_type, severity FROM investment_health_check_event ORDER BY id")
+        .query(
+            (rs, rowNum) ->
+                rs.getString("fund_code")
+                    + " "
+                    + rs.getString("check_type")
+                    + " "
+                    + rs.getString("severity"))
         .list();
   }
 

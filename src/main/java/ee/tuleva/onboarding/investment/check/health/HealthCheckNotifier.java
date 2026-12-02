@@ -28,14 +28,16 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class HealthCheckNotifier {
 
-  private final HealthCheckAlertOutbox alertOutbox;
   private final HealthCheckEventRepository eventRepository;
+  private final HealthCheckAlertOutbox alertOutbox;
+  private final TransactionOperations transaction;
 
   public boolean notify(
       ReportProvider provider,
@@ -43,42 +45,13 @@ public class HealthCheckNotifier {
       List<HealthCheckResult> results,
       Map<TulevaFund, Instant> earlierImports) {
     try {
-      var transitions = new ArrayList<Transition>();
-      for (var result : results) {
-        for (var checkType : result.checkTypes()) {
-          var current = currentSeverity(result, checkType);
-          var latestEvents =
-              eventRepository.findTop2ByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(
-                  result.fund(), result.checkDate(), checkType);
-          var previous = previousSeverity(latestEvents);
-          if (current == previous && !reasonChanged(result, checkType, current, latestEvents)) {
-            continue;
-          }
-          transitions.add(new Transition(result, checkType, current, previous));
-        }
-      }
-
-      if (transitions.isEmpty()) {
-        return false;
-      }
-
-      var activeTransitions = transitions.stream().filter(t -> t.current != PASS).toList();
-      var clearedTransitions = transitions.stream().filter(t -> t.current == PASS).toList();
-
-      var message =
-          buildMessage(
-              provider,
-              date,
-              results,
-              new EarlierImports(earlierImports),
-              activeTransitions,
-              clearedTransitions);
-      return alertOutbox.raise(provider, date, message);
-
-    } catch (Exception e) {
+      return Boolean.TRUE.equals(
+          transaction.execute(
+              status -> saveEventsAndAlert(provider, date, results, earlierImports)));
+    } catch (RuntimeException e) {
       log.error(
-          "Health check alert not raised, its transitions could not be worked out:"
-              + " provider={}, date={}",
+          "Health check events and their alert not saved, neither is kept so the next import"
+              + " finds the same change and raises it again: provider={}, date={}",
           provider,
           date,
           e);
@@ -86,9 +59,68 @@ public class HealthCheckNotifier {
     }
   }
 
+  private boolean saveEventsAndAlert(
+      ReportProvider provider,
+      LocalDate date,
+      List<HealthCheckResult> results,
+      Map<TulevaFund, Instant> earlierImports) {
+    results.forEach(this::saveEvents);
+    var transitions = new ArrayList<Transition>();
+    for (var result : results) {
+      for (var checkType : result.checkTypes()) {
+        var current = currentSeverity(result, checkType);
+        var latestEvents =
+            eventRepository.findTop2ByFundAndCheckDateAndCheckTypeOrderByCreatedAtDesc(
+                result.fund(), result.checkDate(), checkType);
+        var previous = previousSeverity(latestEvents);
+        if (current == previous && !reasonChanged(result, checkType, current, latestEvents)) {
+          continue;
+        }
+        transitions.add(new Transition(result, checkType, current, previous));
+      }
+    }
+
+    if (transitions.isEmpty()) {
+      return false;
+    }
+
+    var activeTransitions = transitions.stream().filter(t -> t.current != PASS).toList();
+    var clearedTransitions = transitions.stream().filter(t -> t.current == PASS).toList();
+
+    var message =
+        buildMessage(
+            provider,
+            date,
+            results,
+            new EarlierImports(earlierImports),
+            activeTransitions,
+            clearedTransitions);
+    alertOutbox.raise(provider, date, message);
+    return true;
+  }
+
+  private void saveEvents(HealthCheckResult result) {
+    for (var checkType : result.checkTypes()) {
+      var severity = currentSeverity(result, checkType);
+      eventRepository.save(
+          HealthCheckEvent.builder()
+              .fund(result.fund())
+              .checkDate(result.checkDate())
+              .checkType(checkType)
+              .issuesFound(severity != PASS)
+              .severity(severity)
+              .result(result.eventResult(checkType, findings(result, checkType)))
+              .build());
+    }
+  }
+
+  private static List<HealthCheckFinding> findings(
+      HealthCheckResult result, HealthCheckType checkType) {
+    return result.findings().stream().filter(f -> f.checkType() == checkType).toList();
+  }
+
   private HealthCheckSeverity currentSeverity(HealthCheckResult result, HealthCheckType checkType) {
-    return result.findings().stream()
-        .filter(f -> f.checkType() == checkType)
+    return findings(result, checkType).stream()
         .map(HealthCheckFinding::severity)
         .max(Enum::compareTo)
         .orElse(PASS);
@@ -108,11 +140,7 @@ public class HealthCheckNotifier {
   }
 
   private List<String> messages(HealthCheckResult result, HealthCheckType checkType) {
-    return result.findings().stream()
-        .filter(finding -> finding.checkType() == checkType)
-        .map(HealthCheckFinding::message)
-        .sorted()
-        .toList();
+    return findings(result, checkType).stream().map(HealthCheckFinding::message).sorted().toList();
   }
 
   @SuppressWarnings("unchecked")

@@ -4,9 +4,15 @@ import static ee.tuleva.onboarding.investment.JobRunSchedule.RISK_INDICATOR_DAIL
 import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
 import static ee.tuleva.onboarding.investment.risk.RiskIndicatorService.DEFAULT_LOOKBACK_MONTHS;
 
+import ee.tuleva.onboarding.investment.event.JobBusyException;
 import ee.tuleva.onboarding.investment.event.RunRiskIndicatorRequested;
+import java.time.Clock;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.core.LockConfiguration;
+import net.javacrumbs.shedlock.core.LockProvider;
+import net.javacrumbs.shedlock.core.SimpleLock;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
@@ -21,8 +27,11 @@ public class RiskIndicatorJob {
 
   private final RiskIndicatorService service;
   private final RiskIndicatorNotifier notifier;
+  private final LockProvider lockProvider;
+  private final Clock clock;
 
   private static final String LOCK = "RiskIndicatorJob";
+  private static final Duration LOCK_AT_MOST_FOR = Duration.ofMinutes(15);
 
   @Scheduled(cron = RISK_INDICATOR_DAILY, zone = TIMEZONE)
   @SchedulerLock(name = LOCK, lockAtMostFor = "PT15M", lockAtLeastFor = "PT1M")
@@ -30,18 +39,21 @@ public class RiskIndicatorJob {
     run(DEFAULT_LOOKBACK_MONTHS);
   }
 
-  /**
-   * Triggering this job by hand is the documented post-deploy step, and JobTriggerPoller holds a
-   * lock of its own rather than this one — so without the same lock here a manual run can compute
-   * the same reference points as the 09:30 run on another instance, and either lose on
-   * uq_risk_indicator_point and be swallowed into the run's failures, or put the same message into
-   * Slack twice.
-   */
   @EventListener
-  @SchedulerLock(name = LOCK, lockAtMostFor = "PT15M", lockAtLeastFor = "PT0S")
   void onRiskIndicatorRequested(RunRiskIndicatorRequested event) {
     log.info("Risk indicator evaluation requested: lookbackMonths={}", event.lookbackMonths());
-    run(event.lookbackMonths());
+    SimpleLock lock =
+        lockProvider
+            .lock(new LockConfiguration(clock.instant(), LOCK, LOCK_AT_MOST_FOR, Duration.ZERO))
+            .orElseThrow(
+                () ->
+                    new JobBusyException(
+                        "Risk indicator evaluation already running: lockName=" + LOCK));
+    try {
+      run(event.lookbackMonths());
+    } finally {
+      lock.unlock();
+    }
   }
 
   private void run(int lookbackMonths) {

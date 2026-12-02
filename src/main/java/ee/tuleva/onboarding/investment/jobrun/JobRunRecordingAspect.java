@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.jobrun;
 
+import static org.springframework.core.Ordered.LOWEST_PRECEDENCE;
+
 import java.lang.reflect.Method;
 import lombok.RequiredArgsConstructor;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -8,7 +10,6 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Component;
 class JobRunRecordingAspect {
 
   static final int INSIDE_THE_SCHEDULER_LOCK_AND_OUTSIDE_THE_JOBS_TRANSACTION =
-      Ordered.LOWEST_PRECEDENCE - 1;
+      LOWEST_PRECEDENCE - 1;
 
   static final String EVERY_SCHEDULED_INVESTMENT_JOB =
       "@annotation(org.springframework.scheduling.annotation.Scheduled)"

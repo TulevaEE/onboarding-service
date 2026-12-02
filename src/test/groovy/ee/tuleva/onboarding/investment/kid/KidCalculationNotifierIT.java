@@ -20,6 +20,8 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Optional;
+import net.javacrumbs.shedlock.core.LockProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,8 @@ import org.springframework.web.client.RestClientException;
 @TestPropertySource(properties = "investment.kid.digest.enabled=true")
 @Import(MarketDataStackConfiguration.class)
 class KidCalculationNotifierIT {
+
+  private static final LockProvider NO_LOCKS = lockConfiguration -> Optional.empty();
 
   private static final Instant NOW = Instant.parse("2026-10-22T09:00:00Z");
 
@@ -63,7 +67,7 @@ class KidCalculationNotifierIT {
 
   @Test
   void aRunThatStoredMonthsSendsOneDigestAndARunThatStoredNothingSendsNone() {
-    var job = new KidCalculationJob(service, notifier);
+    var job = new KidCalculationJob(service, notifier, NO_LOCKS, clock);
 
     job.calculateTheMissingMonths();
     job.calculateTheMissingMonths();
@@ -85,7 +89,7 @@ class KidCalculationNotifierIT {
   void aRunWithTheDigestOffStoresItsMonthsAndSendsNothing() {
     var digestOff = new LoggingKidCalculationNotifier();
 
-    new KidCalculationJob(service, digestOff).calculateTheMissingMonths();
+    new KidCalculationJob(service, digestOff, NO_LOCKS, clock).calculateTheMissingMonths();
 
     assertThat(storedCalculations()).isEqualTo(9);
     verifyNoInteractions(notificationService);
@@ -97,7 +101,10 @@ class KidCalculationNotifierIT {
         .given(notificationService)
         .sendMessage(anyString(), any(), any());
 
-    assertThatCode(() -> new KidCalculationJob(service, notifier).calculateTheMissingMonths())
+    assertThatCode(
+            () ->
+                new KidCalculationJob(service, notifier, NO_LOCKS, clock)
+                    .calculateTheMissingMonths())
         .doesNotThrowAnyException();
 
     assertThat(storedCalculations()).isEqualTo(9);

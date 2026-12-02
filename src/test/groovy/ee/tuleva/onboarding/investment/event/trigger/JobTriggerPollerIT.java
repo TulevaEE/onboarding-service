@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mock.Strictness.LENIENT;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.event.JobBusyException;
@@ -46,7 +47,7 @@ class JobTriggerPollerIT {
   @Autowired JobTriggerQueue queue;
   @Mock OperationsNotificationService notificationService;
 
-  @Mock(strictness = Mock.Strictness.LENIENT)
+  @Mock(strictness = LENIENT)
   JobRunRecorder jobRunRecorder;
 
   @BeforeEach

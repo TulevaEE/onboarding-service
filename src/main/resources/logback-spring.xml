@@ -1,6 +1,12 @@
 <configuration>
   <include resource="org/springframework/boot/logging/logback/base.xml"/>
 
+  <appender name="JobRunErrors" class="ee.tuleva.onboarding.investment.jobrun.JobRunErrorAppender"/>
+
+  <root>
+    <appender-ref ref="JobRunErrors"/>
+  </root>
+
   <springProfile name="dev">
     <logger name="ee.tuleva.onboarding" level="DEBUG"/>
   </springProfile>

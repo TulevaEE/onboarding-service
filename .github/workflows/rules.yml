@@ -68,6 +68,9 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnitReceivableReader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnsettledTradeReader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TwoConfirmationsRule.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/Actor.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/AdminTokenAuthenticator.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSendAccess.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java

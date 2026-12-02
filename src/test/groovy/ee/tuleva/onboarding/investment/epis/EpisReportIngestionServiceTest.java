@@ -16,6 +16,8 @@ import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORT
 import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.LoadSource;
+import ee.tuleva.onboarding.investment.report.ReportLoad;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -39,6 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
 class EpisReportIngestionServiceTest {
 
   private static final LocalDate TODAY = LocalDate.of(2026, 8, 14);
+  private static final String OPERATOR = "operator-a";
+  private static final Instant UPLOAD_TIME = Instant.parse("2026-08-14T10:00:00Z");
 
   @Autowired private EpisReportIngestionService service;
   @Autowired private InvestmentReportRepository reportRepository;
@@ -55,7 +59,7 @@ class EpisReportIngestionServiceTest {
 
   @BeforeEach
   void fixTheClock() {
-    clock.fixAt(Instant.parse("2026-08-14T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
+    clock.fixAt(UPLOAD_TIME, ZoneId.of("Europe/Tallinn"));
   }
 
   @AfterEach
@@ -75,7 +79,7 @@ class EpisReportIngestionServiceTest {
 
   @Test
   void ingestsR17StoringUnitSummariesAndLinkingActiveCycle() {
-    EpisReportIngestionResult result = service.ingestReport(R17_PEVA, R17_CSV);
+    EpisReportIngestionResult result = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
 
     assertThat(result.reportType()).isEqualTo(R17_PEVA);
     assertThat(result.reportDate()).isEqualTo(TODAY);
@@ -102,7 +106,7 @@ class EpisReportIngestionServiceTest {
 
   @Test
   void ingestsR21LinkingSameCycleAsR17() {
-    service.ingestReport(R17_PEVA, R17_CSV);
+    service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
     String r21Csv =
         """
         Maksete kuu: 202609;;;;
@@ -111,7 +115,7 @@ class EpisReportIngestionServiceTest {
         Tuleva Maailma Aktsiate Pensionifond;0,80;150,000;120,00;EUR
         """;
 
-    EpisReportIngestionResult result = service.ingestReport(R21_RAVA, r21Csv);
+    EpisReportIngestionResult result = service.ingestReport(R21_RAVA, r21Csv, OPERATOR);
 
     assertThat(number(result.fundSummaries().get(TUK75), "ravaUnits")).isEqualByComparingTo("150");
     assertThat(cycleRepository.findAll()).hasSize(1);
@@ -126,8 +130,9 @@ class EpisReportIngestionServiceTest {
     String firstCsv = r16Csv("1000,000");
     String secondCsv = r16Csv("2000,000");
 
-    service.ingestReport(R16_FORECASTED_PAYMENTS, firstCsv);
-    EpisReportIngestionResult result = service.ingestReport(R16_FORECASTED_PAYMENTS, secondCsv);
+    service.ingestReport(R16_FORECASTED_PAYMENTS, firstCsv, OPERATOR);
+    EpisReportIngestionResult result =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, secondCsv, OPERATOR);
 
     List<EpisReportSummary> summaries =
         summaryRepository.findAll().stream()
@@ -143,8 +148,8 @@ class EpisReportIngestionServiceTest {
 
   @Test
   void reuploadingSameReportTypeOnSameDayReplacesRawDataAndSummaries() {
-    EpisReportIngestionResult first = service.ingestReport(R17_PEVA, R17_CSV);
-    EpisReportIngestionResult second = service.ingestReport(R17_PEVA, R17_CSV);
+    EpisReportIngestionResult first = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
+    EpisReportIngestionResult second = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
 
     assertThat(second.reportId()).isEqualTo(first.reportId());
     assertThat(reportRepository.findAllByProviderAndReportType(EPIS, R17_PEVA)).hasSize(1);
@@ -162,7 +167,7 @@ class EpisReportIngestionServiceTest {
         RED;EE3600001707;0.90000;0;300.00;18.08.2026
         """;
 
-    EpisReportIngestionResult result = service.ingestReport(R45, r45Csv);
+    EpisReportIngestionResult result = service.ingestReport(R45, r45Csv, OPERATOR);
 
     assertThat(result.fundSummaries()).containsOnlyKeys(TUK75, TUV100);
     assertThat(number(result.fundSummaries().get(TUV100), "outflowEur"))
@@ -171,9 +176,54 @@ class EpisReportIngestionServiceTest {
         .isEqualTo(List.of("2026-08-18"));
   }
 
+  private static final String R45_CSV =
+      """
+      Tehtud: 14.08.2026;;;;;
+      Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+      SUB;EE3600109435;0.80000;0;1500.00;18.08.2026
+      """;
+
+  @Test
+  void anR45UploadRecordsWhoUploadedItWhenAndItsTehtudDateAsTheDataDate() {
+    EpisReportIngestionResult result = service.ingestReport(R45, R45_CSV, OPERATOR);
+
+    assertThat(reportRepository.findById(result.reportId()).orElseThrow().load())
+        .contains(new ReportLoad(LoadSource.upload(OPERATOR), UPLOAD_TIME, TODAY));
+  }
+
+  @Test
+  void anR17UploadRecordsItsSeisugaDateAsTheDataDate() {
+    EpisReportIngestionResult result = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
+
+    assertThat(reportRepository.findById(result.reportId()).orElseThrow().load())
+        .contains(
+            new ReportLoad(LoadSource.upload(OPERATOR), UPLOAD_TIME, LocalDate.of(2026, 8, 1)));
+  }
+
+  @Test
+  void anR16UploadCarriesOnlyAPaymentMonthSoRecordsNoDataDate() {
+    EpisReportIngestionResult result =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("1000,000"), OPERATOR);
+
+    assertThat(reportRepository.findById(result.reportId()).orElseThrow().load())
+        .contains(new ReportLoad(LoadSource.upload(OPERATOR), UPLOAD_TIME, null));
+  }
+
+  @Test
+  void aSameDayReuploadRecordsTheLaterUploaderAndTime() {
+    service.ingestReport(R45, R45_CSV, OPERATOR);
+    Instant laterUpload = Instant.parse("2026-08-14T12:30:00Z");
+    clock.fixAt(laterUpload, ZoneId.of("Europe/Tallinn"));
+
+    EpisReportIngestionResult second = service.ingestReport(R45, R45_CSV, "operator-b");
+
+    assertThat(reportRepository.findById(second.reportId()).orElseThrow().load())
+        .contains(new ReportLoad(LoadSource.upload("operator-b"), laterUpload, TODAY));
+  }
+
   @Test
   void rejectsUnsupportedReportType() {
-    assertThatThrownBy(() -> service.ingestReport(POSITIONS, "csv"))
+    assertThatThrownBy(() -> service.ingestReport(POSITIONS, "csv", OPERATOR))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -209,9 +259,9 @@ class EpisReportIngestionServiceTest {
         RED;;0.90000;0;300.00;31.02.2026
         """;
     try {
-      service.ingestReport(R45, stored);
+      service.ingestReport(R45, stored, OPERATOR);
 
-      assertThatThrownBy(() -> service.ingestReport(R45, refused))
+      assertThatThrownBy(() -> service.ingestReport(R45, refused, OPERATOR))
           .isInstanceOf(IllegalArgumentException.class);
 
       InvestmentReport report =

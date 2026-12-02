@@ -85,6 +85,10 @@ public class R45ReportParser {
     return numbers.parse(findValue(row, "nav"));
   }
 
+  public @Nullable LocalDate tehtudDate(String csv) {
+    return findTehtudDate(csvParser.parse(csv, HEADER_MARKER).preHeaderLines());
+  }
+
   private static void validateTehtudDate(List<String> preHeaderLines, LocalDate today) {
     LocalDate tehtud = findTehtudDate(preHeaderLines);
     if (tehtud == null) {

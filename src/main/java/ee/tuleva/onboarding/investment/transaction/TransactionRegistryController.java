@@ -158,7 +158,7 @@ public class TransactionRegistryController {
         type,
         csv.length(),
         actor);
-    return episReportIngestionService.ingestReport(type, csv);
+    return episReportIngestionService.ingestReport(type, csv, actor);
   }
 
   private static String decoded(byte[] body, Optional<MediaType> contentType) {
@@ -175,18 +175,20 @@ public class TransactionRegistryController {
       @RequestParam("file") MultipartFile file)
       throws IOException {
 
-    authenticator.resolveActor(token);
+    var actor = authenticator.resolveActor(token);
 
     log.info(
-        "Admin triggered EPIS report import from file: type={}, fileName={}, size={}",
+        "Admin triggered EPIS report import from file: type={}, fileName={}, size={}, actor={}",
         type,
         file.getOriginalFilename(),
-        file.getSize());
+        file.getSize(),
+        actor);
     return episReportIngestionService.ingestReport(
         type,
         decoded(
             file.getBytes(),
-            Optional.ofNullable(file.getContentType()).map(MediaType::parseMediaType)));
+            Optional.ofNullable(file.getContentType()).map(MediaType::parseMediaType)),
+        actor);
   }
 
   @GetMapping("/transaction-registry/peva-rava/status")

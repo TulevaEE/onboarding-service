@@ -487,7 +487,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_textBody_returnsIngestionResult() throws Exception {
     String csv = "Tehingu liik;Summa\nSUB;100,00\n";
-    given(episReportIngestionService.ingestReport(ReportType.R45, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R45, csv, "alice"))
         .willReturn(
             new EpisReportIngestionResult(
                 7L,
@@ -500,7 +500,7 @@ class TransactionRegistryControllerTest {
             post("/admin/transaction-registry/import-report")
                 .queryParam("type", "R45")
                 .with(csrf())
-                .header("X-Admin-Token", "valid-token")
+                .header("X-Admin-Token", "alice-token")
                 .contentType("text/plain")
                 .content(csv))
         .andExpect(status().isOk())
@@ -513,7 +513,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_multipartFile_returnsIngestionResult() throws Exception {
     String csv = "Väärtpaber;Osakuid\n";
-    given(episReportIngestionService.ingestReport(ReportType.R17_PEVA, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R17_PEVA, csv, "alice"))
         .willReturn(
             new EpisReportIngestionResult(
                 8L,
@@ -527,7 +527,7 @@ class TransactionRegistryControllerTest {
                 .file(new MockMultipartFile("file", "r17.csv", "text/csv", csv.getBytes(UTF_8)))
                 .queryParam("type", "R17_PEVA")
                 .with(csrf())
-                .header("X-Admin-Token", "valid-token"))
+                .header("X-Admin-Token", "alice-token"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(8))
         .andExpect(jsonPath("$.fundSummaries.TUK00.pikUnits").value(1234.567890));
@@ -536,7 +536,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_windowsBalticFile_reachesTheServiceWithItsEstonianLetters() throws Exception {
     String csv = "Väärtpaber;Osakud\n";
-    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
                 9L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
@@ -560,7 +560,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_textBodyWithAByteOrderMark_reachesTheServiceWithoutIt() throws Exception {
     String csv = "Tehingu liik;Täitmise kuupäev\nSUB;15.06.2026\n";
-    given(episReportIngestionService.ingestReport(ReportType.R45, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R45, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
                 10L, ReportType.R45, LocalDate.parse("2026-06-11"), Map.of()));
@@ -580,7 +580,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_fileInItsDeclaredCharset_reachesTheServiceInThatCharset() throws Exception {
     String csv = "Väärtpaber;Osakud\n";
-    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
                 12L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
@@ -604,7 +604,7 @@ class TransactionRegistryControllerTest {
   @Test
   void importReport_textBodyInItsDeclaredCharset_reachesTheServiceInThatCharset() throws Exception {
     String csv = "Väärtpaber;Osakud\n";
-    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv))
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
                 11L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
@@ -638,7 +638,7 @@ class TransactionRegistryControllerTest {
 
   @Test
   void importReport_rejectedByService_returnsBadRequestWithMessage() throws Exception {
-    given(episReportIngestionService.ingestReport(any(), any()))
+    given(episReportIngestionService.ingestReport(any(), any(), any()))
         .willThrow(
             new IllegalArgumentException("Unsupported EPIS report type: reportType=POSITIONS"));
 

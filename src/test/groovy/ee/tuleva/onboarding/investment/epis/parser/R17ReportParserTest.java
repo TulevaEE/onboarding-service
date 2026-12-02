@@ -18,6 +18,19 @@ class R17ReportParserTest {
   private final R17ReportParser parser = new R17ReportParser(new EpisCsvParser());
 
   @Test
+  void readsTheSeisugaDateTheReportIsMadeAsOf() {
+    String csv =
+        """
+        Staatus;;;;Seisuga;;Valuuta;;
+        Netitud;;;;15.04.2026;;EUR;;
+        %s
+        """
+            .formatted(HEADER_ROW);
+
+    assertThat(parser.seisugaDate(csv)).isEqualTo(LocalDate.of(2026, 4, 15));
+  }
+
+  @Test
   void aggregatesPikAndSwitchingNetUnitsPerFund() {
     String csv =
         """

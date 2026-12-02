@@ -265,6 +265,12 @@ tasks {
         useJUnitPlatform()
         shouldRunAfter(spotlessCheck)
 
+        inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
+
+        val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
+        outputs.dir(databaseLeftovers)
+        doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
+
         // Enable parallel test execution for faster builds
         // CI fork count is set via -DmaxParallelForks in .circleci/config.yml
         maxParallelForks =

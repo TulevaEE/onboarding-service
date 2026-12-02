@@ -447,6 +447,10 @@ class OcfSnapshotRepositoryTest {
         .sql("DELETE FROM instrument_reference WHERE isin = :isin")
         .param("isin", isin)
         .update();
+    jdbcClient
+        .sql("DELETE FROM reference_data_history WHERE record_key = :isin")
+        .param("isin", isin)
+        .update();
   }
 
   private ApplicableRate givenAStoredRate(String isin, String publishedOcf, String netOcf) {

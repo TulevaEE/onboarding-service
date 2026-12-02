@@ -42,6 +42,7 @@ public class ReportImportJob {
 
   static final int LOOKBACK_DAYS = 7;
   private static final String CSV_FINGERPRINT = "csvSha256";
+  private static final String JOB_NAME = ReportImportJob.class.getSimpleName();
   private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
 
   private final List<ReportSource> sources;
@@ -243,6 +244,9 @@ public class ReportImportJob {
         .getLastModified(reportType, date)
         .ifPresent(instant -> metadata.put("s3LastModified", instant.toString()));
     metadata.putAll(source.extractCsvMetadata(csvBytes));
+    metadata.putAll(
+        new ReportLoad(LoadSource.job(JOB_NAME), clock.instant(), dataDate(metadata, date))
+            .asMetadata());
 
     InvestmentReport report =
         reportService.saveReport(
@@ -263,6 +267,10 @@ public class ReportImportJob {
         rowCount);
 
     eventPublisher.publishEvent(new ReportImportCompleted(provider, reportType, date, rowCount));
+  }
+
+  private static LocalDate dataDate(Map<String, Object> metadata, LocalDate reportDate) {
+    return Optional.ofNullable(SebReportHeaders.asOfDate(metadata, List.of())).orElse(reportDate);
   }
 
   private boolean shouldRefresh(

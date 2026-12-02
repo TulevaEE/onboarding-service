@@ -12,8 +12,10 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -53,4 +55,14 @@ public class InvestmentReport {
   private Map<String, Object> metadata = Map.of();
 
   private Instant createdAt;
+
+  public void recordLoad(ReportLoad load) {
+    Map<String, Object> merged = new HashMap<>(metadata);
+    merged.putAll(load.asMetadata());
+    metadata = merged;
+  }
+
+  public Optional<ReportLoad> load() {
+    return ReportLoad.from(metadata);
+  }
 }

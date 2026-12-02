@@ -24,6 +24,17 @@ class R45ReportParserTest {
   private final R45ReportParser parser = new R45ReportParser(new EpisCsvParser());
 
   @Test
+  void readsTheTehtudDateTheReportWasMadeOn() {
+    String csv =
+        """
+        Tehtud: 11.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        """;
+
+    assertThat(parser.tehtudDate(csv)).isEqualTo(LocalDate.of(2026, 6, 11));
+  }
+
+  @Test
   void aggregatesInflowsAndOutflowsPerFundUsingSumma() {
     String csv =
         """

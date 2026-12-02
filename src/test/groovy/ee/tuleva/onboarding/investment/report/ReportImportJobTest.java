@@ -147,6 +147,52 @@ class ReportImportJobTest {
                     fingerprintOf(SAMPLE_CSV).equals(report.getMetadata().get("csvSha256"))));
   }
 
+  @Test
+  void aJobImportRecordsTheJobAsItsSourceTheImportTimeAndTheReportDateAsTheDataDate() {
+    setupReportRepositoryMocks();
+    var date = LocalDate.now(FIXED_CLOCK).minusDays(1);
+    sebBucketHolds(date, Instant.parse("2026-02-05T14:00:00Z"));
+
+    job.importForDate(date);
+
+    verify(reportRepository)
+        .save(
+            argThat(
+                (InvestmentReport report) ->
+                    report
+                        .load()
+                        .equals(
+                            Optional.of(
+                                new ReportLoad(
+                                    LoadSource.job("ReportImportJob"),
+                                    FIXED_CLOCK.instant(),
+                                    date)))));
+  }
+
+  @Test
+  void aJobImportRecordsTheReportsAsOfDateAsTheDataDateWhenItDiffersFromTheFileDate() {
+    setupReportRepositoryMocks();
+    var fileDate = LocalDate.now(FIXED_CLOCK).minusDays(1);
+    var asOfDate = fileDate.minusDays(1);
+    sebBucketHolds(
+        fileDate, Instant.parse("2026-02-05T14:00:00Z"), Map.of("asOfDate", asOfDate.toString()));
+
+    job.importForDate(fileDate);
+
+    verify(reportRepository)
+        .save(
+            argThat(
+                (InvestmentReport report) ->
+                    report
+                        .load()
+                        .equals(
+                            Optional.of(
+                                new ReportLoad(
+                                    LoadSource.job("ReportImportJob"),
+                                    FIXED_CLOCK.instant(),
+                                    asOfDate)))));
+  }
+
   private void sebResends(LocalDate date, Map<String, Object> storedMetadata) {
     when(reportRepository.save(any(InvestmentReport.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
@@ -156,6 +202,11 @@ class ReportImportJobTest {
   }
 
   private void sebBucketHolds(LocalDate date, Instant lastModified) {
+    sebBucketHolds(date, lastModified, Map.of());
+  }
+
+  private void sebBucketHolds(
+      LocalDate date, Instant lastModified, Map<String, Object> csvHeaderMetadata) {
     when(source.getProvider()).thenReturn(SEB);
     when(source.getSupportedReportTypes()).thenReturn(List.of(POSITIONS));
     when(source.getLastModified(POSITIONS, date)).thenReturn(Optional.of(lastModified));
@@ -164,7 +215,7 @@ class ReportImportJobTest {
             Optional.of(new ByteArrayInputStream(SAMPLE_CSV.getBytes(StandardCharsets.UTF_8))));
     when(source.getBucket()).thenReturn("tuleva-investment-reports");
     when(source.getKey(POSITIONS, date)).thenReturn("seb/" + date + "_positions.csv");
-    when(source.extractCsvMetadata(any())).thenReturn(Map.of());
+    when(source.extractCsvMetadata(any())).thenReturn(csvHeaderMetadata);
   }
 
   private Map<String, Object> storedWithFingerprintOf(String csv) {

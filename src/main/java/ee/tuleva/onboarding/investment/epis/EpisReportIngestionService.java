@@ -9,8 +9,11 @@ import ee.tuleva.onboarding.investment.epis.parser.R16ParsedFlow;
 import ee.tuleva.onboarding.investment.epis.parser.R16ReportParser;
 import ee.tuleva.onboarding.investment.epis.parser.R17ReportParser;
 import ee.tuleva.onboarding.investment.epis.parser.R21ReportParser;
+import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.LoadSource;
+import ee.tuleva.onboarding.investment.report.ReportLoad;
 import ee.tuleva.onboarding.investment.report.ReportType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
@@ -23,6 +26,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,13 +44,21 @@ public class EpisReportIngestionService {
   private final R16ReportParser r16ReportParser;
   private final R17ReportParser r17ReportParser;
   private final R21ReportParser r21ReportParser;
+  private final R45ReportParser r45ReportParser;
   private final ApplicationEventPublisher eventPublisher;
   private final Clock clock;
 
   @Transactional
-  public EpisReportIngestionResult ingestReport(ReportType reportType, String csv) {
+  public EpisReportIngestionResult ingestReport(
+      ReportType reportType, String csv, String uploadedBy) {
     LocalDate today = LocalDate.now(clock);
-    InvestmentReport report = saveRawReport(reportType, csv, today);
+    InvestmentReport report =
+        saveRawReport(
+            reportType,
+            csv,
+            today,
+            new ReportLoad(
+                LoadSource.upload(uploadedBy), clock.instant(), dataDate(reportType, csv)));
 
     switch (reportType) {
       case R45 -> r45ReportService.processAndStore(report.getId());
@@ -71,7 +83,16 @@ public class EpisReportIngestionService {
         report.getId(), reportType, report.getReportDate(), fundSummaries);
   }
 
-  private InvestmentReport saveRawReport(ReportType reportType, String csv, LocalDate today) {
+  private @Nullable LocalDate dataDate(ReportType reportType, String csv) {
+    return switch (reportType) {
+      case R45 -> r45ReportParser.tehtudDate(csv);
+      case R17_PEVA -> r17ReportParser.seisugaDate(csv);
+      default -> null;
+    };
+  }
+
+  private InvestmentReport saveRawReport(
+      ReportType reportType, String csv, LocalDate today, ReportLoad load) {
     List<Map<String, Object>> rawData = List.of(Map.of("csv", csv));
     InvestmentReport report =
         reportRepository
@@ -85,6 +106,7 @@ public class EpisReportIngestionService {
                         .createdAt(clock.instant())
                         .build());
     report.setRawData(rawData);
+    report.recordLoad(load);
     return reportRepository.save(report);
   }
 

@@ -11,8 +11,10 @@ class OperatorStatementConfiguration {
 
   @Bean
   FilterRegistrationBean<OperatorStatementFilter> operatorStatementFilter(
-      OperatorStatementVerifier verifier) {
-    var registration = new FilterRegistrationBean<>(new OperatorStatementFilter(verifier));
+      OperatorStatementVerifier verifier, OperatorStatementProperties properties) {
+    var registration =
+        new FilterRegistrationBean<>(
+            new OperatorStatementFilter(verifier, properties.maxBodyBytes()));
     registration.addUrlPatterns("/admin/*");
     return registration;
   }

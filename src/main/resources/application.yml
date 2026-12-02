@@ -93,7 +93,8 @@ admin:
   # Per-operator registry tokens bind from env vars: ADMIN_OPERATORTOKENS_<NAME>=<token>.
   # The name becomes the audited actor; api-token still works but audits as "shared-admin-token".
   # The ops dashboard's statement keys pin as operator-statement.public-keys.<kid>=<P-256 PEM resource>;
-  # with none pinned every X-Operator-Statement is refused.
+  # with none pinned every X-Operator-Statement is refused. A statement must name operator-statement.audience
+  # (default onboarding-service); its request body may be at most operator-statement.max-body-size (default 1MB).
 
 nudge:
   payment-rate-redirect:

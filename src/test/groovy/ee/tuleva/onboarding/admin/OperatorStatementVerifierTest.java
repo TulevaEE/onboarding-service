@@ -11,10 +11,12 @@ import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.PATH_MISMATCH;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.REPLAYED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.TOO_LONG_LIVED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.UNKNOWN_KEY;
+import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.WRONG_AUDIENCE;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.BODY;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.DASHBOARD_KEY_ID;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.METHOD;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR;
+import static ee.tuleva.onboarding.admin.TestOperatorStatements.OPERATOR_NAME;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.PATH;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.anotherP256Key;
 import static ee.tuleva.onboarding.admin.TestOperatorStatements.claims;
@@ -40,6 +42,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,7 +68,7 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW).build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
   }
 
   @Test
@@ -82,7 +85,7 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW).subject("Operator@Tuleva.EE").build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
   }
 
   @Test
@@ -95,7 +98,7 @@ class OperatorStatementVerifierTest {
                 .build());
 
     assertThat(verifier.verify(statement, "GET", PATH, new byte[0]))
-        .isEqualTo(new StatedOperator(OPERATOR));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
   }
 
   @Test
@@ -103,7 +106,58 @@ class OperatorStatementVerifierTest {
     var statement = signedByTheDashboard(claims(NOW.plusSeconds(5)).build());
 
     assertThat(verifier.verify(statement, METHOD, PATH, BODY))
-        .isEqualTo(new StatedOperator(OPERATOR));
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+  }
+
+  @Test
+  void aStatementForOnboardingServiceIsAcceptedWhenNoAudienceIsConfigured() {
+    var defaultAudience =
+        new OperatorStatementVerifier(
+            new OperatorStatementProperties(
+                Map.of(DASHBOARD_KEY_ID, TestOperatorStatements.DASHBOARD_PUBLIC_KEY), null, null),
+            uses,
+            Clock.fixed(NOW, UTC));
+    var statement = signedByTheDashboard(claims(NOW).audience("onboarding-service").build());
+
+    assertThat(defaultAudience.verify(statement, METHOD, PATH, BODY))
+        .isEqualTo(new StatedOperator(OPERATOR, OPERATOR_NAME));
+  }
+
+  @Test
+  void aStatementWithoutAnAudienceIsRefusedAsWrongAudience() {
+    var statement = signedByTheDashboard(claims(NOW).audience((String) null).build());
+
+    assertRefused(statement, WRONG_AUDIENCE);
+  }
+
+  @Test
+  void aStatementMeantForAnotherServiceIsRefusedAsWrongAudience() {
+    var statement = signedByTheDashboard(claims(NOW).audience("gateway").build());
+
+    assertRefused(statement, WRONG_AUDIENCE);
+  }
+
+  @Test
+  void aStatementMeantAlsoForAnotherServiceIsRefusedAsWrongAudience() {
+    var statement =
+        signedByTheDashboard(
+            claims(NOW).audience(List.of("onboarding-service", "gateway")).build());
+
+    assertRefused(statement, WRONG_AUDIENCE);
+  }
+
+  @Test
+  void aStatementWithoutTheOperatorsNameIsRefusedAsMalformed() {
+    var statement = signedByTheDashboard(claims(NOW).claim("name", null).build());
+
+    assertRefused(statement, MALFORMED);
+  }
+
+  @Test
+  void aStatementWithABlankOperatorNameIsRefusedAsMalformed() {
+    var statement = signedByTheDashboard(claims(NOW).claim("name", " ").build());
+
+    assertRefused(statement, MALFORMED);
   }
 
   @Test
@@ -133,7 +187,7 @@ class OperatorStatementVerifierTest {
   void everyStatementIsRefusedAsUnknownKeyWhenNoDashboardKeyIsConfigured() {
     var unconfigured =
         new OperatorStatementVerifier(
-            new OperatorStatementProperties(null), uses, Clock.fixed(NOW, UTC));
+            new OperatorStatementProperties(null, null, null), uses, Clock.fixed(NOW, UTC));
     var statement = signedByTheDashboard(claims(NOW).build());
 
     assertThatThrownBy(() -> unconfigured.verify(statement, METHOD, PATH, BODY))
@@ -259,7 +313,7 @@ class OperatorStatementVerifierTest {
     assertThatThrownBy(
             () ->
                 new OperatorStatementVerifier(
-                    new OperatorStatementProperties(Map.of(DASHBOARD_KEY_ID, p384Key)),
+                    new OperatorStatementProperties(Map.of(DASHBOARD_KEY_ID, p384Key), null, null),
                     uses,
                     Clock.fixed(NOW, UTC)))
         .isInstanceOf(IllegalStateException.class);

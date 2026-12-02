@@ -32,6 +32,8 @@ final class TestOperatorStatements {
       new ClassPathResource("admin/test-dashboard-public-key.pem");
   static final ECKey DASHBOARD_KEY = dashboardKey();
   static final String OPERATOR = "operator@tuleva.ee";
+  static final String OPERATOR_NAME = "Test Operator";
+  static final String AUDIENCE = "onboarding-service";
   static final String METHOD = "POST";
   static final String PATH = "/admin/transaction-batches/send";
   static final byte[] BODY = "{\"batches\":[{\"id\":7,\"version\":3}]}".getBytes(US_ASCII);
@@ -39,12 +41,15 @@ final class TestOperatorStatements {
   private TestOperatorStatements() {}
 
   static OperatorStatementProperties pinningTheDashboardKey() {
-    return new OperatorStatementProperties(Map.of(DASHBOARD_KEY_ID, DASHBOARD_PUBLIC_KEY));
+    return new OperatorStatementProperties(
+        Map.of(DASHBOARD_KEY_ID, DASHBOARD_PUBLIC_KEY), AUDIENCE, null);
   }
 
   static JWTClaimsSet.Builder claims(Instant issuedAt) {
     return new JWTClaimsSet.Builder()
         .subject(OPERATOR)
+        .audience(AUDIENCE)
+        .claim("name", OPERATOR_NAME)
         .claim("method", METHOD)
         .claim("path", PATH)
         .claim("body_sha256", sha256(BODY))

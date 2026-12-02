@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.admin;
 
+import static jakarta.servlet.http.HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 
 import jakarta.servlet.FilterChain;
@@ -18,6 +19,7 @@ class OperatorStatementFilter extends OncePerRequestFilter {
   static final String HEADER = "X-Operator-Statement";
 
   private final OperatorStatementVerifier verifier;
+  private final int maxBodyBytes;
 
   @Override
   protected void doFilterInternal(
@@ -28,12 +30,21 @@ class OperatorStatementFilter extends OncePerRequestFilter {
       chain.doFilter(request, response);
       return;
     }
-    var buffered = new BufferedBodyRequest(request);
+    byte[] body = request.getInputStream().readNBytes(maxBodyBytes + 1);
+    if (body.length > maxBodyBytes) {
+      log.warn(
+          "Operator statement request body over the cap: maxBodyBytes={}, method={}, path={}",
+          maxBodyBytes,
+          request.getMethod(),
+          request.getRequestURI());
+      response.sendError(SC_REQUEST_ENTITY_TOO_LARGE);
+      return;
+    }
+    var buffered = new BufferedBodyRequest(request, body);
     try {
       buffered.setAttribute(
           StatedOperator.ATTRIBUTE,
-          verifier.verify(
-              statement, request.getMethod(), request.getRequestURI(), buffered.body()));
+          verifier.verify(statement, request.getMethod(), request.getRequestURI(), body));
     } catch (OperatorStatementRefusedException e) {
       log.warn(
           "Operator statement refused: refusal={}, method={}, path={}",

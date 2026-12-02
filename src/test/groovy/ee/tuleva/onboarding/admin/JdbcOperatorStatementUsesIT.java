@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.admin;
 
 import static java.time.ZoneOffset.UTC;
+import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
@@ -53,6 +54,25 @@ class JdbcOperatorStatementUsesIT {
     uses.firstUse(JTI);
 
     assertThat(spentStatements()).containsExactly(new SpentStatement(JTI, NOW));
+  }
+
+  @Test
+  void spentStatementsOlderThanADayAreForgottenAndYoungerOnesKept() {
+    spent("spent-25-hours-ago", NOW.minus(25, HOURS));
+    spent("spent-23-hours-ago", NOW.minus(23, HOURS));
+
+    uses.forgetSpentStatements();
+
+    assertThat(spentStatements())
+        .containsExactly(new SpentStatement("spent-23-hours-ago", NOW.minus(23, HOURS)));
+  }
+
+  private void spent(String jti, Instant spentAt) {
+    jdbcClient
+        .sql("INSERT INTO admin_spent_operator_statement (jti, spent_at) VALUES (:jti, :spentAt)")
+        .param("jti", jti)
+        .param("spentAt", spentAt.atOffset(UTC))
+        .update();
   }
 
   private record SpentStatement(String jti, Instant spentAt) {}

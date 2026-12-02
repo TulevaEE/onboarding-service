@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.PATH_MISMATCH;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.REPLAYED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.TOO_LONG_LIVED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.UNKNOWN_KEY;
+import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.WRONG_AUDIENCE;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.util.stream.Collectors.toUnmodifiableMap;
 
@@ -32,6 +33,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -46,6 +48,7 @@ class OperatorStatementVerifier {
   private static final String TULEVA_DOMAIN = "tuleva.ee";
 
   private final Map<String, JWSVerifier> pinnedKeysById;
+  private final String audience;
   private final JdbcOperatorStatementUses uses;
   private final Clock clock;
 
@@ -56,6 +59,7 @@ class OperatorStatementVerifier {
             .collect(
                 toUnmodifiableMap(
                     Map.Entry::getKey, entry -> pinnedKey(entry.getKey(), entry.getValue())));
+    this.audience = properties.audience();
     this.uses = uses;
     this.clock = clock;
   }
@@ -64,11 +68,13 @@ class OperatorStatementVerifier {
     SignedJWT jwt = parse(statement);
     requireSignedByAPinnedKey(jwt);
     JWTClaimsSet claims = claimsOf(jwt);
+    requireMeantForThisService(claims);
     requireFresh(claims);
     requireTheSameRequest(claims, method, path, body);
     String email = tulevaAddressOf(claims);
+    String name = nameOf(claims);
     requireFirstUse(claims);
-    return new StatedOperator(email);
+    return new StatedOperator(email, name);
   }
 
   private static SignedJWT parse(String statement) {
@@ -103,6 +109,12 @@ class OperatorStatementVerifier {
       return jwt.getJWTClaimsSet();
     } catch (ParseException e) {
       throw new OperatorStatementRefusedException(MALFORMED, e);
+    }
+  }
+
+  private void requireMeantForThisService(JWTClaimsSet claims) {
+    if (!List.of(audience).equals(claims.getAudience())) {
+      throw new OperatorStatementRefusedException(WRONG_AUDIENCE);
     }
   }
 
@@ -141,6 +153,14 @@ class OperatorStatementVerifier {
       throw new OperatorStatementRefusedException(NOT_A_TULEVA_ADDRESS);
     }
     return address;
+  }
+
+  private static String nameOf(JWTClaimsSet claims) {
+    String name = stringClaim(claims, "name").strip();
+    if (name.isEmpty()) {
+      throw new OperatorStatementRefusedException(MALFORMED);
+    }
+    return name;
   }
 
   private void requireFirstUse(JWTClaimsSet claims) {

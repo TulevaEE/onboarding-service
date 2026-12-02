@@ -18,10 +18,9 @@ class BufferedBodyRequestTest {
   private static final String BODY = "{\"reason\":\"tühistatud\"}";
 
   @Test
-  void theBodyIsReadAgainFromTheBufferAfterItWasBuffered() throws IOException {
-    var request = new BufferedBodyRequest(requestWithBody(BODY.getBytes(UTF_8)));
+  void theBufferedBodyIsWhatTheHandlerReads() throws IOException {
+    var request = bufferedBody(BODY.getBytes(UTF_8));
 
-    assertThat(request.body()).isEqualTo(BODY.getBytes(UTF_8));
     assertThat(request.getInputStream().readAllBytes()).isEqualTo(BODY.getBytes(UTF_8));
   }
 
@@ -29,14 +28,14 @@ class BufferedBodyRequestTest {
   void aReaderDecodesTheBodyInTheRequestsOwnEncoding() throws IOException {
     var original = requestWithBody(BODY.getBytes(ISO_8859_1));
     original.setCharacterEncoding(ISO_8859_1.name());
-    var request = new BufferedBodyRequest(original);
+    var request = new BufferedBodyRequest(original, BODY.getBytes(ISO_8859_1));
 
     assertThat(FileCopyUtils.copyToString(request.getReader())).isEqualTo(BODY);
   }
 
   @Test
   void aReadListenerIsToldTheBodyIsAvailableAndThenThatAllOfItWasRead() throws IOException {
-    var stream = new BufferedBodyRequest(requestWithBody(BODY.getBytes(UTF_8))).getInputStream();
+    var stream = bufferedBody(BODY.getBytes(UTF_8)).getInputStream();
     var listener = new RecordingListener(stream);
 
     stream.setReadListener(listener);
@@ -47,12 +46,16 @@ class BufferedBodyRequestTest {
 
   @Test
   void aReadListenerFailingToReadIsToldOfItsError() throws IOException {
-    var stream = new BufferedBodyRequest(requestWithBody(BODY.getBytes(UTF_8))).getInputStream();
+    var stream = bufferedBody(BODY.getBytes(UTF_8)).getInputStream();
     var listener = new FailingListener();
 
     stream.setReadListener(listener);
 
     assertThat(listener.events).containsExactly("error");
+  }
+
+  private static BufferedBodyRequest bufferedBody(byte[] body) {
+    return new BufferedBodyRequest(requestWithBody(new byte[0]), body);
   }
 
   private static MockHttpServletRequest requestWithBody(byte[] body) {

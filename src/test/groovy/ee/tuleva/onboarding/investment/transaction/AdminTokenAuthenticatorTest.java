@@ -28,7 +28,9 @@ class AdminTokenAuthenticatorTest {
         new AdminTokenAuthenticator(
             new AdminTokenProperties("shared", "ops-token", Map.of("taavi", "taavi-token")));
 
-    assertThat(authenticator.resolveActor(new StatedOperator("operator@tuleva.ee"), "taavi-token"))
+    assertThat(
+            authenticator.resolveActor(
+                new StatedOperator("operator@tuleva.ee", "Test Operator"), "taavi-token"))
         .isEqualTo("operator@tuleva.ee");
   }
 
@@ -37,7 +39,9 @@ class AdminTokenAuthenticatorTest {
     var authenticator =
         new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
 
-    assertThat(authenticator.resolveActor(new StatedOperator("operator@tuleva.ee"), null))
+    assertThat(
+            authenticator.resolveActor(
+                new StatedOperator("operator@tuleva.ee", "Test Operator"), null))
         .isEqualTo("operator@tuleva.ee");
   }
 

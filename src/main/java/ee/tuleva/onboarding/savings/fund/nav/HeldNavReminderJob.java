@@ -26,6 +26,7 @@ public class HeldNavReminderJob {
   private static final int HELD_NAV_REMINDER_WORKING_DAYS = 10;
 
   private final NavReportRepository navReportRepository;
+  private final SavingsFundPublicNav savingsFundPublicNav;
   private final OperationsNotificationService notificationService;
   private final PublicHolidays publicHolidays;
   private final Clock clock;
@@ -45,7 +46,9 @@ public class HeldNavReminderJob {
     }
     log.warn("NAV calculated on an earlier day but not sent to SEB: unsent={}", unsent);
     notificationService.sendMessage(
-        NavReviewMessages.notSentToSebFromAnEarlierDay(unsent), SAVINGS);
+        NavReviewMessages.notSentToSebFromAnEarlierDay(
+            unsent, savingsFundPublicNav::whatAnUnsentNavMeansForThePublicNav),
+        SAVINGS);
   }
 
   private LocalDate firstNavDateReminded(LocalDate today) {

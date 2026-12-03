@@ -5,10 +5,7 @@ import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.FROZEN;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.FOUND;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.MISSING;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Name.MATCHES;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Outcome.RETURN_UNIDENTIFIED;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_COMPANY;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_PERSON;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.COMPANY_NAME_WITHOUT_CODE;
@@ -109,9 +106,8 @@ public class PaymentVerificationService {
           payment.getId());
     }
     var partyIdOpt = partyIdFromDescription.or(() -> remitterPartyId);
-    if (outcome(Payment.identified(partyIdOpt.isPresent() ? FOUND : MISSING))
-        == RETURN_UNIDENTIFIED) {
-      identityCheckFailure(payment, UNIDENTIFIED);
+    if (partyIdOpt.isEmpty()) {
+      processUnidentified(payment);
       return;
     }
 
@@ -143,6 +139,37 @@ public class PaymentVerificationService {
               payment,
               partyId,
               VerificationMessages.forType(partyId.type()).reason(outcome).orElseThrow());
+    }
+  }
+
+  private void processUnidentified(SavingFundPayment payment) {
+    var collected = paymentFactsCollector.collectUnidentified(payment);
+    collected
+        .payerNameScreening()
+        .ifPresent(
+            screening ->
+                savingFundPaymentRepository.recordPayerNameScreening(payment.getId(), screening));
+    var outcome = outcome(collected.facts());
+    switch (outcome) {
+      case RETURN_UNIDENTIFIED -> identityCheckFailure(payment, UNIDENTIFIED);
+      case FREEZE_INSTEAD_OF_RETURN -> {
+        log.info(
+            "Payment frozen instead of returned on a payer sanctions hit: paymentId={},"
+                + " returnReason={}",
+            payment.getId(),
+            UNIDENTIFIED);
+        holdFrozen(payment);
+      }
+      case RETRY ->
+          log.warn(
+              "Sanction screening unavailable, payment stays received: paymentId={}",
+              payment.getId());
+      default ->
+          throw new IllegalStateException(
+              "Unexpected outcome for a payment without a code: paymentId="
+                  + payment.getId()
+                  + ", outcome="
+                  + outcome);
     }
   }
 

@@ -26,6 +26,7 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -112,6 +113,7 @@ class DeutscheBoerseValueRetrieverTest {
 
   @Test
   void usesIsinAsKeyWithXetrSuffix() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2024-01-03T06:00:00Z"), UTC));
     var isin = XETRA_ISINS.getFirst();
     var mockResponse = bars(bar("2024-01-02", "102.82"));
 
@@ -120,7 +122,7 @@ class DeutscheBoerseValueRetrieverTest {
         .andRespond(withSuccess(mockResponse, APPLICATION_JSON));
     server
         .expect(requestTo(priceInformationUrl(isin)))
-        .andRespond(withSuccess("{}", APPLICATION_JSON));
+        .andRespond(withSuccess(previousTradingDayCloseResponse(isin, "102.82"), APPLICATION_JSON));
 
     XETRA_ISINS.stream()
         .skip(1)
@@ -225,7 +227,6 @@ class DeutscheBoerseValueRetrieverTest {
     assertThat(result)
         .isNotEmpty()
         .anyMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 2)))
-        .anyMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 3)))
         .noneMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 4)));
   }
 
@@ -286,7 +287,6 @@ class DeutscheBoerseValueRetrieverTest {
     assertThat(result)
         .isNotEmpty()
         .anyMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 2)))
-        .anyMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 3)))
         .noneMatch(fundValue -> fundValue.date().equals(LocalDate.of(2024, 1, 4)));
   }
 
@@ -341,7 +341,18 @@ class DeutscheBoerseValueRetrieverTest {
         .expect(requestTo(priceInformationUrl(isin)))
         .andRespond(
             withSuccess(
-                priceInformationResponse(isin, "9.943", "2026-07-21T07:16:42Z"), APPLICATION_JSON));
+                """
+                {
+                  "isin": "%s",
+                  "mic": "XETR",
+                  "lastPrice": 9.943,
+                  "lastPriceIndicator": null,
+                  "timestampLastPrice": "2026-07-21T07:16:42Z",
+                  "closingPricePrevTradingDay": 9.9688
+                }
+                """
+                    .formatted(isin),
+                APPLICATION_JSON));
     expectNoDataForOtherIsins(isin, "2026-07-17", "2026-07-21");
 
     var result =
@@ -352,52 +363,13 @@ class DeutscheBoerseValueRetrieverTest {
             new FundValue(
                 isin + ".XETR",
                 LocalDate.of(2026, 7, 20),
-                new BigDecimal("9.969"),
+                new BigDecimal("9.9688"),
                 "DEUTSCHE_BOERSE",
                 Instant.parse("2026-07-21T08:00:00Z")));
   }
 
   @Test
-  void keepsBarCloseWhenLastPriceIsRetailSessionPrintFromPreviousEvening() {
-    // 2026-07-22 04:00 UTC = 06:00 CEST: 2026-07-21 is finalized, price information still shows a
-    // retail session print from 20:05 CEST the previous evening
-    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-07-22T04:00:00Z"), UTC));
-    var isin = XETRA_ISINS.getFirst();
-    var bars = bars(bar("2026-07-20", "8.81"), bar("2026-07-21", "9.002"));
-
-    server
-        .expect(requestTo(chartHistoryUrl(isin, "2026-07-20", "2026-07-21")))
-        .andRespond(withSuccess(bars, APPLICATION_JSON));
-    server
-        .expect(requestTo(priceInformationUrl(isin)))
-        .andRespond(
-            withSuccess(
-                priceInformationResponse(isin, "9.045", "2026-07-21T18:05:14Z", "R"),
-                APPLICATION_JSON));
-    expectNoDataForOtherIsins(isin, "2026-07-20", "2026-07-21");
-
-    var result =
-        retriever.retrieveValuesForRange(LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 21));
-
-    var updatedAt = Instant.parse("2026-07-22T04:00:00Z");
-    assertThat(result.stream().filter(value -> value.key().equals(isin + ".XETR")))
-        .containsExactlyInAnyOrder(
-            new FundValue(
-                isin + ".XETR",
-                LocalDate.of(2026, 7, 20),
-                new BigDecimal("8.81"),
-                "DEUTSCHE_BOERSE",
-                updatedAt),
-            new FundValue(
-                isin + ".XETR",
-                LocalDate.of(2026, 7, 21),
-                new BigDecimal("9.002"),
-                "DEUTSCHE_BOERSE",
-                updatedAt));
-  }
-
-  @Test
-  void doesNotHoldBackBarCloseWhenPriceInformationServesRetailPrintFromToday() {
+  void storesPreviousTradingDayCloseWhileRetailEarlySessionPrintsToday() {
     // 2026-07-22 06:30 UTC = 08:30 CEST: the retail early session prints before Xetra opens
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-07-22T06:30:00Z"), UTC));
     var isin = XETRA_ISINS.getFirst();
@@ -410,7 +382,17 @@ class DeutscheBoerseValueRetrieverTest {
         .expect(requestTo(priceInformationUrl(isin)))
         .andRespond(
             withSuccess(
-                priceInformationResponse(isin, "9.058", "2026-07-22T06:01:29Z", "R"),
+                """
+                {
+                  "isin": "%s",
+                  "mic": "XETR",
+                  "lastPrice": 9.058,
+                  "lastPriceIndicator": "R",
+                  "timestampLastPrice": "2026-07-22T06:01:29Z",
+                  "closingPricePrevTradingDay": 9.0018
+                }
+                """
+                    .formatted(isin),
                 APPLICATION_JSON));
     expectNoDataForOtherIsins(isin, "2026-07-20", "2026-07-21");
 
@@ -429,7 +411,7 @@ class DeutscheBoerseValueRetrieverTest {
             new FundValue(
                 isin + ".XETR",
                 LocalDate.of(2026, 7, 21),
-                new BigDecimal("9.002"),
+                new BigDecimal("9.0018"),
                 "DEUTSCHE_BOERSE",
                 updatedAt));
   }
@@ -579,7 +561,8 @@ class DeutscheBoerseValueRetrieverTest {
         .andRespond(withSuccess(bars, APPLICATION_JSON));
     server
         .expect(requestTo(priceInformationUrl(staleIsin)))
-        .andRespond(withSuccess("{}", APPLICATION_JSON));
+        .andRespond(
+            withSuccess(previousTradingDayCloseResponse(staleIsin, "9.9204"), APPLICATION_JSON));
 
     var result =
         retriever.retrieveValuesForRange(LocalDate.of(2026, 7, 17), LocalDate.of(2026, 7, 20));
@@ -589,7 +572,7 @@ class DeutscheBoerseValueRetrieverTest {
             new FundValue(
                 staleIsin + ".XETR",
                 LocalDate.of(2026, 7, 17),
-                new BigDecimal("9.92"),
+                new BigDecimal("9.9204"),
                 "DEUTSCHE_BOERSE",
                 Instant.parse("2026-07-20T05:00:00Z")));
     server.verify();
@@ -719,9 +702,7 @@ class DeutscheBoerseValueRetrieverTest {
     server
         .expect(requestTo(priceInformationUrl(isin)))
         .andRespond(
-            withSuccess(
-                priceInformationResponse(isin, "130.79", "2026-11-12T08:25:13+01:00", "R"),
-                APPLICATION_JSON));
+            withSuccess(previousTradingDayCloseResponse(isin, "130.955"), APPLICATION_JSON));
     expectNoDataForOtherIsins(isin, "2026-11-10", "2026-11-11");
 
     var result =
@@ -821,7 +802,38 @@ class DeutscheBoerseValueRetrieverTest {
   }
 
   @Test
-  void keepsRoundedBarClosesAfterRetailPrint() {
+  void storesPreviousTradingDayCloseAtFullPrecisionWhenRetailPrintsFollowedTheClosingAuction() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-02", "2026-12-03")))
+        .andRespond(withSuccess(bars(bar("2026-12-02", "162.54")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(
+            withSuccess(
+                """
+                {"changeToPrevDayAbsolute":0.2450,"changeToPrevDayInPercent":0.1500,"closingPricePrevTradingDay":162.535,"currency":{"originalValue":"EUR","translations":{"others":"Euro"}},"dayHigh":162.535,"dayLow":161.84,"isin":"%s","lastPrice":162.895,"lastPriceIndicator":"R","mic":"XETR","minimumTradableUnit":null,"priceFixings":6,"timestampLastPrice":"2026-12-02T18:56:50+01:00","tradedInPercent":false,"tradingTimeEnd":"22:00:00","tradingTimeStart":"08:00:00","turnoverInEur":4873236.0750,"turnoverInPieces":30015,"turnoverNominal":null,"weeks52High":165,"weeks52Low":159.52}
+                """
+                    .formatted(isin),
+                APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-02", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                isin + ".XETR",
+                LocalDate.of(2026, 12, 2),
+                new BigDecimal("162.535"),
+                "DEUTSCHE_BOERSE",
+                Instant.parse("2026-12-03T06:00:00Z")));
+  }
+
+  @Test
+  void holdsBackLatestFinalizedDayWhileOnlyItsRoundedBarCloseIsKnown() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-11-12T05:00:00Z"), UTC));
     var isin = XETRA_ISINS.getFirst();
     server
@@ -833,39 +845,159 @@ class DeutscheBoerseValueRetrieverTest {
         .expect(requestTo(priceInformationUrl(isin)))
         .andRespond(
             withSuccess(
-                """
-                {
-                  "isin": "%s",
-                  "mic": "XETR",
-                  "lastPrice": 4.87,
-                  "lastPriceIndicator": "R",
-                  "timestampLastPrice": "2026-11-11T21:48:36+01:00",
-                  "dayHigh": 4.8817,
-                  "dayLow": 4.8643
-                }
-                """
-                    .formatted(isin),
+                priceInformationResponse(isin, "4.87", "2026-11-11T21:48:36+01:00", "R"),
                 APPLICATION_JSON));
     expectNoDataForOtherIsins(isin, "2026-11-10", "2026-11-11");
 
     var result =
         retriever.retrieveValuesForRange(LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 11));
 
-    var updatedAt = Instant.parse("2026-11-12T05:00:00Z");
     assertThat(result)
-        .containsExactlyInAnyOrder(
+        .containsExactly(
             new FundValue(
                 isin + ".XETR",
                 LocalDate.of(2026, 11, 10),
                 new BigDecimal("4.876"),
                 "DEUTSCHE_BOERSE",
-                updatedAt),
+                Instant.parse("2026-11-12T05:00:00Z")));
+  }
+
+  @Test
+  void holdsBackLatestFinalizedDayWhenPreviousTradingDayCloseDoesNotRoundToItsBar() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-01", "2026-12-03")))
+        .andRespond(
+            withSuccess(
+                bars(bar("2026-12-01", "162.29"), bar("2026-12-02", "162.54")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(
+            withSuccess(previousTradingDayCloseResponse(isin, "162.2875"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-01", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3));
+
+    assertThat(result)
+        .containsExactly(
             new FundValue(
                 isin + ".XETR",
-                LocalDate.of(2026, 11, 11),
-                new BigDecimal("4.875"),
+                LocalDate.of(2026, 12, 1),
+                new BigDecimal("162.29"),
                 "DEUTSCHE_BOERSE",
-                updatedAt));
+                Instant.parse("2026-12-03T06:00:00Z")));
+  }
+
+  @Test
+  void holdsBackLatestBarWhenTheChartLacksThePreviousWeekdaysBar() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-01", "2026-12-03")))
+        .andRespond(withSuccess(bars(bar("2026-12-01", "4.875")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(withSuccess(previousTradingDayCloseResponse(isin, "4.8754"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-01", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3));
+
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void holdsBackLatestFinalizedDayBeforeSixWhenThePreviousCloseCanAlreadyBelongToYesterday() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T00:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-01", "2026-12-03")))
+        .andRespond(
+            withSuccess(
+                bars(bar("2026-12-01", "162.54"), bar("2026-12-02", "162.54")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(
+            withSuccess(previousTradingDayCloseResponse(isin, "162.536"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-01", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3));
+
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void holdsBackLatestFinalizedDayWhilePreviousCloseStillShowsTheCloseStoredForTheDayBefore() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T05:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    given(fundValueRepository.findLastValueForFund(isin + ".XETR"))
+        .willReturn(
+            Optional.of(
+                new FundValue(
+                    isin + ".XETR",
+                    LocalDate.of(2026, 12, 1),
+                    new BigDecimal("162.536"),
+                    "DEUTSCHE_BOERSE",
+                    Instant.parse("2026-12-02T05:00:00Z"))));
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-02", "2026-12-03")))
+        .andRespond(withSuccess(bars(bar("2026-12-02", "162.54")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(
+            withSuccess(previousTradingDayCloseResponse(isin, "162.536"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-02", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3));
+
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void comparesPreviousCloseWithABarWithoutDecimalsAtTwoDecimals() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-03T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-02", "2026-12-03")))
+        .andRespond(withSuccess(bars(bar("2026-12-02", "163")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(withSuccess(previousTradingDayCloseResponse(isin, "162.6"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-02", "2026-12-03");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3));
+
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void storesPreviousTradingDayCloseForFridayOnMonday() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-11-30T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-11-27", "2026-11-30")))
+        .andRespond(withSuccess(bars(bar("2026-11-27", "4.879")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(withSuccess(previousTradingDayCloseResponse(isin, "4.8792"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-11-27", "2026-11-30");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 30));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                isin + ".XETR",
+                LocalDate.of(2026, 11, 27),
+                new BigDecimal("4.8792"),
+                "DEUTSCHE_BOERSE",
+                Instant.parse("2026-11-30T06:00:00Z")));
   }
 
   @Test
@@ -919,7 +1051,11 @@ class DeutscheBoerseValueRetrieverTest {
         .expect(requestTo(chartHistoryUrl(isin, "2026-07-17", "2026-07-20")))
         .andRespond(
             withSuccess(
-                bars(bar("2026-07-16", "9.91"), bar("2026-07-17", "9.92")), APPLICATION_JSON));
+                bars(
+                    bar("2026-07-16", "9.91"),
+                    bar("2026-07-17", "9.92"),
+                    bar("2026-07-20", "9.969")),
+                APPLICATION_JSON));
     server
         .expect(requestTo(priceInformationUrl(isin)))
         .andRespond(withSuccess("{}", APPLICATION_JSON));
@@ -988,7 +1124,9 @@ class DeutscheBoerseValueRetrieverTest {
         .andRespond(withSuccess(malformedChartHistory, APPLICATION_JSON));
     server
         .expect(requestTo(chartHistoryUrl(healthyIsin, "2026-07-17", "2026-07-20")))
-        .andRespond(withSuccess(bars(bar("2026-07-17", "9.92")), APPLICATION_JSON));
+        .andRespond(
+            withSuccess(
+                bars(bar("2026-07-17", "9.92"), bar("2026-07-20", "9.969")), APPLICATION_JSON));
     server
         .expect(requestTo(priceInformationUrl(healthyIsin)))
         .andRespond(withSuccess("{}", APPLICATION_JSON));
@@ -1062,6 +1200,17 @@ class DeutscheBoerseValueRetrieverTest {
         }
         """
         .formatted(isin, lastPrice, lastPriceIndicator, timestampLastPrice);
+  }
+
+  private static String previousTradingDayCloseResponse(String isin, String closingPrice) {
+    return """
+        {
+          "isin": "%s",
+          "mic": "XETR",
+          "closingPricePrevTradingDay": %s
+        }
+        """
+        .formatted(isin, closingPrice);
   }
 
   private record Bar(String date, String close) {}

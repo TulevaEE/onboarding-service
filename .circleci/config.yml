@@ -1,7 +1,7 @@
 version: 2.1
 orbs:
   aws-ecr: circleci/aws-ecr@10.0.0
-  aws-cli: circleci/aws-cli@5.4.2
+  aws-cli: circleci/aws-cli@5.4.3
   codecov: codecov/codecov@6.1.0
   snyk: snyk/snyk@2.3.0
 
@@ -275,14 +275,14 @@ jobs:
 
   deploy-ecs-staging:
     docker:
-      - image: cimg/aws:2026.10
+      - image: cimg/aws:2026.11
     steps:
       - deploy-ecs-service:
           service: onboarding-service-staging
 
   deploy-ecs-production:
     docker:
-      - image: cimg/aws:2026.10
+      - image: cimg/aws:2026.11
     steps:
       - deploy-ecs-service:
           service: onboarding-service-production

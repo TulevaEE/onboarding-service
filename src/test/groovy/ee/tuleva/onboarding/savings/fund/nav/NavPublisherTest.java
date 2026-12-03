@@ -253,10 +253,6 @@ class NavPublisherTest {
             contains("agent-gateway nav_release (two ✅): fund=TKF100, navDate=2025-01-14\n"),
             eq(SAVINGS));
     verify(notificationService)
-        .sendMessage(
-            contains("POST navPerUnit, aum and approvedBy to /admin/nav/TKF100/2025-01-14/release"),
-            eq(SAVINGS));
-    verify(notificationService)
         .sendMessage(contains("recalculated every 5–15 minutes"), eq(SAVINGS));
     verify(navNotifier).notify(result);
   }
@@ -386,7 +382,6 @@ class NavPublisherTest {
       1. Verify the NAV in the "TUK75 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
       2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
          agent-gateway nav_release (two ✅): fund=TUK75, navDate=2025-01-14
-         Until agent-gateway has nav_release: GET /admin/nav/TUK75/2025-01-14 shows the values to approve; POST navPerUnit, aum and approvedBy to /admin/nav/TUK75/2025-01-14/release
       3. Optional (needs compliance sign-off) — widen the TD gate going forward:
          INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);""";
 
@@ -576,7 +571,6 @@ class NavPublisherTest {
       1. Verify the NAV in the "TKF100 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
       2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
          agent-gateway nav_release (two ✅): fund=TKF100, navDate=2025-01-14
-         Until agent-gateway has nav_release: GET /admin/nav/TKF100/2025-01-14 shows the values to approve; POST navPerUnit, aum and approvedBy to /admin/nav/TKF100/2025-01-14/release
       3. Optional (needs compliance sign-off) — widen the TD gate going forward:
          INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);"""
           .formatted(NOT_YET_PUBLIC_LINE);

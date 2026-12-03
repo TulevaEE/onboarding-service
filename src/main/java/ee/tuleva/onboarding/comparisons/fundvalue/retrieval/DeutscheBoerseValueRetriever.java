@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.retrieval;
 
 import static java.math.BigDecimal.ZERO;
+import static java.math.RoundingMode.HALF_UP;
 import static java.time.DayOfWeek.SATURDAY;
 import static java.time.DayOfWeek.SUNDAY;
 import static java.util.Comparator.comparing;
+import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.ToString;
@@ -51,6 +54,7 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
   private static final String XETRA_MARKET_IDENTIFIER_CODE = "XETR";
   private static final ZoneId XETRA_TIMEZONE = ZoneId.of("Europe/Berlin");
   private static final LocalTime CLOSING_PRICE_FINALIZED_TIME = LocalTime.of(6, 0);
+  private static final int COARSEST_CHART_DECIMALS = 2;
 
   private final RestClient restClient;
   private final Clock clock;
@@ -171,19 +175,27 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
     if (history == null) {
       throw new IllegalStateException("Chart history returned no body: isin=" + isin);
     }
-    List<DailyClose> dailyCloses = history.dailyCloses();
-
+    List<DailyClose> bars = history.dailyCloses();
     var storageKey = storageKey(isin);
-    var now = Instant.now(clock);
     Optional<PriceInformation> priceInformation = fetchPriceInformation(isin);
-    List<FundValue> barValues =
-        dailyCloses.stream()
-            .map(close -> new FundValue(storageKey, close.date(), close.value(), PROVIDER, now))
+    Map<LocalDate, BigDecimal> fullPrecisionCloses =
+        priceInformation
+            .map(
+                information ->
+                    fullPrecisionCloses(
+                        information,
+                        previousWeekdayBar(bars, cutoff),
+                        storageKey,
+                        startDate,
+                        endDate))
+            .orElse(Map.of());
+
+    var now = Instant.now(clock);
+    List<FundValue> allValues =
+        closesByDate(bars, fullPrecisionCloses).entrySet().stream()
+            .map(
+                close -> new FundValue(storageKey, close.getKey(), close.getValue(), PROVIDER, now))
             .toList();
-    Optional<FundValue> officialLastPrice =
-        priceInformation.flatMap(
-            information -> officialLastPrice(information, storageKey, startDate, endDate, now));
-    List<FundValue> allValues = replacingSameDate(barValues, officialLastPrice);
 
     logLatestValue(storageKey, allValues);
 
@@ -195,27 +207,84 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
       log.warn("Filtered out {} zero-values for ISIN {} in date range", zeroFilteredCount, isin);
     }
 
-    boolean cutoffDayConfirmed =
-        officialLastPrice.isPresent()
-            || priceInformation.filter(PriceInformation::isRetailSessionPrint).isPresent();
+    List<FundValue> finalizedValues =
+        nonZeroValues.stream()
+            .filter(fundValue -> !fundValue.date().isBefore(startDate))
+            .filter(fundValue -> !fundValue.date().isAfter(cutoff))
+            .toList();
+    Optional<FundValue> latestFinalizedValue =
+        finalizedValues.stream().max(comparing(FundValue::date));
+    Optional<FundValue> heldBackValue =
+        latestFinalizedValue.filter(value -> !fullPrecisionCloses.containsKey(value.date()));
+    heldBackValue.ifPresent(
+        value ->
+            log.warn(
+                "Holding back Deutsche Boerse close until it is known at full precision: isin={}, date={}, roundedClose={}",
+                isin,
+                value.date(),
+                value.value()));
 
-    return nonZeroValues.stream()
-        .filter(fundValue -> !fundValue.date().isBefore(startDate))
-        .filter(fundValue -> !fundValue.date().isAfter(cutoff))
-        .filter(fundValue -> cutoffDayConfirmed || !fundValue.date().equals(cutoff))
+    return finalizedValues.stream()
+        .filter(value -> heldBackValue.filter(value::equals).isEmpty())
         .toList();
   }
 
-  private static List<FundValue> replacingSameDate(
-      List<FundValue> values, Optional<FundValue> replacement) {
-    return replacement
-        .map(
-            precise ->
-                Stream.concat(
-                        values.stream().filter(value -> !value.date().equals(precise.date())),
-                        Stream.of(precise))
-                    .toList())
-        .orElse(values);
+  private Optional<DailyClose> previousWeekdayBar(List<DailyClose> bars, LocalDate cutoff) {
+    LocalDate previousWeekday = latestWeekdayOnOrBefore(todayAtXetra().minusDays(1));
+    return bars.stream()
+        .filter(bar -> !bar.date().isAfter(cutoff))
+        .max(comparing(DailyClose::date))
+        .filter(bar -> bar.date().equals(previousWeekday));
+  }
+
+  private Map<LocalDate, BigDecimal> fullPrecisionCloses(
+      PriceInformation information,
+      Optional<DailyClose> previousWeekdayBar,
+      String storageKey,
+      LocalDate startDate,
+      LocalDate endDate) {
+    return Stream.of(
+            previousWeekdayBar.flatMap(
+                bar -> previousTradingDayClose(information, bar, storageKey)),
+            information.officialLastPrice(startDate, endDate))
+        .flatMap(Optional::stream)
+        .collect(
+            toMap(
+                DailyClose::date,
+                DailyClose::value,
+                (previousTradingDayClose, officialLastPrice) -> previousTradingDayClose));
+  }
+
+  private Optional<DailyClose> previousTradingDayClose(
+      PriceInformation information, DailyClose previousWeekdayBar, String storageKey) {
+    return Optional.ofNullable(information.closingPricePrevTradingDay())
+        .filter(previousWeekdayBar::isRoundedFrom)
+        .filter(
+            close -> !isCloseStoredForAnEarlierDay(storageKey, previousWeekdayBar.date(), close))
+        .map(close -> new DailyClose(previousWeekdayBar.date(), close));
+  }
+
+  private boolean isCloseStoredForAnEarlierDay(
+      String storageKey, LocalDate date, BigDecimal close) {
+    return fundValueRepository
+        .findLastValueForFund(storageKey)
+        .filter(stored -> stored.date().isBefore(date))
+        .filter(stored -> stored.value().compareTo(close) == 0)
+        .isPresent();
+  }
+
+  private static Map<LocalDate, BigDecimal> closesByDate(
+      List<DailyClose> bars, Map<LocalDate, BigDecimal> fullPrecisionCloses) {
+    Map<LocalDate, BigDecimal> closes =
+        bars.stream()
+            .collect(
+                toMap(
+                    DailyClose::date,
+                    DailyClose::value,
+                    (firstBar, repeatedBar) -> firstBar,
+                    TreeMap::new));
+    closes.putAll(fullPrecisionCloses);
+    return closes;
   }
 
   private Optional<PriceInformation> fetchPriceInformation(String isin) {
@@ -245,27 +314,6 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
     }
   }
 
-  private Optional<FundValue> officialLastPrice(
-      PriceInformation information,
-      String storageKey,
-      LocalDate startDate,
-      LocalDate endDate,
-      Instant now) {
-    var lastPrice = information.lastPrice();
-    var timestampLastPrice = information.timestampLastPrice();
-    if (lastPrice == null
-        || timestampLastPrice == null
-        || information.lastPriceIndicator() != null) {
-      return Optional.empty();
-    }
-
-    LocalDate lastPriceDate = timestampLastPrice.atZoneSameInstant(XETRA_TIMEZONE).toLocalDate();
-    if (lastPriceDate.isBefore(startDate) || lastPriceDate.isAfter(endDate)) {
-      return Optional.empty();
-    }
-    return Optional.of(new FundValue(storageKey, lastPriceDate, lastPrice, PROVIDER, now));
-  }
-
   private void logLatestValue(String identifier, List<FundValue> values) {
     if (values.isEmpty()) {
       log.info("Deutsche Boerse API response: ticker={}, no values returned", identifier);
@@ -277,6 +325,10 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
         identifier,
         latest.date(),
         latest.value());
+  }
+
+  private LocalDate todayAtXetra() {
+    return ZonedDateTime.now(clock).withZoneSameInstant(XETRA_TIMEZONE).toLocalDate();
   }
 
   private LocalDate latestFinalizedDate() {
@@ -333,15 +385,29 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
     }
   }
 
-  record DailyClose(LocalDate date, BigDecimal value) {}
+  record DailyClose(LocalDate date, BigDecimal value) {
+
+    boolean isRoundedFrom(BigDecimal fullPrecisionClose) {
+      int decimals = Math.max(value.scale(), COARSEST_CHART_DECIMALS);
+      return value.compareTo(fullPrecisionClose.setScale(decimals, HALF_UP)) == 0;
+    }
+  }
 
   record PriceInformation(
       @Nullable BigDecimal lastPrice,
       @Nullable OffsetDateTime timestampLastPrice,
-      @Nullable String lastPriceIndicator) {
+      @Nullable String lastPriceIndicator,
+      @Nullable BigDecimal closingPricePrevTradingDay) {
 
-    boolean isRetailSessionPrint() {
-      return "R".equals(lastPriceIndicator);
+    Optional<DailyClose> officialLastPrice(LocalDate startDate, LocalDate endDate) {
+      if (lastPrice == null || timestampLastPrice == null || lastPriceIndicator != null) {
+        return Optional.empty();
+      }
+      LocalDate lastPriceDate = timestampLastPrice.atZoneSameInstant(XETRA_TIMEZONE).toLocalDate();
+      if (lastPriceDate.isBefore(startDate) || lastPriceDate.isAfter(endDate)) {
+        return Optional.empty();
+      }
+      return Optional.of(new DailyClose(lastPriceDate, lastPrice));
     }
   }
 }

@@ -19,22 +19,18 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = NavReleaseAdminController.class)
 class NavReleaseRefusalAdvice {
 
-  @ExceptionHandler(NoSuchElementException.class)
-  ResponseEntity<String> notFound(NoSuchElementException refusal) {
-    return refuse(NOT_FOUND, refusal);
-  }
-
-  @ExceptionHandler(NavReleaseRefusedException.class)
-  ResponseEntity<String> refused(NavReleaseRefusedException refusal) {
-    return refuse(CONFLICT, refusal);
-  }
-
-  @ExceptionHandler(NavReleaseEmailFailedException.class)
-  ResponseEntity<String> emailFailed(NavReleaseEmailFailedException refusal) {
-    return refuse(BAD_GATEWAY, refusal);
-  }
-
-  private static ResponseEntity<String> refuse(HttpStatus status, RuntimeException refusal) {
+  @ExceptionHandler({
+    NoSuchElementException.class,
+    NavReleaseRefusedException.class,
+    NavReleaseEmailFailedException.class
+  })
+  ResponseEntity<String> refuse(RuntimeException refusal) {
+    HttpStatus status =
+        switch (refusal) {
+          case NoSuchElementException _ -> NOT_FOUND;
+          case NavReleaseRefusedException _ -> CONFLICT;
+          default -> BAD_GATEWAY;
+        };
     var reason = requireNonNullElse(refusal.getMessage(), refusal.toString());
     log.info("Admin NAV release refused: status={}, reason={}", status.value(), reason);
     return ResponseEntity.status(status).contentType(TEXT_PLAIN).body(reason);

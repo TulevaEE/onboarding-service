@@ -107,7 +107,64 @@ class NavReleaseServiceTest {
                 new BigDecimal("16000000.00"),
                 null,
                 null,
+                null,
+                null,
                 null));
+  }
+
+  @Test
+  void status_ofAHeldNav_namesTheNavSebHasForTheFundsLatestEarlierDate() {
+    var sentTheDayBefore = calculation(TKF100, OLDER_NAV_DATE, "1.4000", "15900000.00");
+    navReportRepository.markAsPublished(sentTheDayBefore);
+    var held = calculation(TKF100, NAV_DATE, "1.4066", "16000000.00");
+
+    assertThat(navReleaseService.status(TKF100, NAV_DATE))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new NavReleaseStatus(
+                "TKF100",
+                NAV_DATE,
+                held,
+                HELD,
+                new BigDecimal("1.4066"),
+                new BigDecimal("16000000.00"),
+                null,
+                null,
+                null,
+                OLDER_NAV_DATE,
+                new BigDecimal("1.4000")));
+  }
+
+  @Test
+  void release_returnsTheNavSebHadForTheFundsLatestEarlierDate() {
+    var sentTheDayBefore = calculation(TUK75, OLDER_NAV_DATE, "1.19000", "890000000.00");
+    navReportRepository.markAsPublished(sentTheDayBefore);
+    var held = calculation(TUK75, NAV_DATE, "1.20000", "900000000.00");
+    given(navReportEmailSender.send(anyList(), eq(TUK75), eq(NAV_DATE), eq(CALCULATION_DATE)))
+        .willReturn(true);
+
+    assertThat(
+            navReleaseService.release(
+                TUK75,
+                NAV_DATE,
+                new NavReleaseApproval(
+                    new BigDecimal("1.20000"), new BigDecimal("900000000.00"), APPROVERS)))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new NavReleaseStatus(
+                "TUK75",
+                NAV_DATE,
+                held,
+                SENT,
+                new BigDecimal("1.20000"),
+                new BigDecimal("900000000.00"),
+                new BigDecimal("1.20000"),
+                null,
+                null,
+                OLDER_NAV_DATE,
+                new BigDecimal("1.19000")));
   }
 
   @Test

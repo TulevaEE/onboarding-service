@@ -9,5 +9,9 @@
   "devDependencies": {
     "@google/clasp": "^3.4.1",
     "jest": "^30.5.0"
+  },
+  "overrides": {
+    "glob": "14.0.7",
+    "minimatch": "11.0.10"
   }
 }

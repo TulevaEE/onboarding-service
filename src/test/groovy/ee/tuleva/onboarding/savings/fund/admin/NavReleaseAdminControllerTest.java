@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -115,6 +116,20 @@ class NavReleaseAdminControllerTest {
     mockMvc
         .perform(release(releaseBody("[\"approver-one\", \"approver-two\"]")))
         .andExpect(status().isConflict())
+        .andExpect(content().string(REFUSED));
+  }
+
+  @Test
+  void release_refusedByTheService_answersItsReasonAsPlainText_evenToAClientAcceptingJson()
+      throws Exception {
+    given(navReleaseService.release(Mockito.eq(TKF100), Mockito.eq(NAV_DATE), Mockito.any()))
+        .willThrow(new NavReleaseRefusedException(REFUSED));
+
+    mockMvc
+        .perform(
+            release(releaseBody("[\"approver-one\", \"approver-two\"]")).accept(APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(TEXT_PLAIN))
         .andExpect(content().string(REFUSED));
   }
 

@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNullElse;
 import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
 
 import ee.tuleva.onboarding.savings.fund.nav.NavReleaseEmailFailedException;
 import ee.tuleva.onboarding.savings.fund.nav.NavReleaseRefusedException;
@@ -36,6 +37,6 @@ class NavReleaseRefusalAdvice {
   private static ResponseEntity<String> refuse(HttpStatus status, RuntimeException refusal) {
     var reason = requireNonNullElse(refusal.getMessage(), refusal.toString());
     log.info("Admin NAV release refused: status={}, reason={}", status.value(), reason);
-    return ResponseEntity.status(status).body(reason);
+    return ResponseEntity.status(status).contentType(TEXT_PLAIN).body(reason);
   }
 }

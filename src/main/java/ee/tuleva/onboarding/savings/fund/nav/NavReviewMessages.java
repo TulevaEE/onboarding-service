@@ -159,9 +159,6 @@ final class NavReviewMessages {
   }
 
   private static String howToRelease(String fundCode, LocalDate navDate) {
-    return ("   agent-gateway nav_release (two ✅): fund=%s, navDate=%s\n"
-            + "   Until agent-gateway has nav_release: GET /admin/nav/%s/%s shows the values to"
-            + " approve; POST navPerUnit, aum and approvedBy to /admin/nav/%s/%s/release")
-        .formatted(fundCode, navDate, fundCode, navDate, fundCode, navDate);
+    return "   agent-gateway nav_release (two ✅): fund=%s, navDate=%s".formatted(fundCode, navDate);
   }
 }

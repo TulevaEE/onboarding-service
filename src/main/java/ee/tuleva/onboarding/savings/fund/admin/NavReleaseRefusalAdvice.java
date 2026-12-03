@@ -29,7 +29,8 @@ class NavReleaseRefusalAdvice {
         switch (refusal) {
           case NoSuchElementException _ -> NOT_FOUND;
           case NavReleaseRefusedException _ -> CONFLICT;
-          default -> BAD_GATEWAY;
+          case NavReleaseEmailFailedException _ -> BAD_GATEWAY;
+          default -> throw refusal;
         };
     var reason = requireNonNullElse(refusal.getMessage(), refusal.toString());
     log.info("Admin NAV release refused: status={}, reason={}", status.value(), reason);

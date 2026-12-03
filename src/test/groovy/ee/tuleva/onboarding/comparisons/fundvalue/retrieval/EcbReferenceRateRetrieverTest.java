@@ -17,6 +17,8 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.restclient.test.autoconfigure.RestClientTest;
 import org.springframework.context.annotation.Import;
@@ -24,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseActions;
+import org.springframework.web.client.RestClientException;
 
 @RestClientTest(EcbReferenceRateRetriever.class)
 @Import(ClockConfig.class)
@@ -104,34 +107,46 @@ class EcbReferenceRateRetrieverTest {
     server.verify();
   }
 
-  @Test
-  void leavesOutARowWithoutAPositiveRate() {
-    expectRange("2026-11-24", "2026-11-30")
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11-27,NaN",
+        "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11-27,0.0000",
+        "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11-27,",
+        "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11-27",
+        "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11,1.0957",
+        "EXR.D.USD.EUR.SP00.A"
+      })
+  void storesNothingOfAnAnswerWithAnUnusableRowSoTheNextRunAsksForTheSameDaysAgain(
+      String unusableRow) {
+    expectRange("2026-11-26", "2026-11-30")
         .andRespond(
             withSuccess(
                 HEADER
-                    + row("2026-11-24", "NaN")
-                    + row("2026-11-25", "0.0000")
-                    + row("2026-11-26", "")
-                    + "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-11-27\n"
+                    + row("2026-11-26", "1.0984")
+                    + unusableRow
+                    + "\n"
                     + row("2026-11-30", "1.0894"),
                 CSV));
 
-    var rates =
-        retriever.retrieveValuesForRange(LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 30));
-
-    assertThat(rates).containsExactly(rate(LocalDate.of(2026, 11, 30), "1.0894"));
+    assertThatThrownBy(
+            () ->
+                retriever.retrieveValuesForRange(
+                    LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 30)))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
   }
 
   @Test
-  void reportsTheSourceUnavailableWhenTheRequestFailsSoTheNextHourlyRunAsksAgain() {
+  void failsTheRunWhenTheRequestFailsSoTheJobLogsAnErrorAndAsksAgainNextHour() {
     expectRange("2026-11-27", "2026-12-01").andRespond(withServerError());
 
     assertThatThrownBy(
             () ->
                 retriever.retrieveValuesForRange(
                     LocalDate.of(2026, 11, 27), LocalDate.of(2026, 12, 1)))
-        .isInstanceOf(ComparisonIndexUnavailableException.class);
+        .isInstanceOf(RestClientException.class);
+    server.verify();
   }
 
   @Test
@@ -144,6 +159,7 @@ class EcbReferenceRateRetrieverTest {
                 retriever.retrieveValuesForRange(
                     LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 27)))
         .isInstanceOf(IllegalStateException.class);
+    server.verify();
   }
 
   private ResponseActions expectRange(String from, String to) {

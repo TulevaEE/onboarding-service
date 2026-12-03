@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.auth.partner
 
 import spock.lang.Specification
 import io.jsonwebtoken.Claims
+import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jws
 import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.JwtParser
@@ -56,5 +57,22 @@ class CompositeJwtParserSpec extends Specification {
 
     then:
     thrown(IllegalArgumentException)
+  }
+
+  def "throws the expiry when a later key verified the signature of an expired token"() {
+    given:
+    JwtParser wrongKeyParser = Stub()
+    JwtParser rightKeyParser = Stub()
+    wrongKeyParser.parseSignedClaims("expiredToken") >> { throw new JwtException("Signature does not match") }
+    rightKeyParser.parseSignedClaims("expiredToken") >> { throw new ExpiredJwtException(null, null, "Expired") }
+
+    CompositeJwtParser parser = new CompositeJwtParser(wrongKeyParser, rightKeyParser)
+
+    when:
+    parser.parseSignedClaims("expiredToken")
+
+    then:
+    def e = thrown(ExpiredJwtException)
+    e.suppressed*.message == ["Signature does not match"]
   }
 }

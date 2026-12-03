@@ -6,6 +6,7 @@ import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson
 import ee.tuleva.onboarding.auth.principal.Person
 import ee.tuleva.onboarding.auth.role.Role
 import io.jsonwebtoken.ExpiredJwtException
+import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Jwts
 import org.springframework.core.io.ClassPathResource
 import org.springframework.security.core.GrantedAuthority
@@ -14,6 +15,7 @@ import spock.lang.Specification
 
 import java.security.PublicKey
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
@@ -225,5 +227,100 @@ class JwtTokenUtilSpec extends Specification {
     parsed.firstName == "Peeter"
     parsed.lastName == "Meeter"
     tokenType == HANDOVER
+  }
+
+  def "signs tokens with an EC P-384 key as ES384"() {
+    given:
+    def signingKeyPair = KeyStoreFixture.ecP384KeyPair()
+    JwtTokenUtil util = jwtTokenUtilWith(KeyStoreFixture.keyStore(jwt: signingKeyPair))
+
+    when:
+    String token = util.generateAccessToken(samplePerson(), [new SimpleGrantedAuthority("USER")])
+
+    then:
+    Jwts.parser().verifyWith(signingKeyPair.public).clock({ Date.from(clock.instant()) } as io.jsonwebtoken.Clock).build().parseSignedClaims(token).header.algorithm == "ES384"
+    util.getPersonFromToken(token).personalCode == "38812121215"
+  }
+
+  def "keeps accepting tokens signed with the previous key after the signing key is rotated"() {
+    given:
+    def previousKeyPair = KeyStoreFixture.keyPair
+    JwtTokenUtil beforeRotation = jwtTokenUtilWith(KeyStoreFixture.keyStore(jwt: previousKeyPair))
+    JwtTokenUtil afterRotation = jwtTokenUtilWith(KeyStoreFixture.keyStore(
+        jwt: KeyStoreFixture.ecP384KeyPair(), "jwt-previous": previousKeyPair))
+    String refreshTokenIssuedBeforeRotation =
+        beforeRotation.generateRefreshToken(samplePerson(), [new SimpleGrantedAuthority("USER")])
+
+    expect:
+    afterRotation.getPersonFromToken(refreshTokenIssuedBeforeRotation).personalCode == "38812121215"
+    afterRotation.getTypeFromToken(refreshTokenIssuedBeforeRotation) == REFRESH
+  }
+
+  def "reports a token signed with the previous key as expired once it expires"() {
+    given:
+    def previousKeyPair = KeyStoreFixture.keyPair
+    JwtTokenUtil beforeRotation = jwtTokenUtilWith(KeyStoreFixture.keyStore(jwt: previousKeyPair))
+    String accessTokenIssuedBeforeRotation =
+        beforeRotation.generateAccessToken(samplePerson(), [new SimpleGrantedAuthority("USER")])
+    JwtTokenUtil afterRotationAnHourLater = jwtTokenUtilWith(
+        KeyStoreFixture.keyStore(jwt: KeyStoreFixture.ecP384KeyPair(), "jwt-previous": previousKeyPair),
+        Clock.offset(clock, Duration.ofHours(1)))
+
+    when:
+    afterRotationAnHourLater.getPersonFromToken(accessTokenIssuedBeforeRotation)
+
+    then:
+    thrown(ExpiredJwtException)
+  }
+
+  def "signs with the jwt entry after rotation, not with the previous key"() {
+    given:
+    def currentKeyPair = KeyStoreFixture.ecP384KeyPair()
+    JwtTokenUtil afterRotation = jwtTokenUtilWith(KeyStoreFixture.keyStore(
+        "jwt-previous": KeyStoreFixture.keyPair, jwt: currentKeyPair))
+
+    when:
+    String token = afterRotation.generateAccessToken(samplePerson(), [new SimpleGrantedAuthority("USER")])
+
+    then:
+    Jwts.parser().verifyWith(currentKeyPair.public).clock({ Date.from(clock.instant()) } as io.jsonwebtoken.Clock).build().parseSignedClaims(token).payload.subject == "38812121215"
+  }
+
+  def "rejects a token signed with a key it does not hold"() {
+    given:
+    JwtTokenUtil strangerUtil = jwtTokenUtilWith(KeyStoreFixture.keyStore(jwt: KeyStoreFixture.ecP384KeyPair()))
+    String strangerToken = strangerUtil.generateAccessToken(samplePerson(), [new SimpleGrantedAuthority("USER")])
+    JwtTokenUtil util = jwtTokenUtilWith(KeyStoreFixture.keyStore(
+        jwt: KeyStoreFixture.ecP384KeyPair(), "jwt-previous": KeyStoreFixture.keyPair))
+
+    when:
+    util.getPersonFromToken(strangerToken)
+
+    then:
+    thrown(JwtException)
+  }
+
+  private JwtTokenUtil jwtTokenUtilWith(org.springframework.core.io.Resource keyStore) {
+    jwtTokenUtilWith(keyStore, clock)
+  }
+
+  private JwtTokenUtil jwtTokenUtilWith(org.springframework.core.io.Resource keyStore, Clock clock) {
+    new JwtTokenUtil(
+        keyStore,
+        KeyStoreFixture.keyStorePassword,
+        "PARTNER AS",
+        "TULEVA",
+        partnerPublicKey,
+        partnerPublicKey,
+        clock)
+  }
+
+  private static AuthenticatedPerson samplePerson() {
+    AuthenticatedPerson.builder()
+        .firstName("Peeter")
+        .lastName("Meeter")
+        .personalCode("38812121215")
+        .role(new Role(PERSON, "38812121215", "Peeter Meeter"))
+        .build()
   }
 }

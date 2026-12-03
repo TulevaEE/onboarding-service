@@ -4,12 +4,16 @@ server:
   error:
     whitelabel.enabled: false
     include-exception: true
-  forward-headers-strategy: NATIVE
+  request:
+    header:
+      forwarded:
+        strategy: web-server
   tomcat:
     remoteip:
       remote-ip-header: x-forwarded-for
       protocol-header: x-forwarded-proto
-    redirect-context-root: false
+    servlet:
+      redirect-context-root: false
     relaxed-query-chars: [ "[", "]" ]
   servlet:
     session:

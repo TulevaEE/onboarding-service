@@ -117,6 +117,7 @@ class NavReleaseLockingIT {
     outcome.replacement().get(SECONDS_TO_REACH_A_LOCK, SECONDS);
     assertThat(outcome.release().get(SECONDS_TO_REACH_A_LOCK, SECONDS))
         .usingRecursiveComparison()
+        .ignoringFields("previousSentNavDate", "previousSentNavPerUnit")
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(sentToSeb(replacement));
     then(navReportEmailSender)
@@ -171,6 +172,7 @@ class NavReleaseLockingIT {
 
     assertThat(release.get(SECONDS_TO_REACH_A_LOCK, SECONDS))
         .usingRecursiveComparison()
+        .ignoringFields("previousSentNavDate", "previousSentNavPerUnit")
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(sentToSeb(held));
     replacement.get(SECONDS_TO_REACH_A_LOCK, SECONDS);
@@ -308,6 +310,8 @@ class NavReleaseLockingIT {
         new BigDecimal(APPROVED_NAV),
         new BigDecimal(APPROVED_AUM),
         new BigDecimal(APPROVED_NAV),
+        null,
+        null,
         null,
         null);
   }

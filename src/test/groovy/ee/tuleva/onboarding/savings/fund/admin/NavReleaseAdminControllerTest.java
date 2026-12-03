@@ -57,7 +57,9 @@ class NavReleaseAdminControllerTest {
         .andExpect(jsonPath("$.calculationId").value(CALCULATION_ID.toString()))
         .andExpect(jsonPath("$.state").value("HELD"))
         .andExpect(jsonPath("$.navPerUnit").value(1.4066))
-        .andExpect(jsonPath("$.aum").value(16000000.00));
+        .andExpect(jsonPath("$.aum").value(16000000.00))
+        .andExpect(jsonPath("$.previousSentNavDate").value("2026-11-19"))
+        .andExpect(jsonPath("$.previousSentNavPerUnit").value(1.4000));
   }
 
   @Test
@@ -168,6 +170,8 @@ class NavReleaseAdminControllerTest {
         new BigDecimal("16000000.00"),
         null,
         null,
-        null);
+        null,
+        LocalDate.of(2026, 11, 19),
+        new BigDecimal("1.4000"));
   }
 }

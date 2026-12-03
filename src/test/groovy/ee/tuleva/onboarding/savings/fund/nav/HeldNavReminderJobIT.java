@@ -77,24 +77,12 @@ class HeldNavReminderJobIT {
                The website still shows the previous NAV, and issuing and redemptions wait until \
             this one is released.
                agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27
-               Until agent-gateway has nav_release: GET /admin/nav/TKF100/2026-11-27 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TKF100/2026-11-27/release
             fund=TUK00, navDate=2026-11-17
                agent-gateway nav_release (two ✅): fund=TUK00, navDate=2026-11-17
-               Until agent-gateway has nav_release: GET /admin/nav/TUK00/2026-11-17 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TUK00/2026-11-17/release
             fund=TUK75, navDate=2026-11-26
                agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-26
-               Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-26 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TUK75/2026-11-26/release
             fund=TUK75, navDate=2026-11-27
-               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-27
-               Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-27 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TUK75/2026-11-27/release""",
+               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-27""",
             SAVINGS);
     then(notificationService).shouldHaveNoMoreInteractions();
   }
@@ -130,7 +118,7 @@ class HeldNavReminderJobIT {
                 "\nfund=TKF100, navDate=2026-11-27\n"
                     + "   The website, issuing and redemptions already use the NAV in index_values"
                     + " for this date, but SEB does not have it yet.\n"
-                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
+                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27"),
             eq(SAVINGS));
     then(notificationService).shouldHaveNoMoreInteractions();
   }
@@ -150,7 +138,7 @@ class HeldNavReminderJobIT {
                     + "   index_values holds another NAV for this date (publicNav=1.25000,"
                     + " publicAum=900000.00000): correct it by hand first, the release refuses"
                     + " while it differs.\n"
-                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
+                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27"),
             eq(SAVINGS));
     then(notificationService).shouldHaveNoMoreInteractions();
   }

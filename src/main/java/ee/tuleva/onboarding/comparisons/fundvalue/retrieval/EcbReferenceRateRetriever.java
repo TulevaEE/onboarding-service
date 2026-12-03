@@ -7,16 +7,14 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Optional;
 import lombok.ToString;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
-@Slf4j
 @Service
 @ToString(onlyExplicitlyIncluded = true)
 public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
@@ -55,22 +53,10 @@ public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
     if (from.isAfter(endDate)) {
       return List.of();
     }
-    return answerFor(from, endDate).map(this::ratesIn).orElseGet(List::of);
-  }
-
-  private Optional<String> answerFor(LocalDate from, LocalDate to) {
-    try {
-      return Optional.ofNullable(
-          restClient.get().uri(USD_PER_EURO_URL, from, to).retrieve().body(String.class));
-    } catch (RestClientException e) {
-      throw new ComparisonIndexUnavailableException(
-          "ECB reference rate request failed: from="
-              + from
-              + ", to="
-              + to
-              + ", reason="
-              + e.getClass().getSimpleName());
-    }
+    return Optional.ofNullable(
+            restClient.get().uri(USD_PER_EURO_URL, from, endDate).retrieve().body(String.class))
+        .map(this::ratesIn)
+        .orElseGet(List::of);
   }
 
   private List<FundValue> ratesIn(String csv) {
@@ -80,21 +66,21 @@ public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
     }
     var columns = Columns.of(lines.getFirst());
     var updatedAt = clock.instant();
-    return lines.stream()
-        .skip(1)
-        .flatMap(line -> rateOn(line, columns, updatedAt).stream())
-        .toList();
+    return lines.stream().skip(1).map(line -> rateOn(line, columns, updatedAt)).toList();
   }
 
-  private Optional<FundValue> rateOn(String line, Columns columns, Instant updatedAt) {
-    var cells = line.split(CSV_SEPARATOR, -1);
-    var rate = columns.rateIn(cells);
-    if (rate.isEmpty()) {
-      log.warn("ECB reference rate row without a positive rate left out: line={}", line);
-      return Optional.empty();
-    }
-    return Optional.of(
-        new FundValue(getKey(), columns.dateIn(cells), rate.get(), PROVIDER, updatedAt));
+  private FundValue rateOn(String line, Columns columns, Instant updatedAt) {
+    return columns
+        .datedRateIn(line.split(CSV_SEPARATOR, -1))
+        .map(
+            datedRate ->
+                new FundValue(getKey(), datedRate.date(), datedRate.rate(), PROVIDER, updatedAt))
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "ECB reference rate answer has a row without a date and a positive rate,"
+                        + " nothing of it is stored: line="
+                        + line));
   }
 
   private record Columns(int date, int rate) {
@@ -104,16 +90,25 @@ public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
       return new Columns(indexOf(header, DATE_COLUMN), indexOf(header, RATE_COLUMN));
     }
 
-    LocalDate dateIn(String[] cells) {
-      return LocalDate.parse(cells[date].trim());
-    }
-
-    Optional<BigDecimal> rateIn(String[] cells) {
+    Optional<DatedRate> datedRateIn(String[] cells) {
       if (cells.length <= Math.max(date, rate)) {
         return Optional.empty();
       }
+      return dateOf(cells[date])
+          .flatMap(day -> positiveRateOf(cells[rate]).map(value -> new DatedRate(day, value)));
+    }
+
+    private static Optional<LocalDate> dateOf(String cell) {
       try {
-        return Optional.of(new BigDecimal(cells[rate].trim())).filter(value -> value.signum() > 0);
+        return Optional.of(LocalDate.parse(cell.trim()));
+      } catch (DateTimeParseException e) {
+        return Optional.empty();
+      }
+    }
+
+    private static Optional<BigDecimal> positiveRateOf(String cell) {
+      try {
+        return Optional.of(new BigDecimal(cell.trim())).filter(value -> value.signum() > 0);
       } catch (NumberFormatException e) {
         return Optional.empty();
       }
@@ -131,4 +126,6 @@ public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
       return index;
     }
   }
+
+  private record DatedRate(LocalDate date, BigDecimal rate) {}
 }

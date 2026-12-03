@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.comparisons.fundvalue.FundValueFixture.aFundV
 import static ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResult.Severity.CRITICAL;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_CROSS_PROVIDER_TOLERANCE_PERCENT;
-import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_ROUNDED_PRICE_TOLERANCE_PERCENT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -143,6 +142,34 @@ class FundValueIntegrityThresholdsIT {
   }
 
   @Test
+  void aTwoDecimalDeutscheBoerseCloseHalfACentFromEodhdPasses() {
+    store("ZZXET.XETRA", PRICE_DATE, "162.53500");
+    store("ZZ0000000003.XETR", PRICE_DATE, "162.54000");
+
+    assertThat(checker.checkCrossProviderIntegrity(XETRA_ETF, PRICE_DATE, PRICE_DATE)).isEmpty();
+  }
+
+  @Test
+  void aTwoDecimalDeutscheBoerseCloseMoreThanHalfACentFromEodhdIsCritical() {
+    store("ZZXET.XETRA", PRICE_DATE, "162.53400");
+    store("ZZ0000000003.XETR", PRICE_DATE, "162.54000");
+
+    assertThat(checker.checkCrossProviderIntegrity(XETRA_ETF, PRICE_DATE, PRICE_DATE))
+        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
+        .containsExactly(tuple("EODHD vs Exchange", CRITICAL));
+  }
+
+  @Test
+  void aFourDecimalDeutscheBoerseCloseMoreThanHalfAUnitOfItsFourthDecimalFromEodhdIsCritical() {
+    store("ZZXET.XETRA", PRICE_DATE, "4.86600");
+    store("ZZ0000000003.XETR", PRICE_DATE, "4.86630");
+
+    assertThat(checker.checkCrossProviderIntegrity(XETRA_ETF, PRICE_DATE, PRICE_DATE))
+        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
+        .containsExactly(tuple("EODHD vs Exchange", CRITICAL));
+  }
+
+  @Test
   void aRaisedMaxSourceLagKeepsASourceFourWorkingDaysBehindFresh() {
     storeParameter(FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS, TUESDAY, "4");
     store("ZZONE.F", LocalDate.parse("2026-06-03"), "100.00000");
@@ -170,17 +197,6 @@ class FundValueIntegrityThresholdsIT {
     assertThat(checker.checkCrossProviderIntegrity(INDEX_FUND, PRICE_DATE, PRICE_DATE))
         .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
         .containsExactly(tuple("BlackRock vs Morningstar", CRITICAL));
-  }
-
-  @Test
-  void aReducedDeutscheBoerseAllowanceFlagsACloseHalfAChartUnitFromEodhd() {
-    storeParameter(FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE, PRICE_DATE, "0.0004");
-    store("ZZXET.XETRA", PRICE_DATE, "4.87450");
-    store("ZZ0000000003.XETR", PRICE_DATE, "4.87500");
-
-    assertThat(checker.checkCrossProviderIntegrity(XETRA_ETF, PRICE_DATE, PRICE_DATE))
-        .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
-        .containsExactly(tuple("EODHD vs Exchange", CRITICAL));
   }
 
   private void store(String key, LocalDate date, String value) {

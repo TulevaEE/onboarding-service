@@ -10,6 +10,4 @@ public interface FundValueIntegrityThresholds {
   BigDecimal crossProviderTolerancePercent(LocalDate asOf);
 
   BigDecimal roundedPriceTolerancePercent(LocalDate asOf);
-
-  BigDecimal deutscheBoerseRoundingAllowance(LocalDate asOf);
 }

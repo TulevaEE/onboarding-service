@@ -534,6 +534,78 @@ class NavReportRepositoryTest {
   }
 
   @Test
+  void findLatestSentNavRowBefore_skipsAnEarlierDateSebNeverGot() {
+    var sentFriday = UUID.randomUUID();
+    navReportRepository.save(navRow(LocalDate.of(2026, 11, 20), sentFriday, "1.40000000", null));
+    navReportRepository.markAsPublished(sentFriday);
+    navReportRepository.save(
+        navRow(LocalDate.of(2026, 11, 23), UUID.randomUUID(), "1.41000000", null));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", LocalDate.of(2026, 11, 24)))
+        .hasValueSatisfying(
+            row -> {
+              assertThat(row.getNavDate()).isEqualTo(LocalDate.of(2026, 11, 20));
+              assertThat(row.getMarketPrice()).isEqualByComparingTo("1.40");
+            });
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_takesTheLatestEarlierDate_notAnOlderDateRevisedSince() {
+    navReportRepository.save(
+        navRow(
+            LocalDate.of(2026, 11, 19),
+            UUID.randomUUID(),
+            "1.39000000",
+            Instant.parse("2026-11-23T12:00:00Z")));
+    navReportRepository.save(
+        navRow(
+            LocalDate.of(2026, 11, 20),
+            UUID.randomUUID(),
+            "1.40000000",
+            Instant.parse("2026-11-23T09:00:00Z")));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", LocalDate.of(2026, 11, 23)))
+        .hasValueSatisfying(
+            row -> {
+              assertThat(row.getNavDate()).isEqualTo(LocalDate.of(2026, 11, 20));
+              assertThat(row.getMarketPrice()).isEqualByComparingTo("1.40");
+            });
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_readsTheRevisionOfThatDateSebGotLast() {
+    var navDate = LocalDate.of(2026, 11, 20);
+    navReportRepository.save(
+        navRow(navDate, UUID.randomUUID(), "1.40660000", Instant.parse("2026-11-23T12:00:00Z")));
+    navReportRepository.save(
+        navRow(navDate, UUID.randomUUID(), "1.40000000", Instant.parse("2026-11-23T09:00:00Z")));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", navDate.plusDays(3)))
+        .hasValueSatisfying(row -> assertThat(row.getMarketPrice()).isEqualByComparingTo("1.4066"));
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_isEmptyWhenOnlyTheDateItselfOrAnotherFundWasSent() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    var sent = UUID.randomUUID();
+    navReportRepository.save(navRow(navDate, sent, "1.41000000", null));
+    navReportRepository.markAsPublished(sent);
+    navReportRepository.save(
+        NavReportRow.builder()
+            .navDate(navDate.minusDays(3))
+            .fundCode("TUK75")
+            .accountType("NAV")
+            .accountName("Net Asset Value")
+            .marketPrice(new BigDecimal("1.20000"))
+            .marketValue(new BigDecimal("1000000.00"))
+            .calculationId(UUID.randomUUID())
+            .publishedAt(Instant.parse("2026-11-23T09:00:00Z"))
+            .build());
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", navDate)).isEmpty();
+  }
+
+  @Test
   void isHeldForReview_whileTheDatesOnlyCalculationIsUnsent() {
     var navDate = LocalDate.of(2026, 11, 23);
     navReportRepository.save(unitsRow(navDate, UUID.randomUUID(), "1.40660000", "16010000.00"));

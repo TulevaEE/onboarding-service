@@ -57,16 +57,7 @@ public class NavReleaseService {
             transactionTemplate.execute(transaction -> sendAndStamp(fund, navDate, approval)));
     announce(released, approval);
     rerunTheChecksOfTheReleasedNav(fund, navDate);
-    return new NavReleaseStatus(
-        released.fundCode(),
-        navDate,
-        released.calculationId(),
-        SENT,
-        released.navPerUnit(),
-        released.aum(),
-        released.navPerUnit(),
-        released.publicNavPerUnit(),
-        released.publicAum());
+    return released.asSentToSeb();
   }
 
   private NavReleaseStatus sendAndStamp(
@@ -168,6 +159,7 @@ public class NavReleaseService {
       TulevaFund fund, LocalDate navDate, List<NavReportRow> calculationRows) {
     NavReportRow units = unitsRowOf(fund, navDate, calculationRows);
     var publicNav = savingsFundPublicNav.storedFor(fund, navDate);
+    var previousSentNav = navReportRepository.findLatestSentNavRowBefore(fund.getCode(), navDate);
     return new NavReleaseStatus(
         fund.getCode(),
         navDate,
@@ -179,7 +171,9 @@ public class NavReleaseService {
             .findPublishedNavPerUnit(navDate, fund.getCode(), NAV_ACCOUNT_TYPE)
             .orElse(null),
         publicNav.nav(),
-        publicNav.aum());
+        publicNav.aum(),
+        previousSentNav.map(NavReportRow::getNavDate).orElse(null),
+        previousSentNav.map(NavReportRow::getMarketPrice).orElse(null));
   }
 
   private NavReleaseState stateOf(TulevaFund fund, LocalDate navDate, NavReportRow units) {

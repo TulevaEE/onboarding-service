@@ -80,7 +80,6 @@ class FundValueIntegrityCheckerSpec extends Specification {
     maxSourceLagWorkingDays(_) >> 3
     crossProviderTolerancePercent(_) >> 0.001
     roundedPriceTolerancePercent(_) >> 0.1
-    deutscheBoerseRoundingAllowance(_) >> 0.0005
   }
 
   FundValueIntegrityChecker checker = new FundValueIntegrityChecker(
@@ -266,7 +265,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     criticalDiscrepancies.isEmpty()
   }
 
-  def "does not report a Deutsche Börse close within half a unit of the chart feed's three decimals: #xetraClose vs EODHD #eodhdClose"() {
+  def "does not report a Deutsche Börse close within half a unit of its last decimal: #xetraClose vs EODHD #eodhdClose"() {
     given:
     def ticker = ISHARES_USA_ESG_SCREENED
     LocalDate date = LocalDate.of(2026, 11, 11)
@@ -287,9 +286,12 @@ class FundValueIntegrityCheckerSpec extends Specification {
     4.8748     | 4.875
     4.8745     | 4.875
     4.8745     | 4.874
+    162.535    | 162.54
+    162.545    | 162.54
+    162.5      | 162.5
   }
 
-  def "reports CRITICAL when Deutsche Börse differs from EODHD by more than half a chart unit: #xetraClose vs EODHD #eodhdClose"() {
+  def "reports CRITICAL when Deutsche Börse differs from EODHD by more than half a unit of its last decimal: #xetraClose vs EODHD #eodhdClose"() {
     given:
     def ticker = ISHARES_USA_ESG_SCREENED
     LocalDate date = LocalDate.of(2026, 11, 11)
@@ -310,6 +312,8 @@ class FundValueIntegrityCheckerSpec extends Specification {
     eodhdClose | xetraClose
     4.8748     | 4.876
     4.8745     | 4.8754
+    162.534    | 162.54
+    162.494    | 162.5
   }
 
   def "should skip cross-provider comparison when only one provider has data"() {

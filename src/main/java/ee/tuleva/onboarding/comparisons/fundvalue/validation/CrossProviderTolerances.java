@@ -16,18 +16,16 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
-record CrossProviderTolerances(
-    BigDecimal fullPrecisionPercent,
-    BigDecimal roundedPricePercent,
-    BigDecimal deutscheBoerseRoundingAllowance) {
+record CrossProviderTolerances(BigDecimal fullPrecisionPercent, BigDecimal roundedPricePercent) {
 
   private static final BigDecimal HUNDRED = new BigDecimal("100");
+  private static final BigDecimal HALF_A_UNIT = new BigDecimal("0.5");
+  private static final int COARSEST_DEUTSCHE_BOERSE_CHART_DECIMALS = 2;
 
   static CrossProviderTolerances asOf(FundValueIntegrityThresholds thresholds, LocalDate date) {
     return new CrossProviderTolerances(
         thresholds.crossProviderTolerancePercent(date),
-        thresholds.roundedPriceTolerancePercent(date),
-        thresholds.deutscheBoerseRoundingAllowance(date));
+        thresholds.roundedPriceTolerancePercent(date));
   }
 
   Optional<Discrepancy> discrepancy(
@@ -41,7 +39,12 @@ record CrossProviderTolerances(
     BigDecimal comparedValue = compared.valueOn(date).setScale(scale, HALF_UP);
     BigDecimal percentageDiff = percentageDifference(anchorValue, comparedValue);
     BigDecimal difference = anchorValue.subtract(comparedValue).abs();
-    if (accepts(anchor.source(), compared.source(), difference, percentageDiff)) {
+    BigDecimal roundingAllowance =
+        deutscheBoerseClose(anchor.source(), anchorValue, compared.source(), comparedValue)
+            .map(CrossProviderTolerances::halfAUnitOfItsLastDecimal)
+            .orElse(ZERO);
+    if (percentageDiff.compareTo(tolerancePercent(anchor.source(), compared.source())) <= 0
+        || difference.compareTo(roundingAllowance) <= 0) {
       return Optional.empty();
     }
     Severity severity = compared.source().name().equals("Yahoo") ? INFO : CRITICAL;
@@ -63,25 +66,32 @@ record CrossProviderTolerances(
             allSourceValues));
   }
 
-  private boolean accepts(
-      InstrumentSource anchor,
-      InstrumentSource compared,
-      BigDecimal difference,
-      BigDecimal percentageDifference) {
-    return percentageDifference.compareTo(tolerancePercent(anchor, compared)) <= 0
-        || difference.compareTo(roundingAllowance(anchor, compared)) <= 0;
-  }
-
   private BigDecimal tolerancePercent(InstrumentSource anchor, InstrumentSource compared) {
     return Math.min(anchor.scale(), compared.scale()) < DATABASE_SCALE
         ? roundedPricePercent
         : fullPrecisionPercent;
   }
 
-  private BigDecimal roundingAllowance(InstrumentSource anchor, InstrumentSource compared) {
-    return anchor.isDeutscheBoerse() || compared.isDeutscheBoerse()
-        ? deutscheBoerseRoundingAllowance
-        : ZERO;
+  private static Optional<BigDecimal> deutscheBoerseClose(
+      InstrumentSource anchor,
+      BigDecimal anchorValue,
+      InstrumentSource compared,
+      BigDecimal comparedValue) {
+    if (anchor.isDeutscheBoerse()) {
+      return Optional.of(anchorValue);
+    }
+    if (compared.isDeutscheBoerse()) {
+      return Optional.of(comparedValue);
+    }
+    return Optional.empty();
+  }
+
+  private static BigDecimal halfAUnitOfItsLastDecimal(BigDecimal deutscheBoerseClose) {
+    int decimals =
+        Math.max(
+            deutscheBoerseClose.stripTrailingZeros().scale(),
+            COARSEST_DEUTSCHE_BOERSE_CHART_DECIMALS);
+    return HALF_A_UNIT.movePointLeft(decimals);
   }
 
   private static BigDecimal percentageDifference(BigDecimal anchorValue, BigDecimal comparedValue) {

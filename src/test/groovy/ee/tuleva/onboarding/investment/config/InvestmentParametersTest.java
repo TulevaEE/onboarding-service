@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.config;
 
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_CROSS_PROVIDER_TOLERANCE_PERCENT;
-import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_ROUNDED_PRICE_TOLERANCE_PERCENT;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.ISSUE_REDEMPTION_PRICE_DEVIATION_THRESHOLD;
@@ -126,17 +125,5 @@ class InvestmentParametersTest {
 
     assertThat(thresholds.roundedPriceTolerancePercent(asOf))
         .isEqualByComparingTo(new BigDecimal("0.1"));
-  }
-
-  @Test
-  void resolvesTheFundValueIntegrityDeutscheBoerseRoundingAllowance() {
-    var asOf = LocalDate.parse("2026-12-01");
-    given(repository.findLatestValue(FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE, asOf))
-        .willReturn(new BigDecimal("0.0005"));
-
-    FundValueIntegrityThresholds thresholds = parameters;
-
-    assertThat(thresholds.deutscheBoerseRoundingAllowance(asOf))
-        .isEqualByComparingTo(new BigDecimal("0.0005"));
   }
 }

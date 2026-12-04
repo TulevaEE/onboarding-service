@@ -84,6 +84,28 @@ class KidDisclosureRepositoryIT {
   }
 
   @Test
+  void aCorrectionRecordedForTheSameDayReplacesTheRowEnteredBeforeIt() {
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(scenario(MODERATE, "11840", "0.0281")),
+        COSTS);
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(scenario(MODERATE, "11480", "0.0281")),
+        COSTS);
+
+    assertThat(disclosures.findInForceOn(TKF100, LocalDate.of(2026, 10, 22)))
+        .map(KidDisclosure::scenarios)
+        .contains(List.of(scenario(MODERATE, "11480", "0.0281")));
+  }
+
+  @Test
   void beforeTheFundsFirstRecordedKidNoneIsInForce() {
     KidDisclosures.record(
         jdbcClient,

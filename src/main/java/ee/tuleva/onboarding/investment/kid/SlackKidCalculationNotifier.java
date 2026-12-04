@@ -84,7 +84,7 @@ class SlackKidCalculationNotifier implements KidCalculationNotifier {
             run.stored().stream().map(StoredKidCalculation::id).toList()),
         calculations.findCompleteUnpublishedMonths(run.fund()),
         run.failedMonths(),
-        kidInForceReviewer.reviewTheNewestCompleteMonth(run.stored()).orElse(null));
+        kidInForceReviewer.reviewTheNewestCompleteMonth(run.fund()).orElse(null));
   }
 
   private int holdingPeriodYears(TulevaFund fund) {

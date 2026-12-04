@@ -5,6 +5,8 @@ import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.PUBLISHED_FALLBACK;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.PROVISIONAL;
 import static ee.tuleva.onboarding.investment.fees.rate.RateStatus.RESOLVED;
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.ECB_REFERENCE;
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.LONDON_1600;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -167,8 +169,8 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
-  void theMonthEndHoldingAccruesOnSettledUnitsLeavingOutAnUnsettledBuy() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+  void theMonthEndHoldingAt30360AccruesOnSettledUnitsLeavingOutAnUnsettledBuy() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_30_360");
     givenTheRate(PROVISIONAL, null);
     navOn(FRIDAY, "1000.000", "12.00");
     sebPositionOn(FRIDAY, "1000.000");
@@ -197,7 +199,7 @@ class InstrumentFeeAccrualIT {
             new StoredAccrual(
                 "TUK75",
                 SUNDAY,
-                "MONTH_END_HOLDING",
+                "MONTH_END_HOLDING_30_360",
                 "PROVISIONAL",
                 null,
                 "880.00000000",
@@ -208,6 +210,48 @@ class InstrumentFeeAccrualIT {
                 "BLACKROCK",
                 "0.0150822222",
                 "0.0030164444"));
+  }
+
+  @Test
+  void
+      theMonthEndHoldingAtActual365AccruesTheYearsRateOver365DaysAtTheOfficialNavInEurosAtTheEcbRate() {
+    exchangeTraded();
+    given(officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY)).willReturn(true);
+    given(officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, ECB_REFERENCE))
+        .willReturn(
+            Optional.of(
+                new OfficialNav(
+                    ISIN,
+                    FRIDAY,
+                    new BigDecimal("11.87654321"),
+                    "EUR",
+                    DWS,
+                    Instant.parse("2026-11-21T17:00:00Z"))));
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_ACT_365");
+    givenTheRate(PROVISIONAL, null);
+    navOn(FRIDAY, "1000.000", "12.00");
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+
+    service.accrueSince(SUNDAY);
+
+    assertThat(stored())
+        .containsExactly(
+            new StoredAccrual(
+                "TUK75",
+                SUNDAY,
+                "MONTH_END_HOLDING_ACT_365",
+                "PROVISIONAL",
+                null,
+                "1000.00000000",
+                "SETTLED",
+                FRIDAY,
+                "11.87654321",
+                FRIDAY,
+                "OFFICIAL_NAV",
+                "0.0162692373",
+                "0.0032538475"));
   }
 
   @Test
@@ -231,7 +275,7 @@ class InstrumentFeeAccrualIT {
   void anExchangeTradedFundTakesItsIssuersOfficialNavInEurosRatherThanThePriceTheNavUsed() {
     exchangeTraded();
     given(officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY)).willReturn(true);
-    given(officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY))
+    given(officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, LONDON_1600))
         .willReturn(
             Optional.of(
                 new OfficialNav(
@@ -280,7 +324,7 @@ class InstrumentFeeAccrualIT {
   void anExchangeTradedFundWhoseNavUsedAnEarlierCloseTakesTheOfficialNavOfThatClosesDate() {
     exchangeTraded();
     given(officialNavs.hasPublishedOnOrAfter(ISIN, THURSDAY)).willReturn(true);
-    given(officialNavs.latestInEurOnOrBefore(ISIN, THURSDAY))
+    given(officialNavs.latestInEurOnOrBefore(ISIN, THURSDAY, LONDON_1600))
         .willReturn(
             Optional.of(
                 new OfficialNav(
@@ -424,7 +468,7 @@ class InstrumentFeeAccrualIT {
 
   @Test
   void aStartedFundWithoutAPublishedNavFailsItsDayEvenOnSettledUnitsFromFreshSebReports() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_30_360");
     givenTheRate(PROVISIONAL, null);
     sebPositionOn(FRIDAY, "1000.000");
     given(openTradeSource.openTrades(FRIDAY))

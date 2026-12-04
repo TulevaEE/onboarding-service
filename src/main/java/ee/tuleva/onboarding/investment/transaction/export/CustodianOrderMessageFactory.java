@@ -10,13 +10,16 @@ import static java.util.stream.Collectors.toCollection;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.MessageContent;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient;
+import ee.tuleva.onboarding.investment.transaction.OrderSender;
 import ee.tuleva.onboarding.investment.transaction.OrderType;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRefusedException;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
+import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailProperties.Venue;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmailDraft.Problem;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -33,21 +36,26 @@ class CustodianOrderMessageFactory {
   private static final String TYPE_PLACEHOLDER = "{type}";
   private static final String FORWARD_UNCHANGED = "To forward unchanged: ";
   private static final String FILES_TO_SENDER_TAG = "order-files-to-sender";
+  private static final Set<Problem> SUBJECT_LEFT_OUT_FOR =
+      EnumSet.of(Problem.NO_SUBJECT, Problem.NOT_ONE_ORDER_TYPE);
+  private static final Set<Problem> TEXT_LEFT_OUT_FOR =
+      EnumSet.of(Problem.NO_TEXT, Problem.NOT_ONE_ORDER_TYPE);
 
   private final CustodianOrderEmailProperties properties;
 
   MandrillMessage create(OrderDay day, OrderEmail email) {
+    DraftDay draftDay = DraftDay.of(day);
     var message = new MandrillMessage();
     message.setFromEmail(day.sender().email());
     message.setFromName(day.sender().name());
-    message.setSubject(subject(day, email));
-    message.setText(text(day, email));
+    message.setSubject(subject(draftDay, email));
+    message.setText(text(day, draftDay, email));
     message.setPreserveRecipients(true);
     message.setTrackOpens(false);
     message.setTrackClicks(false);
     message.setTags(List.of(TRADE_ORDER_TAG, email.tag()));
-    message.setTo(recipients(day, properties.venueOf(email)));
-    message.setAttachments(List.of(attachment(day, email)));
+    message.setTo(recipients(properties.venueOf(email), day.sender()));
+    message.setAttachments(List.of(attachment(draftDay, email)));
     return message;
   }
 
@@ -92,16 +100,46 @@ class CustodianOrderMessageFactory {
         .collect(joining(", "));
   }
 
-  static void requireOneOrderType(OrderDay day, OrderEmail email) {
-    orderTypeOf(day, email);
+  OrderEmailDraft draft(DraftDay day, OrderEmail email) {
+    Venue venue = properties.venueOf(email);
+    List<Problem> problems =
+        Arrays.stream(Problem.values()).filter(problem -> has(problem, day, email)).toList();
+    return new OrderEmailDraft(
+        email,
+        addressees(venue),
+        copies(venue),
+        leavesOut(problems, SUBJECT_LEFT_OUT_FOR) ? null : subject(day, email),
+        email.file().fileName(day.stamp()),
+        leavesOut(problems, TEXT_LEFT_OUT_FOR) ? null : textBeforeTheSignature(day, email),
+        problems);
   }
 
-  private static OrderType orderTypeOf(OrderDay day, OrderEmail email) {
-    Set<OrderType> orderTypes =
-        day.orders().stream()
-            .filter(email::carries)
-            .map(TransactionOrder::getOrderType)
-            .collect(toCollection(() -> EnumSet.noneOf(OrderType.class)));
+  private boolean has(Problem problem, DraftDay day, OrderEmail email) {
+    return switch (problem) {
+      case NO_RECIPIENTS -> properties.venueOf(email).to().isEmpty();
+      case NO_SUBJECT -> email.takesItsTextFromConfiguration() && properties.lacksSubject(email);
+      case NO_TEXT -> email.takesItsTextFromConfiguration() && properties.lacksText(email);
+      case NOT_ONE_ORDER_TYPE -> email.namesOneOrderType() && orderTypesOf(day, email).size() != 1;
+    };
+  }
+
+  private static boolean leavesOut(List<Problem> problems, Set<Problem> leftOutFor) {
+    return problems.stream().anyMatch(leftOutFor::contains);
+  }
+
+  static void requireOneOrderType(OrderDay day, OrderEmail email) {
+    orderTypeOf(DraftDay.of(day), email);
+  }
+
+  private static Set<OrderType> orderTypesOf(DraftDay day, OrderEmail email) {
+    return day.orders().stream()
+        .filter(email::carries)
+        .map(TransactionOrder::getOrderType)
+        .collect(toCollection(() -> EnumSet.noneOf(OrderType.class)));
+  }
+
+  private static OrderType orderTypeOf(DraftDay day, OrderEmail email) {
+    Set<OrderType> orderTypes = orderTypesOf(day, email);
     if (orderTypes.size() != 1) {
       throw new TransactionBatchRefusedException(
           "The email gives one order type for all its orders, set every order of it to the same"
@@ -113,7 +151,7 @@ class CustodianOrderMessageFactory {
     return orderTypes.iterator().next();
   }
 
-  private String subject(OrderDay day, OrderEmail email) {
+  private String subject(DraftDay day, OrderEmail email) {
     String date = EMAIL_DATE.format(day.tradeDate());
     return switch (email) {
       case FT -> "Tuleva ETF orders " + date + " – " + orderTypeOf(day, email).name();
@@ -122,34 +160,35 @@ class CustodianOrderMessageFactory {
     };
   }
 
-  private String text(OrderDay day, OrderEmail email) {
+  private String text(OrderDay day, DraftDay draftDay, OrderEmail email) {
     String written = day.dayPackage().emailTexts().get(email);
-    return written == null ? templateText(day, email) : written;
+    return written == null
+        ? textBeforeTheSignature(draftDay, email) + signature(day.sender())
+        : written;
   }
 
-  private String templateText(OrderDay day, OrderEmail email) {
+  private String textBeforeTheSignature(DraftDay day, OrderEmail email) {
     String date = EMAIL_DATE.format(day.tradeDate());
-    String signature = day.sender().name() + "\nTuleva";
     return switch (email) {
-      case FT -> ftText(day, date) + "\n" + signature;
-      case UUID ->
-          "Tere,\n\nLisatud tänaste tehingukorralduste fail (" + date + ").\n\n" + signature;
+      case FT -> ftText(day, date) + "\n";
+      case UUID -> "Tere,\n\nLisatud tänaste tehingukorralduste fail (" + date + ").\n\n";
       case SEB_ETF, SEB_FUND ->
-          "Hi!\n\n"
-              + filledIn(properties.textOf(email), day, email, date)
-              + "\n\nBest regards,\n"
-              + signature;
+          "Hi!\n\n" + filledIn(properties.textOf(email), day, email, date) + "\n\nBest regards,\n";
     };
   }
 
-  private static String filledIn(String configured, OrderDay day, OrderEmail email, String date) {
+  private static String signature(OrderSender sender) {
+    return sender.name() + "\nTuleva";
+  }
+
+  private static String filledIn(String configured, DraftDay day, OrderEmail email, String date) {
     String withDate = configured.replace(DATE_PLACEHOLDER, date);
     return email.namesOneOrderType()
         ? withDate.replace(TYPE_PLACEHOLDER, orderTypeOf(day, email).name())
         : withDate;
   }
 
-  private static String ftText(OrderDay day, String date) {
+  private static String ftText(DraftDay day, String date) {
     return """
         Hello,
 
@@ -163,7 +202,7 @@ class CustodianOrderMessageFactory {
         Kind regards,"""
         .formatted(
             date,
-            ExportFile.FT_ETF.fileName(day.dayPackage().stamp()),
+            ExportFile.FT_ETF.fileName(day.stamp()),
             wordingOf(orderTypeOf(day, OrderEmail.FT)),
             String.format(Locale.ENGLISH, "%,.2f", BrokerOrders.ftApproximateTotal(day.orders())));
   }
@@ -176,17 +215,27 @@ class CustodianOrderMessageFactory {
     };
   }
 
-  private List<Recipient> recipients(OrderDay day, CustodianOrderEmailProperties.Venue venue) {
-    Set<String> to = new LinkedHashSet<>(venue.to());
-    Set<String> cc =
-        Stream.of(properties.cc(), venue.cc(), List.of(day.sender().email()))
-            .flatMap(List::stream)
-            .filter(address -> !to.contains(address))
-            .collect(toCollection(LinkedHashSet::new));
+  private List<Recipient> recipients(Venue venue, OrderSender sender) {
     return Stream.concat(
-            to.stream().map(address -> recipient(address, TO)),
-            cc.stream().map(address -> recipient(address, CC)))
+            addressees(venue).stream().map(address -> recipient(address, TO)),
+            copies(venue, sender).stream().map(address -> recipient(address, CC)))
         .toList();
+  }
+
+  private static List<String> addressees(Venue venue) {
+    return venue.to().stream().distinct().toList();
+  }
+
+  private List<String> copies(Venue venue) {
+    return notAddressedTo(venue, Stream.of(properties.cc(), venue.cc()).flatMap(List::stream));
+  }
+
+  private List<String> copies(Venue venue, OrderSender sender) {
+    return notAddressedTo(venue, Stream.concat(copies(venue).stream(), Stream.of(sender.email())));
+  }
+
+  private static List<String> notAddressedTo(Venue venue, Stream<String> addresses) {
+    return addresses.filter(address -> !venue.to().contains(address)).distinct().toList();
   }
 
   private static Recipient recipient(String address, Recipient.Type type) {
@@ -196,10 +245,10 @@ class CustodianOrderMessageFactory {
     return recipient;
   }
 
-  private static MessageContent attachment(OrderDay day, OrderEmail email) {
+  private static MessageContent attachment(DraftDay day, OrderEmail email) {
     ExportFile file = email.file();
     var attachment = new MessageContent();
-    attachment.setName(file.fileName(day.dayPackage().stamp()));
+    attachment.setName(file.fileName(day.stamp()));
     attachment.setType(file.mimeType());
     attachment.setContent(
         Base64.getEncoder()

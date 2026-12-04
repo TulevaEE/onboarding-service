@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -97,7 +98,17 @@ class TradePrepInputsIT {
                 POSITIONS,
                 BLOCKING,
                 Stream.of(TulevaFund.values())
-                    .map(fund -> new FundGateFailure(fund, missingTuesdaysReport))
+                    .map(
+                        fund ->
+                            new FundGateFailure(
+                                fund,
+                                InputGateFailureKind.MISSING_POSITION_REPORT,
+                                missingTuesdaysReport,
+                                Map.of(
+                                    "reportTypes",
+                                    List.of("POSITIONS"),
+                                    "requiredReportDate",
+                                    TUESDAY.toString())))
                     .toList(),
                 null,
                 null,

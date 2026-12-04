@@ -87,7 +87,7 @@ class TradePrepInputsTest {
             new TradePrepInput(
                 POSITIONS,
                 BLOCKING,
-                List.of(new FundGateFailure(TKF100, noTkf100Positions.slackLine())),
+                List.of(FundGateFailure.of(TKF100, GateFailure.of(noTkf100Positions))),
                 TUESDAY,
                 LoadSource.job("ReportImportJob"),
                 SEB_JOB_RUN),
@@ -95,8 +95,8 @@ class TradePrepInputsTest {
                 R45,
                 BLOCKING,
                 List.of(
-                    new FundGateFailure(TUK75, noR45.slackLine()),
-                    new FundGateFailure(TUK00, noR45.slackLine())),
+                    FundGateFailure.of(TUK75, GateFailure.of(noR45)),
+                    FundGateFailure.of(TUK00, GateFailure.of(noR45))),
                 null,
                 null,
                 null),
@@ -105,7 +105,7 @@ class TradePrepInputsTest {
             new TradePrepInput(
                 R16_FORECASTED_PAYMENTS,
                 BLOCKING,
-                List.of(new FundGateFailure(TUK75, noR16.slackLine())),
+                List.of(FundGateFailure.of(TUK75, GateFailure.of(noR16))),
                 null,
                 null,
                 null));
@@ -132,7 +132,7 @@ class TradePrepInputsTest {
             new TradePrepInput(
                 R21_RAVA,
                 BLOCKING,
-                List.of(new FundGateFailure(TUK75, noR21.slackLine())),
+                List.of(FundGateFailure.of(TUK75, GateFailure.of(noR21))),
                 null,
                 null,
                 null));
@@ -156,14 +156,14 @@ class TradePrepInputsTest {
             new TradePrepInput(
                 POSITIONS,
                 BLOCKING,
-                List.of(new FundGateFailure(TUV100, stalePositions.slackLine())),
+                List.of(FundGateFailure.of(TUV100, GateFailure.of(stalePositions))),
                 null,
                 null,
                 null),
             new TradePrepInput(
                 R45,
                 BLOCKING,
-                List.of(new FundGateFailure(TUV100, outdatedR45.slackLine())),
+                List.of(FundGateFailure.of(TUV100, GateFailure.of(outdatedR45))),
                 null,
                 null,
                 null));

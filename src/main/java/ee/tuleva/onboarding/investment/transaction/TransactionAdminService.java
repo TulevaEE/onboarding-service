@@ -51,7 +51,16 @@ class TransactionAdminService {
         .findById(id)
         .map(
             command ->
-                TransactionCommandResponse.from(command, ordersOf(command), snapshotOf(command)));
+                TransactionCommandResponse.from(
+                    command, ordersOf(command), gateFailuresOf(command), snapshotOf(command)));
+  }
+
+  private List<GateFailure> gateFailuresOf(TransactionCommand command) {
+    return command.getStatus() == CommandStatus.FAILED
+        ? TransactionAuditEvent.inputGateFailuresIn(
+            auditEventRepository.findByEventTypeAndDedupKey(
+                "CALCULATION_FAILED", String.valueOf(command.getId())))
+        : List.of();
   }
 
   Optional<TransactionBatchResponse> getBatch(Long id) {

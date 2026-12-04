@@ -476,4 +476,34 @@ class TransactionCommandRunnerTest {
 
     assertThat(response.calculationSnapshot()).isEqualTo(payload);
   }
+
+  @Test
+  void createAndProcess_aFundStoppedByItsInputGates_answersWithEachFailureByItsKind() {
+    given(preparationService.processCommand(any())).willReturn(stopped(TUK75));
+
+    TransactionCommandResponse response =
+        runner.createAndProcess(
+            CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+            ADMIN);
+
+    assertThat(response.inputGateFailures())
+        .containsExactly(
+            new GateFailure(
+                InputGateFailureKind.NO_R45_LOADED,
+                new InputGateFailure.NoR45Loaded(AS_OF_DATE).slackLine(),
+                Map.of("reportTypes", List.of("R45"), "reportDate", "2026-06-10")));
+  }
+
+  @Test
+  void createAndProcess_aCalculatedFund_answersWithNoGateFailures() {
+    given(preparationService.processCommand(any()))
+        .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
+
+    TransactionCommandResponse response =
+        runner.createAndProcess(
+            CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+            ADMIN);
+
+    assertThat(response.inputGateFailures()).isEmpty();
+  }
 }

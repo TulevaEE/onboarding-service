@@ -72,7 +72,7 @@ class TradePrepInputs {
         load.map(ReportLoad::loadedAt).orElse(null));
   }
 
-  private static List<ReportType> missingInputs(MissingReport failure) {
+  static List<ReportType> missingInputs(MissingReport failure) {
     return switch (failure) {
       case StalePositionReport _, MissingPositionReport _ -> List.of(POSITIONS);
       case MissingR45 _, NoR45Loaded _ -> List.of(R45);
@@ -93,7 +93,7 @@ class TradePrepInputs {
   private record FundFailure(TulevaFund fund, MissingReport failure) {
 
     FundGateFailure toResponse() {
-      return new FundGateFailure(fund, failure.slackLine());
+      return FundGateFailure.of(fund, GateFailure.of(failure));
     }
   }
 }

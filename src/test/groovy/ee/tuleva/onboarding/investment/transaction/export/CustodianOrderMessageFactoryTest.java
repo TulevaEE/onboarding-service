@@ -39,6 +39,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -357,6 +358,165 @@ class CustodianOrderMessageFactoryTest {
             ResponseStatusException.class,
             exception ->
                 assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  @Test
+  void theFtDraft_isTheFtEmailWithoutItsSender_soItsCopiesAndTextStopBeforeTheSender() {
+    var day =
+        draftDay(
+            order(TUK75, "IE00FT0001", SELL, ETF, FT, MOC, "1234567.891"),
+            order(TUV100, "IE00FT0001", SELL, ETF, FT, MOC, "200000"));
+
+    assertThat(factory.draft(day, OrderEmail.FT))
+        .isEqualTo(
+            new OrderEmailDraft(
+                OrderEmail.FT,
+                List.of("desk@ft.example"),
+                List.of("funds@tuleva.ee", "portfolio@tuleva.ee", "custody@seb.example"),
+                "Tuleva ETF orders 26.11.2026 – MOC",
+                "FT_ETF_orders_26112026.xlsx",
+                """
+                Hello,
+
+                Please find attached our ETF orders for 26.11.2026: FT_ETF_orders_26112026.xlsx.
+
+                Order type: Market on Close (MOC) for all orders.
+                Approximate total: EUR 1,434,567.89.
+
+                Please confirm receipt by replying to all.
+
+                Kind regards,
+                """,
+                List.of()));
+  }
+
+  @Test
+  void theSebFundDraft_takesItsSubjectAndTextFromConfiguration() {
+    var day = draftDay(order(TUK00, "LU00SEB001", BUY, FUND, SEB, MOC, "75000"));
+
+    assertThat(factory.draft(day, OrderEmail.SEB_FUND))
+        .isEqualTo(
+            new OrderEmailDraft(
+                OrderEmail.SEB_FUND,
+                List.of("funds@seb.example", "custody@seb.example"),
+                List.of("funds@tuleva.ee", "portfolio@tuleva.ee"),
+                "Tuleva fund orders 26.11.2026",
+                "SEB_FUND_ORDERS_26112026.csv",
+                """
+                Hi!
+
+                Please find attached Tuleva fund orders. Please confirm the receipt.
+
+                Best regards,
+                """,
+                List.of()));
+  }
+
+  @Test
+  void theUuidDraft_namesTheWorkbookStampedToTheMinuteTheFilesWereMade() {
+    var day = draftDay(order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    assertThat(factory.draft(day, OrderEmail.UUID))
+        .isEqualTo(
+            new OrderEmailDraft(
+                OrderEmail.UUID,
+                List.of("custody@seb.example"),
+                List.of("funds@tuleva.ee", "portfolio@tuleva.ee"),
+                "Tehingukorralduste UUID 26.11.2026",
+                "Tehingud_UUID_20261126_1050.xlsx",
+                """
+                Tere,
+
+                Lisatud tänaste tehingukorralduste fail (26.11.2026).
+
+                """,
+                List.of()));
+  }
+
+  @Test
+  void everyEmailSent_isItsDraftWithTheSendersSignatureAfterTheTextAndTheSenderInCopy() {
+    var orders =
+        new TransactionOrder[] {
+          order(TUK75, "IE00FT0001", BUY, ETF, FT, NAV, "1000"),
+          order(TUK75, "IE00SEB0001", BUY, ETF, SEB, NAV, "1000"),
+          order(TUK00, "LU00SEB001", BUY, FUND, SEB, MOC, "75000")
+        };
+
+    for (OrderEmail email : OrderEmail.values()) {
+      var sent = factory.create(day(orders), email);
+      var draft = factory.draft(draftDay(orders), email);
+
+      assertThat(sent.getSubject()).isEqualTo(draft.subject());
+      assertThat(sent.getText()).isEqualTo(draft.text() + "Fund Manager\nTuleva");
+      assertThat(sent.getAttachments())
+          .extracting(MessageContent::getName)
+          .containsExactly(draft.attachmentFileName());
+      assertThat(sent.getTo())
+          .filteredOn(recipient -> recipient.getType() == TO)
+          .extracting(Recipient::getEmail)
+          .isEqualTo(draft.to());
+      assertThat(sent.getTo())
+          .filteredOn(recipient -> recipient.getType() == CC)
+          .extracting(Recipient::getEmail)
+          .isEqualTo(
+              Stream.concat(draft.cc().stream(), Stream.of("fundmanager@tuleva.ee")).toList());
+    }
+  }
+
+  @Test
+  void aVenueWithNoRecipientsConfigured_isStillDrafted_withNoToAndSayingSo() {
+    var withoutFtRecipients =
+        new CustodianOrderMessageFactory(
+            new CustodianOrderEmailProperties(
+                true, List.of("funds@tuleva.ee"), null, null, null, null));
+    var day = draftDay(order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    var draft = withoutFtRecipients.draft(day, OrderEmail.FT);
+
+    assertThat(draft.to()).isEmpty();
+    assertThat(draft.cc()).containsExactly("funds@tuleva.ee");
+    assertThat(draft.subject()).isEqualTo("Tuleva ETF orders 26.11.2026 – MOC");
+    assertThat(draft.problems()).containsExactly(OrderEmailDraft.Problem.NO_RECIPIENTS);
+  }
+
+  @Test
+  void aSebEmailWithoutItsConfiguredSubjectAndText_isDraftedWithoutThem_sayingWhatIsMissing() {
+    var withoutSebTexts =
+        new CustodianOrderMessageFactory(
+            new CustodianOrderEmailProperties(true, List.of(), null, null, null, null));
+    var day = draftDay(order(TUK00, "LU00SEB001", BUY, FUND, SEB, MOC, "75000"));
+
+    assertThat(withoutSebTexts.draft(day, OrderEmail.SEB_FUND))
+        .isEqualTo(
+            new OrderEmailDraft(
+                OrderEmail.SEB_FUND,
+                List.of(),
+                List.of(),
+                null,
+                "SEB_FUND_ORDERS_26112026.csv",
+                null,
+                List.of(
+                    OrderEmailDraft.Problem.NO_RECIPIENTS,
+                    OrderEmailDraft.Problem.NO_SUBJECT,
+                    OrderEmailDraft.Problem.NO_TEXT)));
+  }
+
+  @Test
+  void anEmailNamingOneOrderTypeForOrdersOfMixedTypes_isDraftedWithoutSubjectAndText() {
+    var day =
+        draftDay(
+            order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"),
+            order(TUV100, "IE00FT0002", BUY, ETF, FT, NAV, "1000"));
+
+    var draft = factory.draft(day, OrderEmail.FT);
+
+    assertThat(draft.subject()).isNull();
+    assertThat(draft.text()).isNull();
+    assertThat(draft.problems()).containsExactly(OrderEmailDraft.Problem.NOT_ONE_ORDER_TYPE);
+  }
+
+  private static DraftDay draftDay(TransactionOrder... orders) {
+    return DraftDay.of(day(orders));
   }
 
   private static OrderDay day(TransactionOrder... orders) {

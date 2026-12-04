@@ -15,11 +15,17 @@ import static org.mockito.BDDMockito.never;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
+import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailDrafts;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.DraftDay;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
+import ee.tuleva.onboarding.investment.transaction.export.FileStamp;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmail;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmailDraft;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Base64;
 import java.util.List;
@@ -37,6 +43,15 @@ import org.springframework.web.server.ResponseStatusException;
 class DayFilesPreviewServiceTest {
 
   private static final TokenOperator OPERATOR_7 = new TokenOperator("operator-7");
+  private static final OrderEmailDraft SEB_FUND_DRAFT =
+      new OrderEmailDraft(
+          OrderEmail.SEB_FUND,
+          List.of("funds@seb.example"),
+          List.of("funds@tuleva.ee"),
+          "Tuleva fund orders 11.06.2026",
+          "SEB_FUND_ORDERS_11062026.csv",
+          "Hi!\n\nPlease find attached Tuleva fund orders.\n\nBest regards,\n",
+          List.of());
 
   @Spy
   private Clock clock =
@@ -44,11 +59,13 @@ class DayFilesPreviewServiceTest {
 
   @Mock private TransactionBatchRepository batchRepository;
   @Mock private DayFilesBuilder dayFilesBuilder;
+  @Mock private CustodianOrderEmailDrafts emailDrafts;
 
   @InjectMocks private DayFilesPreviewService service;
 
   @Test
-  void previewDay_returnsTheDaysFilesInSendOrderWithTheirFingerprint_andConfirmsNothing() {
+  void
+      previewDay_returnsTheDaysFilesInSendOrderWithTheFingerprintOfTheFilesAlone_theirEmailDrafts_andConfirmsNothing() {
     TransactionBatch tuk75 = batch(10L, DRAFT);
     TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
     given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
@@ -57,6 +74,14 @@ class DayFilesPreviewServiceTest {
     Map<ExportFile, byte[]> brokerFiles = Map.of(SEB_FUND, sebFundFile);
     given(dayFilesBuilder.build(List.of(tuk75, tuv100), Instant.parse("2026-06-11T09:00:00Z")))
         .willReturn(new DayFiles(List.of(), brokerFiles));
+    given(
+            emailDrafts.of(
+                new DraftDay(
+                    LocalDate.parse("2026-06-11"),
+                    FileStamp.firstPackage(Instant.parse("2026-06-11T09:00:00Z")),
+                    List.of(),
+                    brokerFiles)))
+        .willReturn(List.of(SEB_FUND_DRAFT));
 
     DayFilesPreview preview =
         service.previewDay(
@@ -71,7 +96,8 @@ class DayFilesPreviewServiceTest {
                         "sebFundXlsx",
                         "SEB_FUND_ORDERS_11062026.csv",
                         "text/csv",
-                        Base64.getEncoder().encodeToString(sebFundFile)))));
+                        Base64.getEncoder().encodeToString(sebFundFile))),
+                List.of(SEB_FUND_DRAFT)));
     assertThat(List.of(tuk75, tuv100))
         .extracting(TransactionBatch::getStatus, TransactionBatch::getConfirmedBy)
         .containsOnly(tuple(DRAFT, null));

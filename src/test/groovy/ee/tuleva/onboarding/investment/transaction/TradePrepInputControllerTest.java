@@ -10,6 +10,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
@@ -17,6 +18,7 @@ import ee.tuleva.onboarding.investment.report.LoadSource;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -49,7 +51,16 @@ class TradePrepInputControllerTest {
             new TradePrepInput(
                 POSITIONS,
                 BLOCKING,
-                List.of(new FundGateFailure(TKF100, "SEB positsiooniraport puudub")),
+                List.of(
+                    new FundGateFailure(
+                        TKF100,
+                        InputGateFailureKind.MISSING_POSITION_REPORT,
+                        "SEB positsiooniraport puudub",
+                        Map.of(
+                            "reportTypes",
+                            List.of("POSITIONS"),
+                            "requiredReportDate",
+                            "2026-11-17"))),
                 null,
                 null,
                 null),
@@ -76,6 +87,45 @@ class TradePrepInputControllerTest {
 
     assertThat(jsonMapper.readValue(body, new TypeReference<List<TradePrepInput>>() {}))
         .isEqualTo(inputs);
+  }
+
+  @Test
+  void aBlockingInputNamesEachFundsFailureByItsKindNextToItsReason() throws Exception {
+    given(tradePrepInputs.on(TRADE_DATE))
+        .willReturn(
+            List.of(
+                new TradePrepInput(
+                    R45,
+                    BLOCKING,
+                    List.of(
+                        new FundGateFailure(
+                            TKF100,
+                            InputGateFailureKind.NO_R45_LOADED,
+                            "R45 2026-11-18 puudub: lae R45 EPIS-ist",
+                            Map.of("reportTypes", List.of("R45"), "reportDate", "2026-11-18"))),
+                    null,
+                    null,
+                    null)));
+
+    mockMvc
+        .perform(
+            get("/admin/trade-prep/inputs")
+                .queryParam("date", "2026-11-18")
+                .with(csrf())
+                .header("X-Admin-Token", "alice-token"))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    [{"name": "R45",
+                      "status": "BLOCKING",
+                      "failures": [
+                        {"fund": "TKF100",
+                         "kind": "NO_R45_LOADED",
+                         "reason": "R45 2026-11-18 puudub: lae R45 EPIS-ist",
+                         "details": {"reportTypes": ["R45"], "reportDate": "2026-11-18"}}]}]
+                    """));
   }
 
   @Test

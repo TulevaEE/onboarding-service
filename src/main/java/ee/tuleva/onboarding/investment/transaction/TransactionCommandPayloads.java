@@ -63,6 +63,9 @@ final class TransactionCommandPayloads {
     }
     payload.put("exceptionClass", e.getClass().getName());
     putIfPresent(payload, "errorMessage", command.getErrorMessage());
+    if (e instanceof TradePrepInputGateException stopped) {
+      payload.put("inputGateFailures", stopped.stop().gateFailurePayloads());
+    }
     return payload;
   }
 

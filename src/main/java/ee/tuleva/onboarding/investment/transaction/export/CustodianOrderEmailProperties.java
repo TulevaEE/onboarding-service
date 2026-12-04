@@ -47,6 +47,14 @@ public record CustodianOrderEmailProperties(
     return required(venueOf(email).text(), "text", email);
   }
 
+  boolean lacksSubject(OrderEmail email) {
+    return isMissing(venueOf(email).subject());
+  }
+
+  boolean lacksText(OrderEmail email) {
+    return isMissing(venueOf(email).text());
+  }
+
   void requireConfigured(OrderEmail email) {
     if (venueOf(email).to().isEmpty()) {
       throw notConfigured("to", email);
@@ -62,6 +70,10 @@ public record CustodianOrderEmailProperties(
       throw notConfigured(what, email);
     }
     return value;
+  }
+
+  private static boolean isMissing(@Nullable String value) {
+    return value == null || value.isBlank();
   }
 
   private static ResponseStatusException notConfigured(String what, OrderEmail email) {

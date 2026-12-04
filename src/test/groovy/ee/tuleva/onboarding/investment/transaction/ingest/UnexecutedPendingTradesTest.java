@@ -55,6 +55,7 @@ class UnexecutedPendingTradesTest {
     return new UnexecutedPendingTrades(
         new SebTradeListLookup(reportService),
         new SebPendingTransactionExtractor(),
+        new SebClientNameToFundResolver(),
         orderRepository,
         executionRepository);
   }
@@ -150,6 +151,20 @@ class UnexecutedPendingTradesTest {
 
     assertThat(trades().quantitiesByIsin(TKF100, TRADE_DAY)).isEmpty();
     verifyNoInteractions(executionRepository);
+  }
+
+  @Test
+  void aRowWhoseClientNameIsAnotherFund_isNotCountedForTheOrder() {
+    TransactionOrder buy = ourOrder(TKF100, AMUNDI_USA, BUY, SENT);
+    Map<String, Object> namedForTuv100 = row(buy, "9884", TRADED_AT);
+    namedForTuv100.put("Client name", TUV100.getDisplayName());
+    Map<String, Object> namedForTkf100 = row(buy, "100", TRADED_AT);
+    namedForTkf100.put("Client name", TKF100.getDisplayName());
+    pendingReport(TRADE_DAY, TRADE_DAY, namedForTuv100, namedForTkf100);
+    recorded(buy);
+
+    assertThat(trades().quantitiesByIsin(TKF100, TRADE_DAY))
+        .isEqualTo(Map.of(AMUNDI_USA, new BigDecimal("100")));
   }
 
   @Test

@@ -136,6 +136,9 @@ class PortfolioReconciliationAlertListener {
         .append('\n')
         .append(formatTable(event))
         .append('\n');
+    if (event.hasUnexecutedPendingTrades()) {
+      body.append(formatUnexecutedPendingTrades(event)).append('\n');
+    }
     event.costBasisRefresh().staleLedgerNote().ifPresent(note -> body.append(note).append("\n\n"));
     body.append("Vajab käsitsi uurimist.\n");
     return body.toString();
@@ -156,6 +159,29 @@ class PortfolioReconciliationAlertListener {
           .append(formatQuantity(entry.delta()))
           .append('\n');
     }
+    return table.toString();
+  }
+
+  private static String formatUnexecutedPendingTrades(PortfolioReconciliationMismatchEvent event) {
+    StringBuilder table = new StringBuilder();
+    table
+        .append("Osa vahest on meie tehingud, mis on SEB-i ootel tehingute raportis seisuga ")
+        .append(event.asOfDate())
+        .append(", aga mille täitmist meil veel ei ole. Need on maha arvatud,")
+        .append(" ülejäänud vahe ületab lubatud piiri:\n\n");
+    table.append("ISIN          | Ootel tehingud | Seletamata vahe\n");
+    table.append("--------------+----------------+----------------\n");
+    event.mismatches().stream()
+        .filter(MismatchEntry::hasUnexecutedPendingTrades)
+        .forEach(
+            entry ->
+                table
+                    .append(pad(entry.isin(), 13))
+                    .append(" | ")
+                    .append(pad(formatQuantity(entry.unexecutedPendingQuantity()), 14))
+                    .append(" | ")
+                    .append(formatQuantity(entry.unexplainedDelta()))
+                    .append('\n'));
     return table.toString();
   }
 

@@ -28,6 +28,7 @@ public class PortfolioReconciliationService {
 
   private final PortfolioCostBasisService costBasisService;
   private final NavReportPositionLookup navReportLookup;
+  private final UnexecutedPendingTrades unexecutedPendingTrades;
   private final ApplicationEventPublisher eventPublisher;
 
   @Value("${transaction-registry.portfolio-reconciliation.tolerance:1.0}")
@@ -56,7 +57,7 @@ public class PortfolioReconciliationService {
       BigDecimal delta = ourEffective.subtract(theirEffective);
 
       if (exceedsTheTolerance(delta)) {
-        mismatches.add(new MismatchEntry(isin, ourQty, theirQty, delta));
+        mismatches.add(new MismatchEntry(isin, ourQty, theirQty, delta, BigDecimal.ZERO));
       }
     }
 
@@ -69,13 +70,67 @@ public class PortfolioReconciliationService {
       return;
     }
 
+    List<MismatchEntry> unexplained = withoutUnexecutedPendingTrades(fund, asOfDate, mismatches);
+    if (unexplained.isEmpty()) {
+      log.info(
+          "Portfolio reconciliation differences are SEB pending trades without an execution yet:"
+              + " fundCode={}, asOfDate={}, explainedIsinCount={}",
+          fund.getCode(),
+          asOfDate,
+          mismatches.size());
+      return;
+    }
+
     log.warn(
         "Portfolio reconciliation mismatches: fundCode={}, asOfDate={}, mismatchCount={}",
         fund.getCode(),
         asOfDate,
-        mismatches.size());
+        unexplained.size());
     eventPublisher.publishEvent(
-        new PortfolioReconciliationMismatchEvent(fund, asOfDate, mismatches, costBasisRefresh));
+        new PortfolioReconciliationMismatchEvent(fund, asOfDate, unexplained, costBasisRefresh));
+  }
+
+  private List<MismatchEntry> withoutUnexecutedPendingTrades(
+      TulevaFund fund, LocalDate asOfDate, List<MismatchEntry> mismatches) {
+    Map<String, BigDecimal> pending = unexecutedPendingQuantities(fund, asOfDate);
+    List<MismatchEntry> withPending =
+        mismatches.stream()
+            .map(
+                entry ->
+                    entry.withUnexecutedPendingQuantity(
+                        pending.getOrDefault(entry.isin(), BigDecimal.ZERO)))
+            .toList();
+    withPending.stream()
+        .filter(entry -> !exceedsTheTolerance(entry.unexplainedDelta()))
+        .forEach(
+            entry ->
+                log.info(
+                    "Portfolio reconciliation difference is SEB pending trades without an"
+                        + " execution yet: fundCode={}, asOfDate={}, isin={}, delta={},"
+                        + " unexecutedPendingQuantity={}",
+                    fund.getCode(),
+                    asOfDate,
+                    entry.isin(),
+                    entry.delta(),
+                    entry.unexecutedPendingQuantity()));
+    return withPending.stream()
+        .filter(entry -> exceedsTheTolerance(entry.unexplainedDelta()))
+        .toList();
+  }
+
+  private Map<String, BigDecimal> unexecutedPendingQuantities(TulevaFund fund, LocalDate asOfDate) {
+    try {
+      return unexecutedPendingTrades.quantitiesByIsin(fund, asOfDate);
+    } catch (RuntimeException e) {
+      log.error(
+          "Reading SEB pending trades failed, every difference is reported: fundCode={},"
+              + " asOfDate={}, error={}",
+          fund.getCode(),
+          asOfDate,
+          e.getMessage(),
+          e);
+      return Map.of();
+    }
   }
 
   private void skip(

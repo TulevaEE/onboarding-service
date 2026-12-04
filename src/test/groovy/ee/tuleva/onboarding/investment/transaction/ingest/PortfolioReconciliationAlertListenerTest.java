@@ -48,9 +48,14 @@ class PortfolioReconciliationAlertListenerTest {
                     "IE00BFG1TM61",
                     new BigDecimal("10005.0000"),
                     new BigDecimal("10000.0000"),
-                    new BigDecimal("5.0000")),
+                    new BigDecimal("5.0000"),
+                    BigDecimal.ZERO),
                 new MismatchEntry(
-                    "IE0009FT4LX4", new BigDecimal("250.0000"), null, new BigDecimal("250.0000"))),
+                    "IE0009FT4LX4",
+                    new BigDecimal("250.0000"),
+                    null,
+                    new BigDecimal("250.0000"),
+                    BigDecimal.ZERO)),
             CostBasisRefresh.refreshed());
 
     listener().onMismatch(event);
@@ -249,6 +254,54 @@ class PortfolioReconciliationAlertListenerTest {
                 + " kas fondil on investment_portfolio_baseline kirje");
   }
 
+  @Test
+  void onMismatch_aDifferencePendingTradesExplainPartly_showsThePendingPartAndWhatIsLeft() {
+    given(emailService.sendSystemEmail(org.mockito.ArgumentMatchers.any(MandrillMessage.class)))
+        .willReturn(true);
+
+    listener()
+        .onMismatch(
+            new PortfolioReconciliationMismatchEvent(
+                TUK75,
+                LocalDate.of(2026, 12, 3),
+                List.of(
+                    new MismatchEntry(
+                        "IE000I9HGDZ3",
+                        new BigDecimal("17319814.0000"),
+                        new BigDecimal("17340149.00000000"),
+                        new BigDecimal("-20335.00000000"),
+                        new BigDecimal("19335")),
+                    new MismatchEntry(
+                        "IE00BFG1TM61",
+                        new BigDecimal("1000.0000"),
+                        new BigDecimal("1500.00000000"),
+                        new BigDecimal("-500.00000000"),
+                        BigDecimal.ZERO)),
+                CostBasisRefresh.refreshed()));
+
+    assertThat(sentText())
+        .contains(
+            "IE000I9HGDZ3  | 17319814.0000  | 17340149.00000000 | -20335.00000000\n"
+                + "IE00BFG1TM61  | 1000.0000      | 1500.00000000  | -500.00000000\n\n"
+                + "Osa vahest on meie tehingud, mis on SEB-i ootel tehingute raportis seisuga"
+                + " 2026-12-03, aga mille täitmist meil veel ei ole. Need on maha arvatud,"
+                + " ülejäänud vahe ületab lubatud piiri:\n\n"
+                + "ISIN          | Ootel tehingud | Seletamata vahe\n"
+                + "--------------+----------------+----------------\n"
+                + "IE000I9HGDZ3  | 19335          | -1000.00000000\n\n"
+                + "Vajab käsitsi uurimist.");
+  }
+
+  @Test
+  void onMismatch_withNoPendingTrades_hasNoPendingTable() {
+    given(emailService.sendSystemEmail(org.mockito.ArgumentMatchers.any(MandrillMessage.class)))
+        .willReturn(true);
+
+    listener().onMismatch(mismatchAfter(CostBasisRefresh.refreshed()));
+
+    assertThat(sentText()).doesNotContain("Ootel tehingud");
+  }
+
   private static PortfolioReconciliationMismatchEvent mismatchAfter(
       CostBasisRefresh costBasisRefresh) {
     return new PortfolioReconciliationMismatchEvent(
@@ -259,7 +312,8 @@ class PortfolioReconciliationAlertListenerTest {
                 "IE00BFG1TM61",
                 new BigDecimal("8663419.3100"),
                 new BigDecimal("8669802.22000000"),
-                new BigDecimal("-6382.91000000"))),
+                new BigDecimal("-6382.91000000"),
+                BigDecimal.ZERO)),
         costBasisRefresh);
   }
 

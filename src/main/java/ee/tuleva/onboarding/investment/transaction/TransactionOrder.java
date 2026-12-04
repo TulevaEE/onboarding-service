@@ -3,7 +3,9 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.CANCELLED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.DISCARDED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.DRAFT;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SETTLED;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static jakarta.persistence.EnumType.STRING;
 
@@ -111,5 +113,9 @@ public class TransactionOrder {
 
   public boolean isCancelledOrDiscarded() {
     return orderStatus == CANCELLED || orderStatus == DISCARDED;
+  }
+
+  boolean isInMarket() {
+    return orderStatus == EXECUTED || orderStatus == SETTLED;
   }
 }

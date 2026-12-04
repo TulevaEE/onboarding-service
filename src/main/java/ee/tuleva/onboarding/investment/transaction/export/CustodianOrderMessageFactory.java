@@ -5,15 +5,11 @@ import static com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient.
 import static ee.tuleva.onboarding.notification.email.EmailDeliveryFailedEvent.TRADE_ORDER_TAG;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
-import static java.util.stream.Collectors.toCollection;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.MessageContent;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient;
 import ee.tuleva.onboarding.investment.transaction.OrderSender;
-import ee.tuleva.onboarding.investment.transaction.OrderType;
-import ee.tuleva.onboarding.investment.transaction.TransactionBatchRefusedException;
-import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailProperties.Venue;
 import ee.tuleva.onboarding.investment.transaction.export.OrderEmailDraft.Problem;
 import java.time.format.DateTimeFormatter;
@@ -119,7 +115,8 @@ class CustodianOrderMessageFactory {
       case NO_RECIPIENTS -> properties.venueOf(email).to().isEmpty();
       case NO_SUBJECT -> email.takesItsTextFromConfiguration() && properties.lacksSubject(email);
       case NO_TEXT -> email.takesItsTextFromConfiguration() && properties.lacksText(email);
-      case NOT_ONE_ORDER_TYPE -> email.namesOneOrderType() && orderTypesOf(day, email).size() != 1;
+      case NOT_ONE_ORDER_TYPE ->
+          email.namesOneOrderType() && OrderTypesOfAnEmail.all(day, email).size() != 1;
     };
   }
 
@@ -128,33 +125,14 @@ class CustodianOrderMessageFactory {
   }
 
   static void requireOneOrderType(OrderDay day, OrderEmail email) {
-    orderTypeOf(DraftDay.of(day), email);
-  }
-
-  private static Set<OrderType> orderTypesOf(DraftDay day, OrderEmail email) {
-    return day.orders().stream()
-        .filter(email::carries)
-        .map(TransactionOrder::getOrderType)
-        .collect(toCollection(() -> EnumSet.noneOf(OrderType.class)));
-  }
-
-  private static OrderType orderTypeOf(DraftDay day, OrderEmail email) {
-    Set<OrderType> orderTypes = orderTypesOf(day, email);
-    if (orderTypes.size() != 1) {
-      throw new TransactionBatchRefusedException(
-          "The email gives one order type for all its orders, set every order of it to the same"
-              + " type: email="
-              + email
-              + ", orderTypes="
-              + orderTypes);
-    }
-    return orderTypes.iterator().next();
+    OrderTypesOfAnEmail.theOne(DraftDay.of(day), email);
   }
 
   private String subject(DraftDay day, OrderEmail email) {
     String date = EMAIL_DATE.format(day.tradeDate());
     return switch (email) {
-      case FT -> "Tuleva ETF orders " + date + " – " + orderTypeOf(day, email).name();
+      case FT ->
+          "Tuleva ETF orders " + date + " – " + OrderTypesOfAnEmail.theOne(day, email).name();
       case UUID -> "Tehingukorralduste UUID " + date;
       case SEB_ETF, SEB_FUND -> filledIn(properties.subjectOf(email), day, email, date);
     };
@@ -182,7 +160,7 @@ class CustodianOrderMessageFactory {
   private static String filledIn(String configured, DraftDay day, OrderEmail email, String date) {
     String withDate = configured.replace(DATE_PLACEHOLDER, date);
     return email.namesOneOrderType()
-        ? withDate.replace(TYPE_PLACEHOLDER, orderTypeOf(day, email).name())
+        ? withDate.replace(TYPE_PLACEHOLDER, OrderTypesOfAnEmail.theOne(day, email).name())
         : withDate;
   }
 
@@ -201,16 +179,8 @@ class CustodianOrderMessageFactory {
         .formatted(
             date,
             ExportFile.FT_ETF.fileName(day.stamp()),
-            wordingOf(orderTypeOf(day, OrderEmail.FT)),
+            OrderTypesOfAnEmail.wordingOf(OrderTypesOfAnEmail.theOne(day, OrderEmail.FT)),
             String.format(Locale.ENGLISH, "%,.2f", BrokerOrders.ftApproximateTotal(day.orders())));
-  }
-
-  private static String wordingOf(OrderType orderType) {
-    return switch (orderType) {
-      case MOC -> "Market on Close (MOC)";
-      case NAV -> "NAV";
-      case RISK -> "RISK";
-    };
   }
 
   private List<Recipient> recipients(Venue venue, OrderSender sender) {

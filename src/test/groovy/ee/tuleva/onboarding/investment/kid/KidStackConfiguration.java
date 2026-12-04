@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Import;
   CostsOverTimeCalculator.class,
   KidCalculationRepository.class,
   KidPrintedFiguresRepository.class,
+  KidDisclosureRepository.class,
+  KidInForceReviewer.class,
   KidCalculationService.class,
   SlackKidCalculationNotifier.class,
   KidPublicationRepository.class,

@@ -12,8 +12,6 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 
-import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
-import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -38,8 +36,6 @@ class BatchConfirmationsTest {
 
   private static final String PORTFOLIO_MANAGER = "operator-1";
   private static final String FUND_MANAGER = "operator-7";
-  private static final StatementOperator THE_DASHBOARDS_STATED_PERSON =
-      new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1");
 
   @Mock private TransactionBatchRepository batchRepository;
   @Mock private TransactionAuditEventRepository auditEventRepository;
@@ -125,26 +121,10 @@ class BatchConfirmationsTest {
   }
 
   @Test
-  void requireAllowedToSend_byTheDashboardsStatedPerson_sendsFromThemWithoutAnyConfirmationHere() {
-    assertThat(confirmations.requireAllowedToSend(batch, 3L, THE_DASHBOARDS_STATED_PERSON))
-        .isEqualTo(new OrderSender("operator@tuleva.ee", "Test Operator"));
-    then(rule).shouldHaveNoInteractions();
-    then(auditEventRepository).shouldHaveNoInteractions();
-  }
-
-  @Test
-  void requireAllowedToSend_byTheDashboardsStatedPersonOfAVersionTheBatchMovedOnFrom_conflicts() {
-    assertRefused(
-        () -> confirmations.requireAllowedToSend(batch, 2L, THE_DASHBOARDS_STATED_PERSON),
-        CONFLICT);
-  }
-
-  @Test
   void requireAllowedToSend_onAnotherOperatorsFirstConfirmation_allowsTheSender() {
     givenFirstConfirmations(firstConfirmationBy(PORTFOLIO_MANAGER, 3L, 0L));
 
-    assertThatCode(
-            () -> confirmations.requireAllowedToSend(batch, 3L, new TokenOperator(FUND_MANAGER)))
+    assertThatCode(() -> confirmations.requireAllowedToSend(batch, 3L, FUND_MANAGER))
         .doesNotThrowAnyException();
   }
 
@@ -153,8 +133,7 @@ class BatchConfirmationsTest {
     givenFirstConfirmations(firstConfirmationBy(PORTFOLIO_MANAGER, 2L, 0L));
     givenOrderTypeChanges(1L);
 
-    assertThatCode(
-            () -> confirmations.requireAllowedToSend(batch, 3L, new TokenOperator(FUND_MANAGER)))
+    assertThatCode(() -> confirmations.requireAllowedToSend(batch, 3L, FUND_MANAGER))
         .doesNotThrowAnyException();
   }
 
@@ -162,18 +141,14 @@ class BatchConfirmationsTest {
   void requireAllowedToSend_afterAnyOtherChangeSinceTheFirstConfirmation_isForbidden() {
     givenFirstConfirmations(firstConfirmationBy(PORTFOLIO_MANAGER, 2L, 0L));
 
-    assertRefused(
-        () -> confirmations.requireAllowedToSend(batch, 3L, new TokenOperator(FUND_MANAGER)),
-        FORBIDDEN);
+    assertRefused(() -> confirmations.requireAllowedToSend(batch, 3L, FUND_MANAGER), FORBIDDEN);
   }
 
   @Test
   void requireAllowedToSend_withoutAFirstConfirmation_isForbidden() {
     givenFirstConfirmations();
 
-    assertRefused(
-        () -> confirmations.requireAllowedToSend(batch, 3L, new TokenOperator(FUND_MANAGER)),
-        FORBIDDEN);
+    assertRefused(() -> confirmations.requireAllowedToSend(batch, 3L, FUND_MANAGER), FORBIDDEN);
   }
 
   @Test
@@ -181,8 +156,7 @@ class BatchConfirmationsTest {
     givenFirstConfirmations(firstConfirmationBy(FUND_MANAGER, 3L, 0L));
 
     assertRefused(
-        () -> confirmations.requireAllowedToSend(batch, 3L, new TokenOperator(PORTFOLIO_MANAGER)),
-        FORBIDDEN);
+        () -> confirmations.requireAllowedToSend(batch, 3L, PORTFOLIO_MANAGER), FORBIDDEN);
   }
 
   @Test

@@ -128,7 +128,7 @@ public class TransactionCommandController {
     log.info(
         "Admin triggered sending transaction batches: ids={}, actor={}",
         request.batches().stream().map(ReviewedBatch::id).toList(),
-        sender.loggedAs());
+        sender);
 
     String confirmedFingerprint = request.confirmedFingerprint();
     if (confirmedFingerprint == null) {
@@ -145,7 +145,7 @@ public class TransactionCommandController {
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody SendTransactionBatchesRequest request) {
 
-    var previewer = authenticator.resolveSender(statedOperator, token);
+    var previewer = authenticator.resolvePreviewer(statedOperator, token);
 
     log.info(
         "Admin previewed the day's files: ids={}, actor={}",

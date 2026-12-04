@@ -71,13 +71,13 @@ class TransactionAdminService {
   }
 
   @Transactional
-  List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, Actor actor) {
+  List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, String actor) {
     return confirmAndFinalize(reviewedBatches, actor, batchFinalizer::finalizeConfirmedBatches);
   }
 
   @Transactional
   List<TransactionBatchResponse> confirmAndSend(
-      List<ReviewedBatch> reviewedBatches, DayFilesFingerprint confirmedFingerprint, Actor actor) {
+      List<ReviewedBatch> reviewedBatches, DayFilesFingerprint confirmedFingerprint, String actor) {
     return confirmAndFinalize(
         reviewedBatches,
         actor,
@@ -87,7 +87,7 @@ class TransactionAdminService {
 
   private List<TransactionBatchResponse> confirmAndFinalize(
       List<ReviewedBatch> reviewedBatches,
-      Actor actor,
+      String actor,
       BiConsumer<List<TransactionBatch>, OrderSender> finalizeTheDay) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<ReviewedDraft> drafts =
@@ -111,10 +111,10 @@ class TransactionAdminService {
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",
         reviewedBatches.stream().map(ReviewedBatch::id).toList(),
-        actor.loggedAs());
+        actor);
     Instant confirmedAt = Instant.now(clock);
     List<TransactionBatch> batches = drafts.stream().map(ReviewedDraft::batch).toList();
-    batches.forEach(batch -> confirm(batch, actor.recordedAs(), confirmedAt));
+    batches.forEach(batch -> confirm(batch, actor, confirmedAt));
     finalizeTheDay.accept(batches, sender);
     return batches.stream().map(this::responseOf).toList();
   }

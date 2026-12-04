@@ -130,39 +130,41 @@ public class RedemptionHoldService {
 
   private ReleaseOutcome release(
       UUID id, String by, String reason, Predicate<RedemptionRequest> releasable) {
-    Optional<Status> releasedFrom =
+    Optional<Released> released =
         requireNonNull(
             transactionTemplate.execute(
                 tx ->
                     Optional.of(findForUpdate(id))
                         .filter(releasable)
                         .map(request -> recordRelease(request, by, reason))));
-    if (releasedFrom.isEmpty()) {
+    if (released.isEmpty()) {
       return SKIPPED;
     }
-    if (releasedFrom.get() == FAILED) {
-      notifier.notifyPayoutNotCompleted(id);
-      return RELEASED;
-    }
-    notifier.notifyReleased(id);
-    return releasedFrom.get() == PAYOUT_HELD ? payOutReleased(id) : RELEASED;
+    return switch (released.get().from()) {
+      case PAYOUT_HELD -> payOutReleased(id, released.get().claimedPayout());
+      case FAILED -> {
+        notifier.notifyPayoutNotCompleted(id);
+        yield RELEASED;
+      }
+      default -> {
+        notifier.notifyReleased(id);
+        yield RELEASED;
+      }
+    };
   }
 
-  private ReleaseOutcome payOutReleased(UUID id) {
-    try {
-      payoutService.payOutHeld(id);
+  private record Released(Status from, Optional<RedemptionRequest> claimedPayout) {}
+
+  private ReleaseOutcome payOutReleased(UUID id, Optional<RedemptionRequest> claimedPayout) {
+    if (claimedPayout.filter(payoutService::paidOutReleased).isPresent()) {
+      notifier.notifyReleased(id);
       return RELEASED;
-    } catch (RuntimeException e) {
-      log.error(
-          "Redemption released but its payout did not complete, check it before a retry: id={}",
-          id,
-          e);
-      notifier.notifyPayoutNotCompleted(id);
-      return RELEASED_PAYOUT_FAILED;
     }
+    notifier.notifyPayoutNotCompleted(id);
+    return RELEASED_PAYOUT_FAILED;
   }
 
-  private Status recordRelease(RedemptionRequest request, String by, String reason) {
+  private Released recordRelease(RedemptionRequest request, String by, String reason) {
     Status status = request.getStatus();
     if (status == FROZEN) {
       requeue(request, by, reason);
@@ -170,7 +172,7 @@ public class RedemptionHoldService {
       recordReview(request, by, reason);
     }
     log.info("Redemption released: id={}, from={}, by={}", request.getId(), status, by);
-    return status;
+    return new Released(status, Optional.of(request).filter(payoutService::claimReleasedPayout));
   }
 
   private void requeue(RedemptionRequest request, String by, String reason) {

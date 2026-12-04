@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -69,13 +70,6 @@ class RedemptionPayoutServiceTest {
 
   @BeforeEach
   void setUp() {
-    doAnswer(
-            invocation -> {
-              TransactionCallback<?> callback = invocation.getArgument(0);
-              return callback.doInTransaction(null);
-            })
-        .when(transactionTemplate)
-        .execute(any());
     service =
         new RedemptionPayoutService(
             Clock.fixed(NOW, UTC),
@@ -93,19 +87,18 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void payOutHeld_claimsThePayoutAndSendsItUnderTheBatchThatFundedIt() {
+  void claimReleasedPayout_marksItRedeemedThenPaidOutReleasedSendsItUnderTheBatchThatFundedIt() {
     var user = sampleUser().build();
     var party = new PartyId(PERSON, user.getPersonalCode());
     var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
     var request = heldRequest(requestId, user.getId());
-    given(redemptionRequestRepository.findByIdForUpdate(requestId))
-        .willReturn(Optional.of(request));
     given(redemptionRequestRepository.findById(requestId)).willReturn(Optional.of(request));
     given(bankAccounts.getIban(TKF100, WITHDRAWAL_EUR)).willReturn("withdrawal-IBAN");
     given(savingFundPaymentRepository.findRemitterNameByIban(party, CUSTOMER_IBAN))
         .willReturn(Optional.of("John Smith"));
 
-    service.payOutHeld(requestId);
+    assertThat(service.claimReleasedPayout(request)).isTrue();
+    assertThat(service.paidOutReleased(request)).isTrue();
 
     var expectedPayment =
         PaymentRequest.tulevaPaymentBuilder("2db696b500ee493787b48192c675e4b5")
@@ -124,19 +117,18 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void payOutHeld_marksTheRequestFailedAndReportsItWhenTheBeneficiaryCannotBeResolved() {
+  void sendReleasedPayout_marksTheRequestFailedAndReportsItWhenTheBeneficiaryCannotBeResolved() {
     var user = sampleUser().build();
     var party = new PartyId(PERSON, user.getPersonalCode());
     var requestId = UUID.randomUUID();
     var request = heldRequest(requestId, user.getId());
-    given(redemptionRequestRepository.findByIdForUpdate(requestId))
-        .willReturn(Optional.of(request));
     given(redemptionRequestRepository.findById(requestId)).willReturn(Optional.of(request));
     given(savingFundPaymentRepository.findRemitterNameByIban(party, CUSTOMER_IBAN))
         .willReturn(Optional.empty());
     given(userRepository.findByPersonalCode(user.getPersonalCode())).willReturn(Optional.empty());
+    var claimed = service.claimHeldPayout(request);
 
-    assertThatThrownBy(() -> service.payOutHeld(requestId))
+    assertThatThrownBy(() -> service.sendReleasedPayout(claimed))
         .isInstanceOf(IllegalStateException.class);
 
     verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
@@ -147,7 +139,80 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void payOutHeld_rejectsRequestWhosePayoutIsNotHeld() {
+  void paidOutReleased_isFalseAndTheRequestFailedWhenThePayoutCannotBeSent() {
+    var user = sampleUser().build();
+    var party = new PartyId(PERSON, user.getPersonalCode());
+    var requestId = UUID.randomUUID();
+    var request = heldRequest(requestId, user.getId());
+    given(redemptionRequestRepository.findById(requestId)).willReturn(Optional.of(request));
+    given(savingFundPaymentRepository.findRemitterNameByIban(party, CUSTOMER_IBAN))
+        .willReturn(Optional.empty());
+    given(userRepository.findByPersonalCode(user.getPersonalCode())).willReturn(Optional.empty());
+
+    assertThat(service.paidOutReleased(request)).isFalse();
+
+    verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
+    verify(redemptionStatusService).changeStatus(requestId, FAILED);
+  }
+
+  @Test
+  void claimReleasedPayout_claimsNothingForARequestWhosePayoutWasNotHeld() {
+    var request =
+        redemptionRequestFixture()
+            .id(UUID.randomUUID())
+            .status(VERIFIED)
+            .cashAmount(new BigDecimal("25.00"))
+            .build();
+
+    assertThat(service.claimReleasedPayout(request)).isFalse();
+
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void claimReleasedPayout_claimsNothingWhenTheReleasedPayoutCannotBeClaimed() {
+    var request =
+        redemptionRequestFixture()
+            .id(UUID.randomUUID())
+            .status(PAYOUT_HELD)
+            .holdReasons(Set.of(PEP))
+            .holdReleasedAt(NOW)
+            .build();
+
+    assertThat(service.claimReleasedPayout(request)).isFalse();
+
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void claimReleasedPayout_claimsNothingAndRecordsTheStopWhenTheValidatorBlocksThePayout() {
+    var requestId = UUID.randomUUID();
+    var request = heldRequest(requestId, 1L);
+    given(payoutValidator.findBlockingReason(request))
+        .willReturn(Optional.of("Beneficiary IBAN no longer belongs to the party"));
+
+    assertThat(service.claimReleasedPayout(request)).isFalse();
+
+    verify(paymentCheckService)
+        .recordStoppedPayment(
+            PAYOUT_BLOCKED,
+            requestId.toString(),
+            "Beneficiary IBAN no longer belongs to the party");
+    verify(redemptionStatusService, never()).changeStatus(any(), any());
+  }
+
+  @Test
+  void claimReleasedPayout_letsAnUnexpectedFailureOfTheClaimThrough() {
+    var requestId = UUID.randomUUID();
+    var request = heldRequest(requestId, 1L);
+    var failure = new IllegalStateException("status change failed");
+    willThrow(failure).given(redemptionStatusService).changeStatus(requestId, REDEEMED);
+
+    assertThatThrownBy(() -> service.claimReleasedPayout(request)).isSameAs(failure);
+  }
+
+  @Test
+  void claimHeldPayout_rejectsRequestWhosePayoutIsNotHeld() {
     var requestId = UUID.randomUUID();
     var request =
         redemptionRequestFixture()
@@ -155,33 +220,29 @@ class RedemptionPayoutServiceTest {
             .status(VERIFIED)
             .cashAmount(new BigDecimal("25.00"))
             .build();
-    given(redemptionRequestRepository.findByIdForUpdate(requestId))
-        .willReturn(Optional.of(request));
 
-    assertThatThrownBy(() -> service.payOutHeld(requestId))
-        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.claimHeldPayout(request))
+        .isInstanceOf(RedemptionPayoutRefusedException.class);
 
     verify(redemptionStatusService, never()).changeStatus(any(), any());
     verify(eventPublisher, never()).publishEvent(any());
   }
 
   @Test
-  void payOutHeld_refusesAPayoutWhoseHoldIsStillInForce() {
+  void claimHeldPayout_refusesAPayoutWhoseHoldIsStillInForce() {
     var requestId = UUID.randomUUID();
     var request = heldRequest(requestId, 1L);
     request.setHoldReleasedAt(null);
-    given(redemptionRequestRepository.findByIdForUpdate(requestId))
-        .willReturn(Optional.of(request));
 
-    assertThatThrownBy(() -> service.payOutHeld(requestId))
-        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.claimHeldPayout(request))
+        .isInstanceOf(RedemptionPayoutRefusedException.class);
 
     verify(redemptionStatusService, never()).changeStatus(any(), any());
     verify(eventPublisher, never()).publishEvent(any());
   }
 
   @Test
-  void payOutHeld_rejectsRequestThatWasNeverPriced() {
+  void claimHeldPayout_rejectsRequestThatWasNeverPriced() {
     var requestId = UUID.randomUUID();
     var request =
         redemptionRequestFixture()
@@ -190,27 +251,17 @@ class RedemptionPayoutServiceTest {
             .holdReasons(Set.of(PEP))
             .holdReleasedAt(NOW)
             .build();
-    given(redemptionRequestRepository.findByIdForUpdate(requestId))
-        .willReturn(Optional.of(request));
 
-    assertThatThrownBy(() -> service.payOutHeld(requestId))
-        .isInstanceOf(IllegalStateException.class)
+    assertThatThrownBy(() -> service.claimHeldPayout(request))
+        .isInstanceOf(RedemptionPayoutRefusedException.class)
         .hasMessage("Cannot pay out, not priced: id=" + requestId);
 
     verify(redemptionStatusService, never()).changeStatus(any(), any());
   }
 
   @Test
-  void payOutHeld_throwsWhenRequestNotFound() {
-    var requestId = UUID.randomUUID();
-    given(redemptionRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.empty());
-
-    assertThatThrownBy(() -> service.payOutHeld(requestId))
-        .isInstanceOf(NoSuchElementException.class);
-  }
-
-  @Test
   void payOut_holdsThePayoutWhenAHoldLandedAfterTheBatchSelectedTheRequest() {
+    runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
         redemptionRequestFixture()
@@ -232,7 +283,22 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
+  void payOut_reportsAFailureWhenTheRequestIsNotFound() {
+    runTransactionsInline();
+    var requestId = UUID.randomUUID();
+    given(redemptionRequestRepository.findByIdForUpdate(requestId)).willReturn(Optional.empty());
+
+    assertThat(service.payOut(requestId, UUID.randomUUID()))
+        .isEqualTo(RedemptionPayoutService.Outcome.FAILED_TO_SEND);
+
+    verify(redemptionRequestRepository)
+        .markErrorReason(eq(requestId), contains(NoSuchElementException.class.getName()));
+    verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
+  }
+
+  @Test
   void payOut_skipsARequestAnotherRunAlreadyClaimed() {
+    runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
         redemptionRequestFixture()
@@ -252,6 +318,7 @@ class RedemptionPayoutServiceTest {
 
   @Test
   void payOut_stopsThePaymentWhenTheBeneficiaryIbanNoLongerBelongsToTheParty() {
+    runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
         redemptionRequestFixture()
@@ -290,5 +357,15 @@ class RedemptionPayoutServiceTest {
         .reviewedAt(NOW)
         .batchId(FUNDING_BATCH)
         .build();
+  }
+
+  private void runTransactionsInline() {
+    doAnswer(
+            invocation -> {
+              TransactionCallback<?> callback = invocation.getArgument(0);
+              return callback.doInTransaction(null);
+            })
+        .when(transactionTemplate)
+        .execute(any());
   }
 }

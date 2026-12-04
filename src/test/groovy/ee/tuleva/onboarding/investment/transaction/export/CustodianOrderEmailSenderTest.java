@@ -17,6 +17,8 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -57,11 +59,11 @@ class CustodianOrderEmailSenderTest {
   private static final String UUID_KEY = "UUID:12,13";
   private static final BigDecimal ONE_ORDERS_AMOUNT = new BigDecimal("1000");
   private static final OrderEmailSummary FT_SUMMARY =
-      new OrderEmailSummary(FT_KEY, OrderEmail.FT, 1, 0, ONE_ORDERS_AMOUNT);
+      new OrderEmailSummary(FT_KEY, OrderEmail.FT, 1, 0, ONE_ORDERS_AMOUNT, null);
   private static final OrderEmailSummary SEB_FUND_SUMMARY =
-      new OrderEmailSummary(SEB_FUND_KEY, OrderEmail.SEB_FUND, 1, 0, ONE_ORDERS_AMOUNT);
+      new OrderEmailSummary(SEB_FUND_KEY, OrderEmail.SEB_FUND, 1, 0, ONE_ORDERS_AMOUNT, null);
   private static final OrderEmailSummary UUID_SUMMARY =
-      new OrderEmailSummary(UUID_KEY, OrderEmail.UUID, 1, 0, ONE_ORDERS_AMOUNT);
+      new OrderEmailSummary(UUID_KEY, OrderEmail.UUID, 1, 0, ONE_ORDERS_AMOUNT, null);
   private static final String FT_SUBJECT = "Tuleva ETF orders 26.11.2026 – MOC";
   private static final String SEB_FUND_SUBJECT = "Tuleva fund orders 26.11.2026";
   private static final String UUID_SUBJECT = "Tehingukorralduste UUID 26.11.2026";
@@ -69,6 +71,9 @@ class CustodianOrderEmailSenderTest {
   @Mock private AtMostOnceEmailSender orderEmailTransport;
   @Mock private CustodianOrderEmailNotifier notifier;
   @Mock private CustodianOrderMessageFactory brokenFactory;
+  @Mock private OrderEmailLedger ledger;
+
+  private static final long ORDER_SEND_ID = 41L;
 
   private final CustodianOrderEmailProperties properties = configured(true);
   private final CustodianOrderMessageFactory factory =
@@ -76,11 +81,12 @@ class CustodianOrderEmailSenderTest {
 
   @Test
   void prepareSend_recordsOneAttemptPerVenueWithOrders_andTheStepAfterTheCommitSendsEachOnce() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     var accepted = new EmailSendResult(SENT, List.of(), null);
     given(orderEmailTransport.send(any())).willReturn(accepted);
 
-    var sendTheOrders = sender.prepareSend(ftAndFundDay(MOC));
+    var sendTheOrders = sender.prepareSend(ORDER_SEND_ID, ftAndFundDay(MOC));
 
     then(notifier).should().reportSendAttempt(FT_SUMMARY);
     then(notifier).should().reportSendAttempt(SEB_FUND_SUMMARY);
@@ -99,17 +105,18 @@ class CustodianOrderEmailSenderTest {
 
   @Test
   void prepareSend_aVenueWithoutOrdersGetsNoEmail() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     var fundsOnly =
         new OrderDay(
             List.of(12L, 13L),
             LocalDate.parse("2026-11-26"),
-            Instant.parse("2026-11-26T08:50:00Z"),
+            DayPackage.firstPackage(Instant.parse("2026-11-26T08:50:00Z")),
             FUND_MANAGER,
             List.of(order(TUK00, BUY, FUND, SEB, MOC)),
             Map.of(SEB_FUND, new byte[] {1, 2}));
 
-    sender.prepareSend(fundsOnly);
+    sender.prepareSend(ORDER_SEND_ID, fundsOnly);
 
     then(notifier).should().reportSendAttempt(SEB_FUND_SUMMARY);
     then(notifier).shouldHaveNoMoreInteractions();
@@ -121,19 +128,24 @@ class CustodianOrderEmailSenderTest {
     var disabled = configured(false);
     var inert =
         new CustodianOrderEmailSender(
-            disabled, new CustodianOrderMessageFactory(disabled), orderEmailTransport, notifier);
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+            disabled,
+            new CustodianOrderMessageFactory(disabled),
+            orderEmailTransport,
+            notifier,
+            ledger);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     var noFiles =
         new OrderDay(
             List.of(12L),
             LocalDate.parse("2026-11-26"),
-            Instant.parse("2026-11-26T08:50:00Z"),
+            DayPackage.firstPackage(Instant.parse("2026-11-26T08:50:00Z")),
             FUND_MANAGER,
             List.of(),
             Map.of());
 
-    inert.prepareSend(ftAndFundDay(MOC)).run();
-    sender.prepareSend(noFiles).run();
+    inert.prepareSend(ORDER_SEND_ID, ftAndFundDay(MOC)).run();
+    sender.prepareSend(ORDER_SEND_ID, noFiles).run();
 
     then(notifier).shouldHaveNoInteractions();
     then(orderEmailTransport).shouldHaveNoInteractions();
@@ -149,26 +161,28 @@ class CustodianOrderEmailSenderTest {
             withoutFtRecipients,
             new CustodianOrderMessageFactory(withoutFtRecipients),
             orderEmailTransport,
-            notifier);
+            notifier,
+            ledger);
 
-    assertThatThrownBy(() -> sender.prepareSend(ftAndFundDay(MOC)))
+    assertThatThrownBy(() -> sender.prepareSend(ORDER_SEND_ID, ftAndFundDay(MOC)))
         .isInstanceOf(ResponseStatusException.class);
     then(notifier).shouldHaveNoInteractions();
   }
 
   @Test
   void prepareSend_ftOrdersOfMixedOrderTypes_areRefusedBeforeTheCommit() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     var mixed =
         new OrderDay(
             List.of(12L, 13L),
             LocalDate.parse("2026-11-26"),
-            Instant.parse("2026-11-26T08:50:00Z"),
+            DayPackage.firstPackage(Instant.parse("2026-11-26T08:50:00Z")),
             FUND_MANAGER,
             List.of(order(TUK75, BUY, ETF, FT, MOC), order(TUV100, BUY, ETF, FT, NAV)),
             Map.of(FT_ETF, new byte[] {5, 6}, UUID_WORKBOOK, new byte[] {7, 8}));
 
-    assertThatThrownBy(() -> sender.prepareSend(mixed))
+    assertThatThrownBy(() -> sender.prepareSend(ORDER_SEND_ID, mixed))
         .isInstanceOf(TransactionBatchRefusedException.class);
     then(notifier).shouldHaveNoInteractions();
   }
@@ -177,14 +191,15 @@ class CustodianOrderEmailSenderTest {
   void
       prepareSend_whenAMessageCannotBeBuilt_recordsItAsNotSentWithTheBatches_andPostsItFirstAfterTheCommit() {
     var sender =
-        new CustodianOrderEmailSender(properties, brokenFactory, orderEmailTransport, notifier);
+        new CustodianOrderEmailSender(
+            properties, brokenFactory, orderEmailTransport, notifier, ledger);
     var day = ftOnlyDay();
     given(brokenFactory.create(day, OrderEmail.FT)).willReturn(message(FT_SUBJECT));
     given(brokenFactory.create(day, OrderEmail.UUID))
         .willThrow(new IllegalStateException("the UUID file has no content"));
     given(orderEmailTransport.send(any())).willReturn(new EmailSendResult(SENT, List.of(), null));
 
-    var sendTheOrders = sender.prepareSend(day);
+    var sendTheOrders = sender.prepareSend(ORDER_SEND_ID, day);
 
     then(notifier)
         .should()
@@ -207,21 +222,23 @@ class CustodianOrderEmailSenderTest {
   @Test
   void
       prepareSend_failingToRecordTheAttempt_failsTheBatchTransaction_sinceTheRowIsInTheSameDatabase() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     willThrow(new DataAccessResourceFailureException("database is down"))
         .given(notifier)
         .reportSendAttempt(FT_SUMMARY);
 
-    assertThatThrownBy(() -> sender.prepareSend(ftOnlyDay()))
+    assertThatThrownBy(() -> sender.prepareSend(ORDER_SEND_ID, ftOnlyDay()))
         .isInstanceOf(DataAccessResourceFailureException.class);
   }
 
   @Test
   void theSendStep_reportsAnUnexpectedTransportFailureAsUnknown_sinceTheEmailMayHaveGoneOut() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     given(orderEmailTransport.send(any())).willThrow(new IllegalStateException("a bug"));
 
-    sender.prepareSend(ftOnlyDay()).run();
+    sender.prepareSend(ORDER_SEND_ID, ftOnlyDay()).run();
 
     then(notifier)
         .should()
@@ -233,19 +250,162 @@ class CustodianOrderEmailSenderTest {
 
   @Test
   void theSendStep_oneEmailsReportFailing_stillSendsTheNextEmail() {
-    var sender = new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier);
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
     given(orderEmailTransport.send(any())).willReturn(new EmailSendResult(SENT, List.of(), null));
     willThrow(new IllegalStateException("a bug in the report"))
         .given(notifier)
         .reportSendResult(eq(FT_SUMMARY), any(), any());
 
-    sender.prepareSend(ftOnlyDay()).run();
+    sender.prepareSend(ORDER_SEND_ID, ftOnlyDay()).run();
 
     then(orderEmailTransport).should().send(messageWithSubject(UUID_SUBJECT));
   }
 
   private static final OrderSender FUND_MANAGER =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");
+
+  @Test
+  void prepareSend_recordsEachEmailAsSendingBeforeTheCommit_andItsOutcomeAfterTheSend() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+    var accepted = new EmailSendResult(SENT, List.of(), null);
+    given(orderEmailTransport.send(any())).willReturn(accepted);
+    given(
+            ledger.recordSending(
+                ORDER_SEND_ID, OrderEmail.FT, "The sender's text", "fundmanager@tuleva.ee"))
+        .willReturn(7L);
+    given(ledger.recordSending(ORDER_SEND_ID, OrderEmail.UUID, null, "fundmanager@tuleva.ee"))
+        .willReturn(8L);
+    var day = ftOnlyDay(Map.of(OrderEmail.FT, "The sender's text"));
+
+    var sendTheOrders = sender.prepareSend(ORDER_SEND_ID, day);
+
+    then(ledger)
+        .should()
+        .recordSending(ORDER_SEND_ID, OrderEmail.FT, "The sender's text", "fundmanager@tuleva.ee");
+    then(ledger).should(never()).recordOutcome(anyLong(), anyInt(), any(), any());
+
+    sendTheOrders.run();
+
+    then(ledger)
+        .should()
+        .recordOutcome(
+            eq(7L),
+            eq(1),
+            argThat(message -> "The sender's text".equals(message.getText())),
+            eq(accepted));
+    then(ledger)
+        .should()
+        .recordOutcome(eq(8L), eq(1), messageWithSubject(UUID_SUBJECT), eq(accepted));
+  }
+
+  @Test
+  void prepareSend_anEmailThatCannotBeBuilt_isRecordedAsFailed() {
+    var sender =
+        new CustodianOrderEmailSender(
+            properties, brokenFactory, orderEmailTransport, notifier, ledger);
+    var day = ftOnlyDay();
+    given(brokenFactory.create(day, OrderEmail.FT)).willReturn(message(FT_SUBJECT));
+    given(brokenFactory.create(day, OrderEmail.UUID))
+        .willThrow(new IllegalStateException("the UUID file has no content"));
+
+    sender.prepareSend(ORDER_SEND_ID, day);
+
+    then(ledger)
+        .should()
+        .recordNotBuilt(
+            ORDER_SEND_ID,
+            OrderEmail.UUID,
+            "fundmanager@tuleva.ee",
+            "java.lang.IllegalStateException: the UUID file has no content");
+  }
+
+  @Test
+  void prepareSend_anEmailTextWrittenForAnEmailThePackageDoesNotSend_isRefusedBeforeTheCommit() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+
+    assertThatThrownBy(
+            () -> sender.prepareSend(ORDER_SEND_ID, ftOnlyDay(Map.of(OrderEmail.SEB_FUND, "text"))))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    then(ledger).shouldHaveNoInteractions();
+    then(notifier).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendAgain_sendsTheOneEmailNowFromTheDaysSender_andRecordsItsOutcomeAgainstTheAttempt() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+    var unknown = new EmailSendResult(UNKNOWN, List.of(), "read timeout");
+    given(orderEmailTransport.send(any())).willReturn(unknown);
+
+    sender.sendAgain(ftOnlyDay(), OrderEmail.FT, 7L, 2);
+
+    then(orderEmailTransport).should().send(messageWithSubject(FT_SUBJECT));
+    then(orderEmailTransport).shouldHaveNoMoreInteractions();
+    then(notifier).should().reportSendAttempt(FT_SUMMARY);
+    then(ledger).should().recordOutcome(eq(7L), eq(2), messageWithSubject(FT_SUBJECT), eq(unknown));
+  }
+
+  @Test
+  void sendAgain_anEmailThatCannotBeBuilt_isRecordedAsFailedWithoutSending() {
+    var sender =
+        new CustodianOrderEmailSender(
+            properties, brokenFactory, orderEmailTransport, notifier, ledger);
+    var day = ftOnlyDay();
+    given(brokenFactory.create(day, OrderEmail.FT)).willThrow(new IllegalStateException("broken"));
+
+    sender.sendAgain(day, OrderEmail.FT, 7L, 2);
+
+    then(orderEmailTransport).shouldHaveNoInteractions();
+    then(ledger)
+        .should()
+        .recordOutcome(
+            eq(7L),
+            eq(2),
+            any(),
+            argThat(result -> result.outcome() == EmailSendResult.Outcome.FAILED));
+  }
+
+  @Test
+  void requireSending_whileTheOrderEmailsAreDisabled_isUnavailable() {
+    var disabled = configured(false);
+    var inert =
+        new CustodianOrderEmailSender(
+            disabled,
+            new CustodianOrderMessageFactory(disabled),
+            orderEmailTransport,
+            notifier,
+            ledger);
+
+    assertThatThrownBy(inert::requireSending)
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            exception ->
+                org.assertj.core.api.Assertions.assertThat(exception.getStatusCode())
+                    .isEqualTo(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  @Test
+  void sendFilesTo_sendsTheEmailsConfirmedFileToTheSenderAlone() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+    var accepted = new EmailSendResult(SENT, List.of(), null);
+    given(orderEmailTransport.send(any())).willReturn(accepted);
+
+    var result = sender.sendFilesToTheSender(ftOnlyDay(), OrderEmail.FT);
+
+    org.assertj.core.api.Assertions.assertThat(result).isEqualTo(accepted);
+    then(orderEmailTransport)
+        .should()
+        .send(
+            argThat(
+                message ->
+                    message.getTo().size() == 1
+                        && message.getTo().getFirst().getEmail().equals("fundmanager@tuleva.ee")));
+    then(ledger).shouldHaveNoInteractions();
+  }
 
   private static CustodianOrderEmailProperties configured(boolean enabled) {
     return new CustodianOrderEmailProperties(
@@ -266,7 +426,7 @@ class CustodianOrderEmailSenderTest {
     return new OrderDay(
         List.of(12L, 13L),
         LocalDate.parse("2026-11-26"),
-        Instant.parse("2026-11-26T08:50:00Z"),
+        DayPackage.firstPackage(Instant.parse("2026-11-26T08:50:00Z")),
         FUND_MANAGER,
         List.of(order(TUK75, BUY, ETF, FT, ftOrderType), order(TUK00, BUY, FUND, SEB, MOC)),
         Map.of(
@@ -276,10 +436,15 @@ class CustodianOrderEmailSenderTest {
   }
 
   private static OrderDay ftOnlyDay() {
+    return ftOnlyDay(Map.of());
+  }
+
+  private static OrderDay ftOnlyDay(Map<OrderEmail, String> emailTexts) {
     return new OrderDay(
         List.of(12L, 13L),
         LocalDate.parse("2026-11-26"),
-        Instant.parse("2026-11-26T08:50:00Z"),
+        new DayPackage(
+            FileStamp.firstPackage(Instant.parse("2026-11-26T08:50:00Z")), null, emailTexts),
         FUND_MANAGER,
         List.of(order(TUK75, BUY, ETF, FT, MOC)),
         Map.of(FT_ETF, new byte[] {5, 6}, UUID_WORKBOOK, new byte[] {7, 8}));

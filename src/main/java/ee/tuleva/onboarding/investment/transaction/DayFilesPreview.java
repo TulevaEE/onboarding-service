@@ -4,6 +4,7 @@ import static java.util.Map.Entry.comparingByKey;
 
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
+import ee.tuleva.onboarding.investment.transaction.export.FileStamp;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -26,7 +27,7 @@ public record DayFilesPreview(String fingerprint, List<PreviewedFile> files) {
                 file ->
                     new PreviewedFile(
                         file.getKey().metadataKey(),
-                        file.getKey().fileName(previewedAt),
+                        file.getKey().fileName(FileStamp.firstPackage(previewedAt)),
                         file.getKey().mimeType(),
                         Base64.getEncoder().encodeToString(file.getValue())))
             .toList());

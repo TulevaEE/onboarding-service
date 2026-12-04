@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
@@ -12,6 +13,7 @@ import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORT
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
+import ee.tuleva.onboarding.investment.transaction.export.FileStamp;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportService;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportUploader;
@@ -27,6 +29,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
@@ -39,6 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional(propagation = NOT_SUPPORTED)
 @Import({
   TransactionBatchFinalizer.class,
+  OrderSends.class,
   DayFilesBuilder.class,
   InstrumentNamesLookup.class,
   TransactionBatchFinalizerTransactionTest.DriveEnabledConfig.class
@@ -58,6 +62,7 @@ class TransactionBatchFinalizerTransactionTest {
   @Autowired private TransactionAuditEventRepository auditEventRepository;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ApplicationEvents events;
+  @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private SettlementDateCalculator settlementDateCalculator;
   @MockitoBean private TransactionExportService exportService;
@@ -68,6 +73,8 @@ class TransactionBatchFinalizerTransactionTest {
 
   @AfterEach
   void cleanUp() {
+    jdbcClient.sql("DELETE FROM investment_order_send_batch").update();
+    jdbcClient.sql("DELETE FROM investment_order_send").update();
     auditEventRepository.deleteAll();
     batchRepository.deleteAll();
   }
@@ -111,7 +118,7 @@ class TransactionBatchFinalizerTransactionTest {
     var firstId = saveConfirmedBatch();
     var secondId = saveConfirmedBatch();
     givenExportsUploadedToDrive();
-    given(custodianOrderEmailSender.prepareSend(any()))
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any()))
         .willReturn(
             () -> {
               throw new IllegalStateException("the order email step failed");
@@ -176,7 +183,9 @@ class TransactionBatchFinalizerTransactionTest {
                 ExportFile.SEB_ETF, new byte[] {3},
                 ExportFile.FT_ETF, new byte[] {4},
                 ExportFile.UUID_WORKBOOK, new byte[] {5}));
-    given(exportUploader.uploadExports(eq(ROOT_FOLDER_ID), any(), eq(NOW), any()))
+    given(
+            exportUploader.uploadExports(
+                eq(ROOT_FOLDER_ID), any(), eq(FileStamp.firstPackage(NOW)), any()))
         .willReturn(DRIVE_FILE_URLS);
   }
 

@@ -221,3 +221,7 @@ LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/id-card/signature
 LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/mobile-id
 LOGGED_IN_CALLER PUT /v1/mandates/{id}/signature/smart-id
 LOGGED_IN_CALLER PUT /v1/savings-fund/investment-account
+ADMIN_TOKEN_HOLDER POST /admin/order-emails/{id}/send-again
+ADMIN_TOKEN_HOLDER POST /admin/order-emails/{id}/mark-sent
+ADMIN_TOKEN_HOLDER POST /admin/order-emails/{id}/files-to-sender
+ADMIN_TOKEN_HOLDER GET /admin/order-emails/{id}/uuid-file

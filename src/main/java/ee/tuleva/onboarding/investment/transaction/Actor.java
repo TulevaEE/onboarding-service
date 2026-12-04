@@ -21,5 +21,10 @@ sealed interface Actor {
 
   record TokenOperator(String name) implements Actor {}
 
-  record StatementOperator(String email, String name, String jti) implements Actor {}
+  record StatementOperator(String email, String name, String jti) implements Actor {
+
+    OrderSender sender() {
+      return new OrderSender(email, name);
+    }
+  }
 }

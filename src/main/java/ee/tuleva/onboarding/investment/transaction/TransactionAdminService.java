@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.transaction.SendRequestChecks.BY_I
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -85,10 +87,42 @@ class TransactionAdminService {
             batchFinalizer.finalizeConfirmedBatches(batches, sender, confirmedFingerprint));
   }
 
+  @Transactional
+  List<TransactionBatchResponse> sendConfirmedOnTheDashboard(
+      List<ReviewedBatch> reviewedBatches, DashboardSend send) {
+    StatementOperator operator = send.operator();
+    ConfirmedDay day =
+        confirmTheDrafts(
+            reviewedBatches,
+            operator.recordedAs(),
+            draft -> {
+              TwoConfirmationsRule.requireTheReviewedVersion(
+                  draft.batch(), draft.reviewedVersion(), operator.loggedAs());
+              return send.sender();
+            });
+    batchFinalizer.finalizeConfirmedOnTheDashboard(day.batches(), send);
+    return day.batches().stream().map(this::responseOf).toList();
+  }
+
   private List<TransactionBatchResponse> confirmAndFinalize(
       List<ReviewedBatch> reviewedBatches,
       String actor,
       BiConsumer<List<TransactionBatch>, OrderSender> finalizeTheDay) {
+    ConfirmedDay day =
+        confirmTheDrafts(
+            reviewedBatches,
+            actor,
+            draft ->
+                batchConfirmations.requireAllowedToSend(
+                    draft.batch(), draft.reviewedVersion(), actor));
+    finalizeTheDay.accept(day.batches(), day.sender());
+    return day.batches().stream().map(this::responseOf).toList();
+  }
+
+  private ConfirmedDay confirmTheDrafts(
+      List<ReviewedBatch> reviewedBatches,
+      String confirmedBy,
+      Function<ReviewedDraft, OrderSender> allowedSender) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<ReviewedDraft> drafts =
         reviewedBatches.stream()
@@ -100,24 +134,18 @@ class TransactionAdminService {
                         reviewed.version()))
             .toList();
     SendRequestChecks.requireOneBatchPerFund(drafts.stream().map(ReviewedDraft::batch).toList());
-    OrderSender sender =
-        drafts.stream()
-            .map(
-                draft ->
-                    batchConfirmations.requireAllowedToSend(
-                        draft.batch(), draft.reviewedVersion(), actor))
-            .toList()
-            .getFirst();
+    OrderSender sender = drafts.stream().map(allowedSender).toList().getFirst();
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",
         reviewedBatches.stream().map(ReviewedBatch::id).toList(),
-        actor);
+        confirmedBy);
     Instant confirmedAt = Instant.now(clock);
     List<TransactionBatch> batches = drafts.stream().map(ReviewedDraft::batch).toList();
-    batches.forEach(batch -> confirm(batch, actor, confirmedAt));
-    finalizeTheDay.accept(batches, sender);
-    return batches.stream().map(this::responseOf).toList();
+    batches.forEach(batch -> confirm(batch, confirmedBy, confirmedAt));
+    return new ConfirmedDay(batches, sender);
   }
+
+  private record ConfirmedDay(List<TransactionBatch> batches, OrderSender sender) {}
 
   private record ReviewedDraft(TransactionBatch batch, Long reviewedVersion) {}
 

@@ -6,7 +6,9 @@ import static org.springframework.transaction.TransactionDefinition.PROPAGATION_
 import ee.tuleva.onboarding.investment.transaction.DayFiles.SendingBatch;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.DayPackage;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
+import ee.tuleva.onboarding.investment.transaction.export.FileStamp;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.OrderDay;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportService;
@@ -19,11 +21,11 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class TransactionBatchFinalizer {
 
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
+  private static final int FIRST_PACKAGE = 1;
 
   private final TransactionOrderRepository orderRepository;
   private final TransactionBatchRepository batchRepository;
@@ -47,6 +50,7 @@ public class TransactionBatchFinalizer {
   private final GoogleDriveProperties driveProperties;
   @Nullable private final TransactionExportUploader exportUploader;
   private final CustodianOrderEmailSender custodianOrderEmailSender;
+  private final OrderSends orderSends;
   private final PlatformTransactionManager transactionManager;
   private final Clock clock;
 
@@ -70,7 +74,7 @@ public class TransactionBatchFinalizer {
 
   @Transactional
   public void finalizeConfirmedBatches(List<TransactionBatch> batches, OrderSender sender) {
-    finalizeTheDay(batches, sender, theDaysFiles -> {});
+    finalizeTheDay(batches, TheDaysSend.byToken(sender, null));
   }
 
   @Transactional
@@ -78,25 +82,73 @@ public class TransactionBatchFinalizer {
       List<TransactionBatch> batches,
       OrderSender sender,
       DayFilesFingerprint confirmedFingerprint) {
-    finalizeTheDay(
-        batches, sender, theDaysFiles -> requireConfirmed(theDaysFiles, confirmedFingerprint));
+    finalizeTheDay(batches, TheDaysSend.byToken(sender, confirmedFingerprint));
   }
 
-  private static void requireConfirmed(
-      Map<ExportFile, byte[]> theDaysFiles, DayFilesFingerprint confirmedFingerprint) {
-    DayFilesFingerprint atSend = DayFilesFingerprint.of(theDaysFiles);
-    if (!atSend.equals(confirmedFingerprint)) {
-      throw new TransactionBatchRefusedException(
-          ("The day's files changed since they were previewed, nothing sent, preview them again:"
-                  + " confirmedFingerprint=%s, fingerprintAtSend=%s")
-              .formatted(confirmedFingerprint.value(), atSend.value()));
+  @Transactional
+  void finalizeConfirmedOnTheDashboard(List<TransactionBatch> batches, DashboardSend send) {
+    finalizeTheDay(batches, TheDaysSend.fromTheDashboard(send));
+  }
+
+  private record TheDaysSend(
+      OrderSender sender,
+      @Nullable String confirmedFingerprint,
+      int packageNumber,
+      @Nullable DashboardSend dashboard) {
+
+    static TheDaysSend byToken(
+        OrderSender sender, @Nullable DayFilesFingerprint confirmedFingerprint) {
+      return new TheDaysSend(
+          sender,
+          confirmedFingerprint == null ? null : confirmedFingerprint.value(),
+          FIRST_PACKAGE,
+          null);
+    }
+
+    static TheDaysSend fromTheDashboard(DashboardSend send) {
+      return new TheDaysSend(
+          send.sender(), send.confirmedFingerprint(), send.packageNumber(), send);
+    }
+
+    DayPackage dayPackageMadeAt(Instant now) {
+      var stamp = new FileStamp(now, packageNumber);
+      return dashboard == null
+          ? new DayPackage(stamp, null, Map.of())
+          : new DayPackage(
+              stamp, dashboard.confirmations().packageVersion(), dashboard.emailTexts());
+    }
+
+    @Nullable DashboardPackage dashboardPackage() {
+      return dashboard == null ? null : dashboard.dashboardPackage();
+    }
+
+    Map<String, Object> finalizedPayload(long orderSendId) {
+      Map<String, Object> payload = new HashMap<>();
+      payload.put("orderSendId", orderSendId);
+      payload.put("packageNumber", packageNumber);
+      payload.put("sentBy", sender.email());
+      if (dashboard != null) {
+        payload.put("dashboard", dashboard.evidence());
+      }
+      return payload;
     }
   }
 
-  private void finalizeTheDay(
-      List<TransactionBatch> batches,
-      OrderSender sender,
-      Consumer<Map<ExportFile, byte[]>> theDaysFilesCheck) {
+  private static void requireConfirmed(
+      Map<ExportFile, byte[]> theDaysFiles, @Nullable String confirmedFingerprint) {
+    if (confirmedFingerprint == null) {
+      return;
+    }
+    DayFilesFingerprint atSend = DayFilesFingerprint.of(theDaysFiles);
+    if (!atSend.value().equals(confirmedFingerprint)) {
+      throw new TransactionBatchRefusedException(
+          ("The day's files changed since they were previewed, nothing sent, preview them again:"
+                  + " confirmedFingerprint=%s, fingerprintAtSend=%s")
+              .formatted(confirmedFingerprint, atSend.value()));
+    }
+  }
+
+  private void finalizeTheDay(List<TransactionBatch> batches, TheDaysSend send) {
     batches.forEach(TransactionBatchFinalizer::requireUnsent);
     Instant now = Instant.now(clock);
     LocalDate tradeDate = now.atZone(TALLINN).toLocalDate();
@@ -105,27 +157,66 @@ public class TransactionBatchFinalizer {
     log.info("Finalizing batches: ids={}", batchIds);
 
     DayFiles theDay = dayFilesBuilder.build(batches, now);
-    theDaysFilesCheck.accept(theDay.brokerFiles());
+    requireConfirmed(theDay.brokerFiles(), send.confirmedFingerprint());
+    DayPackage dayPackage = send.dayPackageMadeAt(now);
+    long orderSendId = recordTheSend(send, tradeDate, dayPackage, batchIds, now);
     theDay.batches().forEach(sending -> markOrdersSent(sending, now));
     List<TransactionOrder> theDaysOrders = theDay.orders();
     Map<ExportFile, byte[]> brokerFiles = theDay.brokerFiles();
+    Map<String, Object> sendPayload = send.finalizedPayload(orderSendId);
     theDay
         .batches()
         .forEach(
             sending ->
                 markSentWithTheDaysFiles(
-                    sending.batch(), sending.orders(), brokerFiles, batchIds, now, tradeDate));
+                    sending.batch(),
+                    sending.orders(),
+                    brokerFiles,
+                    batchIds,
+                    now,
+                    tradeDate,
+                    sendPayload));
     var sendTheOrders =
         custodianOrderEmailSender.prepareSend(
-            new OrderDay(batchIds, tradeDate, now, sender, theDaysOrders, brokerFiles));
+            orderSendId,
+            new OrderDay(
+                batchIds, tradeDate, dayPackage, send.sender(), theDaysOrders, brokerFiles));
 
     int orderCount = theDaysOrders.size();
     runAfterCommit(
         () ->
             emailTheOrdersThenPublishToDrive(
-                batchIds, now, tradeDate, orderCount, brokerFiles, sendTheOrders));
+                batchIds, dayPackage.stamp(), tradeDate, orderCount, brokerFiles, sendTheOrders));
 
-    log.info("Batches finalized: ids={}, orderCount={}", batchIds, orderCount);
+    log.info(
+        "Batches finalized: ids={}, orderCount={}, orderSendId={}, packageNumber={}",
+        batchIds,
+        orderCount,
+        orderSendId,
+        dayPackage.number());
+  }
+
+  private long recordTheSend(
+      TheDaysSend send,
+      LocalDate tradeDate,
+      DayPackage dayPackage,
+      List<Long> batchIds,
+      Instant now) {
+    try {
+      return orderSends.record(
+          new OrderSend(
+              tradeDate,
+              dayPackage.stamp().madeAt(),
+              dayPackage.number(),
+              send.confirmedFingerprint(),
+              send.sender(),
+              batchIds,
+              send.dashboardPackage(),
+              now));
+    } catch (DataIntegrityViolationException e) {
+      throw new TransactionBatchRefusedException(
+          "This version of the dashboard's package was already sent: batchIds=" + batchIds);
+    }
   }
 
   private void markOrdersSent(SendingBatch sending, Instant now) {
@@ -138,7 +229,8 @@ public class TransactionBatchFinalizer {
       Map<ExportFile, byte[]> brokerFiles,
       List<Long> sentTogetherWith,
       Instant now,
-      LocalDate tradeDate) {
+      LocalDate tradeDate,
+      Map<String, Object> sendPayload) {
     Map<String, Object> updatedMetadata = new HashMap<>(batch.getMetadata());
     updatedMetadata.put(
         ExportFile.GENERIC_ORDERS.metadataKey(),
@@ -150,26 +242,23 @@ public class TransactionBatchFinalizer {
     batch.setStatus(BatchStatus.SENT);
     batchRepository.save(batch);
 
+    Map<String, Object> payload = new HashMap<>(sendPayload);
+    payload.put("tradeDate", tradeDate.toString());
+    payload.put("orderCount", orders.size());
+    payload.put("sentTogetherWith", sentTogetherWith);
     auditEventRepository.save(
         TransactionAuditEvent.builder()
             .batch(batch)
             .eventType("BATCH_FINALIZED")
             .actor(finalizingActor(batch))
             .createdAt(now)
-            .payload(
-                Map.of(
-                    "tradeDate",
-                    tradeDate.toString(),
-                    "orderCount",
-                    orders.size(),
-                    "sentTogetherWith",
-                    sentTogetherWith))
+            .payload(payload)
             .build());
   }
 
   private void emailTheOrdersThenPublishToDrive(
       List<Long> batchIds,
-      Instant sentAt,
+      FileStamp stamp,
       LocalDate tradeDate,
       int orderCount,
       Map<ExportFile, byte[]> brokerFiles,
@@ -183,7 +272,7 @@ public class TransactionBatchFinalizer {
           batchIds,
           e);
     }
-    Map<String, String> driveFileUrls = uploadToDrive(batchIds, tradeDate, sentAt, brokerFiles);
+    Map<String, String> driveFileUrls = uploadToDrive(batchIds, tradeDate, stamp, brokerFiles);
     if (!driveFileUrls.isEmpty()) {
       batchIds.forEach(batchId -> persistDriveFileUrls(batchId, driveFileUrls));
     }
@@ -237,12 +326,12 @@ public class TransactionBatchFinalizer {
   }
 
   private Map<String, String> uploadToDrive(
-      List<Long> batchIds, LocalDate tradeDate, Instant sentAt, Map<ExportFile, byte[]> files) {
+      List<Long> batchIds, LocalDate tradeDate, FileStamp stamp, Map<ExportFile, byte[]> files) {
     if (!driveProperties.enabled() || exportUploader == null) {
       return Map.of();
     }
     try {
-      return exportUploader.uploadExports(driveProperties.rootFolderId(), tradeDate, sentAt, files);
+      return exportUploader.uploadExports(driveProperties.rootFolderId(), tradeDate, stamp, files);
     } catch (Exception e) {
       log.error("Google Drive upload failed: batchIds={}", batchIds, e);
       return Map.of();

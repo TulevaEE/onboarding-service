@@ -18,6 +18,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -30,7 +32,10 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationReposit
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.DayPackage;
+import ee.tuleva.onboarding.investment.transaction.export.FileStamp;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmail;
 import ee.tuleva.onboarding.investment.transaction.export.TransactionExportService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.io.ByteArrayInputStream;
@@ -45,6 +50,7 @@ import java.util.Base64;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.apache.poi.ss.usermodel.Cell;
@@ -93,6 +99,7 @@ class TransactionBatchFinalizerDayFilesTest {
   @Mock private CustodianOrderEmailSender custodianOrderEmailSender;
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private PlatformTransactionManager transactionManager;
+  @Mock private OrderSends orderSends;
 
   private DayFilesBuilder dayFilesBuilder;
   private TransactionBatchFinalizer finalizer;
@@ -118,6 +125,7 @@ class TransactionBatchFinalizerDayFilesTest {
             driveProperties,
             null,
             custodianOrderEmailSender,
+            orderSends,
             transactionManager,
             Clock.fixed(SENT_AT, ZoneOffset.UTC));
   }
@@ -354,7 +362,7 @@ class TransactionBatchFinalizerDayFilesTest {
     finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER, confirmedFingerprint);
 
     assertThat(List.of(tuk75, tuv100)).extracting(TransactionBatch::getStatus).containsOnly(SENT);
-    then(custodianOrderEmailSender).should().prepareSend(any());
+    then(custodianOrderEmailSender).should().prepareSend(anyLong(), any());
   }
 
   @Test
@@ -381,6 +389,128 @@ class TransactionBatchFinalizerDayFilesTest {
     then(batchRepository).shouldHaveNoInteractions();
     then(custodianOrderEmailSender).shouldHaveNoInteractions();
     then(eventPublisher).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aTokenSendIsRecordedWithTheFingerprintItWasConfirmedAgainst_andNoDashboardPackage() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    givenTheOrderEmailIsPrepared();
+    var confirmedFingerprint = previewedFingerprint(tuk75, tuv100);
+
+    finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER, confirmedFingerprint);
+
+    then(orderSends)
+        .should()
+        .record(
+            new OrderSend(
+                TRADE_DATE,
+                SENT_AT,
+                1,
+                confirmedFingerprint.value(),
+                SENDER,
+                List.of(1L, 2L),
+                null,
+                SENT_AT));
+  }
+
+  @Test
+  void
+      aSendTheDashboardConfirmed_goesOutAsItsPackage_fromTheStatedPerson_withItsEvidenceRecorded() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    givenTheOrderEmailIsPrepared();
+    given(orderSends.record(any())).willReturn(41L);
+    var send = dashboardSend(previewedFingerprint(tuk75, tuv100));
+
+    finalizer.finalizeConfirmedOnTheDashboard(List.of(tuk75, tuv100), send);
+
+    var secondPackage = new FileStamp(SENT_AT, 2);
+    then(orderSends)
+        .should()
+        .record(
+            new OrderSend(
+                TRADE_DATE,
+                SENT_AT,
+                2,
+                send.confirmedFingerprint(),
+                new OrderSender("staff1@tuleva.ee", "Fund Manager"),
+                List.of(1L, 2L),
+                new DashboardPackage("package-17", 3L, "staff2@tuleva.ee", "statement-1"),
+                SENT_AT));
+    then(custodianOrderEmailSender)
+        .should()
+        .prepareSend(
+            eq(41L),
+            argThat(
+                day ->
+                    day.dayPackage()
+                            .equals(
+                                new DayPackage(
+                                    secondPackage, 3L, Map.of(OrderEmail.FT, "The sender's text")))
+                        && day.sender()
+                            .equals(new OrderSender("staff1@tuleva.ee", "Fund Manager"))));
+    assertThat(List.of(tuk75, tuv100)).extracting(TransactionBatch::getStatus).containsOnly(SENT);
+    then(auditEventRepository)
+        .should(org.mockito.Mockito.times(2))
+        .save(
+            argThat(
+                event ->
+                    event.getPayload().get("orderSendId").equals(41L)
+                        && event.getPayload().get("packageNumber").equals(2)
+                        && event.getPayload().get("dashboard").equals(send.evidence())));
+  }
+
+  @Test
+  void aSendTheDashboardConfirmedWhoseFilesChangedSinceItsFingerprint_isRefusedAndRecordsNothing() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    var send = dashboardSend(previewedFingerprint(tuk75, tuv100));
+    orderRepository.findByBatchId(1L).getFirst().setOrderQuantity(new BigDecimal("801"));
+
+    assertThatThrownBy(
+            () -> finalizer.finalizeConfirmedOnTheDashboard(List.of(tuk75, tuv100), send))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    then(orderSends).shouldHaveNoInteractions();
+    then(custodianOrderEmailSender).shouldHaveNoInteractions();
+    assertThat(List.of(tuk75, tuv100))
+        .extracting(TransactionBatch::getStatus)
+        .containsOnly(CONFIRMED);
+  }
+
+  @Test
+  void theSameDashboardPackageVersionSentTwice_isRefused() {
+    var tuk75 = confirmedBatch(1L, TUK75);
+    var tuv100 = confirmedBatch(2L, TUV100);
+    givenTheDaysOrders(tuk75, tuv100);
+    given(orderSends.record(any()))
+        .willThrow(new org.springframework.dao.DuplicateKeyException("already sent"));
+    var send = dashboardSend(previewedFingerprint(tuk75, tuv100));
+
+    assertThatThrownBy(
+            () -> finalizer.finalizeConfirmedOnTheDashboard(List.of(tuk75, tuv100), send))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    then(custodianOrderEmailSender).shouldHaveNoInteractions();
+  }
+
+  private static DashboardSend dashboardSend(DayFilesFingerprint confirmedFingerprint) {
+    return new DashboardSend(
+        new Actor.StatementOperator("staff1@tuleva.ee", "Fund Manager", "statement-1"),
+        confirmedFingerprint.value(),
+        2,
+        Map.of(OrderEmail.FT, "The sender's text"),
+        new DashboardConfirmations(
+            "package-17",
+            3L,
+            new DashboardConfirmations.Confirmation(
+                "staff2@tuleva.ee", "Portfolio Manager", Instant.parse("2026-01-15T09:44:00Z")),
+            new DashboardConfirmations.Confirmation(
+                "staff1@tuleva.ee", "Fund Manager", Instant.parse("2026-01-15T09:58:00Z"))));
   }
 
   private DayFilesFingerprint previewedFingerprint(TransactionBatch... batches) {
@@ -440,7 +570,7 @@ class TransactionBatchFinalizerDayFilesTest {
   }
 
   private void givenTheOrderEmailIsPrepared() {
-    given(custodianOrderEmailSender.prepareSend(any())).willReturn(() -> {});
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any())).willReturn(() -> {});
   }
 
   private static TransactionBatch confirmedBatch(Long id, TulevaFund fund) {

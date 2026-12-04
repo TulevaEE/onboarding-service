@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -12,13 +11,11 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-@Slf4j
 @Component
 @RequiredArgsConstructor
 @NullMarked
@@ -27,17 +24,6 @@ public class AdminTokenAuthenticator {
   static final String SHARED_TOKEN_ACTOR = "shared-admin-token";
 
   private final AdminTokenProperties properties;
-
-  String resolveSender(@Nullable StatedOperator statedOperator, @Nullable String token) {
-    if (statedOperator != null) {
-      log.warn(
-          "Operator statement refused for sending transaction batches: jti={}",
-          statedOperator.jti());
-      throw new ResponseStatusException(
-          FORBIDDEN, "Operator statements cannot send transaction batches");
-    }
-    return resolveActor(requirePresent(token));
-  }
 
   Actor resolveOperator(@Nullable StatedOperator statedOperator, @Nullable String token) {
     if (statedOperator != null) {

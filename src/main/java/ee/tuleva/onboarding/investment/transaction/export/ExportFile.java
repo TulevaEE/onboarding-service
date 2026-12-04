@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.transaction.export;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
 
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -19,25 +18,27 @@ public enum ExportFile {
       Constants.CSV_MIME_TYPE,
       "csv",
       "SEB indeksfondid",
-      sentAt -> "SEB_FUND_ORDERS_%s.csv".formatted(Constants.GAS_DATE.format(sentAt))),
+      stamp -> "SEB_FUND_ORDERS_%s%s.csv".formatted(gasDate(stamp), stamp.suffix())),
   SEB_ETF(
       "sebEtfXlsx",
       Constants.XLSX_MIME_TYPE,
       "xlsx",
       "SEB ETF",
-      sentAt -> "SEB_ETF_tehingud_%s.xlsx".formatted(Constants.GAS_DATE.format(sentAt))),
+      stamp -> "SEB_ETF_tehingud_%s%s.xlsx".formatted(gasDate(stamp), stamp.suffix())),
   FT_ETF(
       "ftEtfXlsx",
       Constants.XLSX_MIME_TYPE,
       "xlsx",
       "FT ETF",
-      sentAt -> "FT_ETF_orders_%s.xlsx".formatted(Constants.GAS_DATE.format(sentAt))),
+      stamp -> "FT_ETF_orders_%s%s.xlsx".formatted(gasDate(stamp), stamp.suffix())),
   UUID_WORKBOOK(
       "uuidWorkbookXlsx",
       Constants.XLSX_MIME_TYPE,
       "xlsx",
       "UUID workbook",
-      sentAt -> "Tehingud_UUID_%s.xlsx".formatted(Constants.GAS_DATE_AND_MINUTE.format(sentAt)));
+      stamp ->
+          "Tehingud_UUID_%s%s.xlsx"
+              .formatted(Constants.GAS_DATE_AND_MINUTE.format(stamp.madeAt()), stamp.suffix()));
 
   private static final class Constants {
     static final String XLSX_MIME_TYPE =
@@ -54,7 +55,7 @@ public enum ExportFile {
   private final String mimeType;
   private final String extension;
   private final @Nullable String driveLabel;
-  private final @Nullable Function<Instant, String> fileNameGenerator;
+  private final @Nullable Function<FileStamp, String> fileNameGenerator;
 
   ExportFile(String metadataKey, String mimeType, String extension) {
     this(metadataKey, mimeType, extension, null, null);
@@ -65,7 +66,7 @@ public enum ExportFile {
       String mimeType,
       String extension,
       @Nullable String driveLabel,
-      @Nullable Function<Instant, String> fileNameGenerator) {
+      @Nullable Function<FileStamp, String> fileNameGenerator) {
     this.metadataKey = metadataKey;
     this.mimeType = mimeType;
     this.extension = extension;
@@ -96,11 +97,15 @@ public enum ExportFile {
     return driveLabel;
   }
 
-  public String fileName(Instant sentAt) {
+  public String fileName(FileStamp stamp) {
     if (fileNameGenerator == null) {
       throw new IllegalStateException("Export file has no broker file name: exportFile=" + name());
     }
-    return fileNameGenerator.apply(sentAt);
+    return fileNameGenerator.apply(stamp);
+  }
+
+  private static String gasDate(FileStamp stamp) {
+    return Constants.GAS_DATE.format(stamp.madeAt());
   }
 
   boolean takes(TransactionOrder order) {

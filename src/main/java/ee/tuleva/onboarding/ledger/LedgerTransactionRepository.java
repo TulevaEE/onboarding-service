@@ -142,6 +142,26 @@ interface LedgerTransactionRepository extends JpaRepository<LedgerTransaction, U
 
   @Query(
       """
+      select coalesce(sum(e.amount), 0) from LedgerEntry e
+      where e.transaction.externalReference = :externalReference
+        and e.account.name = :accountName
+      """)
+  BigDecimal sumByExternalReferenceAndAccountName(
+      @Param("externalReference") UUID externalReference, @Param("accountName") String accountName);
+
+  @Query(
+      """
+      select distinct t from LedgerTransaction t join t.entries e
+      where t.transactionType = :transactionType
+        and e.account.name = :accountName
+        and t.externalReference is not null
+      """)
+  List<LedgerTransaction> findReferencedByTransactionTypeAndAccountName(
+      @Param("transactionType") TransactionType transactionType,
+      @Param("accountName") String accountName);
+
+  @Query(
+      """
       select a.id from LedgerAccount a join a.entries e
       where a.owner is not null and a.accountType = :accountType
       group by a.id having sum(e.amount) > 0

@@ -41,7 +41,7 @@ Tests are pure-Jest — no Apps Script runtime needed. The `module.exports` bloc
 
 ## Deploying
 
-CircleCI deploys the script; merging to `master` is the deploy. `appscript-test` runs `npm test` on every branch. On `master`, `appscript-deploy` then runs `npx clasp push --force` with the shared `funds@tuleva.ee` account's clasp login, stored as `CLASPRC_JSON` in the `appscript` CircleCI context. A `master` commit that changes nothing under `appscripts/` skips the deploy.
+CircleCI deploys the script; merging to `master` is the deploy. `appscript-test` runs `npm test` on every branch. On `master`, `appscript-deploy` then runs `npx clasp push --force` with the shared `funds@tuleva.ee` account's clasp login, stored as `CLASPRC_JSON` in the `appscript` CircleCI context. A `master` pipeline whose commits since the previous `master` pipeline change nothing under `appscripts/` skips the deploy. It compares against that pipeline's revision, not only the last commit, because a pull request merged by rebase lands as several commits and only the last one gets a pipeline.
 
 ### Changing `oauthScopes`
 

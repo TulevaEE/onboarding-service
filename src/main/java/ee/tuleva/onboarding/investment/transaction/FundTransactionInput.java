@@ -8,12 +8,12 @@ import static java.util.stream.Collectors.toSet;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.With;
 import org.jspecify.annotations.Nullable;
 
 public record FundTransactionInput(
@@ -30,7 +30,7 @@ public record FundTransactionInput(
     Map<String, PositionLimitSnapshot> positionLimits,
     Set<String> fastSellIsins,
     Map<String, InstrumentType> instrumentTypes,
-    Map<String, OrderVenue> orderVenues,
+    @With Map<String, OrderVenue> orderVenues,
     @Nullable LiabilityBreakdown liabilityBreakdown,
     @Nullable BigDecimal reportCash,
     @Nullable BigDecimal appliedCash,
@@ -81,68 +81,13 @@ public record FundTransactionInput(
         positionAdjustments);
   }
 
-  public FundTransactionInput withVenueOverrides(List<VenueOverride> overrides) {
-    if (overrides.isEmpty()) {
-      return this;
-    }
-    Set<String> isins = overrides.stream().map(VenueOverride::isin).collect(toSet());
-    if (isins.size() != overrides.size()) {
-      throw new IllegalArgumentException(
-          "Venue override names an instrument more than once: fund=%s, overrides=%s"
-              .formatted(fund.name(), overrides));
-    }
-    requireInFund(isins, "Venue override");
-    requireNoIndexFunds(isins);
-    Map<String, OrderVenue> venues = new HashMap<>(orderVenues);
-    overrides.forEach(override -> venues.put(override.isin(), override.venue()));
-    return new FundTransactionInput(
-        fund,
-        positions,
-        excludedPositions,
-        modelWeights,
-        grossPortfolioValue,
-        cashBuffer,
-        liabilities,
-        receivables,
-        freeCash,
-        minTransactionThreshold,
-        positionLimits,
-        fastSellIsins,
-        instrumentTypes,
-        Map.copyOf(venues),
-        liabilityBreakdown,
-        reportCash,
-        appliedCash,
-        ledgerCash,
-        positionDate,
-        modelEffectiveDate,
-        inputWarnings,
-        cashSection,
-        sellableUnits,
-        positionAdjustments);
-  }
-
-  private void requireNoIndexFunds(Set<String> isins) {
-    List<String> indexFunds =
-        isins.stream()
-            .filter(isin -> instrumentTypes.get(isin) == InstrumentType.FUND)
-            .sorted()
-            .toList();
-    if (!indexFunds.isEmpty()) {
-      throw new IllegalArgumentException(
-          "Index funds always go through SEB, their venue cannot be overridden: fund=%s, isins=%s"
-              .formatted(fund.name(), indexFunds));
-    }
-  }
-
   private List<PositionSnapshot> setAside(Set<String> isins) {
-    Set<String> heldIsins =
-        positions.stream().map(PositionSnapshot::isin).filter(Objects::nonNull).collect(toSet());
     return Stream.of(
             excludedPositions.stream(),
             positions.stream().filter(position -> isExcluded(position, isins)),
             isins.stream()
-                .filter(isin -> !heldIsins.contains(isin))
+                .filter(
+                    isin -> positions.stream().noneMatch(position -> isin.equals(position.isin())))
                 .sorted()
                 .map(isin -> new PositionSnapshot(isin, ZERO)))
         .flatMap(identity())
@@ -155,7 +100,7 @@ public record FundTransactionInput(
         .reduce(ZERO, BigDecimal::add);
   }
 
-  private void requireInFund(Set<String> isins, String named) {
+  void requireInFund(Set<String> isins, String named) {
     Set<String> fundIsins =
         Stream.concat(
                 positions.stream().map(PositionSnapshot::isin),

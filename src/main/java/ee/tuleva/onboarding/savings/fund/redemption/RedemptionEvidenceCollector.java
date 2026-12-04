@@ -47,14 +47,13 @@ class RedemptionEvidenceCollector {
   private final List<TakeoverSignalCheck> takeoverSignalChecks;
 
   Evidence collect(RedemptionRequest request) {
-    Set<CountryFinding> countryFindings = requestCountryCheck.findings(request);
     return switch (request.getPartyId().type()) {
-      case PERSON -> personEvidence(request, countryFindings);
-      case LEGAL_ENTITY -> legalEntityEvidence(request, countryFindings);
+      case PERSON -> personEvidence(request);
+      case LEGAL_ENTITY -> legalEntityEvidence(request);
     };
   }
 
-  private Evidence personEvidence(RedemptionRequest request, Set<CountryFinding> countryFindings) {
+  private Evidence personEvidence(RedemptionRequest request) {
     User user =
         userService
             .findByPersonalCode(request.getPartyId().code())
@@ -74,23 +73,14 @@ class RedemptionEvidenceCollector {
 
     Screening screening = Screening.of(sanctionAndPepScreener.screeningOutcome(user, allCountries));
     return withRiskLevel(
-        request,
-        screening,
-        Onboarding.NOT_CHECKED,
-        countryFindings,
-        () -> personRisk(request, user, screening));
+        request, screening, Onboarding.NOT_CHECKED, () -> personRisk(request, user, screening));
   }
 
-  private Evidence legalEntityEvidence(
-      RedemptionRequest request, Set<CountryFinding> countryFindings) {
+  private Evidence legalEntityEvidence(RedemptionRequest request) {
     var registryCode = request.getPartyId().code();
     if (savingsFundOnboardingRepository.isOnboardingCompleted(registryCode, LEGAL_ENTITY)) {
       return withRiskLevel(
-          request,
-          Screening.NOT_REPEATED,
-          Onboarding.COMPLETED,
-          countryFindings,
-          () -> companyRisk(registryCode));
+          request, Screening.NOT_REPEATED, Onboarding.COMPLETED, () -> companyRisk(registryCode));
     }
     Screening screening = reScreen(request, registryCode);
     Onboarding onboarding =
@@ -98,8 +88,7 @@ class RedemptionEvidenceCollector {
                 && savingsFundOnboardingRepository.isOnboardingCompleted(registryCode, LEGAL_ENTITY)
             ? Onboarding.COMPLETED
             : Onboarding.INCOMPLETE;
-    return withRiskLevel(
-        request, screening, onboarding, countryFindings, () -> companyRisk(registryCode));
+    return withRiskLevel(request, screening, onboarding, () -> companyRisk(registryCode));
   }
 
   private Screening reScreen(RedemptionRequest request, String registryCode) {
@@ -130,12 +119,22 @@ class RedemptionEvidenceCollector {
       RedemptionRequest request,
       Screening screening,
       Onboarding onboarding,
-      Set<CountryFinding> countryFindings,
       Supplier<Risk> askedRisk) {
     Risk risk =
         screening.leavesTheRiskLevelUnasked() ? Risk.NOT_ASKED : riskLevel(request, askedRisk);
     return new Evidence(
-        screening, risk, onboarding, takeoverSignals(request, screening), countryFindings);
+        screening,
+        risk,
+        onboarding,
+        takeoverSignals(request, screening),
+        countryFindings(request, screening));
+  }
+
+  private Set<CountryFinding> countryFindings(RedemptionRequest request, Screening screening) {
+    if (screening.freezesTheOrder()) {
+      return Set.of();
+    }
+    return requestCountryCheck.findings(request);
   }
 
   private Set<TakeoverSignal> takeoverSignals(RedemptionRequest request, Screening screening) {

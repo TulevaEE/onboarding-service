@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -1013,13 +1014,39 @@ class RedemptionVerificationServiceTest {
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE")))
         .willReturn(SANCTION_HIT);
-    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
 
     service().process(personRequest(requestId, FROM_FINLAND));
 
     verify(holdService).freeze(requestId);
     verify(holdService, never()).holdPayout(any(), any(), any());
     verifyNoInteractions(redemptionStatusService);
+  }
+
+  @Test
+  void process_personRequest_freezesASanctionsHitFromAbroadWithoutLookingUpTheResidence() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE")))
+        .willReturn(SANCTION_HIT);
+    givenAResidenceLookupThatFails();
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService).freeze(requestId);
+  }
+
+  @Test
+  void process_legalEntityRequest_freezesACompanySanctionFromAbroadWithoutLookingUpTheResidence() {
+    var requestId = UUID.randomUUID();
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(false);
+    given(legalEntityScreener.screenLatest(REGISTRY_CODE))
+        .willReturn(List.of(new KybCheck(COMPANY_SANCTION, false, Map.of())));
+    givenAResidenceLookupThatFails();
+
+    service().process(legalEntityRequest(requestId, FROM_FINLAND));
+
+    verify(holdService).freeze(requestId);
   }
 
   @Test
@@ -1047,6 +1074,13 @@ class RedemptionVerificationServiceTest {
         Arrays.stream(signals)
             .<TakeoverSignalCheck>map(signal -> _ -> Optional.of(signal))
             .toList();
+  }
+
+  private void givenAResidenceLookupThatFails() {
+    lenient()
+        .doThrow(new IllegalStateException("Survey store unavailable"))
+        .when(residenceHistoryRepository)
+        .findByUserId(any());
   }
 
   private static ResidenceHistory livingIn(String countryCode) {

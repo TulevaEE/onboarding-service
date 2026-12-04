@@ -18,26 +18,22 @@ public enum FundReportMapping {
       TulevaFund.TUK75,
       "Tuleva Maailma Aktsiate Pensionifondi",
       "Aktsiafondid",
-      "tuleva-maailma-aktsiate-pensionifond",
-      true),
+      "tuleva-maailma-aktsiate-pensionifond"),
   TUK00(
       TulevaFund.TUK00,
       "Tuleva Maailma Võlakirjade Pensionifondi",
       "Võlakirjafondid",
-      "tuleva-maailma-volakirjade-pensionifond",
-      true),
+      "tuleva-maailma-volakirjade-pensionifond"),
   TUV100(
       TulevaFund.TUV100,
       "Tuleva III Samba Pensionifondi",
       "Aktsiafondid",
-      "tuleva-iii-samba-pensionifond",
-      true),
+      "tuleva-iii-samba-pensionifond"),
   TKF100(
       TulevaFund.TKF100,
       "Tuleva Täiendava Kogumisfondi",
       "Aktsiafondid",
-      "tuleva-taiendav-kogumisfond-dokumendid",
-      false);
+      "tuleva-taiendav-kogumisfond-dokumendid");
 
   private static final Map<TulevaFund, FundReportMapping> BY_FUND =
       Arrays.stream(values())
@@ -56,19 +52,12 @@ public enum FundReportMapping {
   private final String titleGenitive;
   private final String sectionHeading;
   private final String pageSlug;
-  private final boolean includeInEmail;
 
-  FundReportMapping(
-      TulevaFund fund,
-      String titleGenitive,
-      String sectionHeading,
-      String pageSlug,
-      boolean includeInEmail) {
+  FundReportMapping(TulevaFund fund, String titleGenitive, String sectionHeading, String pageSlug) {
     this.fund = fund;
     this.titleGenitive = titleGenitive;
     this.sectionHeading = sectionHeading;
     this.pageSlug = pageSlug;
-    this.includeInEmail = includeInEmail;
   }
 
   public TulevaFund fund() {
@@ -85,10 +74,6 @@ public enum FundReportMapping {
 
   public String pageSlug() {
     return pageSlug;
-  }
-
-  public boolean includeInEmail() {
-    return includeInEmail;
   }
 
   public static FundReportMapping forFund(TulevaFund fund) {
@@ -119,9 +104,13 @@ public enum FundReportMapping {
     var month = YearMonth.of(parseInt(period.group(1)), parseInt(period.group(2)));
     var nameWithoutWordPressDuplicateSuffix =
         uploadedName.substring(0, period.start()) + "-%s.pdf".formatted(month);
-    return nameWithoutWordPressDuplicateSuffix.equals(WordPressSlug.of(buildPdfFilename(month)))
+    return nameWithoutWordPressDuplicateSuffix.equals(uploadedPdfFilename(month))
         ? Optional.of(month)
         : Optional.empty();
+  }
+
+  public String uploadedPdfFilename(YearMonth month) {
+    return WordPressSlug.of(buildPdfFilename(month));
   }
 
   public String buildPdfFilename(YearMonth month) {

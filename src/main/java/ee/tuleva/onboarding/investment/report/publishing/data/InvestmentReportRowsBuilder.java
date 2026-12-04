@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.report.publishing.data;
 
 import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportRefusedException;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportRow;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisSnapshot;
 import java.math.BigDecimal;
@@ -26,6 +27,15 @@ class InvestmentReportRowsBuilder {
 
   private final InstrumentReferenceService instrumentReferenceService;
 
+  private static void refuseAnIncompleteSecurity(NavReportView security) {
+    if (security.getAccountId() == null || security.getMarketValue() == null) {
+      throw new InvestmentReportRefusedException(
+          ("%s's published NAV of %s holds a security named %s with no ISIN or no market value,"
+                  + " so its report cannot be made")
+              .formatted(security.getFundCode(), security.getNavDate(), security.getAccountName()));
+    }
+  }
+
   RowsResult buildRows(
       List<NavReportView> securities,
       Map<String, PortfolioCostBasisSnapshot> costBasisMap,
@@ -41,6 +51,7 @@ class InvestmentReportRowsBuilder {
       List<NavReportView> securities,
       Map<String, PortfolioCostBasisSnapshot> costBasisMap,
       BigDecimal fundNav) {
+    securities.forEach(InvestmentReportRowsBuilder::refuseAnIncompleteSecurity);
     var instrumentMap = loadInstrumentMap(securities);
     return securities.stream()
         .map(
@@ -49,11 +60,6 @@ class InvestmentReportRowsBuilder {
               var displayName = ref != null ? ref.getDisplayName() : sec.getAccountName();
               var manager = ref != null ? ref.getFundManager() : null;
               var country = ref != null ? ref.getCountry() : null;
-              if (sec.getMarketValue() == null) {
-                throw new IllegalStateException(
-                    "SECURITY row has no market value, cannot build report: isin=%s, navAccount=%s"
-                        .formatted(sec.getAccountId(), sec.getAccountName()));
-              }
               var marketValue = sec.getMarketValue();
               var navPct =
                   fundNav.signum() != 0

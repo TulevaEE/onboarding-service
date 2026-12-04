@@ -36,12 +36,16 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositio
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.UnquantifiedReportHoldings;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 public record GateFailure(InputGateFailureKind kind, String reason, Map<String, Object> details) {
 
   private static final String KIND = "kind";
   private static final String REASON = "reason";
   private static final String DETAILS = "details";
+  private static final String ISIN = "isin";
+  private static final String ISINS = "isins";
+  private static final String POSITION_DATE = "positionDate";
 
   public GateFailure {
     details = Map.copyOf(details);
@@ -86,20 +90,86 @@ public record GateFailure(InputGateFailureKind kind, String reason, Map<String, 
                   "paymentMonth", missing.paymentMonth().toString(),
                   "paymentDeadline", missing.paymentDeadline().toString(),
                   "countedFrom", missing.countedFrom().toString()));
-      case MissingPrices missing -> kindOnly(MISSING_PRICES, missing);
-      case ManualPriceDeviates deviates -> kindOnly(MANUAL_PRICE_DEVIATES, deviates);
-      case MissingIndexLevels missing -> kindOnly(MISSING_INDEX_LEVELS, missing);
-      case NoFundPriceOnPositionDate missing -> kindOnly(NO_FUND_PRICE_ON_POSITION_DATE, missing);
-      case NoCommonPriceDate missing -> kindOnly(NO_COMMON_PRICE_DATE, missing);
-      case HoldingMismatch mismatch -> kindOnly(HOLDING_MISMATCH, mismatch);
-      case NoRegistryHoldings missing -> kindOnly(NO_REGISTRY_HOLDINGS, missing);
-      case UnquantifiedReportHoldings missing -> kindOnly(UNQUANTIFIED_REPORT_HOLDINGS, missing);
-      case NoReportSecurities missing -> kindOnly(NO_REPORT_SECURITIES, missing);
+      case MissingPrices missing ->
+          new GateFailure(MISSING_PRICES, missing.slackLine(), Map.of(ISINS, missing.isins()));
+      case ManualPriceDeviates deviates ->
+          new GateFailure(
+              MANUAL_PRICE_DEVIATES,
+              deviates.slackLine(),
+              Map.of(
+                  "deviations",
+                  deviates.deviations().stream().map(GateFailure::deviationDetails).toList(),
+                  "confirmationsAtAnotherPrice",
+                  deviates.confirmationsAtAnotherPrice().stream()
+                      .map(GateFailure::confirmationDetails)
+                      .toList()));
+      case MissingIndexLevels missing ->
+          new GateFailure(
+              MISSING_INDEX_LEVELS,
+              missing.slackLine(),
+              Map.of("levels", missing.levels().stream().map(GateFailure::levelDetails).toList()));
+      case NoFundPriceOnPositionDate missing ->
+          new GateFailure(
+              NO_FUND_PRICE_ON_POSITION_DATE,
+              missing.slackLine(),
+              Map.of(ISINS, missing.isins(), POSITION_DATE, missing.positionDate().toString()));
+      case NoCommonPriceDate missing ->
+          new GateFailure(
+              NO_COMMON_PRICE_DATE,
+              missing.slackLine(),
+              Map.of("from", missing.from().toString(), "to", missing.to().toString()));
+      case HoldingMismatch mismatch ->
+          new GateFailure(HOLDING_MISMATCH, mismatch.slackLine(), mismatchDetails(mismatch));
+      case NoRegistryHoldings missing ->
+          new GateFailure(
+              NO_REGISTRY_HOLDINGS,
+              missing.slackLine(),
+              Map.of(POSITION_DATE, missing.positionDate().toString()));
+      case UnquantifiedReportHoldings missing ->
+          new GateFailure(
+              UNQUANTIFIED_REPORT_HOLDINGS,
+              missing.slackLine(),
+              Map.of(ISINS, missing.isins(), POSITION_DATE, missing.positionDate().toString()));
+      case NoReportSecurities missing ->
+          new GateFailure(
+              NO_REPORT_SECURITIES,
+              missing.slackLine(),
+              Map.of(POSITION_DATE, missing.positionDate().toString()));
     };
   }
 
-  private static GateFailure kindOnly(InputGateFailureKind kind, InputGateFailure failure) {
-    return new GateFailure(kind, failure.slackLine(), Map.of());
+  private static Map<String, Object> deviationDetails(PriceDeviation deviation) {
+    return Map.of(
+        ISIN,
+        deviation.isin(),
+        "manualPrice",
+        deviation.manualPrice().toPlainString(),
+        "lastIndexPrice",
+        deviation.lastIndexPrice().toPlainString(),
+        "lastIndexPriceDate",
+        deviation.lastIndexPriceDate().toString(),
+        "gapPercent",
+        deviation.gapPercent());
+  }
+
+  private static Map<String, Object> confirmationDetails(PriceDeviationConfirmation confirmation) {
+    return Map.of(ISIN, confirmation.isin(), "price", confirmation.price().toPlainString());
+  }
+
+  private static Map<String, Object> levelDetails(MissingIndexLevel level) {
+    return Map.of(
+        ISIN, level.isin(), "indexKey", level.indexKey(), "date", level.date().toString());
+  }
+
+  private static Map<String, Object> mismatchDetails(HoldingMismatch mismatch) {
+    Map<String, Object> details = new HashMap<>();
+    details.put(ISIN, mismatch.isin());
+    details.put(POSITION_DATE, mismatch.positionDate().toString());
+    Optional.ofNullable(mismatch.registryQuantity())
+        .ifPresent(quantity -> details.put("registryQuantity", quantity.toPlainString()));
+    Optional.ofNullable(mismatch.reportQuantity())
+        .ifPresent(quantity -> details.put("reportQuantity", quantity.toPlainString()));
+    return details;
   }
 
   @SuppressWarnings("unchecked")

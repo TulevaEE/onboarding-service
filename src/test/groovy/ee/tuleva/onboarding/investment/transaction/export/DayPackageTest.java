@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
+import static ee.tuleva.onboarding.investment.transaction.export.SentLine.PER_EMAIL;
+import static ee.tuleva.onboarding.investment.transaction.export.SentLine.PER_PACKAGE_BY_THE_DASHBOARD;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -36,5 +38,17 @@ class DayPackageTest {
     var dayPackage = new DayPackage(new FileStamp(MADE_AT, 2), null, Map.of());
 
     assertThat(dayPackage.line(TRADE_DATE)).isEqualTo("Trades 02.11 · package 2");
+  }
+
+  @Test
+  void aPackageTheDashboardConfirmed_leavesTheSentLineToTheDashboardsOnePerPackage() {
+    var dayPackage = new DayPackage(FileStamp.firstPackage(MADE_AT), 2L, Map.of());
+
+    assertThat(dayPackage.sentLine()).isEqualTo(PER_PACKAGE_BY_THE_DASHBOARD);
+  }
+
+  @Test
+  void aPackageSentWithTheToken_postsASentLineForEachEmail() {
+    assertThat(DayPackage.firstPackage(MADE_AT).sentLine()).isEqualTo(PER_EMAIL);
   }
 }

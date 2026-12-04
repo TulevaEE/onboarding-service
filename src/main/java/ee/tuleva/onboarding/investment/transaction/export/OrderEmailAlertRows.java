@@ -31,6 +31,7 @@ class OrderEmailAlertRows {
   private static final String NOT_POSTED = "NOT_POSTED";
   private static final String POSTED = "POSTED";
   private static final String GIVEN_UP = "GIVEN_UP";
+  private static final String LEFT_TO_THE_DASHBOARD = "LEFT_TO_THE_DASHBOARD";
   private static final String CLAIMED = "CLAIMED";
   private static final String CLAIMED_AT = "claimedAt";
   private static final Duration CLAIM_LONGER_THAN_SLACK_CONNECT_PLUS_READ_TIMEOUT =
@@ -80,6 +81,10 @@ class OrderEmailAlertRows {
 
   void recordPostedSendResult(String emailKey, String text, Severity severity) {
     recordSendResultAs(POSTED, emailKey, text, severity);
+  }
+
+  void recordSendResultLeftToTheDashboard(String emailKey, String text) {
+    recordSendResultAs(LEFT_TO_THE_DASHBOARD, emailKey, text, Severity.INFO);
   }
 
   void markSendResultPosted(String emailKey, String text) {

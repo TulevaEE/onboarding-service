@@ -34,8 +34,9 @@ class CustodianOrderEmailNotifierSpec extends Specification {
   OrderEmailAlertRows alertRows = new OrderEmailAlertRows(eventLogRepository, Clock.fixed(sentAt, UTC), transactionManager)
   CustodianOrderEmailNotifier notifier = new CustodianOrderEmailNotifier(notificationService, alertRows, null)
 
-  OrderEmailSummary summary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00, null)
-  OrderEmailSummary uuidSummary = new OrderEmailSummary("UUID:42", OrderEmail.UUID, 2, 0, 1500.00, null)
+  OrderEmailSummary summary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00, null, SentLine.PER_EMAIL)
+  OrderEmailSummary uuidSummary = new OrderEmailSummary("UUID:42", OrderEmail.UUID, 2, 0, 1500.00, null, SentLine.PER_EMAIL)
+  OrderEmailSummary dashboardSummary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00, "Trades 15.01 · version 3", SentLine.PER_PACKAGE_BY_THE_DASHBOARD)
 
   String greenLine = "✅ FT email sent: 2 orders, ≈ EUR 1,500.00\n" +
       "\"Tuleva ETF orders 15.01.2026 – MOC\", from Fund Manager. Accepted by Mandrill."
@@ -75,6 +76,69 @@ class CustodianOrderEmailNotifierSpec extends Specification {
 
     then:
     1 * notificationService.sendMessage(greenLine, TRADING, INFO)
+  }
+
+  def "an email of a dashboard send that every recipient accepted posts no line of its own, since the dashboard posts the package's"() {
+    given:
+    def attempt = EventLog.builder()
+        .id(7L)
+        .type("TRADE_ORDER_EMAIL_SEND_RESULT")
+        .principal("FT:42")
+        .timestamp(sentAt.minusSeconds(30))
+        .data([text: resultUnknown, severity: "ERROR", alert: "SENDING"])
+        .build()
+    latestSendResultRow = { Optional.of(attempt) }
+
+    when:
+    notifier.reportSendResult(dashboardSummary, message, new EmailSendResult(SENT, [], null))
+
+    then:
+    1 * eventLogRepository.save({ EventLog it ->
+      it.id == 7L && it.data.severity == "INFO" && it.data.alert == "LEFT_TO_THE_DASHBOARD"
+    })
+    0 * notificationService._
+  }
+
+  def "an email of a dashboard send whose result is not recorded at first is recorded once more, so the run does not post it UNKNOWN"() {
+    when:
+    notifier.reportSendResult(dashboardSummary, message, new EmailSendResult(SENT, [], null))
+
+    then:
+    noExceptionThrown()
+    2 * eventLogRepository.save({ EventLog it -> it.data.alert == "LEFT_TO_THE_DASHBOARD" }) >>
+        { throw new DataAccessResourceFailureException("database blip") } >> { EventLog it -> it }
+    0 * notificationService._
+  }
+
+  def "an email of a dashboard send that failed is still posted"() {
+    when:
+    notifier.reportSendResult(dashboardSummary, message, new EmailSendResult(FAILED, [], "ConnectException: Connection refused"))
+
+    then:
+    1 * notificationService.sendMessage(
+        "🔴 FT email NOT sent: 2 orders, ≈ EUR 1,500.00\n" +
+            "ConnectException: Connection refused\n" +
+            "What to do: fix the cause, then send the file by hand.",
+        TRADING, ERROR)
+  }
+
+  def "an email of a dashboard send that went out but not to every copy is still posted"() {
+    given:
+    def result = new EmailSendResult(SENT, [status("copy@example.com", "rejected", "hard-bounce")], null)
+
+    when:
+    notifier.reportSendResult(dashboardSummary, message, result)
+
+    then:
+    1 * notificationService.sendMessage({ String text -> text.startsWith("🔴 FT email went out, but not to every copy") }, TRADING, ERROR)
+  }
+
+  def "an email of a dashboard send marked sent by hand is still posted"() {
+    when:
+    notifier.postMarkedSentByHand(dashboardSummary, "Portfolio Manager", sentAt, "sent from my mailbox")
+
+    then:
+    1 * notificationService.sendMessage({ String text -> text.startsWith("✅ FT email marked as sent by hand") }, TRADING, INFO)
   }
 
   def "links the trade page under the send result posted to Slack when the page is configured"() {

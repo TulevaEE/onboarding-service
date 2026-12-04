@@ -15,11 +15,14 @@ import org.junit.jupiter.api.Test;
 class OrderEmailSlackTextTest {
 
   private static final OrderEmailSummary SIX_FT_ORDERS =
-      new OrderEmailSummary("FT:12,13", FT, 6, 0, new BigDecimal("2463732.23"), null);
+      new OrderEmailSummary(
+          "FT:12,13", FT, 6, 0, new BigDecimal("2463732.23"), null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary ONE_SEB_FUND_ORDER =
-      new OrderEmailSummary("SEB_FUND:12,13", SEB_FUND, 1, 0, new BigDecimal("282868"), null);
+      new OrderEmailSummary(
+          "SEB_FUND:12,13", SEB_FUND, 1, 0, new BigDecimal("282868"), null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary SIX_UUID_REFERENCES =
-      new OrderEmailSummary("UUID:12,13", UUID, 6, 0, new BigDecimal("2463732.23"), null);
+      new OrderEmailSummary(
+          "UUID:12,13", UUID, 6, 0, new BigDecimal("2463732.23"), null, SentLine.PER_EMAIL);
 
   @Test
   void anAcceptedEmailIsGreen_namingTheEmailItsOrdersTheSubjectAndTheSender() {
@@ -46,7 +49,8 @@ class OrderEmailSlackTextTest {
             6,
             0,
             new BigDecimal("2463732.23"),
-            "Trades 02.11 · package 2 · version 1");
+            "Trades 02.11 · package 2 · version 1",
+            SentLine.PER_EMAIL);
 
     assertThat(OrderEmailSlackText.sent(secondPackage, message))
         .isEqualTo(
@@ -65,7 +69,8 @@ class OrderEmailSlackTextTest {
             6,
             0,
             new BigDecimal("2463732.23"),
-            "Trades 02.11 · package 2 · version 1");
+            "Trades 02.11 · package 2 · version 1",
+            SentLine.PER_EMAIL);
 
     assertThat(
             OrderEmailSlackText.markedSentByHand(
@@ -151,8 +156,11 @@ class OrderEmailSlackTextTest {
   @Test
   void ordersGivenAsAQuantity_areCountedApartFromTheAmount() {
     var someByQuantity =
-        new OrderEmailSummary("SEB_ETF:12", SEB_ETF, 3, 1, new BigDecimal("1000.005"), null);
-    var allByQuantity = new OrderEmailSummary("SEB_FUND:12", SEB_FUND, 2, 2, BigDecimal.ZERO, null);
+        new OrderEmailSummary(
+            "SEB_ETF:12", SEB_ETF, 3, 1, new BigDecimal("1000.005"), null, SentLine.PER_EMAIL);
+    var allByQuantity =
+        new OrderEmailSummary(
+            "SEB_FUND:12", SEB_FUND, 2, 2, BigDecimal.ZERO, null, SentLine.PER_EMAIL);
 
     assertThat(OrderEmailSlackText.notSent(someByQuantity, "cause"))
         .startsWith("🔴 SEB ETF email NOT sent: 3 orders, ≈ EUR 1,000.01 + 1 by quantity\n");

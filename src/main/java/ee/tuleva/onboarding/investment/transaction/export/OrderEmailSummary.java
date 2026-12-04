@@ -15,7 +15,8 @@ record OrderEmailSummary(
     int orderCount,
     int ordersWithoutAmount,
     BigDecimal amount,
-    @Nullable String packageLine) {
+    @Nullable String packageLine,
+    SentLine sentLine) {
 
   static OrderEmailSummary of(OrderDay day, OrderEmail email) {
     List<TransactionOrder> orders = day.orders().stream().filter(email::carries).toList();
@@ -31,6 +32,7 @@ record OrderEmailSummary(
         orders.size(),
         orders.size() - amounts.size(),
         amounts.stream().reduce(ZERO, BigDecimal::add),
-        day.dayPackage().line(day.tradeDate()));
+        day.dayPackage().line(day.tradeDate()),
+        day.dayPackage().sentLine());
   }
 }

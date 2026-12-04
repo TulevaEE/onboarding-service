@@ -2,8 +2,6 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static org.springframework.http.HttpStatus.CONFLICT;
 
-import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
-import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.function.Consumer;
@@ -48,20 +46,13 @@ class BatchConfirmations {
             .build());
   }
 
-  OrderSender requireAllowedToSend(TransactionBatch batch, Long reviewedVersion, Actor sender) {
-    return switch (sender) {
-      case TokenOperator operator ->
-          rule.requireAllowedToSend(
-              batch,
-              reviewedVersion,
-              operator.name(),
-              auditEventRepository.findByBatchIdAndEventType(batch.getId(), BATCH_FIRST_CONFIRMED),
-              orderTypeChangesIn(batch));
-      case StatementOperator operator -> {
-        TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewedVersion, operator.loggedAs());
-        yield operator.sender();
-      }
-    };
+  OrderSender requireAllowedToSend(TransactionBatch batch, Long reviewedVersion, String sender) {
+    return rule.requireAllowedToSend(
+        batch,
+        reviewedVersion,
+        sender,
+        auditEventRepository.findByBatchIdAndEventType(batch.getId(), BATCH_FIRST_CONFIRMED),
+        orderTypeChangesIn(batch));
   }
 
   void lockForOrderTypeChange(TransactionBatch batch) {

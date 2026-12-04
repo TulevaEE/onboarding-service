@@ -22,7 +22,6 @@ import static org.mockito.Mockito.inOrder;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 
-import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -63,7 +62,7 @@ class TransactionAdminServiceTest {
 
   @InjectMocks private TransactionAdminService service;
 
-  private static final TokenOperator OPERATOR_7 = new TokenOperator("operator-7");
+  private static final String OPERATOR_7 = "operator-7";
 
   private static final OrderSender SENDER =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");

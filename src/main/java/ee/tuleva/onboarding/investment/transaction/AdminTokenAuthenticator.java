@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -11,11 +12,13 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 @NullMarked
@@ -25,15 +28,22 @@ public class AdminTokenAuthenticator {
 
   private final AdminTokenProperties properties;
 
-  Actor resolveSender(@Nullable StatedOperator statedOperator, @Nullable String token) {
+  String resolveSender(@Nullable StatedOperator statedOperator, @Nullable String token) {
     if (statedOperator != null) {
-      return new StatementOperator(
-          statedOperator.email(), statedOperator.name(), statedOperator.jti());
+      log.warn(
+          "Operator statement refused for sending transaction batches: jti={}",
+          statedOperator.jti());
+      throw new ResponseStatusException(
+          FORBIDDEN, "Operator statements cannot send transaction batches");
     }
-    if (token == null) {
-      throw new ResponseStatusException(UNAUTHORIZED, "Admin token or operator statement missing");
+    return resolveActor(requirePresent(token));
+  }
+
+  Actor resolvePreviewer(@Nullable StatedOperator statedOperator, @Nullable String token) {
+    if (statedOperator != null) {
+      return new StatementOperator(statedOperator.jti());
     }
-    return new TokenOperator(resolveActor(token));
+    return new TokenOperator(resolveActor(requirePresent(token)));
   }
 
   public String resolveActor(String token) {
@@ -46,6 +56,13 @@ public class AdminTokenAuthenticator {
 
   boolean isNamedOperator(String actor) {
     return properties.operatorTokens().containsKey(actor);
+  }
+
+  private static String requirePresent(@Nullable String token) {
+    if (token == null) {
+      throw new ResponseStatusException(UNAUTHORIZED, "Admin token or operator statement missing");
+    }
+    return token;
   }
 
   private Optional<String> operatorFor(String token) {

@@ -59,6 +59,8 @@ class TransactionCommandControllerTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.parse("2026-06-10");
   private static final UUID ORDER_UUID = UUID.fromString("3f29c4a7-1f7e-4b46-9c20-1111aaaa2222");
+  private static final StatedOperator THE_DASHBOARDS_STATED_PERSON =
+      new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1");
 
   @Autowired private MockMvc mockMvc;
 
@@ -626,8 +628,7 @@ class TransactionCommandControllerTest {
   void sendBatches_sendsTheDaysBatchesTogetherInTheOperatorsNameAndReturnsThem() throws Exception {
     given(
             adminService.confirmAndSend(
-                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
-                new TokenOperator("operator-7")))
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)), "operator-7"))
         .willReturn(List.of(batchResponse()));
 
     mockMvc
@@ -644,24 +645,33 @@ class TransactionCommandControllerTest {
   }
 
   @Test
-  void sendBatches_sendsInTheNameOfTheOperatorTheDashboardStated() throws Exception {
-    given(
-            adminService.confirmAndSend(
-                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
-                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
-        .willReturn(List.of(batchResponse()));
-
+  void sendBatches_aSendTheDashboardSigned_isForbiddenBeforeTheService() throws Exception {
     mockMvc
         .perform(
             post("/admin/transaction-batches/send")
                 .with(csrf())
-                .requestAttr(
-                    StatedOperator.ATTRIBUTE,
-                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
                 .contentType(APPLICATION_JSON)
                 .content(THE_DAYS_TWO_BATCHES))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].id").value(10));
+        .andExpect(status().isForbidden());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedWithAValidTokenAlongside_isForbiddenBeforeTheService()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isForbidden());
+
+    then(adminService).shouldHaveNoInteractions();
   }
 
   @Test
@@ -740,7 +750,7 @@ class TransactionCommandControllerTest {
             adminService.confirmAndSend(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
                 new DayFilesFingerprint(A_FINGERPRINT),
-                new TokenOperator("operator-7")))
+                "operator-7"))
         .willReturn(List.of(batchResponse()));
 
     mockMvc
@@ -750,29 +760,6 @@ class TransactionCommandControllerTest {
                 .contentType(APPLICATION_JSON)
                 .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
                 .header("X-Admin-Token", "operator-7-token"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].id").value(10));
-  }
-
-  @Test
-  void sendBatches_aStatedOperatorWithAConfirmedFingerprint_sendsOnlyAgainstThatFingerprint()
-      throws Exception {
-    given(
-            adminService.confirmAndSend(
-                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
-                new DayFilesFingerprint(A_FINGERPRINT),
-                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
-        .willReturn(List.of(batchResponse()));
-
-    mockMvc
-        .perform(
-            post("/admin/transaction-batches/send")
-                .with(csrf())
-                .requestAttr(
-                    StatedOperator.ATTRIBUTE,
-                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
-                .contentType(APPLICATION_JSON)
-                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(10));
   }
@@ -845,16 +832,14 @@ class TransactionCommandControllerTest {
     given(
             previewService.previewDay(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
-                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+                new StatementOperator("statement-1")))
         .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of()));
 
     mockMvc
         .perform(
             post("/admin/transaction-batches/preview")
                 .with(csrf())
-                .requestAttr(
-                    StatedOperator.ATTRIBUTE,
-                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
                 .contentType(APPLICATION_JSON)
                 .content(THE_DAYS_TWO_BATCHES))
         .andExpect(status().isOk())

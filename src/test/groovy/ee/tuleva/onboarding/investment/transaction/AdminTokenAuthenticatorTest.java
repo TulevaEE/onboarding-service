@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -28,34 +29,37 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void theOperatorTheDashboardStatedSendsInsteadOfAnyTokenPresented() {
+  void aSendTheDashboardSignedIsForbiddenEvenWithAValidTokenPresented() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(authenticator.resolveSender(STATED, "operator-7-token"))
-        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+    assertThatThrownBy(() -> authenticator.resolveSender(STATED, "operator-7-token"))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+        .isEqualTo(FORBIDDEN);
   }
 
   @Test
-  void theOperatorTheDashboardStatedSendsEvenWhenNoAdminTokensAreConfigured() {
+  void aSendTheDashboardSignedIsForbiddenWithoutAToken() {
     var authenticator =
         new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
 
-    assertThat(authenticator.resolveSender(STATED, null))
-        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+    assertThatThrownBy(() -> authenticator.resolveSender(STATED, null))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+        .isEqualTo(FORBIDDEN);
   }
 
   @Test
-  void withoutAStatedOperatorTheTokensOperatorSends() {
+  void theTokensOperatorSends() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(authenticator.resolveSender(null, "operator-7-token"))
-        .isEqualTo(new TokenOperator("operator-7"));
+    assertThat(authenticator.resolveSender(null, "operator-7-token")).isEqualTo("operator-7");
   }
 
   @Test
@@ -66,6 +70,50 @@ class AdminTokenAuthenticatorTest {
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
     assertThatThrownBy(() -> authenticator.resolveSender(null, null))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+        .isEqualTo(UNAUTHORIZED);
+  }
+
+  @Test
+  void theOperatorTheDashboardStatedPreviewsInsteadOfAnyTokenPresented() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
+
+    assertThat(authenticator.resolvePreviewer(STATED, "operator-7-token"))
+        .isEqualTo(new StatementOperator("statement-1"));
+  }
+
+  @Test
+  void theOperatorTheDashboardStatedPreviewsEvenWhenNoAdminTokensAreConfigured() {
+    var authenticator =
+        new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
+
+    assertThat(authenticator.resolvePreviewer(STATED, null))
+        .isEqualTo(new StatementOperator("statement-1"));
+  }
+
+  @Test
+  void withoutAStatedOperatorTheTokensOperatorPreviews() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
+
+    assertThat(authenticator.resolvePreviewer(null, "operator-7-token"))
+        .isEqualTo(new TokenOperator("operator-7"));
+  }
+
+  @Test
+  void withNeitherAStatedOperatorNorATokenNobodyPreviews() {
+    var authenticator =
+        new AdminTokenAuthenticator(
+            new AdminTokenProperties(
+                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
+
+    assertThatThrownBy(() -> authenticator.resolvePreviewer(null, null))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
         .isEqualTo(UNAUTHORIZED);

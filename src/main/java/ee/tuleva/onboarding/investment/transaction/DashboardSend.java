@@ -39,12 +39,7 @@ record DashboardSend(
               + " confirmations: operatorStatementId="
               + operator.jti());
     }
-    if (!confirmations.secondIsBy(operator.email())) {
-      throw forbidden("The person sending is not the dashboard's second confirmer", operator);
-    }
-    if (confirmations.givenByOnePerson()) {
-      throw forbidden("One person gave both of the dashboard's confirmations", operator);
-    }
+    requireTheSecondOfTwoConfirmers(confirmations, operator);
     Integer packageNumber = request.packageNumber();
     Map<OrderEmail, String> emailTexts = request.emailTexts();
     return new DashboardSend(
@@ -55,12 +50,27 @@ record DashboardSend(
         confirmations);
   }
 
+  private static void requireTheSecondOfTwoConfirmers(
+      DashboardConfirmations confirmations, StatementOperator operator) {
+    if (!confirmations.secondIsBy(operator.email())) {
+      throw forbidden("The person sending is not the dashboard's second confirmer", operator);
+    }
+    if (confirmations.givenByOnePerson()) {
+      throw forbidden("One person gave both of the dashboard's confirmations", operator);
+    }
+  }
+
   DayFilesFingerprint fingerprint() {
     return new DayFilesFingerprint(confirmedFingerprint);
   }
 
   OrderSender sender() {
     return operator.sender();
+  }
+
+  OrderSender requireAllowedToSend(TransactionBatch batch, Long reviewedVersion) {
+    TwoConfirmationsRule.requireTheReviewedVersion(batch, reviewedVersion, operator.loggedAs());
+    return sender();
   }
 
   DashboardPackage dashboardPackage() {

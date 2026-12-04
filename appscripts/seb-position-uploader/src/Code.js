@@ -4,6 +4,8 @@
 // and uploads them to the tuleva-investment-reports S3 bucket. The Spring Boot
 // ReportImportJob in TulevaEE/onboarding-service then pulls those files and
 // ingests them into investment_report and investment_fund_position.
+// It also uploads a JSON record of each trade order e-mail copy in funds@ to
+// order-email-copies/, which OrderEmailCopyImportJob reads into investment_order_email_copy.
 //
 // Required Apps Script Properties (Project Settings > Script properties):
 //   AWS_ACCESS_KEY_ID
@@ -236,9 +238,201 @@ function processEmailsFromDays(days, options) {
     Logger.log("Found " + threads.length + " email threads");
 
     var scan = scanEarlierUploads(threads, minMessageDate);
-    uploadToS3ThenSaveToDriveEvenIfAnUploadFails(threads, days, minMessageDate, scan);
+    try {
+        uploadToS3ThenSaveToDriveEvenIfAnUploadFails(threads, days, minMessageDate, scan);
+    } finally {
+        uploadOrderEmailCopies(days);
+    }
 
     Logger.log("Processing complete");
+}
+
+var ORDER_EMAIL_COPY_PREFIX = "order-email-copies/";
+var ORDER_EMAIL_COPY_PROPERTY_PREFIX = "order_email_copy:";
+var ORDER_EMAIL_COPY_ALERTS_PROPERTY = "order_email_copy_alerts_today";
+var ORDER_EMAIL_SENDER_DOMAIN = "@tuleva.ee";
+var ISIN_PATTERN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
+
+var ORDER_FILES = [
+    { pattern: /^FT_ETF_orders_\d{8}(?:_\d+)?\.xlsx$/i, orderRows: orderRowsOfWorkbook },
+    { pattern: /^SEB_ETF_tehingud_\d{8}(?:_\d+)?\.xlsx$/i, orderRows: orderRowsOfWorkbook },
+    { pattern: /^SEB_FUND_ORDERS_\d{8}(?:_\d+)?\.csv$/i, orderRows: orderRowsOfCsv }
+];
+
+function orderEmailCopyQuery(days) {
+    return "{to:" + FUNDS_MAILBOX + " cc:" + FUNDS_MAILBOX + "} has:attachment newer_than:" + days + "d";
+}
+
+function uploadOrderEmailCopies(days) {
+    try {
+        GmailApp.search(orderEmailCopyQuery(days)).forEach(function (thread) {
+            messagesOfThreadOrNone(thread).forEach(uploadOrderEmailCopyWithoutStoppingTheOthers);
+        });
+    } catch (e) {
+        Logger.log("Order e-mail copies not searched: error=" + e.message);
+        notifyOrderEmailCopyProblemOncePerDay("order e-mail copies could not be searched in funds@: `" + e.message + "`");
+    }
+}
+
+function messagesOfThreadOrNone(thread) {
+    try {
+        return thread.getMessages();
+    } catch (e) {
+        Logger.log("Order e-mail copies of a thread not read: threadId=" + gmailIdOrUnknown(thread) + ", error=" + e.message);
+        return [];
+    }
+}
+
+function uploadOrderEmailCopyWithoutStoppingTheOthers(message) {
+    var messageId = gmailIdOrUnknown(message);
+    var record;
+    try {
+        if (isUploadedOrderEmailCopy(messageId) || !isOrderEmail(message)) return;
+        record = orderEmailCopyRecord(message);
+    } catch (e) {
+        Logger.log("Order e-mail copy not uploaded: messageId=" + messageId + ", error=" + e.message);
+        return;
+    }
+    try {
+        uploadToS3(S3_BUCKET, ORDER_EMAIL_COPY_PREFIX + record.gmailId + ".json", JSON.stringify(record), "application/json");
+    } catch (e) {
+        Logger.log("Order e-mail copy not uploaded: messageId=" + messageId + ", error=" + e.message);
+        notifyOrderEmailCopyProblemOncePerDay("an order e-mail copy in funds@ did not reach S3: `" + e.message + "`. Each run retries the e-mails of the last 2 days");
+        return;
+    }
+    Logger.log("Uploaded order e-mail copy: messageId=" + messageId + ", key=" + ORDER_EMAIL_COPY_PREFIX + record.gmailId + ".json");
+    recordUploadedOrderEmailCopy(record);
+}
+
+function isUploadedOrderEmailCopy(messageId) {
+    return PropertiesService.getScriptProperties().getProperty(ORDER_EMAIL_COPY_PROPERTY_PREFIX + messageId) !== null;
+}
+
+function recordUploadedOrderEmailCopy(record) {
+    try {
+        PropertiesService.getScriptProperties().setProperty(ORDER_EMAIL_COPY_PROPERTY_PREFIX + record.gmailId,
+            JSON.stringify({ date: record.sentAt, id: record.gmailId }));
+    } catch (e) {
+        Logger.log("Order e-mail copy record not saved, the next run uploads it again: messageId=" + record.gmailId + ", error=" + e.message);
+    }
+}
+
+function isOrderEmail(message) {
+    return isFromTuleva(message.getFrom()) && regularAttachmentsOf(message).some(function (a) { return orderFileOf(a.getName()) !== null; });
+}
+
+function isFromTuleva(sender) {
+    var address = addressOf(sender);
+    return address.length > ORDER_EMAIL_SENDER_DOMAIN.length &&
+        address.slice(-ORDER_EMAIL_SENDER_DOMAIN.length) === ORDER_EMAIL_SENDER_DOMAIN;
+}
+
+function orderFileOf(name) {
+    return ORDER_FILES.find(function (file) { return file.pattern.test(name); }) || null;
+}
+
+function orderEmailCopyRecord(message) {
+    return {
+        gmailId: message.getId(),
+        sentAt: message.getDate().toISOString(),
+        from: addressOf(message.getFrom()),
+        to: addressesIn(message.getTo()),
+        cc: addressesIn(message.getCc()),
+        subject: message.getSubject(),
+        attachments: regularAttachmentsOf(message).map(attachmentRecord),
+        listUnsubscribe: message.getHeader("List-Unsubscribe") !== "",
+        unsubscribeLink: hasUnsubscribeLink(message.getBody())
+    };
+}
+
+function attachmentRecord(attachment) {
+    var orderFile = orderFileOf(attachment.getName());
+    return {
+        name: attachment.getName(),
+        sha256: sha256Hex(attachment.getBytes()),
+        orderRows: orderFile ? orderFile.orderRows(attachment) : null
+    };
+}
+
+function addressesIn(header) {
+    return (header.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []).map(function (address) { return address.toLowerCase(); });
+}
+
+function hasUnsubscribeLink(body) {
+    return /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*unsubscribe/i.test(body) || /https?:\/\/[^\s"'<>]*unsub/i.test(body);
+}
+
+function orderRowsOfCsv(attachment) {
+    return csvOrderRows(attachment.getDataAsString());
+}
+
+function csvOrderRows(text) {
+    return text.split(/\r?\n/).filter(function (line) {
+        return line.split(";").some(isIsin);
+    }).length;
+}
+
+function orderRowsOfWorkbook(attachment) {
+    try {
+        return xlsxOrderRows(Utilities.unzip(attachment.copyBlob().setContentType("application/zip")));
+    } catch (e) {
+        Logger.log("Order rows not counted, the workbook was not read: file=" + attachment.getName() + ", error=" + e.message);
+        return null;
+    }
+}
+
+function xlsxOrderRows(entries) {
+    var sheet = zipEntryText(entries, "xl/worksheets/sheet1.xml");
+    if (sheet === null) return null;
+    var sharedStrings = xmlElements(zipEntryText(entries, "xl/sharedStrings.xml") || "", "si").map(textOfRuns);
+    return xmlElements(sheet, "row").filter(function (row) {
+        return cellTexts(row, sharedStrings).some(isIsin);
+    }).length;
+}
+
+function zipEntryText(entries, name) {
+    var entry = entries.find(function (e) { return e.getName() === name; });
+    return entry ? entry.getDataAsString() : null;
+}
+
+function xmlElements(xml, tag) {
+    var pattern = new RegExp("<" + tag + "\\b[^>]*?(?:\\/>|>([\\s\\S]*?)<\\/" + tag + ">)", "g");
+    var contents = [];
+    var match;
+    while ((match = pattern.exec(xml)) !== null) contents.push(match[1] || "");
+    return contents;
+}
+
+function textOfRuns(xml) {
+    var pattern = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+    var text = "";
+    var match;
+    while ((match = pattern.exec(xml)) !== null) text += match[1];
+    return text;
+}
+
+function cellTexts(rowXml, sharedStrings) {
+    var pattern = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    var texts = [];
+    var match;
+    while ((match = pattern.exec(rowXml)) !== null) {
+        var type = (match[1].match(/\bt="([^"]*)"/) || [])[1];
+        var content = match[2] || "";
+        var value = (content.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (type === "s") texts.push(sharedStrings[parseInt(value, 10)] || "");
+        else if (type === "inlineStr") texts.push(textOfRuns(content));
+        else texts.push(value || "");
+    }
+    return texts;
+}
+
+function isIsin(text) {
+    return ISIN_PATTERN.test(text.trim());
+}
+
+function notifyOrderEmailCopyProblemOncePerDay(problem) {
+    return notifyOncePerDay(ORDER_EMAIL_COPY_ALERTS_PROPERTY, problem,
+        ":warning: " + problem + ". The investment ops dashboard's after-check compares these copies with its confirmations.");
 }
 
 function uploadToS3ThenSaveToDriveEvenIfAnUploadFails(threads, days, minMessageDate, scan) {
@@ -1016,6 +1210,7 @@ var RECORD_TIME_READERS = [
     { prefix: DRIVE_SOURCE_PROPERTY_PREFIX, readTime: sourceTime },
     { prefix: US_NAME_ALERT_PROPERTY_PREFIX, readTime: sourceTime },
     { prefix: SKIPPED_NOTIFIED_PROPERTY_PREFIX, readTime: alertTime },
+    { prefix: ORDER_EMAIL_COPY_PROPERTY_PREFIX, readTime: sourceTime },
 ];
 
 function alertTime(record) {
@@ -1083,18 +1278,23 @@ function alertsSentToday(stored, today) {
 }
 
 function notifyDriveProblemOncePerDay(problem) {
+    return notifyOncePerDay(DRIVE_ALERTS_PROPERTY, problem,
+        ":warning: " + problem + ". The Google Sheets NAV fallback reads the Drive folder.");
+}
+
+function notifyOncePerDay(alertsProperty, problem, text) {
     try {
         var today = Utilities.formatDate(new Date(), "Europe/Tallinn", "yyyy-MM-dd");
         var props = PropertiesService.getScriptProperties();
-        var alerted = alertsSentToday(props.getProperty(DRIVE_ALERTS_PROPERTY), today);
+        var alerted = alertsSentToday(props.getProperty(alertsProperty), today);
         var key = simpleHash(problem);
         if (alerted.problems.indexOf(key) !== -1) return true;
-        if (!notifySlack(":warning: " + problem + ". The Google Sheets NAV fallback reads the Drive folder.")) return false;
+        if (!notifySlack(text)) return false;
         alerted.problems.push(key);
-        props.setProperty(DRIVE_ALERTS_PROPERTY, JSON.stringify(alerted));
+        props.setProperty(alertsProperty, JSON.stringify(alerted));
         return true;
     } catch (e) {
-        Logger.log("Drive alert failed: error=" + e.message + ", problem=" + problem);
+        Logger.log("Alert failed: property=" + alertsProperty + ", error=" + e.message + ", problem=" + problem);
         return false;
     }
 }
@@ -1445,5 +1645,11 @@ if (typeof module !== "undefined" && module.exports) {
         backfillRequested,
         requestBackfill,
         finishBackfill,
+        orderEmailCopyQuery,
+        orderFileOf,
+        csvOrderRows,
+        xlsxOrderRows,
+        hasUnsubscribeLink,
+        addressesIn,
     };
 }

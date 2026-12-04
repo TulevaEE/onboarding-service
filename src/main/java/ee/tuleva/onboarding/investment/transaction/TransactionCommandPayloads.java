@@ -26,6 +26,7 @@ final class TransactionCommandPayloads {
     putIfPresent(payload, "cash", plain(command.getCash()));
     putIfPresent(payload, "cashComment", command.getCashComment());
     putExcludeIsins(payload, command);
+    putVenueOverrides(payload, command);
     if (!command.getPrices().isEmpty()) {
       payload.put("prices", requestedPrices(command.getPrices()));
     }
@@ -82,6 +83,7 @@ final class TransactionCommandPayloads {
       payload.put("cash", cash.payload());
     }
     putExcludeIsins(payload, command);
+    putVenueOverrides(payload, command);
     if (!gates.priceOverrides().isEmpty()) {
       payload.put(
           "priceOverrides",
@@ -160,6 +162,16 @@ final class TransactionCommandPayloads {
   private static void putExcludeIsins(Map<String, Object> payload, TransactionCommand command) {
     if (!command.getExcludeIsins().isEmpty()) {
       payload.put("excludeIsins", command.sortedExcludeIsins());
+    }
+  }
+
+  private static void putVenueOverrides(Map<String, Object> payload, TransactionCommand command) {
+    if (!command.getVenueOverrides().isEmpty()) {
+      payload.put(
+          "venueOverrides",
+          command.sortedVenueOverrides().stream()
+              .map(override -> Map.of("isin", override.isin(), "venue", override.venue().name()))
+              .toList());
     }
   }
 

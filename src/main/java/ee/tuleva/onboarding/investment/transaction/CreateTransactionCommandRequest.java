@@ -22,11 +22,12 @@ public record CreateTransactionCommandRequest(
     @Nullable List<@NotNull @Valid PriceOverride> prices,
     @Nullable @Valid AcceptedHoldingDifferences acceptedHoldingDifferences,
     @Nullable PriceDateRule priceDateRule,
-    @Nullable List<@NotNull @Valid PriceDeviationConfirmation> confirmedPriceDeviations) {
+    @Nullable List<@NotNull @Valid PriceDeviationConfirmation> confirmedPriceDeviations,
+    @Nullable List<@NotNull @Valid VenueOverride> venueOverrides) {
 
   static CreateTransactionCommandRequest withOnlyCash(
       TulevaFund fund, TransactionMode mode, LocalDate asOfDate, @Nullable CashOverride cash) {
     return new CreateTransactionCommandRequest(
-        fund, mode, asOfDate, null, cash, null, null, null, null, null);
+        fund, mode, asOfDate, null, cash, null, null, null, null, null, null);
   }
 }

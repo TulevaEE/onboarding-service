@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
@@ -1320,6 +1321,100 @@ class TransactionPreparationServiceTest {
             .orElseThrow();
     assertThat(fundOrder.getInstrumentType()).isEqualTo(InstrumentType.FUND);
     assertThat(fundOrder.getOrderVenue()).isEqualTo(OrderVenue.FT);
+  }
+
+  @Test
+  void processCommand_withAVenueOverride_buildsTheEtfOrderForTheChosenVenueAndRecordsTheOverride() {
+    var command =
+        TransactionCommand.builder()
+            .id(3L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .venueOverrides(List.of(new VenueOverride("IE00ETF", OrderVenue.SEB)))
+            .status(PROCESSING)
+            .build();
+    var input = etfThroughFtAndIndexFundThroughSeb();
+    var trades =
+        List.of(
+            new TradeCalculation(
+                "IE00ETF", new BigDecimal("50000"), new BigDecimal("0.58"), LimitStatus.OK),
+            new TradeCalculation(
+                "LU00FUND", new BigDecimal("40000"), new BigDecimal("0.40"), LimitStatus.OK));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(any(), eq(BUY)))
+        .willAnswer(
+            invocation -> {
+              FundTransactionInput calculated = invocation.getArgument(0);
+              return new FundCalculationResult(
+                  TUV100, BUY, calculated, trades, netInvestable(calculated), null, List.of());
+            });
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.orders())
+        .extracting(TransactionOrder::getInstrumentIsin, TransactionOrder::getOrderVenue)
+        .containsExactlyInAnyOrder(
+            tuple("IE00ETF", OrderVenue.SEB), tuple("LU00FUND", OrderVenue.SEB));
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && List.of(Map.of("isin", "IE00ETF", "venue", "SEB"))
+                            .equals(event.getPayload().get("venueOverrides"))));
+  }
+
+  @Test
+  void processCommand_withAVenueOverrideForAnIndexFund_failsWithoutADraftAndRecordsTheOverride() {
+    var command =
+        TransactionCommand.builder()
+            .id(4L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .venueOverrides(List.of(new VenueOverride("LU00FUND", OrderVenue.FT)))
+            .status(PROCESSING)
+            .build();
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(etfThroughFtAndIndexFundThroughSeb());
+
+    var outcome = service.processCommand(command);
+
+    assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    verifyNoInteractions(calculationEngine, batchRepository, orderRepository);
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && List.of(Map.of("isin", "LU00FUND", "venue", "FT"))
+                            .equals(event.getPayload().get("venueOverrides"))));
+  }
+
+  private static FundTransactionInput etfThroughFtAndIndexFundThroughSeb() {
+    return FundTransactionInput.builder()
+        .fund(TUV100)
+        .positions(
+            List.of(
+                new PositionSnapshot("IE00ETF", new BigDecimal("300000")),
+                new PositionSnapshot("LU00FUND", new BigDecimal("200000"))))
+        .modelWeights(
+            List.of(
+                new ModelWeight("IE00ETF", new BigDecimal("0.60")),
+                new ModelWeight("LU00FUND", new BigDecimal("0.40"))))
+        .grossPortfolioValue(new BigDecimal("600000"))
+        .cashBuffer(new BigDecimal("10000"))
+        .liabilities(ZERO)
+        .freeCash(new BigDecimal("90000"))
+        .minTransactionThreshold(new BigDecimal("5000"))
+        .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF, "LU00FUND", InstrumentType.FUND))
+        .orderVenues(Map.of("IE00ETF", OrderVenue.FT, "LU00FUND", OrderVenue.SEB))
+        .build();
   }
 
   @Test

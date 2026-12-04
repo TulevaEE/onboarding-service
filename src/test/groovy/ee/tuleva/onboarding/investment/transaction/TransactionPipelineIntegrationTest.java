@@ -107,6 +107,8 @@ class TransactionPipelineIntegrationTest {
   private static final BigDecimal SNAPSHOT_RESERVED_UNITS = new BigDecimal("500.90162");
   private static final BigDecimal SNAPSHOT_TKF100_NAV = new BigDecimal("1.00320");
   private static final String EXCLUDED_ISIN = "LU1291099718";
+  private static final int SEB_ETF_ISIN_COLUMN = 2;
+  private static final int FT_ETF_ISIN_COLUMN = 6;
 
   @TestConfiguration
   static class TestClockConfig {
@@ -133,6 +135,7 @@ class TransactionPipelineIntegrationTest {
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private BankMessageDelegator bankMessageDelegator;
+  @Autowired private DayFilesPreviewService dayFilesPreviewService;
   @MockitoBean private OperationsNotificationService notificationService;
 
   @BeforeEach
@@ -579,7 +582,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -600,7 +603,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -628,7 +631,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -652,7 +655,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -673,7 +676,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -686,7 +689,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -716,6 +719,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -739,6 +743,7 @@ class TransactionPipelineIntegrationTest {
                 List.of(manual),
                 null,
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -760,7 +765,17 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, List.of(manual), null, null, null),
+                TKF100,
+                REBALANCE,
+                TEST_DATE,
+                null,
+                null,
+                null,
+                List.of(manual),
+                null,
+                null,
+                null,
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -794,7 +809,8 @@ class TransactionPipelineIntegrationTest {
                 List.of(manual),
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00")))),
+                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -854,7 +870,8 @@ class TransactionPipelineIntegrationTest {
                 List.of(manual),
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00")))),
+                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.calculationSnapshot().get("priceResolutions"))
@@ -890,6 +907,7 @@ class TransactionPipelineIntegrationTest {
                 List.of(stranger),
                 null,
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -922,7 +940,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, accepted, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, accepted, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -960,6 +978,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 new AcceptedHoldingDifferences(Set.of("LU1291099718"), "Yesterday's difference"),
+                null,
                 null,
                 null),
             OPERATOR);
@@ -1004,6 +1023,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 new AcceptedHoldingDifferences(reportHoldings, "Baseline loads tonight"),
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -1036,6 +1056,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 PriceDateRule.LATEST_COMMON_DATE,
+                null,
                 null),
             OPERATOR);
 
@@ -1070,6 +1091,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 PriceDateRule.LATEST_COMMON_DATE,
+                null,
                 null),
             OPERATOR);
 
@@ -1103,6 +1125,7 @@ class TransactionPipelineIntegrationTest {
                 List.of(new PriceOverride("IE00BMDBMY19", new BigDecimal("44"), "Issuer's NAV")),
                 null,
                 PriceDateRule.LATEST_COMMON_DATE,
+                null,
                 null),
             OPERATOR);
 
@@ -1144,6 +1167,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 PriceDateRule.INDEX_ADJUSTED_FUNDS,
+                null,
                 null),
             OPERATOR);
 
@@ -1190,6 +1214,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 PriceDateRule.INDEX_ADJUSTED_FUNDS,
+                null,
                 null),
             OPERATOR);
 
@@ -1220,7 +1245,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1284,7 +1309,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1371,7 +1396,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1403,7 +1428,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1427,7 +1452,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1470,7 +1495,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1499,6 +1524,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 new CashOverride(
                     new BigDecimal("500000.00"), "Balance read from SEB's internet bank"),
+                null,
                 null,
                 null,
                 null,
@@ -1595,6 +1621,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 new AcceptedHoldingDifferences(registryHoldings, "Report is late"),
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -1643,6 +1670,7 @@ class TransactionPipelineIntegrationTest {
                 null,
                 new AcceptedHoldingDifferences(unlisted, "Report sent one row"),
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -1663,6 +1691,7 @@ class TransactionPipelineIntegrationTest {
                 List.of(
                     new PriceOverride(
                         "IE000O58J820", new BigDecimal("5.00"), "Index price is stale")),
+                null,
                 null,
                 null,
                 null),
@@ -1696,6 +1725,7 @@ class TransactionPipelineIntegrationTest {
                 List.of(new PriceOverride("LU1291106356", new BigDecimal("60.12"), "Issuer's NAV")),
                 null,
                 null,
+                null,
                 null),
             OPERATOR);
 
@@ -1726,7 +1756,8 @@ class TransactionPipelineIntegrationTest {
                         "IE000O58J820", new BigDecimal("5.00"), "Index price is stale")),
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("6.00")))),
+                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("6.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -1757,7 +1788,8 @@ class TransactionPipelineIntegrationTest {
                 null,
                 List.of(
                     new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("10.00")),
-                    new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00")))),
+                    new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1781,7 +1813,8 @@ class TransactionPipelineIntegrationTest {
                 null,
                 List.of(
                     new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("7.00")),
-                    new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("6.00")))),
+                    new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("6.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -1802,7 +1835,7 @@ class TransactionPipelineIntegrationTest {
     var response =
         commandRunner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null),
+                TKF100, REBALANCE, TEST_DATE, null, null, null, null, null, null, null, null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1834,7 +1867,8 @@ class TransactionPipelineIntegrationTest {
                 List.of(new PriceOverride("IE00BFG1TM61", new BigDecimal("15.00"), "Issuer's NAV")),
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE00BFG1TM61", new BigDecimal("15.00")))),
+                List.of(new PriceDeviationConfirmation("IE00BFG1TM61", new BigDecimal("15.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(CALCULATED);
@@ -1955,7 +1989,8 @@ class TransactionPipelineIntegrationTest {
                 null,
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00")))),
+                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
@@ -1979,10 +2014,105 @@ class TransactionPipelineIntegrationTest {
                         "IE000O58J820", new BigDecimal("5.00"), "Index price is stale")),
                 null,
                 null,
-                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00")))),
+                List.of(new PriceDeviationConfirmation("IE000O58J820", new BigDecimal("5.00"))),
+                null),
             OPERATOR);
 
     assertThat(response.status()).isEqualTo(FAILED);
+  }
+
+  @Test
+  void aVenueOverrideMovesAnFtEtfOrderOutOfTheFtFileIntoTheSebEtfFileOfTheDraft() throws Exception {
+    var response =
+        commandRunner.createAndProcess(
+            new CreateTransactionCommandRequest(
+                TKF100,
+                REBALANCE,
+                TEST_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new VenueOverride("IE000O58J820", SEB))),
+            OPERATOR);
+
+    assertThat(response.status()).isEqualTo(CALCULATED);
+    assertThat(response.venueOverrides()).containsExactly(new VenueOverride("IE000O58J820", SEB));
+    assertThat(response.orders())
+        .filteredOn(order -> order.instrumentIsin().equals("IE000O58J820"))
+        .singleElement()
+        .extracting(TransactionOrderResponse::orderVenue)
+        .isEqualTo(SEB);
+    assertThat(response.calculationSnapshot())
+        .containsEntry("venueOverrides", List.of(Map.of("isin", "IE000O58J820", "venue", "SEB")));
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(commandRepository.findById(response.id()))
+        .get()
+        .extracting(TransactionCommand::getVenueOverrides)
+        .isEqualTo(List.of(new VenueOverride("IE000O58J820", SEB)));
+    var draft = batchRepository.findById(response.batchId()).orElseThrow();
+    var preview =
+        dayFilesPreviewService.previewDay(
+            List.of(new ReviewedBatch(draft.getId(), draft.getVersion())), OPERATOR);
+    assertThat(isinsInPreviewedFile(preview, "ftEtfXlsx", FT_ETF_ISIN_COLUMN))
+        .containsExactlyInAnyOrder("IE00BJZ2DC62", "IE000F60HVH9", "LU1291099718");
+    assertThat(isinsInPreviewedFile(preview, "sebEtfXlsx", SEB_ETF_ISIN_COLUMN))
+        .containsExactlyInAnyOrder("IE00BMDBMY19", "IE000O58J820");
+  }
+
+  @Test
+  void aVenueOverrideForAnIndexFundFailsTheCommandAndIsRecordedInTheFailure() {
+    var response =
+        commandRunner.createAndProcess(
+            new CreateTransactionCommandRequest(
+                TKF100,
+                REBALANCE,
+                TEST_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new VenueOverride("IE00BFG1TM61", FT))),
+            OPERATOR);
+
+    assertThat(response.status()).isEqualTo(FAILED);
+    assertThat(response.batchId()).isNull();
+    assertThat(auditEventRepository.findAll())
+        .filteredOn(event -> String.valueOf(response.id()).equals(event.getDedupKey()))
+        .singleElement()
+        .extracting(TransactionAuditEvent::getPayload)
+        .asInstanceOf(MAP)
+        .containsEntry("venueOverrides", List.of(Map.of("isin", "IE00BFG1TM61", "venue", "FT")));
+  }
+
+  private static List<String> isinsInPreviewedFile(
+      DayFilesPreview preview, String type, int isinColumn) throws Exception {
+    byte[] content =
+        Base64.getDecoder()
+            .decode(
+                preview.files().stream()
+                    .filter(file -> file.type().equals(type))
+                    .findFirst()
+                    .orElseThrow()
+                    .content());
+    try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(content))) {
+      Sheet sheet = workbook.getSheetAt(0);
+      List<String> isins = new ArrayList<>();
+      for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+        Row row = sheet.getRow(i);
+        if (row != null && row.getCell(isinColumn) != null) {
+          isins.add(row.getCell(isinColumn).getStringCellValue());
+        }
+      }
+      return isins.stream().filter(value -> value.matches("[A-Z]{2}[A-Z0-9]{9}[0-9]")).toList();
+    }
   }
 
   private void registryRow(String isin, String quantity) {

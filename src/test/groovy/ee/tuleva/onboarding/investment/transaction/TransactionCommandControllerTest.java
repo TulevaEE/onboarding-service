@@ -112,6 +112,7 @@ class TransactionCommandControllerTest {
         null,
         PriceDateRule.FRESHEST_PER_INSTRUMENT,
         List.of(),
+        List.of(),
         List.of(orderResponse()),
         null);
   }
@@ -139,6 +140,7 @@ class TransactionCommandControllerTest {
                     REBALANCE,
                     AS_OF_DATE,
                     Map.of("IE00BFG1TM61", "1000.00"),
+                    null,
                     null,
                     null,
                     null,
@@ -177,7 +179,7 @@ class TransactionCommandControllerTest {
     given(
             commandRunner.createAndProcess(
                 new CreateTransactionCommandRequest(
-                    TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
+                    TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
                 OPERATOR_7))
         .willReturn(commandResponse());
 
@@ -197,7 +199,7 @@ class TransactionCommandControllerTest {
         .should()
         .createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null),
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
             OPERATOR_7);
   }
 
@@ -207,7 +209,7 @@ class TransactionCommandControllerTest {
     given(
             commandRunner.createAndProcess(
                 new CreateTransactionCommandRequest(
-                    TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null),
+                    TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null, null),
                 SHARED_TOKEN_HOLDER))
         .willReturn(commandResponse());
 
@@ -228,7 +230,7 @@ class TransactionCommandControllerTest {
         .should()
         .createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null),
+                TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null, null),
             SHARED_TOKEN_HOLDER);
   }
 
@@ -242,6 +244,7 @@ class TransactionCommandControllerTest {
             null,
             null,
             Set.of("IE00BFG1TM61", "IE00BMDBMY19"),
+            null,
             null,
             null,
             null,
@@ -263,6 +266,67 @@ class TransactionCommandControllerTest {
         .andExpect(status().isOk());
 
     then(commandRunner).should().createAndProcess(request, SHARED_TOKEN_HOLDER);
+  }
+
+  @Test
+  void createCommand_passesTheVenueOverridesToService() throws Exception {
+    var request =
+        new CreateTransactionCommandRequest(
+            TUK75,
+            REBALANCE,
+            AS_OF_DATE,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(new VenueOverride("IE00BMDBMY19", SEB)));
+    given(commandRunner.createAndProcess(request, SHARED_TOKEN_HOLDER))
+        .willReturn(commandResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "venueOverrides": [{"isin": "IE00BMDBMY19", "venue": "SEB"}]}
+                    """))
+        .andExpect(status().isOk());
+
+    then(commandRunner).should().createAndProcess(request, SHARED_TOKEN_HOLDER);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[{\"isin\": \"IE00BMDBMY19\"}]",
+        "[{\"isin\": \"ie00bmdbmy19\", \"venue\": \"SEB\"}]",
+        "[{\"isin\": \"IE00BMDBMY19\", \"venue\": \"LHV\"}]",
+        "[null]"
+      })
+  void createCommand_anIncompleteOrUnknownVenueOverride_isRejectedBeforeTheService(
+      String venueOverrides) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "venueOverrides": %s}
+                    """
+                        .formatted(venueOverrides)))
+        .andExpect(status().isBadRequest());
+
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -578,6 +642,7 @@ class TransactionCommandControllerTest {
                     List.of(),
                     null,
                     PriceDateRule.FRESHEST_PER_INSTRUMENT,
+                    List.of(),
                     List.of(),
                     List.of(),
                     null)));

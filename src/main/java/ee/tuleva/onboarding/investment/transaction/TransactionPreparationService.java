@@ -44,7 +44,10 @@ public class TransactionPreparationService {
 
       GateCheck gates = inputGates.verify(command);
       input = gatherInput(command, gates.pricing());
-      input = input.excluding(command.getExcludeIsins());
+      input =
+          input
+              .withVenueOverrides(command.getVenueOverrides())
+              .excluding(command.getExcludeIsins());
 
       var result = calculationEngine.calculate(input, command.getMode());
 

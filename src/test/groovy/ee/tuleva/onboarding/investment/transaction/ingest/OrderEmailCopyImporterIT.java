@@ -30,6 +30,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @DataJpaTest
 @Import({
@@ -98,10 +100,10 @@ class OrderEmailCopyImporterIT {
                             rs.getString("gmail_id"),
                             rs.getTimestamp("sent_at").toInstant(),
                             rs.getString("from_address"),
-                            rs.getString("to_addresses"),
-                            rs.getString("cc_addresses"),
+                            json(rs.getString("to_addresses")),
+                            json(rs.getString("cc_addresses")),
                             rs.getString("subject"),
-                            rs.getString("attachments"),
+                            json(rs.getString("attachments")),
                             rs.getBoolean("list_unsubscribe"),
                             rs.getBoolean("unsubscribe_link"),
                             rs.getTimestamp("imported_at").toInstant()))
@@ -111,10 +113,11 @@ class OrderEmailCopyImporterIT {
                 "18f0c00000000001",
                 Instant.parse("2026-12-02T10:58:00Z"),
                 "staff1@tuleva.ee",
-                "[\"orders@desk.example\"]",
-                "[\"funds@tuleva.ee\",\"staff2@tuleva.ee\"]",
+                json("[\"orders@desk.example\"]"),
+                json("[\"funds@tuleva.ee\",\"staff2@tuleva.ee\"]"),
                 "Tuleva ETF orders 02.12.2026 – MOC",
-                "[{\"name\":\"FT_ETF_orders_02122026.xlsx\",\"sha256\":\"ab12\",\"orderRows\":2}]",
+                json(
+                    "[{\"name\":\"FT_ETF_orders_02122026.xlsx\",\"sha256\":\"ab12\",\"orderRows\":2}]"),
                 true,
                 false,
                 NOW),
@@ -122,11 +125,12 @@ class OrderEmailCopyImporterIT {
                 "18f0c00000000002",
                 Instant.parse("2026-12-02T11:01:00Z"),
                 "staff1@tuleva.ee",
-                "[\"custody@bank.example\",\"funddesk@bank.example\"]",
-                "[]",
+                json("[\"custody@bank.example\",\"funddesk@bank.example\"]"),
+                json("[]"),
                 "Tuleva fund orders",
-                "[{\"name\":\"SEB_FUND_ORDERS_02122026.csv\",\"sha256\":\"cd34\",\"orderRows\":3},"
-                    + "{\"name\":\"notes.txt\",\"sha256\":\"ef56\",\"orderRows\":null}]",
+                json(
+                    "[{\"name\":\"SEB_FUND_ORDERS_02122026.csv\",\"sha256\":\"cd34\",\"orderRows\":3},"
+                        + "{\"name\":\"notes.txt\",\"sha256\":\"ef56\",\"orderRows\":null}]"),
                 false,
                 true,
                 NOW));
@@ -196,14 +200,18 @@ class OrderEmailCopyImporterIT {
             });
   }
 
+  private static JsonNode json(String text) {
+    return JsonMapper.builder().build().readTree(text);
+  }
+
   record StoredCopy(
       String gmailId,
       Instant sentAt,
       String fromAddress,
-      String toAddresses,
-      String ccAddresses,
+      JsonNode toAddresses,
+      JsonNode ccAddresses,
       String subject,
-      String attachments,
+      JsonNode attachments,
       boolean listUnsubscribe,
       boolean unsubscribeLink,
       Instant importedAt) {}

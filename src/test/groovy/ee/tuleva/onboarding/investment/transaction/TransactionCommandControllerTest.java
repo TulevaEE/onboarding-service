@@ -28,6 +28,7 @@ import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmail;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -649,32 +650,195 @@ class TransactionCommandControllerTest {
         .andExpect(jsonPath("$[0].version").value(3));
   }
 
+  private static final DashboardConfirmations THE_DASHBOARDS_TWO_CONFIRMATIONS =
+      new DashboardConfirmations(
+          "package-17",
+          3L,
+          new DashboardConfirmations.Confirmation(
+              "staff2@tuleva.ee", "Portfolio Manager", Instant.parse("2026-06-10T08:44:00Z")),
+          new DashboardConfirmations.Confirmation(
+              "operator@tuleva.ee", "Test Operator", Instant.parse("2026-06-10T08:58:00Z")));
+
+  private static final String THE_DASHBOARDS_CONFIRMATIONS_JSON =
+      """
+      "confirmations": {"packageId": "package-17", "packageVersion": 3,
+        "first": {"email": "staff2@tuleva.ee", "name": "Portfolio Manager",
+                  "at": "2026-06-10T08:44:00Z"},
+        "second": {"email": "operator@tuleva.ee", "name": "Test Operator",
+                   "at": "2026-06-10T08:58:00Z"}}
+      """;
+
+  private static String aDashboardSend(String moreFields) {
+    return """
+        {"batches": [{"id": 10, "version": 3}, {"id": 11, "version": 5}],
+         "confirmedFingerprint": "%s",
+         %s%s}
+        """
+        .formatted(A_FINGERPRINT, THE_DASHBOARDS_CONFIRMATIONS_JSON, moreFields);
+  }
+
   @Test
-  void sendBatches_aSendTheDashboardSigned_isForbiddenBeforeTheService() throws Exception {
+  void sendBatches_aSendTheDashboardSigned_goesOutFromTheStatedPersonOnTheDashboardsConfirmations()
+      throws Exception {
+    given(
+            adminService.sendConfirmedOnTheDashboard(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DashboardSend(
+                    new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
+                    A_FINGERPRINT,
+                    2,
+                    Map.of(OrderEmail.FT, "The sender's own FT text"),
+                    THE_DASHBOARDS_TWO_CONFIRMATIONS)))
+        .willReturn(List.of(batchResponse()));
+
     mockMvc
         .perform(
             post("/admin/transaction-batches/send")
                 .with(csrf())
                 .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
                 .contentType(APPLICATION_JSON)
-                .content(THE_DAYS_TWO_BATCHES))
+                .content(
+                    aDashboardSend(
+                        """
+                        , "packageNumber": 2,
+                        "emailTexts": {"FT": "The sender's own FT text"}"""))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedWithoutAPackageNumber_isTheDaysFirstPackage()
+      throws Exception {
+    given(
+            adminService.sendConfirmedOnTheDashboard(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DashboardSend(
+                    new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
+                    A_FINGERPRINT,
+                    1,
+                    Map.of(),
+                    THE_DASHBOARDS_TWO_CONFIRMATIONS)))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend("")))
+        .andExpect(status().isOk());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"batches\": [{\"id\": 10, \"version\": 3}], \"confirmations\": {\"packageId\": \"p\","
+            + " \"packageVersion\": 3, \"first\": {\"email\": \"staff2@tuleva.ee\", \"name\": \"A\","
+            + " \"at\": \"2026-06-10T08:44:00Z\"}, \"second\": {\"email\": \"operator@tuleva.ee\","
+            + " \"name\": \"B\", \"at\": \"2026-06-10T08:58:00Z\"}}}",
+        "{\"batches\": [{\"id\": 10, \"version\": 3}], \"confirmedFingerprint\":"
+            + " \"abababababababababababababababababababababababababababababababab\"}"
+      })
+  void sendBatches_aSendTheDashboardSignedWithoutItsFingerprintOrConfirmations_isRejected(
+      String body) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        ", \"packageNumber\": 0",
+        ", \"emailTexts\": {\"NOT_AN_EMAIL\": \"x\"}",
+        ", \"emailTexts\": {\"FT\": \" \"}"
+      })
+  void sendBatches_aSendTheDashboardSignedWithABadPackageNumberOrEmailText_isRejected(
+      String moreFields) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend(moreFields)))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedByAnotherThanTheSecondConfirmer_isForbidden()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("staff3@tuleva.ee", "Someone Else", "statement-1"))
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend("")))
         .andExpect(status().isForbidden());
 
     then(adminService).shouldHaveNoInteractions();
   }
 
   @Test
-  void sendBatches_aSendTheDashboardSignedWithAValidTokenAlongside_isForbiddenBeforeTheService()
+  void sendBatches_aSendTheDashboardSignedWhoseTwoConfirmationsAreOnePersons_isForbidden()
       throws Exception {
     mockMvc
         .perform(
             post("/admin/transaction-batches/send")
                 .with(csrf())
-                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("staff2@tuleva.ee", "Portfolio Manager", "statement-1"))
                 .contentType(APPLICATION_JSON)
-                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
-                .header("X-Admin-Token", "operator-7-token"))
+                .content(
+                    aDashboardSend("")
+                        .replace(
+                            "\"second\": {\"email\": \"operator@tuleva.ee\"",
+                            "\"second\": {\"email\": \"STAFF2@tuleva.ee\"")))
         .andExpect(status().isForbidden());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        ", \"packageNumber\": 2",
+        ", \"emailTexts\": {\"FT\": \"text\"}",
+        ", "
+            + "\"confirmations\": {\"packageId\": \"p\", \"packageVersion\": 3,"
+            + " \"first\": {\"email\": \"staff2@tuleva.ee\", \"name\": \"A\","
+            + " \"at\": \"2026-06-10T08:44:00Z\"}, \"second\": {\"email\": \"staff1@tuleva.ee\","
+            + " \"name\": \"B\", \"at\": \"2026-06-10T08:58:00Z\"}}"
+      })
+  void sendBatches_aTokenSendCarryingWhatOnlyTheDashboardSends_isRejected(String moreFields)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"batches": [{"id": 10, "version": 3}]%s}
+                    """
+                        .formatted(moreFields))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isBadRequest());
 
     then(adminService).shouldHaveNoInteractions();
   }

@@ -34,8 +34,8 @@ class CustodianOrderEmailNotifierSpec extends Specification {
   OrderEmailAlertRows alertRows = new OrderEmailAlertRows(eventLogRepository, Clock.fixed(sentAt, UTC), transactionManager)
   CustodianOrderEmailNotifier notifier = new CustodianOrderEmailNotifier(notificationService, alertRows, null)
 
-  OrderEmailSummary summary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00)
-  OrderEmailSummary uuidSummary = new OrderEmailSummary("UUID:42", OrderEmail.UUID, 2, 0, 1500.00)
+  OrderEmailSummary summary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00, null)
+  OrderEmailSummary uuidSummary = new OrderEmailSummary("UUID:42", OrderEmail.UUID, 2, 0, 1500.00, null)
 
   String greenLine = "✅ FT email sent: 2 orders, ≈ EUR 1,500.00\n" +
       "\"Tuleva ETF orders 15.01.2026 – MOC\", from Fund Manager. Accepted by Mandrill."

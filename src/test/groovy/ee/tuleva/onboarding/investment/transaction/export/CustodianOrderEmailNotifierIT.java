@@ -74,7 +74,7 @@ class CustodianOrderEmailNotifierIT {
       new OrderDay(
           List.of(42L),
           LocalDate.parse("2026-01-15"),
-          SENT_AT,
+          DayPackage.firstPackage(SENT_AT),
           new OrderSender("fundmanager@tuleva.ee", "Fund Manager"),
           List.of(
               TransactionOrder.builder()
@@ -119,6 +119,7 @@ class CustodianOrderEmailNotifierIT {
   @MockitoBean AtMostOnceEmailSender orderEmailTransport;
   @MockitoBean OperationsNotificationService notificationService;
   @MockitoBean Clock clock;
+  @MockitoBean OrderEmailLedger ledger;
 
   @TestConfiguration
   static class OrderEmailSettings {
@@ -428,7 +429,7 @@ class CustodianOrderEmailNotifierIT {
   }
 
   private void prepareTheSend() {
-    sendTheOrders.set(sender.prepareSend(THE_DAY));
+    sendTheOrders.set(sender.prepareSend(41L, THE_DAY));
   }
 
   private void runAt(Instant now) {

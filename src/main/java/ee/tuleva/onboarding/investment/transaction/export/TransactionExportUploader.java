@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.transaction.export;
 
 import static java.util.stream.Collectors.toUnmodifiableMap;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +14,7 @@ public class TransactionExportUploader {
   private final GoogleDriveClient driveClient;
 
   public Map<String, String> uploadExports(
-      String rootFolderId, LocalDate tradeDate, Instant sentAt, Map<ExportFile, byte[]> files) {
+      String rootFolderId, LocalDate tradeDate, FileStamp stamp, Map<ExportFile, byte[]> files) {
     if (files.isEmpty()) {
       return Map.of();
     }
@@ -29,6 +28,6 @@ public class TransactionExportUploader {
                 file -> file.getKey().metadataKey(),
                 file ->
                     driveClient.uploadFile(
-                        monthFolder, file.getKey().fileName(sentAt), file.getValue())));
+                        monthFolder, file.getKey().fileName(stamp), file.getValue())));
   }
 }

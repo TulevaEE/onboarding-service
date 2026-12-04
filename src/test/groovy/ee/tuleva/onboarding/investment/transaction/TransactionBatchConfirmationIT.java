@@ -22,6 +22,7 @@ import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -155,6 +156,79 @@ class TransactionBatchConfirmationIT {
                         .toList()
                         .equals(List.of(tuk75, tuv100))),
             eq(FUND_MANAGERS_OWN_ADDRESS));
+  }
+
+  @Test
+  void aSendTheDashboardSignedGoesOutFromTheStatedPersonOnTheDashboardsTwoConfirmationsAlone() {
+    Long tuk75 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUK75).getBatch().getId();
+    Long tuv100 = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER, TUV100).getBatch().getId();
+    DashboardSend send = theDashboardsSend();
+
+    service.sendConfirmedOnTheDashboard(
+        List.of(
+            new ReviewedBatch(tuv100, currentVersion(tuv100)),
+            new ReviewedBatch(tuk75, currentVersion(tuk75))),
+        send);
+
+    assertThat(batchRepository.findAllById(List.of(tuk75, tuv100)))
+        .extracting(TransactionBatch::getStatus, TransactionBatch::getConfirmedBy)
+        .containsOnly(tuple(CONFIRMED, "staff1@tuleva.ee"));
+    then(batchFinalizer)
+        .should()
+        .finalizeConfirmedOnTheDashboard(
+            argThat(
+                batches ->
+                    batches.stream()
+                        .map(TransactionBatch::getId)
+                        .toList()
+                        .equals(List.of(tuk75, tuv100))),
+            eq(send));
+  }
+
+  @Test
+  void aSendTheDashboardSignedOfAVersionTheBatchMovedOnFromConflicts() {
+    TransactionOrder order = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
+    Long batchId = order.getBatch().getId();
+    Long reviewedVersion = currentVersion(batchId);
+    service.setOrderType(order.getId(), NAV, PORTFOLIO_MANAGER);
+
+    assertRefusedAndStillADraft(
+        () ->
+            service.sendConfirmedOnTheDashboard(
+                List.of(new ReviewedBatch(batchId, reviewedVersion)), theDashboardsSend()),
+        CONFLICT,
+        batchId);
+  }
+
+  @Test
+  void aSendTheDashboardSignedOfABatchAlreadySentConflicts() {
+    Long batchId = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+    service.sendConfirmedOnTheDashboard(
+        List.of(new ReviewedBatch(batchId, currentVersion(batchId))), theDashboardsSend());
+
+    assertThatThrownBy(
+            () ->
+                service.sendConfirmedOnTheDashboard(
+                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                    theDashboardsSend()))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(CONFLICT));
+  }
+
+  private static DashboardSend theDashboardsSend() {
+    return new DashboardSend(
+        new StatementOperator("staff1@tuleva.ee", "Fund Manager", "statement-1"),
+        "ab".repeat(32),
+        1,
+        Map.of(),
+        new DashboardConfirmations(
+            "package-17",
+            3L,
+            new DashboardConfirmations.Confirmation(
+                "staff2@tuleva.ee", "Portfolio Manager", Instant.parse("2026-11-18T08:44:00Z")),
+            new DashboardConfirmations.Confirmation(
+                "staff1@tuleva.ee", "Fund Manager", Instant.parse("2026-11-18T08:58:00Z"))));
   }
 
   @Test

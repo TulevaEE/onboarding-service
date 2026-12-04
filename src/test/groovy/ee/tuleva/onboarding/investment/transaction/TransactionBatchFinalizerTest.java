@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -17,6 +18,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
+import ee.tuleva.onboarding.investment.transaction.export.DayPackage;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.OrderDay;
@@ -60,6 +62,7 @@ class TransactionBatchFinalizerTest {
   @Mock private Runnable sendTheOrders;
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private PlatformTransactionManager transactionManager;
+  @Mock private OrderSends orderSends;
   @Mock private Clock clock;
 
   private static final OrderSender SENDER =
@@ -86,6 +89,7 @@ class TransactionBatchFinalizerTest {
             driveProperties,
             exportUploader,
             custodianOrderEmailSender,
+            orderSends,
             transactionManager,
             clock);
   }
@@ -511,10 +515,11 @@ class TransactionBatchFinalizerTest {
     then(custodianOrderEmailSender)
         .should()
         .prepareSend(
+            0L,
             new OrderDay(
                 List.of(1L, 2L),
                 LocalDate.of(2026, 1, 15),
-                Instant.parse("2026-01-15T10:00:00Z"),
+                DayPackage.firstPackage(Instant.parse("2026-01-15T10:00:00Z")),
                 SENDER,
                 List.of(tuk75Order, tuv100Order),
                 theDaysFiles));
@@ -680,7 +685,7 @@ class TransactionBatchFinalizerTest {
     given(exportUploader.uploadExports(any(), any(), any(), any())).willReturn(driveFileUrls);
     given(batchRepository.findById(1L))
         .willThrow(new DataAccessResourceFailureException("database unavailable"));
-    given(custodianOrderEmailSender.prepareSend(any())).willReturn(sendTheOrders);
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any())).willReturn(sendTheOrders);
 
     finalizer.finalizeConfirmedBatches(List.of(batch), SENDER);
 
@@ -732,13 +737,13 @@ class TransactionBatchFinalizerTest {
     var committedBatch = committedCopyOf(batch);
     given(batchRepository.findById(1L)).willReturn(Optional.of(committedBatch));
 
-    given(custodianOrderEmailSender.prepareSend(any())).willReturn(sendTheOrders);
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any())).willReturn(sendTheOrders);
     TransactionSynchronizationManager.initSynchronization();
 
     finalizer.finalizeConfirmedBatches(List.of(batch), SENDER);
 
     verifyNoInteractions(exportUploader);
-    then(custodianOrderEmailSender).should().prepareSend(any());
+    then(custodianOrderEmailSender).should().prepareSend(anyLong(), any());
     then(sendTheOrders).shouldHaveNoInteractions();
     verify(eventPublisher, never()).publishEvent(any(BatchFinalizedEvent.class));
 

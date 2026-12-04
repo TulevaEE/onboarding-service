@@ -28,15 +28,32 @@ class ExportFileTest {
   }
 
   @Test
-  void theBrokerFilesCarryTheGasFileNames_datedInTallinnTime() {
-    assertThat(SEB_FUND.fileName(FIVE_PAST_MIDNIGHT_IN_TALLINN))
-        .isEqualTo("SEB_FUND_ORDERS_11082026.csv");
-    assertThat(SEB_ETF.fileName(FIVE_PAST_MIDNIGHT_IN_TALLINN))
-        .isEqualTo("SEB_ETF_tehingud_11082026.xlsx");
-    assertThat(FT_ETF.fileName(FIVE_PAST_MIDNIGHT_IN_TALLINN))
-        .isEqualTo("FT_ETF_orders_11082026.xlsx");
-    assertThat(UUID_WORKBOOK.fileName(FIVE_PAST_MIDNIGHT_IN_TALLINN))
-        .isEqualTo("Tehingud_UUID_20260811_0005.xlsx");
+  void theFirstPackagesBrokerFilesCarryTheGasFileNames_datedInTallinnTime() {
+    var firstPackage = FileStamp.firstPackage(FIVE_PAST_MIDNIGHT_IN_TALLINN);
+
+    assertThat(SEB_FUND.fileName(firstPackage)).isEqualTo("SEB_FUND_ORDERS_11082026.csv");
+    assertThat(SEB_ETF.fileName(firstPackage)).isEqualTo("SEB_ETF_tehingud_11082026.xlsx");
+    assertThat(FT_ETF.fileName(firstPackage)).isEqualTo("FT_ETF_orders_11082026.xlsx");
+    assertThat(UUID_WORKBOOK.fileName(firstPackage)).isEqualTo("Tehingud_UUID_20260811_0005.xlsx");
+  }
+
+  @Test
+  void theDaysSecondAndLaterPackagesEndTheirFileNamesInThePackageNumber() {
+    var secondPackage = new FileStamp(FIVE_PAST_MIDNIGHT_IN_TALLINN, 2);
+
+    assertThat(SEB_FUND.fileName(secondPackage)).isEqualTo("SEB_FUND_ORDERS_11082026_2.csv");
+    assertThat(SEB_ETF.fileName(secondPackage)).isEqualTo("SEB_ETF_tehingud_11082026_2.xlsx");
+    assertThat(FT_ETF.fileName(secondPackage)).isEqualTo("FT_ETF_orders_11082026_2.xlsx");
+    assertThat(UUID_WORKBOOK.fileName(secondPackage))
+        .isEqualTo("Tehingud_UUID_20260811_0005_2.xlsx");
+    assertThat(FT_ETF.fileName(new FileStamp(FIVE_PAST_MIDNIGHT_IN_TALLINN, 3)))
+        .isEqualTo("FT_ETF_orders_11082026_3.xlsx");
+  }
+
+  @Test
+  void aPackageIsNumberedFromOne() {
+    assertThatThrownBy(() -> new FileStamp(FIVE_PAST_MIDNIGHT_IN_TALLINN, 0))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -48,7 +65,8 @@ class ExportFileTest {
 
   @Test
   void theInternalWorkbookRefusesToInventABrokerFileNameOrADriveLabel() {
-    assertThatThrownBy(() -> GENERIC_ORDERS.fileName(FIVE_PAST_MIDNIGHT_IN_TALLINN))
+    assertThatThrownBy(
+            () -> GENERIC_ORDERS.fileName(FileStamp.firstPackage(FIVE_PAST_MIDNIGHT_IN_TALLINN)))
         .isInstanceOf(IllegalStateException.class);
     assertThatThrownBy(GENERIC_ORDERS::driveLabel).isInstanceOf(IllegalStateException.class);
   }

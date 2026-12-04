@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -29,54 +28,7 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void aSendTheDashboardSignedIsForbiddenEvenWithAValidTokenPresented() {
-    var authenticator =
-        new AdminTokenAuthenticator(
-            new AdminTokenProperties(
-                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
-
-    assertThatThrownBy(() -> authenticator.resolveSender(STATED, "operator-7-token"))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-        .isEqualTo(FORBIDDEN);
-  }
-
-  @Test
-  void aSendTheDashboardSignedIsForbiddenWithoutAToken() {
-    var authenticator =
-        new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
-
-    assertThatThrownBy(() -> authenticator.resolveSender(STATED, null))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-        .isEqualTo(FORBIDDEN);
-  }
-
-  @Test
-  void theTokensOperatorSends() {
-    var authenticator =
-        new AdminTokenAuthenticator(
-            new AdminTokenProperties(
-                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
-
-    assertThat(authenticator.resolveSender(null, "operator-7-token")).isEqualTo("operator-7");
-  }
-
-  @Test
-  void withNeitherAStatedOperatorNorATokenNobodySends() {
-    var authenticator =
-        new AdminTokenAuthenticator(
-            new AdminTokenProperties(
-                "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
-
-    assertThatThrownBy(() -> authenticator.resolveSender(null, null))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-        .isEqualTo(UNAUTHORIZED);
-  }
-
-  @Test
-  void theOperatorTheDashboardStatedActsInsteadOfAnyTokenPresented() {
+  void thePersonTheDashboardStatedActsInsteadOfAnyTokenPresented() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
@@ -87,7 +39,7 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void theOperatorTheDashboardStatedActsEvenWhenNoAdminTokensAreConfigured() {
+  void thePersonTheDashboardStatedActsEvenWhenNoAdminTokensAreConfigured() {
     var authenticator =
         new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
 
@@ -96,7 +48,7 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void withoutAStatedOperatorTheTokensOperatorActs() {
+  void withoutAStatedPersonTheTokensOperatorActs() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
@@ -107,7 +59,7 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void withNeitherAStatedOperatorNorATokenNobodyActs() {
+  void withNeitherAStatedPersonNorATokenNobodyActs() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
@@ -117,6 +69,16 @@ class AdminTokenAuthenticatorTest {
         .isInstanceOf(ResponseStatusException.class)
         .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
         .isEqualTo(UNAUTHORIZED);
+  }
+
+  @Test
+  void aStatedPersonSendsFromTheirOwnAddressAndName_andIsRecordedByTheirAddress() {
+    var stated = new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1");
+
+    assertThat(stated.sender()).isEqualTo(new OrderSender("operator@tuleva.ee", "Test Operator"));
+    assertThat(stated.recordedAs()).isEqualTo("operator@tuleva.ee");
+    assertThat(stated.loggedAs()).isEqualTo("operator-statement:statement-1");
+    assertThat(new TokenOperator("operator-7").recordedAs()).isEqualTo("operator-7");
   }
 
   @Test

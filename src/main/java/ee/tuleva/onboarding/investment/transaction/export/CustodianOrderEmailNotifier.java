@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
+import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.markedSentByHand;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.noResultRecorded;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.notBuilt;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.notSent;
@@ -18,6 +19,7 @@ import ee.tuleva.onboarding.investment.transaction.TradePageLink;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.notification.OperationsNotificationService.Severity;
 import ee.tuleva.onboarding.notification.email.EmailSendResult;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -56,6 +58,11 @@ class CustodianOrderEmailNotifier {
         summary.key(),
         text,
         result.outcome() == SENT && everyoneAccepted ? INFO : problemSeverity(summary.email()));
+  }
+
+  void postMarkedSentByHand(
+      OrderEmailSummary summary, String markedBy, Instant markedAt, String note) {
+    postedToSlack(summary.key(), markedSentByHand(summary, markedBy, markedAt, note), INFO);
   }
 
   void recordNotBuilt(OrderEmailSummary summary, String problem) {

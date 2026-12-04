@@ -4,6 +4,7 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +54,18 @@ class BatchConfirmations {
         sender,
         auditEventRepository.findByBatchIdAndEventType(batch.getId(), BATCH_FIRST_CONFIRMED),
         orderTypeChangesIn(batch));
+  }
+
+  OrderSender requireAllowedToActAfterSend(List<Long> batchIds, String actor) {
+    return rule.requireAllowedToActAfterSend(
+        actor,
+        batchIds.stream()
+            .flatMap(
+                batchId ->
+                    auditEventRepository
+                        .findByBatchIdAndEventType(batchId, BATCH_FIRST_CONFIRMED)
+                        .stream())
+            .toList());
   }
 
   void lockForOrderTypeChange(TransactionBatch batch) {

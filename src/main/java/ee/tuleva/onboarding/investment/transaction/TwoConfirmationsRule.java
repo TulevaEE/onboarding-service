@@ -29,6 +29,38 @@ class TwoConfirmationsRule {
     requireTheReviewedVersion(batch, reviewedVersion, actor);
   }
 
+  OrderSender requireAllowedToActAfterSend(
+      String actor, List<TransactionAuditEvent> firstConfirmations) {
+    OrderSender ownAddress = requireSendAccess(actor);
+    if (firstConfirmations.stream()
+        .anyMatch(confirmation -> actor.equals(confirmation.getActor()))) {
+      log.warn(
+          "Sent order email action refused, the actor gave a first confirmation: actor={}", actor);
+      throw new ResponseStatusException(
+          FORBIDDEN,
+          "Who gave a first confirmation does not send again or mark sent: actor=" + actor);
+    }
+    return ownAddress;
+  }
+
+  private OrderSender requireSendAccess(String actor) {
+    if (!isNamedOperator(actor)) {
+      log.warn("Sent order email action refused, not a named operator: actor={}", actor);
+      throw new ResponseStatusException(
+          FORBIDDEN, "Only an operator with send access can act on a sent email: actor=" + actor);
+    }
+    return sendAccess
+        .senderFor(actor)
+        .filter(OrderSender::hasTulevaAddress)
+        .orElseThrow(
+            () ->
+                new ResponseStatusException(
+                    FORBIDDEN,
+                    "Only an operator with send access and a tuleva.ee address can act on a"
+                        + " sent email: actor="
+                        + actor));
+  }
+
   OrderSender requireAllowedToSend(
       TransactionBatch batch,
       Long reviewedVersion,

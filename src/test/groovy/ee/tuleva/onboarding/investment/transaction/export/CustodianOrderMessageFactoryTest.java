@@ -267,6 +267,85 @@ class CustodianOrderMessageFactoryTest {
   }
 
   @Test
+  void theDaysSecondPackage_namesItsFilesWithThePackageNumber_inTheAttachmentAndTheFtText() {
+    var secondPackage = new DayPackage(new FileStamp(TEN_TO_ELEVEN_IN_TALLINN, 2), 1L, Map.of());
+    var day = day(secondPackage, order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    var message = factory.create(day, OrderEmail.FT);
+
+    assertThat(message.getAttachments())
+        .extracting(MessageContent::getName)
+        .containsExactly("FT_ETF_orders_26112026_2.xlsx");
+    assertThat(message.getText())
+        .contains(
+            "Please find attached our ETF orders for 26.11.2026: FT_ETF_orders_26112026_2.xlsx.");
+  }
+
+  @Test
+  void anEmailTextTheSenderChanged_goesOutAsWritten_withTheConfiguredSubjectRecipientsAndFile() {
+    var changedText =
+        "Hello,\n\nToday's orders are attached, at MOC.\n\nKind regards,\nFund Manager";
+    var dayPackage =
+        new DayPackage(
+            FileStamp.firstPackage(TEN_TO_ELEVEN_IN_TALLINN),
+            3L,
+            Map.of(OrderEmail.FT, changedText));
+    var day = day(dayPackage, order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    var message = factory.create(day, OrderEmail.FT);
+
+    assertThat(message.getText()).isEqualTo(changedText);
+    assertThat(message.getSubject()).isEqualTo("Tuleva ETF orders 26.11.2026 – MOC");
+    assertThat(message.getTo()).extracting(Recipient::getEmail).contains("desk@ft.example");
+    assertThat(message.getAttachments())
+        .extracting(MessageContent::getName)
+        .containsExactly("FT_ETF_orders_26112026.xlsx");
+  }
+
+  @Test
+  void anEmailTextChangedForAnotherEmail_leavesThisEmailOnItsTemplate() {
+    var dayPackage =
+        new DayPackage(
+            FileStamp.firstPackage(TEN_TO_ELEVEN_IN_TALLINN),
+            3L,
+            Map.of(OrderEmail.SEB_FUND, "Changed index fund text"));
+    var day = day(dayPackage, order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    assertThat(factory.create(day, OrderEmail.FT).getText()).startsWith("Hello,");
+  }
+
+  @Test
+  void theConfirmedFilesForTheSender_goToTheSenderAlone_withTheEmailToForwardUnchanged() {
+    var day = day(order(TUK75, "IE00FT0001", BUY, ETF, FT, MOC, "1000"));
+
+    var message = factory.createFilesForTheSender(day, OrderEmail.FT);
+
+    assertThat(message.getFromEmail()).isEqualTo("fundmanager@tuleva.ee");
+    assertThat(message.getTo())
+        .extracting(Recipient::getEmail, Recipient::getType)
+        .containsExactly(tuple("fundmanager@tuleva.ee", TO));
+    assertThat(message.getSubject())
+        .isEqualTo("To forward unchanged: Tuleva ETF orders 26.11.2026 – MOC");
+    assertThat(message.getText())
+        .startsWith(
+            """
+            Forward this email's attachment unchanged, with funds@ in copy, then mark the FT \
+            email sent by hand on the page.
+
+            To: desk@ft.example
+            Cc: funds@tuleva.ee, portfolio@tuleva.ee, custody@seb.example, fundmanager@tuleva.ee
+            Subject: Tuleva ETF orders 26.11.2026 – MOC
+
+            Hello,
+            """);
+    assertThat(message.getTags()).containsExactly("order-files-to-sender");
+    assertThat(message.getTrackOpens()).isFalse();
+    assertThat(message.getAttachments())
+        .extracting(MessageContent::getName)
+        .containsExactly("FT_ETF_orders_26112026.xlsx");
+  }
+
+  @Test
   void aSebEmailWithoutItsConfiguredText_isNotBuilt() {
     var withoutSebTexts =
         new CustodianOrderMessageFactory(
@@ -281,10 +360,14 @@ class CustodianOrderMessageFactoryTest {
   }
 
   private static OrderDay day(TransactionOrder... orders) {
+    return day(DayPackage.firstPackage(TEN_TO_ELEVEN_IN_TALLINN), orders);
+  }
+
+  private static OrderDay day(DayPackage dayPackage, TransactionOrder... orders) {
     return new OrderDay(
         List.of(12L, 13L),
         TRADE_DATE,
-        TEN_TO_ELEVEN_IN_TALLINN,
+        dayPackage,
         FUND_MANAGER,
         List.of(orders),
         Map.of(

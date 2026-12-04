@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-enum OrderEmail {
+public enum OrderEmail {
   FT(ExportFile.FT_ETF),
   SEB_ETF(ExportFile.SEB_ETF),
   SEB_FUND(ExportFile.SEB_FUND),
@@ -37,7 +37,7 @@ enum OrderEmail {
     return TRADE_ORDER_TAG + "-" + file.name().toLowerCase(ROOT).replace('_', '-');
   }
 
-  boolean carries(TransactionOrder order) {
+  public boolean carries(TransactionOrder order) {
     return file.takes(order);
   }
 

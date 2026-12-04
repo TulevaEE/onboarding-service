@@ -4,6 +4,7 @@ import static com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient.
 import static com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient.Type.TO;
 import static ee.tuleva.onboarding.notification.email.EmailDeliveryFailedEvent.TRADE_ORDER_TAG;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
@@ -30,6 +31,8 @@ class CustodianOrderMessageFactory {
   private static final DateTimeFormatter EMAIL_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final String DATE_PLACEHOLDER = "{date}";
   private static final String TYPE_PLACEHOLDER = "{type}";
+  private static final String FORWARD_UNCHANGED = "To forward unchanged: ";
+  private static final String FILES_TO_SENDER_TAG = "order-files-to-sender";
 
   private final CustodianOrderEmailProperties properties;
 
@@ -46,6 +49,47 @@ class CustodianOrderMessageFactory {
     message.setTo(recipients(day, properties.venueOf(email)));
     message.setAttachments(List.of(attachment(day, email)));
     return message;
+  }
+
+  MandrillMessage createFilesForTheSender(OrderDay day, OrderEmail email) {
+    MandrillMessage toForward = create(day, email);
+    var message = new MandrillMessage();
+    message.setFromEmail(day.sender().email());
+    message.setFromName(day.sender().name());
+    message.setSubject(FORWARD_UNCHANGED + toForward.getSubject());
+    message.setText(forwardingText(email, toForward));
+    message.setPreserveRecipients(true);
+    message.setTrackOpens(false);
+    message.setTrackClicks(false);
+    message.setTags(List.of(FILES_TO_SENDER_TAG));
+    message.setTo(List.of(recipient(day.sender().email(), TO)));
+    message.setAttachments(toForward.getAttachments());
+    return message;
+  }
+
+  private static String forwardingText(OrderEmail email, MandrillMessage toForward) {
+    return """
+        Forward this email's attachment unchanged, with funds@ in copy, then mark the %s\
+        email sent by hand on the page.
+
+        To: %s
+        Cc: %s
+        Subject: %s
+
+        %s"""
+        .formatted(
+            OrderEmailSlackText.prefix(email),
+            addresses(toForward, TO),
+            addresses(toForward, CC),
+            toForward.getSubject(),
+            toForward.getText());
+  }
+
+  private static String addresses(MandrillMessage message, Recipient.Type type) {
+    return message.getTo().stream()
+        .filter(recipient -> recipient.getType() == type)
+        .map(Recipient::getEmail)
+        .collect(joining(", "));
   }
 
   static void requireOneOrderType(OrderDay day, OrderEmail email) {
@@ -79,6 +123,11 @@ class CustodianOrderMessageFactory {
   }
 
   private String text(OrderDay day, OrderEmail email) {
+    String written = day.dayPackage().emailTexts().get(email);
+    return written == null ? templateText(day, email) : written;
+  }
+
+  private String templateText(OrderDay day, OrderEmail email) {
     String date = EMAIL_DATE.format(day.tradeDate());
     String signature = day.sender().name() + "\nTuleva";
     return switch (email) {
@@ -114,7 +163,7 @@ class CustodianOrderMessageFactory {
         Kind regards,"""
         .formatted(
             date,
-            ExportFile.FT_ETF.fileName(day.sentAt()),
+            ExportFile.FT_ETF.fileName(day.dayPackage().stamp()),
             wordingOf(orderTypeOf(day, OrderEmail.FT)),
             String.format(Locale.ENGLISH, "%,.2f", BrokerOrders.ftApproximateTotal(day.orders())));
   }
@@ -150,7 +199,7 @@ class CustodianOrderMessageFactory {
   private static MessageContent attachment(OrderDay day, OrderEmail email) {
     ExportFile file = email.file();
     var attachment = new MessageContent();
-    attachment.setName(file.fileName(day.sentAt()));
+    attachment.setName(file.fileName(day.dayPackage().stamp()));
     attachment.setType(file.mimeType());
     attachment.setContent(
         Base64.getEncoder()

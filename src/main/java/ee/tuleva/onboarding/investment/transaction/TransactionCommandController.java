@@ -1,8 +1,11 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import jakarta.validation.Valid;
@@ -130,13 +133,30 @@ public class TransactionCommandController {
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody SendTransactionBatchesRequest request) {
 
-    var sender = authenticator.resolveSender(statedOperator, token);
+    var sender = authenticator.resolveOperator(statedOperator, token);
 
     log.info(
         "Admin triggered sending transaction batches: ids={}, actor={}",
         request.batches().stream().map(ReviewedBatch::id).toList(),
-        sender);
+        sender.loggedAs());
 
+    return switch (sender) {
+      case StatementOperator stated ->
+          adminService.sendConfirmedOnTheDashboard(
+              request.batches(), DashboardSend.of(request, stated));
+      case TokenOperator operator -> sendByToken(request, operator.name());
+    };
+  }
+
+  private List<TransactionBatchResponse> sendByToken(
+      SendTransactionBatchesRequest request, String sender) {
+    if (request.carriesWhatOnlyTheDashboardSends()) {
+      throw new ResponseStatusException(
+          BAD_REQUEST,
+          "Package number, email texts and confirmations come only with a send the dashboard"
+              + " signed: actor="
+              + sender);
+    }
     String confirmedFingerprint = request.confirmedFingerprint();
     if (confirmedFingerprint == null) {
       return adminService.confirmAndSend(request.batches(), sender);

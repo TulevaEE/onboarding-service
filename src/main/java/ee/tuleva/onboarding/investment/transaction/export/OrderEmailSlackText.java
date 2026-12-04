@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
+import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmail.FT;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmail.SEB_ETF;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmail.UUID;
@@ -13,6 +14,9 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService.Severity;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 final class OrderEmailSlackText {
 
@@ -24,10 +28,33 @@ final class OrderEmailSlackText {
 
   private OrderEmailSlackText() {}
 
+  private static final DateTimeFormatter HOUR_AND_MINUTE_IN_TALLINN =
+      DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of(TIMEZONE));
+
   static String sent(OrderEmailSummary summary, MandrillMessage message) {
-    return "✅ %semail sent: %s\n\"%s\", from %s. Accepted by Mandrill."
+    return "✅ %semail sent: %s\n%s\"%s\", from %s. Accepted by Mandrill."
         .formatted(
-            prefix(summary.email()), numbers(summary), message.getSubject(), message.getFromName());
+            prefix(summary.email()),
+            numbers(summary),
+            packageLineOf(summary),
+            message.getSubject(),
+            message.getFromName());
+  }
+
+  static String markedSentByHand(
+      OrderEmailSummary summary, String markedBy, Instant markedAt, String note) {
+    return "✅ %semail marked as sent by hand: %s\n%s%s %s: “%s”."
+        .formatted(
+            prefix(summary.email()),
+            count(summary.orderCount(), "order", "orders"),
+            packageLineOf(summary),
+            markedBy,
+            HOUR_AND_MINUTE_IN_TALLINN.format(markedAt),
+            note);
+  }
+
+  private static String packageLineOf(OrderEmailSummary summary) {
+    return summary.packageLine() == null ? "" : summary.packageLine() + "\n";
   }
 
   static String sentButNotToEveryCopy(OrderEmailSummary summary, String cause) {

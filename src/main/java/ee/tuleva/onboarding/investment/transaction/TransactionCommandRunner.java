@@ -84,7 +84,8 @@ class TransactionCommandRunner {
     if (outcome instanceof StoppedByInputGates stop) {
       stops.add(stop);
     }
-    return TransactionCommandResponse.from(command, outcome.orders(), snapshotOf(command));
+    return TransactionCommandResponse.from(
+        command, outcome.orders(), outcome.gateFailures(), snapshotOf(command));
   }
 
   private void forgetEntitiesAnEarlierCommandOfThisRequestLoaded() {

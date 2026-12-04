@@ -531,6 +531,40 @@ class TransactionPipelineIntegrationTest {
   }
 
   @Test
+  void processCommand_aFundStoppedByAStalePositionReport_storesTheStopByItsKindInTheFailedEvent() {
+    var command =
+        commandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(REBALANCE)
+                .asOfDate(LocalDate.of(2026, 2, 13))
+                .build());
+
+    preparationService.processCommand(command);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(
+            auditEventRepository.findByEventTypeAndDedupKey(
+                "CALCULATION_FAILED", String.valueOf(command.getId())))
+        .singleElement()
+        .extracting(event -> event.getPayload().get("inputGateFailures"))
+        .isEqualTo(
+            List.of(
+                Map.of(
+                    "kind",
+                    "STALE_POSITION_REPORT",
+                    "reason",
+                    "SEB positsiooniraport on 2026-02-10, vaja 2026-02-12: küsi 2026-02-12"
+                        + " raport SEB-lt",
+                    "details",
+                    Map.of(
+                        "reportTypes", List.of("POSITIONS"),
+                        "latestReportDate", "2026-02-10",
+                        "requiredReportDate", "2026-02-12"))));
+  }
+
+  @Test
   void aCommandRowWrittenWithoutTheJsonColumns_loadsWithNoAdjustmentsAndNoExclusions() {
     entityManager
         .createNativeQuery(

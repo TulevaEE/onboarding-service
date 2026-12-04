@@ -16,6 +16,7 @@ public record TransactionCommandResponse(
     LocalDate asOfDate,
     CommandStatus status,
     @Nullable String errorMessage,
+    List<GateFailure> inputGateFailures,
     @Nullable Long batchId,
     @Nullable BigDecimal cash,
     @Nullable String cashComment,
@@ -31,6 +32,7 @@ public record TransactionCommandResponse(
   static TransactionCommandResponse from(
       TransactionCommand command,
       List<TransactionOrder> orders,
+      List<GateFailure> inputGateFailures,
       @Nullable Map<String, Object> calculationSnapshot) {
     return new TransactionCommandResponse(
         command.getId(),
@@ -39,6 +41,7 @@ public record TransactionCommandResponse(
         command.getAsOfDate(),
         command.getStatus(),
         command.getErrorMessage(),
+        inputGateFailures,
         command.getBatchId(),
         command.getCash(),
         command.getCashComment(),

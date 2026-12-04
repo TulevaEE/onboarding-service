@@ -1018,6 +1018,82 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
+  void processCommand_whenAnInputGateStopsTheFund_recordsEachFailureByItsKindInTheAuditEvent() {
+    var command =
+        TransactionCommand.builder()
+            .id(18L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var stalePositions =
+        new InputGateFailure.StalePositionReport(
+            LocalDate.of(2026, 11, 13), LocalDate.of(2026, 11, 17));
+    var noR45 = new InputGateFailure.NoR45Loaded(LocalDate.of(2026, 11, 18));
+    willThrow(
+            new TradePrepInputGateException(
+                new CommandOutcome.StoppedByInputGates(
+                    TUK75, LocalDate.of(2026, 11, 18), List.of(stalePositions, noR45))))
+        .given(inputGates)
+        .verify(command);
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && List.of(
+                                Map.of(
+                                    "kind",
+                                    "STALE_POSITION_REPORT",
+                                    "reason",
+                                    stalePositions.slackLine(),
+                                    "details",
+                                    Map.of(
+                                        "reportTypes", List.of("POSITIONS"),
+                                        "latestReportDate", "2026-11-13",
+                                        "requiredReportDate", "2026-11-17")),
+                                Map.of(
+                                    "kind",
+                                    "NO_R45_LOADED",
+                                    "reason",
+                                    noR45.slackLine(),
+                                    "details",
+                                    Map.of(
+                                        "reportTypes", List.of("R45"), "reportDate", "2026-11-18")))
+                            .equals(event.getPayload().get("inputGateFailures"))));
+  }
+
+  @Test
+  void processCommand_whenTheCalculationFailsForAnotherReason_recordsNoGateFailures() {
+    var command =
+        TransactionCommand.builder()
+            .id(19L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    willThrow(new IllegalStateException("No positions")).given(inputGates).verify(command);
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && !event.getPayload().containsKey("inputGateFailures")));
+  }
+
+  @Test
   void processCommand_onFailureWithACashOverride_recordsTheCashAndItsComment() {
     var command =
         TransactionCommand.builder()

@@ -136,7 +136,54 @@ class TransactionAdminServiceTest {
 
     Optional<TransactionCommandResponse> response = service.getCommand(1L);
 
-    assertThat(response).contains(TransactionCommandResponse.from(command, List.of(order), null));
+    assertThat(response)
+        .contains(TransactionCommandResponse.from(command, List.of(order), List.of(), null));
+  }
+
+  @Test
+  void getCommand_ofACommandStoppedByItsInputGates_answersWithTheFailuresItsFailedEventStored() {
+    TransactionCommand command =
+        TransactionCommand.builder()
+            .id(1L)
+            .fund(TUK75)
+            .mode(REBALANCE)
+            .asOfDate(AS_OF_DATE)
+            .status(FAILED)
+            .build();
+    var noR45 = new InputGateFailure.NoR45Loaded(AS_OF_DATE);
+    given(commandRepository.findById(1L)).willReturn(Optional.of(command));
+    given(auditEventRepository.findByEventTypeAndDedupKey("CALCULATION_FAILED", "1"))
+        .willReturn(
+            List.of(
+                TransactionAuditEvent.builder()
+                    .eventType("CALCULATION_FAILED")
+                    .dedupKey("1")
+                    .payload(
+                        Map.of(
+                            "fund",
+                            "TUK75",
+                            "inputGateFailures",
+                            List.of(
+                                Map.of(
+                                    "kind",
+                                    "NO_R45_LOADED",
+                                    "reason",
+                                    noR45.slackLine(),
+                                    "details",
+                                    Map.of("reportTypes", List.of("R45"))))))
+                    .build()));
+
+    Optional<TransactionCommandResponse> response = service.getCommand(1L);
+
+    assertThat(response)
+        .get()
+        .extracting(TransactionCommandResponse::inputGateFailures)
+        .isEqualTo(
+            List.of(
+                new GateFailure(
+                    InputGateFailureKind.NO_R45_LOADED,
+                    noR45.slackLine(),
+                    Map.of("reportTypes", List.of("R45")))));
   }
 
   @Test
@@ -153,7 +200,8 @@ class TransactionAdminServiceTest {
 
     Optional<TransactionCommandResponse> response = service.getCommand(1L);
 
-    assertThat(response).contains(TransactionCommandResponse.from(command, List.of(), null));
+    assertThat(response)
+        .contains(TransactionCommandResponse.from(command, List.of(), List.of(), null));
     then(orderRepository).shouldHaveNoInteractions();
   }
 

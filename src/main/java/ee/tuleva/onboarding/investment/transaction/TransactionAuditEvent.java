@@ -66,6 +66,16 @@ public class TransactionAuditEvent {
     }
   }
 
+  @SuppressWarnings("unchecked")
+  static List<GateFailure> inputGateFailuresIn(List<TransactionAuditEvent> events) {
+    return events.stream()
+        .map(event -> event.getPayload().get("inputGateFailures"))
+        .filter(List.class::isInstance)
+        .flatMap(failures -> ((List<Map<String, Object>>) failures).stream())
+        .map(GateFailure::fromPayload)
+        .toList();
+  }
+
   static @Nullable Map<String, Object> calculationSnapshotIn(List<TransactionAuditEvent> events) {
     return events.stream()
         .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))

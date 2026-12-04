@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 sealed interface CommandOutcome
     permits ProcessCommandResult, CommandOutcome.StoppedByInputGates, CommandOutcome.Failed {
@@ -11,8 +12,22 @@ sealed interface CommandOutcome
     return List.of();
   }
 
+  default List<GateFailure> gateFailures() {
+    return List.of();
+  }
+
   record StoppedByInputGates(TulevaFund fund, LocalDate asOfDate, List<InputGateFailure> failures)
-      implements CommandOutcome {}
+      implements CommandOutcome {
+
+    @Override
+    public List<GateFailure> gateFailures() {
+      return failures.stream().map(GateFailure::of).toList();
+    }
+
+    List<Map<String, Object>> gateFailurePayloads() {
+      return gateFailures().stream().map(GateFailure::toPayload).toList();
+    }
+  }
 
   record Failed() implements CommandOutcome {}
 }

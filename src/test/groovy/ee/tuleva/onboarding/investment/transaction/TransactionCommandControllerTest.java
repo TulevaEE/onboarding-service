@@ -30,6 +30,7 @@ import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.investment.transaction.export.OrderEmail;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmailDraft;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -47,6 +48,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
@@ -104,6 +106,7 @@ class TransactionCommandControllerTest {
         AS_OF_DATE,
         CALCULATED,
         null,
+        List.of(),
         10L,
         null,
         null,
@@ -172,6 +175,66 @@ class TransactionCommandControllerTest {
         .andExpect(jsonPath("$.batchId").value(10))
         .andExpect(jsonPath("$.orders[0].instrumentIsin").value("IE00BFG1TM61"))
         .andExpect(jsonPath("$.orders[0].orderAmount").value(1000.00));
+  }
+
+  @Test
+  void createCommand_aFundStoppedByItsInputGates_answersWithEachFailuresKindReasonAndDetails()
+      throws Exception {
+    given(
+            commandRunner.createAndProcess(
+                CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+                SHARED_TOKEN_HOLDER))
+        .willReturn(
+            new TransactionCommandResponse(
+                1L,
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                CommandStatus.FAILED,
+                "Trade prep inputs missing or stale, no DRAFT made",
+                List.of(
+                    new GateFailure(
+                        InputGateFailureKind.MISSING_R45,
+                        "R45 2026-06-10 puudub (viimane 2026-06-09): lae R45 EPIS-ist",
+                        Map.of(
+                            "reportTypes", List.of("R45"),
+                            "reportDate", "2026-06-10",
+                            "latestReportDate", "2026-06-09"))),
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                null,
+                PriceDateRule.FRESHEST_PER_INSTRUMENT,
+                List.of(),
+                List.of(),
+                List.of(),
+                null));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"status": "FAILED",
+                     "inputGateFailures": [
+                       {"kind": "MISSING_R45",
+                        "reason": "R45 2026-06-10 puudub (viimane 2026-06-09): lae R45 EPIS-ist",
+                        "details": {"reportTypes": ["R45"],
+                                    "reportDate": "2026-06-10",
+                                    "latestReportDate": "2026-06-09"}}]}
+                    """));
   }
 
   @Test
@@ -635,6 +698,7 @@ class TransactionCommandControllerTest {
                     AS_OF_DATE,
                     CALCULATED,
                     null,
+                    List.of(),
                     11L,
                     null,
                     null,
@@ -1096,7 +1160,8 @@ class TransactionCommandControllerTest {
                         "ftEtfXlsx",
                         "FT_ETF_orders_10062026.xlsx",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "AQI="))));
+                        "AQI=")),
+                List.of()));
 
     mockMvc
         .perform(
@@ -1116,12 +1181,78 @@ class TransactionCommandControllerTest {
   }
 
   @Test
+  void previewBatches_draftsEachEmailTheDaysFilesWouldBeSentIn_sayingWhatAVenueLacks()
+      throws Exception {
+    given(
+            previewService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new TokenOperator("operator-7")))
+        .willReturn(
+            new DayFilesPreview(
+                A_FINGERPRINT,
+                List.of(),
+                List.of(
+                    new OrderEmailDraft(
+                        OrderEmail.FT,
+                        List.of("desk@ft.example"),
+                        List.of("funds@tuleva.ee"),
+                        "Tuleva ETF orders 10.06.2026 – MOC",
+                        "FT_ETF_orders_10062026.xlsx",
+                        "Hello,\n\nKind regards,\n",
+                        List.of()),
+                    new OrderEmailDraft(
+                        OrderEmail.SEB_FUND,
+                        List.of(),
+                        List.of("funds@tuleva.ee"),
+                        null,
+                        "SEB_FUND_ORDERS_10062026.csv",
+                        null,
+                        List.of(
+                            OrderEmailDraft.Problem.NO_RECIPIENTS,
+                            OrderEmailDraft.Problem.NO_SUBJECT,
+                            OrderEmailDraft.Problem.NO_TEXT)))));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES)
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"fingerprint": "%s",
+                     "files": [],
+                     "emails": [
+                       {"kind": "FT",
+                        "to": ["desk@ft.example"],
+                        "cc": ["funds@tuleva.ee"],
+                        "subject": "Tuleva ETF orders 10.06.2026 – MOC",
+                        "attachmentFileName": "FT_ETF_orders_10062026.xlsx",
+                        "text": "Hello,\\n\\nKind regards,\\n",
+                        "problems": []},
+                       {"kind": "SEB_FUND",
+                        "to": [],
+                        "cc": ["funds@tuleva.ee"],
+                        "subject": null,
+                        "attachmentFileName": "SEB_FUND_ORDERS_10062026.csv",
+                        "text": null,
+                        "problems": ["NO_RECIPIENTS", "NO_SUBJECT", "NO_TEXT"]}]}
+                    """
+                        .formatted(A_FINGERPRINT),
+                    JsonCompareMode.STRICT));
+  }
+
+  @Test
   void previewBatches_givesTheOperatorTheDashboardStatedTheDaysFiles() throws Exception {
     given(
             previewService.previewDay(
                 List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
                 new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
-        .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of()));
+        .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of(), List.of()));
 
     mockMvc
         .perform(

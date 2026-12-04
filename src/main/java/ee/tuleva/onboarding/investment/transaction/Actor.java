@@ -5,6 +5,13 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 sealed interface Actor {
 
+  default String recordedAs() {
+    return switch (this) {
+      case TokenOperator operator -> operator.name();
+      case StatementOperator operator -> operator.email();
+    };
+  }
+
   default String loggedAs() {
     return switch (this) {
       case TokenOperator operator -> operator.name();
@@ -14,5 +21,5 @@ sealed interface Actor {
 
   record TokenOperator(String name) implements Actor {}
 
-  record StatementOperator(String jti) implements Actor {}
+  record StatementOperator(String email, String name, String jti) implements Actor {}
 }

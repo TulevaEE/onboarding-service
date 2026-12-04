@@ -16,6 +16,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingPevaRavaReports;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingPositionReport;
@@ -35,7 +37,7 @@ class TradePrepInputGateNotifierTest {
   private final OperationsNotificationService notificationService =
       mock(OperationsNotificationService.class);
   private final TradePrepInputGateNotifier notifier =
-      new TradePrepInputGateNotifier(notificationService);
+      new TradePrepInputGateNotifier(notificationService, null);
 
   private final MissingR16 missingR16 =
       new MissingR16(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 9));
@@ -145,5 +147,74 @@ class TradePrepInputGateNotifierTest {
                         new StoppedByInputGates(
                             TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16)))))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void aStopFromARunThePersonTheDashboardStatedStartedNamesThatPerson() {
+    notifier.notifyStopped(
+        List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
+        new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
+            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist
+            Käivitas: Test Operator\
+            """,
+            INVESTMENT);
+  }
+
+  @Test
+  void aStopFromARunATokenHolderStartedNamesNobody() {
+    notifier.notifyStopped(
+        List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
+        new TokenOperator("operator-7"));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
+            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist\
+            """,
+            INVESTMENT);
+  }
+
+  @Test
+  void withTheTradePageConfiguredAStopLinksToItBelowThePersonWhoStartedTheRun() {
+    var linkingNotifier =
+        new TradePrepInputGateNotifier(notificationService, "https://trade-page.invalid/trades");
+
+    linkingNotifier.notifyStopped(
+        List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
+        new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
+            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist
+            Käivitas: Test Operator
+            Tehingukorraldused: https://trade-page.invalid/trades\
+            """,
+            INVESTMENT);
+  }
+
+  @Test
+  void withTheTradePageConfiguredAScheduledRunsStopLinksToIt() {
+    var linkingNotifier =
+        new TradePrepInputGateNotifier(notificationService, "https://trade-page.invalid/trades");
+
+    linkingNotifier.notifyStopped(
+        List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
+            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist
+            Tehingukorraldused: https://trade-page.invalid/trades\
+            """,
+            INVESTMENT);
   }
 }

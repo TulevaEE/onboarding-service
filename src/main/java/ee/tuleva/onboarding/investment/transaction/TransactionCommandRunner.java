@@ -29,7 +29,7 @@ class TransactionCommandRunner {
   private final EntityManager entityManager;
 
   TransactionCommandResponse createAndProcess(
-      CreateTransactionCommandRequest request, String actor) {
+      CreateTransactionCommandRequest request, Actor actor) {
     return createAndProcessEach(List.of(request), actor).getFirst();
   }
 
@@ -37,7 +37,7 @@ class TransactionCommandRunner {
       @Nullable List<TulevaFund> funds,
       TransactionMode mode,
       LocalDate asOfDate,
-      String actor,
+      Actor actor,
       Map<TulevaFund, CashOverride> cashOverrides) {
     List<TulevaFund> targetFunds =
         funds == null || funds.isEmpty() ? List.of(TulevaFund.values()) : funds;
@@ -60,19 +60,19 @@ class TransactionCommandRunner {
   }
 
   private List<TransactionCommandResponse> createAndProcessEach(
-      List<CreateTransactionCommandRequest> requests, String actor) {
+      List<CreateTransactionCommandRequest> requests, Actor actor) {
     List<StoppedByInputGates> stops = new ArrayList<>();
     try {
       return requests.stream().map(request -> createAndProcessOne(request, actor, stops)).toList();
     } finally {
-      inputGateNotifier.notifyStopped(stops);
+      inputGateNotifier.notifyStopped(stops, actor);
     }
   }
 
   private TransactionCommandResponse createAndProcessOne(
-      CreateTransactionCommandRequest request, String actor, List<StoppedByInputGates> stops) {
+      CreateTransactionCommandRequest request, Actor actor, List<StoppedByInputGates> stops) {
     forgetEntitiesAnEarlierCommandOfThisRequestLoaded();
-    TransactionCommand command = TransactionCommand.requested(request, actor);
+    TransactionCommand command = TransactionCommand.requested(request, actor.recordedAs());
     commandRepository.save(command);
     log.info(
         "Admin transaction command created: id={}, fund={}, mode={}, asOfDate={}",

@@ -31,8 +31,8 @@ class CustodianOrderEmailNotifierSpec extends Specification {
   EventLogRepository eventLogRepository = Mock()
   PlatformTransactionManager transactionManager = Mock()
   Instant sentAt = Instant.parse("2026-01-15T10:00:00Z")
-  CustodianOrderEmailNotifier notifier = new CustodianOrderEmailNotifier(
-      notificationService, new OrderEmailAlertRows(eventLogRepository, Clock.fixed(sentAt, UTC), transactionManager))
+  OrderEmailAlertRows alertRows = new OrderEmailAlertRows(eventLogRepository, Clock.fixed(sentAt, UTC), transactionManager)
+  CustodianOrderEmailNotifier notifier = new CustodianOrderEmailNotifier(notificationService, alertRows, null)
 
   OrderEmailSummary summary = new OrderEmailSummary("FT:42", OrderEmail.FT, 2, 0, 1500.00)
   OrderEmailSummary uuidSummary = new OrderEmailSummary("UUID:42", OrderEmail.UUID, 2, 0, 1500.00)
@@ -75,6 +75,28 @@ class CustodianOrderEmailNotifierSpec extends Specification {
 
     then:
     1 * notificationService.sendMessage(greenLine, TRADING, INFO)
+  }
+
+  def "links the trade page under the send result posted to Slack when the page is configured"() {
+    given:
+    def linkingNotifier = new CustodianOrderEmailNotifier(notificationService, alertRows, "https://trade-page.invalid/trades")
+
+    when:
+    linkingNotifier.reportSendResult(summary, message, new EmailSendResult(SENT, [], null))
+
+    then:
+    1 * notificationService.sendMessage(greenLine + "\nTehingukorraldused: https://trade-page.invalid/trades", TRADING, INFO)
+  }
+
+  def "links the trade page under an email that could not be built when the page is configured"() {
+    given:
+    def linkingNotifier = new CustodianOrderEmailNotifier(notificationService, alertRows, "https://trade-page.invalid/trades")
+
+    when:
+    linkingNotifier.postNotBuilt(summary, "java.lang.IllegalStateException: an export has no file name")
+
+    then:
+    1 * notificationService.sendMessage(notBuilt + "\nTehingukorraldused: https://trade-page.invalid/trades", TRADING, ERROR)
   }
 
   def "posts a red line saying not to send again when the orders went out but a copy was not accepted"() {

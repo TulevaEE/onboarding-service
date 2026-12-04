@@ -14,11 +14,14 @@ import static java.util.stream.Collectors.joining;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
+import ee.tuleva.onboarding.investment.transaction.TradePageLink;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.notification.OperationsNotificationService.Severity;
 import ee.tuleva.onboarding.notification.email.EmailSendResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -28,6 +31,9 @@ class CustodianOrderEmailNotifier {
 
   private final OperationsNotificationService notificationService;
   private final OrderEmailAlertRows alertRows;
+
+  @Value(TradePageLink.URL_PROPERTY)
+  private final @Nullable String tradePageUrl;
 
   void reportSendAttempt(OrderEmailSummary summary) {
     alertRows.recordSendAttempt(
@@ -106,7 +112,7 @@ class CustodianOrderEmailNotifier {
 
   private boolean postedToSlack(String emailKey, String text, Severity severity) {
     try {
-      notificationService.sendMessage(text, TRADING, severity);
+      notificationService.sendMessage(TradePageLink.below(text, tradePageUrl), TRADING, severity);
       return true;
     } catch (RuntimeException e) {
       log.warn(

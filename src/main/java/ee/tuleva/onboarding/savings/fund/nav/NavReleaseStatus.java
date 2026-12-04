@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.savings.fund.nav.NavReleaseState.HELD;
+import static ee.tuleva.onboarding.savings.fund.nav.NavReleaseState.SENT;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -17,7 +18,24 @@ public record NavReleaseStatus(
     BigDecimal aum,
     @Nullable BigDecimal sentNavPerUnit,
     @Nullable BigDecimal publicNavPerUnit,
-    @Nullable BigDecimal publicAum) {
+    @Nullable BigDecimal publicAum,
+    @Nullable LocalDate previousSentNavDate,
+    @Nullable BigDecimal previousSentNavPerUnit) {
+
+  NavReleaseStatus asSentToSeb() {
+    return new NavReleaseStatus(
+        fundCode,
+        navDate,
+        calculationId,
+        SENT,
+        navPerUnit,
+        aum,
+        navPerUnit,
+        publicNavPerUnit,
+        publicAum,
+        previousSentNavDate,
+        previousSentNavPerUnit);
+  }
 
   boolean hasTheApprovedValues(NavReleaseApproval approval) {
     return navPerUnit.compareTo(approval.navPerUnit()) == 0 && aum.compareTo(approval.aum()) == 0;

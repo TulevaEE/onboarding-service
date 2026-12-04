@@ -59,10 +59,7 @@ class NavAlertJobIT {
             being sent. Check #nav-teated for which.
             A release sends it either way (two approvers). Until 17:45 a recalculation that \
             passes the check also sends it.
-               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20
-               Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-20 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TUK75/2026-11-20/release""",
+               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20""",
             INVESTMENT,
             ERROR);
     then(notificationService).shouldHaveNoMoreInteractions();
@@ -124,10 +121,7 @@ class NavAlertJobIT {
             being sent. Check #nav-teated for which.
             A release sends it either way (two approvers). Until 17:45 a recalculation that \
             passes the check also sends it.
-               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20
-               Until agent-gateway has nav_release: GET /admin/nav/TUK75/2026-11-20 shows the \
-            values to approve; POST navPerUnit, aum and approvedBy to \
-            /admin/nav/TUK75/2026-11-20/release""",
+               agent-gateway nav_release (two ✅): fund=TUK75, navDate=2026-11-20""",
             INVESTMENT,
             ERROR);
     then(notificationService).shouldHaveNoMoreInteractions();

@@ -6,9 +6,11 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,6 +44,16 @@ class NavReleaseAdminControllerTest {
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 11, 20);
   private static final UUID CALCULATION_ID =
       UUID.fromString("6f1c2d3e-4b5a-4c6d-8e7f-901a2b3c4d5e");
+  private static final String NO_CALCULATION =
+      "No NAV calculation for this date: fund=TKF100, navDate=2026-11-20";
+  private static final String REFUSED =
+      "NAV release refused, the date's latest calculation differs from the approved values:"
+          + " approvedNavPerUnit=1.4066, approvedAum=16000000.00: fund=TKF100,"
+          + " navDate=2026-11-20, calculationId=6f1c2d3e-4b5a-4c6d-8e7f-901a2b3c4d5e,"
+          + " navPerUnit=1.4100, aum=16040000.00";
+  private static final String EMAIL_FAILED =
+      "NAV report email to the trustee failed, nothing released: fund=TKF100,"
+          + " navDate=2026-11-20, calculationId=6f1c2d3e-4b5a-4c6d-8e7f-901a2b3c4d5e";
 
   @Autowired private MockMvc mockMvc;
 
@@ -57,7 +69,9 @@ class NavReleaseAdminControllerTest {
         .andExpect(jsonPath("$.calculationId").value(CALCULATION_ID.toString()))
         .andExpect(jsonPath("$.state").value("HELD"))
         .andExpect(jsonPath("$.navPerUnit").value(1.4066))
-        .andExpect(jsonPath("$.aum").value(16000000.00));
+        .andExpect(jsonPath("$.aum").value(16000000.00))
+        .andExpect(jsonPath("$.previousSentNavDate").value("2026-11-19"))
+        .andExpect(jsonPath("$.previousSentNavPerUnit").value(1.4000));
   }
 
   @Test
@@ -69,13 +83,14 @@ class NavReleaseAdminControllerTest {
   }
 
   @Test
-  void status_withoutACalculation_isNotFound() throws Exception {
+  void status_withoutACalculation_isNotFoundAndSaysWhy() throws Exception {
     given(navReleaseService.status(TKF100, NAV_DATE))
-        .willThrow(new NoSuchElementException("No NAV calculation"));
+        .willThrow(new NoSuchElementException(NO_CALCULATION));
 
     mockMvc
         .perform(get("/admin/nav/TKF100/2026-11-20").header("X-Admin-Token", "ops-token"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(content().string(NO_CALCULATION));
   }
 
   @Test
@@ -94,23 +109,39 @@ class NavReleaseAdminControllerTest {
   }
 
   @Test
-  void release_refusedByTheService_isAConflict() throws Exception {
+  void release_refusedByTheService_isAConflictAndSaysWhy() throws Exception {
     given(navReleaseService.release(Mockito.eq(TKF100), Mockito.eq(NAV_DATE), Mockito.any()))
-        .willThrow(new NavReleaseRefusedException("Not the latest calculation's values"));
+        .willThrow(new NavReleaseRefusedException(REFUSED));
 
     mockMvc
         .perform(release(releaseBody("[\"approver-one\", \"approver-two\"]")))
-        .andExpect(status().isConflict());
+        .andExpect(status().isConflict())
+        .andExpect(content().string(REFUSED));
   }
 
   @Test
-  void release_whoseEmailToTheTrusteeFailed_isABadGateway() throws Exception {
+  void release_refusedByTheService_answersItsReasonAsPlainText_evenToAClientAcceptingJson()
+      throws Exception {
     given(navReleaseService.release(Mockito.eq(TKF100), Mockito.eq(NAV_DATE), Mockito.any()))
-        .willThrow(new NavReleaseEmailFailedException("Mandrill send failed"));
+        .willThrow(new NavReleaseRefusedException(REFUSED));
+
+    mockMvc
+        .perform(
+            release(releaseBody("[\"approver-one\", \"approver-two\"]")).accept(APPLICATION_JSON))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(TEXT_PLAIN))
+        .andExpect(content().string(REFUSED));
+  }
+
+  @Test
+  void release_whoseEmailToTheTrusteeFailed_isABadGatewayAndSaysWhy() throws Exception {
+    given(navReleaseService.release(Mockito.eq(TKF100), Mockito.eq(NAV_DATE), Mockito.any()))
+        .willThrow(new NavReleaseEmailFailedException(EMAIL_FAILED));
 
     mockMvc
         .perform(release(releaseBody("[\"approver-one\", \"approver-two\"]")))
-        .andExpect(status().isBadGateway());
+        .andExpect(status().isBadGateway())
+        .andExpect(content().string(EMAIL_FAILED));
   }
 
   @Test
@@ -168,6 +199,8 @@ class NavReleaseAdminControllerTest {
         new BigDecimal("16000000.00"),
         null,
         null,
-        null);
+        null,
+        LocalDate.of(2026, 11, 19),
+        new BigDecimal("1.4000"));
   }
 }

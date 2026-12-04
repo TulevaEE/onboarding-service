@@ -9,6 +9,7 @@ import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.company.BoardMembershipService;
 import ee.tuleva.onboarding.currency.Currency;
@@ -86,6 +87,7 @@ public class RedemptionService {
 
     validateFundUnits(fundUnits, availableUnits);
 
+    ClientOrigin origin = clientConnection.origin();
     RedemptionRequest request =
         RedemptionRequest.builder()
             .userId(authenticatedPerson.getUserIdOrThrow())
@@ -95,6 +97,7 @@ public class RedemptionService {
             .requestedAmount(amount)
             .customerIban(canonicalIban)
             .status(RESERVED)
+            .requestOrigin(origin)
             .build();
 
     RedemptionRequest saved = redemptionRequestRepository.save(request);
@@ -127,7 +130,7 @@ public class RedemptionService {
             authenticatedPerson,
             SAVINGS_FUND_REDEMPTION_REQUESTED,
             Map.of("redemptionRequestId", saved.getId(), "amount", amount),
-            clientConnection.origin()));
+            origin));
 
     if (!authenticatedPerson.isActingAsSelf() && partyId.type() == PartyId.Type.PERSON) {
       applicationEventPublisher.publishEvent(

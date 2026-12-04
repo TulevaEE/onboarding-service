@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.check.health;
 
-import static ee.tuleva.onboarding.investment.check.health.HealthCheckSeverity.PASS;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.NAV_FLOW_CONSISTENCY_THRESHOLD;
 import static ee.tuleva.onboarding.investment.position.AccountType.*;
 
@@ -34,7 +33,6 @@ public class HealthCheckService {
 
   private final FundPositionRepository fundPositionRepository;
   private final ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
-  private final HealthCheckEventRepository healthCheckEventRepository;
   private final FundInReportChecker fundInReportChecker;
   private final CompletenessChecker completenessChecker;
   private final IsinMatchChecker isinMatchChecker;
@@ -80,10 +78,7 @@ public class HealthCheckService {
               tradeListsByDate);
       results.add(result);
     }
-    for (var result : fundInReportChecker.fundsNotRead(navDate, positionRows, byFund.keySet())) {
-      saveEvents(result);
-      results.add(result);
-    }
+    results.addAll(fundInReportChecker.fundsNotRead(navDate, positionRows, byFund.keySet()));
     return results;
   }
 
@@ -183,37 +178,10 @@ public class HealthCheckService {
             navFlowThreshold(navDate),
             exitMarkResolver.resolve(navDate, executedSells)));
 
-    var result = new HealthCheckResult(fund, navDate, findings);
-    saveEvents(result);
-    return result;
+    return new HealthCheckResult(fund, navDate, findings);
   }
 
   private List<FundPosition> filterByType(List<FundPosition> positions, AccountType type) {
     return positions.stream().filter(p -> p.getAccountType() == type).toList();
-  }
-
-  private void saveEvents(HealthCheckResult result) {
-    for (var checkType : result.checkTypes()) {
-      var checkFindings =
-          result.findings().stream().filter(f -> f.checkType() == checkType).toList();
-      var severity = maxSeverity(checkFindings);
-      var issuesFound = severity != PASS;
-
-      var event =
-          HealthCheckEvent.builder()
-              .fund(result.fund())
-              .checkDate(result.checkDate())
-              .checkType(checkType)
-              .issuesFound(issuesFound)
-              .severity(severity)
-              .result(result.eventResult(checkType, checkFindings))
-              .build();
-
-      healthCheckEventRepository.save(event);
-    }
-  }
-
-  private HealthCheckSeverity maxSeverity(List<HealthCheckFinding> findings) {
-    return findings.stream().map(HealthCheckFinding::severity).max(Enum::compareTo).orElse(PASS);
   }
 }

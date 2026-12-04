@@ -27,6 +27,7 @@ class SlackKidCalculationNotifier implements KidCalculationNotifier {
   private final KidFunds kidFunds;
   private final KidCalculationRepository calculations;
   private final KidPrintedFiguresRepository printedFigures;
+  private final KidInForceReviewer kidInForceReviewer;
   private final Clock clock;
 
   @Override
@@ -82,7 +83,8 @@ class SlackKidCalculationNotifier implements KidCalculationNotifier {
         printedFigures.findPrintedScenarios(
             run.stored().stream().map(StoredKidCalculation::id).toList()),
         calculations.findCompleteUnpublishedMonths(run.fund()),
-        run.failedMonths());
+        run.failedMonths(),
+        kidInForceReviewer.reviewTheNewestCompleteMonth(run.stored()).orElse(null));
   }
 
   private int holdingPeriodYears(TulevaFund fund) {

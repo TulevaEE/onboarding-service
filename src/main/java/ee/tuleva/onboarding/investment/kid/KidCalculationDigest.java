@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 record KidCalculationDigest(
     TulevaFund fund,
@@ -23,7 +24,8 @@ record KidCalculationDigest(
     List<StoredKidCalculation> stored,
     Map<Long, List<PrintedScenario>> printedScenarios,
     List<StoredKidCalculation> unpublished,
-    List<KidFailedMonth> failedMonths)
+    List<KidFailedMonth> failedMonths,
+    @Nullable KidInForceCheck kidInForce)
     implements KidDigestMessage {
 
   private static final int FRACTION_TO_PERCENT = 2;
@@ -33,24 +35,53 @@ record KidCalculationDigest(
       "kontrolli KID-i hinnaseeriat põhjuses nimetatud kuupäevadel; parandatud andmetega"
           + " arvutab töö kuu järgmisel tööpäeval uuesti";
 
+  KidCalculationDigest(
+      TulevaFund fund,
+      int holdingPeriodYears,
+      List<StoredKidCalculation> stored,
+      Map<Long, List<PrintedScenario>> printedScenarios,
+      List<StoredKidCalculation> unpublished,
+      List<KidFailedMonth> failedMonths) {
+    this(fund, holdingPeriodYears, stored, printedScenarios, unpublished, failedMonths, null);
+  }
+
   @Override
   public String text() {
     return Stream.of(
             Stream.of("%s põhiteabe kuu stsenaariumid".formatted(fund.getCode())),
             stored.stream().map(this::monthLine),
             failedMonths.stream().map(KidCalculationDigest::failedMonthLine),
+            kidInForceFindings(),
             awaitingPublication(),
             fixes(),
-            failedMonths.stream().map(this::failedMonthFix))
+            failedMonths.stream().map(this::failedMonthFix),
+            kidInForceNextSteps())
         .flatMap(lines -> lines)
         .collect(joining("\n"));
   }
 
   @Override
   public Severity severity() {
-    return failedMonths.isEmpty() && stored.stream().allMatch(StoredKidCalculation::complete)
+    return failedMonths.isEmpty()
+            && stored.stream().allMatch(StoredKidCalculation::complete)
+            && !kidInForceNeedsAttention()
         ? INFO
         : WARNING;
+  }
+
+  private boolean kidInForceNeedsAttention() {
+    var check = kidInForce;
+    return check != null && check.needsAttention();
+  }
+
+  private Stream<String> kidInForceFindings() {
+    var check = kidInForce;
+    return check == null ? Stream.empty() : check.findings();
+  }
+
+  private Stream<String> kidInForceNextSteps() {
+    var check = kidInForce;
+    return check == null ? Stream.empty() : check.nextSteps();
   }
 
   private static String failedMonthLine(KidFailedMonth failed) {

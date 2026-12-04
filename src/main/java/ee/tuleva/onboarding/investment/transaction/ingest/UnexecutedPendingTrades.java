@@ -29,6 +29,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -41,6 +42,7 @@ class UnexecutedPendingTrades {
 
   private final SebTradeListLookup tradeListLookup;
   private final SebPendingTransactionExtractor extractor;
+  private final SebClientNameToFundResolver fundResolver;
   private final TransactionOrderRepository orderRepository;
   private final TransactionExecutionRepository executionRepository;
 
@@ -56,7 +58,10 @@ class UnexecutedPendingTrades {
     }
     Map<String, BigDecimal> quantities = new TreeMap<>();
     extractor.extractWithDiagnostics(report.get()).rows().stream()
-        .flatMap(row -> PendingTrade.of(row, asOfDate).stream())
+        .flatMap(
+            row ->
+                PendingTrade.of(row, asOfDate, fundResolver.resolve(row.clientName()).orElse(null))
+                    .stream())
         .collect(groupingBy(PendingTrade::clientRef))
         .forEach(
             (clientRef, listed) ->
@@ -99,9 +104,14 @@ class UnexecutedPendingTrades {
   }
 
   private record PendingTrade(
-      UUID clientRef, String isin, TransactionType side, BigDecimal quantity) {
+      UUID clientRef,
+      String isin,
+      TransactionType side,
+      BigDecimal quantity,
+      @Nullable TulevaFund namedFund) {
 
-    static Optional<PendingTrade> of(SebPendingTransactionRow row, LocalDate asOfDate) {
+    static Optional<PendingTrade> of(
+        SebPendingTransactionRow row, LocalDate asOfDate, @Nullable TulevaFund namedFund) {
       UUID clientRef = row.clientRef();
       String isin = row.isin();
       TransactionType side = row.side();
@@ -115,11 +125,13 @@ class UnexecutedPendingTrades {
           || LocalDate.ofInstant(tradedAt, TALLINN).isAfter(asOfDate)) {
         return Optional.empty();
       }
-      return Optional.of(new PendingTrade(clientRef, isin, side, quantity.abs()));
+      return Optional.of(new PendingTrade(clientRef, isin, side, quantity.abs(), namedFund));
     }
 
     boolean isOf(TransactionOrder order) {
-      return isin.equals(order.getInstrumentIsin()) && side == order.getTransactionType();
+      return isin.equals(order.getInstrumentIsin())
+          && side == order.getTransactionType()
+          && (namedFund == null || namedFund == order.getFund());
     }
   }
 }

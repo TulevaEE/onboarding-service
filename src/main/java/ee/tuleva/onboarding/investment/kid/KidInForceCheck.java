@@ -15,7 +15,12 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 record KidInForceCheck(
-    StoredKidCalculation calculation, @Nullable KidDisclosure kid, List<ComparedFigure> figures) {
+    StoredKidCalculation calculation,
+    @Nullable KidDisclosure kid,
+    List<ComparedFigure> figures,
+    List<String> uncheckedRules) {
+
+  private static final int ANNEX_VII_TABLE_1_FIRST_YEAR = 1;
 
   private static final String RECORD_THE_KID_IN_FORCE =
       "Next: kanna kehtiva põhiteabe trükitud näitajad tabelisse investment_kid_disclosure";
@@ -25,10 +30,11 @@ record KidInForceCheck(
 
   KidInForceCheck {
     figures = List.copyOf(figures);
+    uncheckedRules = List.copyOf(uncheckedRules);
   }
 
   static KidInForceCheck noKidInForceRecorded(StoredKidCalculation calculation) {
-    return new KidInForceCheck(calculation, null, List.of());
+    return new KidInForceCheck(calculation, null, List.of(), List.of());
   }
 
   static KidInForceCheck compare(
@@ -37,9 +43,7 @@ record KidInForceCheck(
       KidDisclosure kid,
       List<PrintedScenario> monthsScenarios,
       List<PrintedCost> monthsCosts) {
-    return new KidInForceCheck(
-        calculation,
-        kid,
+    var figures =
         Stream.concat(
                 kid.scenarios().stream()
                     .flatMap(
@@ -50,7 +54,32 @@ record KidInForceCheck(
                                 monthsScenario(monthsScenarios, printed))),
                 kid.costs().stream()
                     .flatMap(printed -> costFigures(printed, monthsCost(monthsCosts, printed))))
-            .toList());
+            .toList();
+    return new KidInForceCheck(
+        calculation,
+        kid,
+        figures,
+        rulesTheKidCannotBeCheckedAgainst(holdingPeriodYears, kid, figures));
+  }
+
+  private static List<String> rulesTheKidCannotBeCheckedAgainst(
+      int holdingPeriodYears, KidDisclosure kid, List<ComparedFigure> figures) {
+    var moderateReturn =
+        figures.stream().anyMatch(ComparedFigure::isTheModerateReturnAtTheHoldingPeriod)
+            ? Stream.<String>empty()
+            : Stream.of(
+                "põhiteabes ei ole %d a mõõduka stsenaariumi tootlust, art 15 lg 2 p c jäi"
+                        .formatted(holdingPeriodYears)
+                    + " kontrollimata");
+    var costs =
+        Stream.of(ANNEX_VII_TABLE_1_FIRST_YEAR, holdingPeriodYears)
+            .filter(
+                horizon -> kid.costs().stream().noneMatch(cost -> cost.horizonYears() == horizon))
+            .map(
+                horizon ->
+                    "põhiteabes ei ole %d a kulunäitajaid, nende võrdlus jäi tegemata"
+                        .formatted(horizon));
+    return Stream.concat(moderateReturn, costs).toList();
   }
 
   boolean needsAttention() {
@@ -95,14 +124,8 @@ record KidInForceCheck(
   }
 
   private List<String> reasonsForAReview() {
-    var moderateReturnUnchecked =
-        figures.stream().noneMatch(ComparedFigure::isTheModerateReturnAtTheHoldingPeriod)
-            ? Stream.of(
-                "põhiteabes ei ole soovitusliku hoidmisperioodi mõõduka stsenaariumi tootlust,"
-                    + " art 15 lg 2 p c jäi kontrollimata")
-            : Stream.<String>empty();
     return Stream.concat(
-            moderateReturnUnchecked,
+            uncheckedRules.stream(),
             figures.stream().filter(ComparedFigure::needsReview).map(ComparedFigure::describe))
         .toList();
   }

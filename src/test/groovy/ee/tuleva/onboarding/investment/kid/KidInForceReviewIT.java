@@ -17,6 +17,7 @@ import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +40,7 @@ class KidInForceReviewIT {
   @Autowired private KidCalculationService service;
   @Autowired private KidCalculationNotifier notifier;
   @Autowired private KidPrintedFiguresRepository printedFigures;
+  @Autowired private KidCalculationRepository calculations;
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private JdbcClient jdbcClient;
 
@@ -111,6 +113,68 @@ class KidInForceReviewIT {
   }
 
   @Test
+  void aKidWhoseCostTheMonthPrintsOneEuroDifferentlyTurnsTheDigestRed() {
+    var runs = service.calculateTheMissingMonths();
+    var september = calculationIdOfSeptember();
+    var costs = printedCostsOf(september);
+    var holdingPeriodCost = costs.getLast();
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        holdingPeriodScenariosWithTheModerateReturnMovedBy(september, BigDecimal.ZERO),
+        List.of(
+            costs.getFirst(),
+            new DisclosedCost(
+                holdingPeriodCost.horizonYears(),
+                holdingPeriodCost.totalCostsEur().add(BigDecimal.ONE),
+                holdingPeriodCost.annualCostImpact(),
+                null,
+                null)));
+
+    notifier.notifyRuns(runs);
+
+    verify(notificationService)
+        .sendMessage(
+            argThat(
+                text ->
+                    text.contains(
+                        "(arvutus %d): 5 a kulud kokku %s € → %s €"
+                            .formatted(
+                                september,
+                                holdingPeriodCost.totalCostsEur().add(BigDecimal.ONE),
+                                holdingPeriodCost.totalCostsEur()))),
+            eq(INVESTMENT),
+            eq(WARNING));
+  }
+
+  @Test
+  void aRunThatStoredOnlyAnOlderMonthComparesTheFundsNewestCompleteMonth() {
+    service.calculateTheMissingMonths();
+    var september = calculationIdOfSeptember();
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        holdingPeriodScenariosWithTheModerateReturnMovedBy(september, BigDecimal.ZERO),
+        printedCostsOf(september));
+
+    notifier.notifyRuns(List.of(KidFundRun.ran(TKF100, List.of(storedJanuary()))));
+
+    verify(notificationService)
+        .sendMessage(
+            argThat(
+                text ->
+                    text.contains(
+                        "✅ Põhiteave ei vaja ülevaatust (2017/653 art 15): Pohiteave TKF100"
+                            + " 18.09.2026, trükitud → 2026-09 (arvutus %d)".formatted(september))),
+            eq(INVESTMENT),
+            eq(INFO));
+  }
+
+  @Test
   void aMonthWithNoKidInForceRecordedSaysTheComparisonWasNotMade() {
     notifier.notifyRuns(service.calculateTheMissingMonths());
 
@@ -151,6 +215,10 @@ class KidInForceReviewIT {
                 new DisclosedCost(
                     cost.horizonYears(), cost.totalCostsEur(), cost.annualCostImpact(), null, null))
         .toList();
+  }
+
+  private StoredKidCalculation storedJanuary() {
+    return calculations.findLatest(TKF100, YearMonth.of(2026, 1)).orElseThrow();
   }
 
   private long calculationIdOfSeptember() {

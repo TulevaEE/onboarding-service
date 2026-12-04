@@ -20,7 +20,7 @@ class KidDisclosureRepository {
             """
             SELECT id, document, disclosed_from FROM investment_kid_disclosure
             WHERE fund_code = :fundCode AND disclosed_from <= :day
-            ORDER BY disclosed_from DESC
+            ORDER BY disclosed_from DESC, id DESC
             LIMIT 1
             """)
         .param("fundCode", fund.getCode())

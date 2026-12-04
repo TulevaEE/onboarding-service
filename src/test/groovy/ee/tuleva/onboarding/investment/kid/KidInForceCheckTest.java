@@ -236,10 +236,39 @@ class KidInForceCheckTest {
     assertThat(check.findings())
         .containsExactly(
             "🔴 Põhiteave vajab ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,"
-                + " trükitud → 2026-09 (arvutus 50): põhiteabes ei ole soovitusliku"
-                + " hoidmisperioodi mõõduka stsenaariumi tootlust, art 15 lg 2 p c jäi"
-                + " kontrollimata");
+                + " trükitud → 2026-09 (arvutus 50): põhiteabes ei ole 5 a mõõduka stsenaariumi"
+                + " tootlust, art 15 lg 2 p c jäi kontrollimata");
     assertThat(check.nextSteps()).containsExactly(REVIEW_THE_KID);
+    assertThat(check.needsAttention()).isTrue();
+  }
+
+  @Test
+  void aKidWithoutTheHoldingPeriodCostsCannotBeCheckedAndSaysSoInsteadOfCountingThemSame() {
+    var check =
+        compare(
+            kid(HOLDING_PERIOD_SCENARIOS, List.of(PRINTED_COSTS.getFirst())),
+            MONTHS_SCENARIOS,
+            MONTHS_COSTS);
+
+    assertThat(check.findings())
+        .containsExactly(
+            "🔴 Põhiteave vajab ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,"
+                + " trükitud → 2026-09 (arvutus 50): põhiteabes ei ole 5 a kulunäitajaid, nende"
+                + " võrdlus jäi tegemata");
+    assertThat(check.nextSteps()).containsExactly(REVIEW_THE_KID);
+    assertThat(check.needsAttention()).isTrue();
+  }
+
+  @Test
+  void aKidWithoutAnyCostsNamesBothMissingPeriods() {
+    var check = compare(kid(HOLDING_PERIOD_SCENARIOS, List.of()), MONTHS_SCENARIOS, MONTHS_COSTS);
+
+    assertThat(check.findings())
+        .containsExactly(
+            "🔴 Põhiteave vajab ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,"
+                + " trükitud → 2026-09 (arvutus 50): põhiteabes ei ole 1 a kulunäitajaid, nende"
+                + " võrdlus jäi tegemata; põhiteabes ei ole 5 a kulunäitajaid, nende võrdlus jäi"
+                + " tegemata");
     assertThat(check.needsAttention()).isTrue();
   }
 

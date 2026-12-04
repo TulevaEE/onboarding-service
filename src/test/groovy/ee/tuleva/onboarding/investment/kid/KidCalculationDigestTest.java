@@ -22,6 +22,24 @@ import org.junit.jupiter.api.Test;
 class KidCalculationDigestTest {
 
   private static final int HOLDING_PERIOD_YEARS = 5;
+  private static final List<DisclosedCost> SAME_COSTS_PRINTED =
+      List.of(
+          new DisclosedCost(1, new BigDecimal("50"), new BigDecimal("0.0050"), null, null),
+          new DisclosedCost(5, new BigDecimal("273"), new BigDecimal("0.0052"), null, null));
+  private static final List<PrintedCost> SAME_COSTS_CALCULATED =
+      List.of(
+          new PrintedCost(
+              1,
+              new BigDecimal("50"),
+              new BigDecimal("0.0050"),
+              new BigDecimal("0.0050"),
+              new BigDecimal("0.0000")),
+          new PrintedCost(
+              5,
+              new BigDecimal("273"),
+              new BigDecimal("0.0052"),
+              new BigDecimal("0.0332"),
+              new BigDecimal("0.0281")));
 
   @Test
   void showsEachStoredMonthTheMonthsReadyToPublishAndOneNextLinePerFix() {
@@ -129,9 +147,9 @@ class KidCalculationDigestTest {
                     List.of(
                         new PrintedScenario(
                             5, MODERATE, new BigDecimal("11500"), new BigDecimal("0.0700"))),
-                    List.of()),
+                    SAME_COSTS_PRINTED),
                 List.of(printed(5, MODERATE, "11500")),
-                List.of()));
+                SAME_COSTS_CALCULATED));
 
     assertThat(digest.text())
         .isEqualTo(
@@ -167,9 +185,9 @@ class KidCalculationDigestTest {
                     "Pohiteave TKF100 18.09.2026",
                     LocalDate.of(2026, 9, 18),
                     List.of(printed(5, MODERATE, "11500")),
-                    List.of()),
+                    SAME_COSTS_PRINTED),
                 List.of(printed(5, MODERATE, "11500")),
-                List.of()));
+                SAME_COSTS_CALCULATED));
 
     assertThat(digest.text())
         .isEqualTo(
@@ -178,7 +196,7 @@ class KidCalculationDigestTest {
             ✅ 2026-09, arvutus 50: jooksvad tasud 0,50%; 5 a: Mõõdukas 11500 €
             ✅ Põhiteave ei vaja ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,\
              trükitud → 2026-09 (arvutus 50): 5 a Mõõdukas tootlus aastas 1,00% → 1,00%\
-             (muutus 0,00 pp); 0 kulunäitajat samad""");
+             (muutus 0,00 pp); 4 kulunäitajat samad""");
     assertThat(digest.severity()).isEqualTo(INFO);
   }
 

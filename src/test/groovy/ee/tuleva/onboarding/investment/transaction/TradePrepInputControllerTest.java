@@ -12,6 +12,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.report.LoadSource;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -85,6 +86,29 @@ class TradePrepInputControllerTest {
                 .queryParam("date", "2026-11-18")
                 .with(csrf())
                 .header("X-Admin-Token", "wrong-token"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(tradePrepInputs);
+  }
+
+  @Test
+  void listsTheDaysInputsForThePersonTheDashboardStated() throws Exception {
+    given(tradePrepInputs.on(TRADE_DATE)).willReturn(List.of());
+
+    mockMvc
+        .perform(
+            get("/admin/trade-prep/inputs")
+                .queryParam("date", "2026-11-18")
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void refusesARequestWithNeitherATokenNorAStatedOperator() throws Exception {
+    mockMvc
+        .perform(get("/admin/trade-prep/inputs").queryParam("date", "2026-11-18"))
         .andExpect(status().isUnauthorized());
 
     verifyNoInteractions(tradePrepInputs);

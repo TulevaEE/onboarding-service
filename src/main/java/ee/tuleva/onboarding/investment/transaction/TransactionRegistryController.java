@@ -8,6 +8,7 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE;
 import static org.springframework.http.MediaType.TEXT_PLAIN_VALUE;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
 import ee.tuleva.onboarding.investment.epis.EpisReportText;
@@ -34,12 +35,14 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -145,20 +148,22 @@ public class TransactionRegistryController {
 
   @PostMapping(value = "/transaction-registry/import-report", consumes = TEXT_PLAIN_VALUE)
   public EpisReportIngestionResult importEpisReport(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @RequestParam("type") ReportType type,
       @RequestHeader(CONTENT_TYPE) MediaType contentType,
       @RequestBody byte[] body) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveOperator(statedOperator, token);
     String csv = decoded(body, Optional.of(contentType));
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
         type,
         csv.length(),
-        actor);
-    return episReportIngestionService.ingestReport(type, csv, actor);
+        actor.loggedAs());
+    return episReportIngestionService.ingestReport(type, csv, actor.recordedAs());
   }
 
   private static String decoded(byte[] body, Optional<MediaType> contentType) {

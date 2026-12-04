@@ -39,9 +39,10 @@ public class AdminTokenAuthenticator {
     return resolveActor(requirePresent(token));
   }
 
-  Actor resolvePreviewer(@Nullable StatedOperator statedOperator, @Nullable String token) {
+  Actor resolveOperator(@Nullable StatedOperator statedOperator, @Nullable String token) {
     if (statedOperator != null) {
-      return new StatementOperator(statedOperator.jti());
+      return new StatementOperator(
+          statedOperator.email(), statedOperator.name(), statedOperator.jti());
     }
     return new TokenOperator(resolveActor(requirePresent(token)));
   }

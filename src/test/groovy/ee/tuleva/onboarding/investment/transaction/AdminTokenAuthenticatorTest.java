@@ -76,44 +76,44 @@ class AdminTokenAuthenticatorTest {
   }
 
   @Test
-  void theOperatorTheDashboardStatedPreviewsInsteadOfAnyTokenPresented() {
+  void theOperatorTheDashboardStatedActsInsteadOfAnyTokenPresented() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(authenticator.resolvePreviewer(STATED, "operator-7-token"))
-        .isEqualTo(new StatementOperator("statement-1"));
+    assertThat(authenticator.resolveOperator(STATED, "operator-7-token"))
+        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
   }
 
   @Test
-  void theOperatorTheDashboardStatedPreviewsEvenWhenNoAdminTokensAreConfigured() {
+  void theOperatorTheDashboardStatedActsEvenWhenNoAdminTokensAreConfigured() {
     var authenticator =
         new AdminTokenAuthenticator(new AdminTokenProperties("", "ops-token", Map.of()));
 
-    assertThat(authenticator.resolvePreviewer(STATED, null))
-        .isEqualTo(new StatementOperator("statement-1"));
+    assertThat(authenticator.resolveOperator(STATED, null))
+        .isEqualTo(new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
   }
 
   @Test
-  void withoutAStatedOperatorTheTokensOperatorPreviews() {
+  void withoutAStatedOperatorTheTokensOperatorActs() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThat(authenticator.resolvePreviewer(null, "operator-7-token"))
+    assertThat(authenticator.resolveOperator(null, "operator-7-token"))
         .isEqualTo(new TokenOperator("operator-7"));
   }
 
   @Test
-  void withNeitherAStatedOperatorNorATokenNobodyPreviews() {
+  void withNeitherAStatedOperatorNorATokenNobodyActs() {
     var authenticator =
         new AdminTokenAuthenticator(
             new AdminTokenProperties(
                 "shared", "ops-token", Map.of("operator-7", "operator-7-token")));
 
-    assertThatThrownBy(() -> authenticator.resolvePreviewer(null, null))
+    assertThatThrownBy(() -> authenticator.resolveOperator(null, null))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
         .isEqualTo(UNAUTHORIZED);

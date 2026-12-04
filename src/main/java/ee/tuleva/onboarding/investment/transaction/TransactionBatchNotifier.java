@@ -7,6 +7,8 @@ import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +18,9 @@ import org.springframework.stereotype.Component;
 class TransactionBatchNotifier {
 
   private final OperationsNotificationService notificationService;
+
+  @Value(TradePageLink.URL_PROPERTY)
+  private final @Nullable String tradePageUrl;
 
   @EventListener
   void onBatchFinalized(BatchFinalizedEvent event) {
@@ -38,7 +43,8 @@ class TransactionBatchNotifier {
                                       event.driveFileUrls().get(file.metadataKey())))
                       .collect(joining("\n", "\n", ""));
 
-      notificationService.sendMessage(header + driveLinks, INVESTMENT);
+      notificationService.sendMessage(
+          TradePageLink.below(header + driveLinks, tradePageUrl), INVESTMENT);
     } catch (Exception e) {
       log.error("Failed to send batch finalization notification: batchIds={}", event.batchIds(), e);
     }

@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -16,6 +17,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -25,15 +28,34 @@ class TradePrepInputGateNotifier {
 
   private final OperationsNotificationService notificationService;
 
+  @Value(TradePageLink.URL_PROPERTY)
+  private final @Nullable String tradePageUrl;
+
   void notifyStopped(List<StoppedByInputGates> stops) {
-    stops.stream()
-        .collect(groupingBy(StoppedByInputGates::asOfDate, LinkedHashMap::new, toList()))
-        .forEach(this::send);
+    post(stops, List.of());
   }
 
-  private void send(LocalDate asOfDate, List<StoppedByInputGates> stops) {
+  void notifyStopped(List<StoppedByInputGates> stops, Actor startedBy) {
+    post(stops, startedByLines(startedBy));
+  }
+
+  private void post(List<StoppedByInputGates> stops, List<String> startedByLines) {
+    stops.stream()
+        .collect(groupingBy(StoppedByInputGates::asOfDate, LinkedHashMap::new, toList()))
+        .forEach((asOfDate, stopsOfTheDay) -> send(asOfDate, stopsOfTheDay, startedByLines));
+  }
+
+  private static List<String> startedByLines(Actor startedBy) {
+    return startedBy instanceof StatementOperator operator
+        ? List.of("Käivitas: " + operator.name())
+        : List.of();
+  }
+
+  private void send(
+      LocalDate asOfDate, List<StoppedByInputGates> stops, List<String> startedByLines) {
     try {
-      notificationService.sendMessage(message(asOfDate, stops), INVESTMENT);
+      notificationService.sendMessage(
+          TradePageLink.below(message(asOfDate, stops, startedByLines), tradePageUrl), INVESTMENT);
     } catch (RuntimeException e) {
       log.error(
           "Trade prep input gate notification failed: asOfDate={}, funds={}",
@@ -43,12 +65,15 @@ class TradePrepInputGateNotifier {
     }
   }
 
-  private static String message(LocalDate asOfDate, List<StoppedByInputGates> stops) {
+  private static String message(
+      LocalDate asOfDate, List<StoppedByInputGates> stops, List<String> startedByLines) {
     List<TulevaFund> stoppedFunds = fundsOf(stops);
-    return Stream.concat(
+    return Stream.of(
             Stream.of(header(asOfDate, stoppedFunds)),
             fundsByLine(stops).entrySet().stream()
-                .map(line -> withFundsUnlessAllShareIt(line, stoppedFunds)))
+                .map(line -> withFundsUnlessAllShareIt(line, stoppedFunds)),
+            startedByLines.stream())
+        .flatMap(lines -> lines)
         .collect(joining("\n"));
   }
 

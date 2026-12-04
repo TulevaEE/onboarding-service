@@ -41,34 +41,38 @@ public class TransactionCommandController {
 
   @PostMapping("/transaction-commands")
   public TransactionCommandResponse createCommand(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody CreateTransactionCommandRequest request) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveOperator(statedOperator, token);
 
     log.info(
         "Admin triggered transaction command: fund={}, mode={}, asOfDate={}, actor={}",
         request.fund(),
         request.mode(),
         request.asOfDate(),
-        actor);
+        actor.loggedAs());
 
     return commandRunner.createAndProcess(request, actor);
   }
 
   @PostMapping("/transaction-commands/batch")
   public List<TransactionCommandResponse> createCommands(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody CreateTransactionCommandBatchRequest request) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveOperator(statedOperator, token);
 
     log.info(
         "Admin triggered transaction command batch: funds={}, mode={}, asOfDate={}, actor={}",
         request.funds(),
         request.mode(),
         request.asOfDate(),
-        actor);
+        actor.loggedAs());
 
     return commandRunner.createAndProcessAll(
         request.funds(),
@@ -93,9 +97,12 @@ public class TransactionCommandController {
 
   @GetMapping("/transaction-batches/{id}")
   public TransactionBatchResponse getBatch(
-      @RequestHeader("X-Admin-Token") String token, @PathVariable Long id) {
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
+      @PathVariable Long id) {
 
-    authenticator.resolveActor(token);
+    authenticator.resolveOperator(statedOperator, token);
 
     return adminService
         .getBatch(id)
@@ -145,7 +152,7 @@ public class TransactionCommandController {
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @Valid @RequestBody SendTransactionBatchesRequest request) {
 
-    var previewer = authenticator.resolvePreviewer(statedOperator, token);
+    var previewer = authenticator.resolveOperator(statedOperator, token);
 
     log.info(
         "Admin previewed the day's files: ids={}, actor={}",
@@ -174,13 +181,16 @@ public class TransactionCommandController {
 
   @PostMapping("/transaction-batches/{id}/discard")
   public TransactionBatchResponse discardBatch(
-      @RequestHeader("X-Admin-Token") String token, @PathVariable Long id) {
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
+      @PathVariable Long id) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveOperator(statedOperator, token);
 
-    log.info("Admin triggered transaction batch discard: id={}, actor={}", id, actor);
+    log.info("Admin triggered transaction batch discard: id={}, actor={}", id, actor.loggedAs());
 
-    return adminService.discardBatch(id, actor);
+    return adminService.discardBatch(id, actor.recordedAs());
   }
 
   @PostMapping("/transaction-orders/{id}/cancel")
@@ -202,28 +212,32 @@ public class TransactionCommandController {
 
   @PostMapping("/transaction-orders/{id}/order-type")
   public TransactionOrderResponse setOrderType(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @PathVariable Long id,
       @Valid @RequestBody SetTransactionOrderTypeRequest request) {
 
-    var actor = authenticator.resolveActor(token);
+    var actor = authenticator.resolveOperator(statedOperator, token);
 
     log.info(
         "Admin triggered transaction order type change: id={}, actor={}, orderType={}",
         id,
-        actor,
+        actor.loggedAs(),
         request.orderType());
 
-    return adminService.setOrderType(id, request.orderType(), actor);
+    return adminService.setOrderType(id, request.orderType(), actor.recordedAs());
   }
 
   @GetMapping("/transaction-batches/{id}/exports/{type}")
   public ResponseEntity<byte[]> downloadExport(
-      @RequestHeader("X-Admin-Token") String token,
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @PathVariable Long id,
       @PathVariable String type) {
 
-    authenticator.resolveActor(token);
+    authenticator.resolveOperator(statedOperator, token);
 
     ExportFile exportFile =
         ExportFile.byMetadataKey(type)

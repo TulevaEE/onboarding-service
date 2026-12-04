@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
@@ -866,5 +867,41 @@ class TransactionRegistryControllerTest {
             "SebPendingTransactionReconciliationJob");
       }
     }
+  }
+
+  @Test
+  void importReport_textBody_recordsThePersonTheDashboardStatedAsTheUploader() throws Exception {
+    String csv = "Tehingu liik;Täitmise kuupäev\nSUB;15.06.2026\n";
+    given(episReportIngestionService.ingestReport(ReportType.R45, csv, "operator@tuleva.ee"))
+        .willReturn(
+            new EpisReportIngestionResult(
+                11L, ReportType.R45, LocalDate.parse("2026-06-11"), Map.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R45")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1"))
+                .contentType("text/plain;charset=UTF-8")
+                .content(csv.getBytes(UTF_8)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reportId").value(11));
+  }
+
+  @Test
+  void importReport_textBodyWithNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R45")
+                .with(csrf())
+                .contentType("text/plain")
+                .content("Tehingu liik\n"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(episReportIngestionService);
   }
 }

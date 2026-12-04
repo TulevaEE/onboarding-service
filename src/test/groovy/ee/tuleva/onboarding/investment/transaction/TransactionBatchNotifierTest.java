@@ -77,4 +77,21 @@ class TransactionBatchNotifierTest {
 
     assertThatCode(() -> notifier.onBatchFinalized(event)).doesNotThrowAnyException();
   }
+
+  @Test
+  void onBatchFinalized_linksTheTradePageWhenItIsConfigured() {
+    var linkingNotifier =
+        new TransactionBatchNotifier(notificationService, "https://trade-page.invalid/trades");
+
+    linkingNotifier.onBatchFinalized(
+        new BatchFinalizedEvent(List.of(1L, 2L), 5, "2026-01-15", Map.of()));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            Transaction batches finalized: batchIds=[1, 2], 5 orders, tradeDate=2026-01-15
+            Tehingukorraldused: https://trade-page.invalid/trades\
+            """,
+            INVESTMENT);
+  }
 }

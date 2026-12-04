@@ -25,8 +25,17 @@ final class TrackingDifferenceEventMapper {
         .benchmarkReturn(result.benchmarkReturn())
         .breach(result.breach())
         .consecutiveBreachDays(result.consecutiveBreachDays())
+        .navResidualBreach(navResidualVerdict(result))
         .result(buildResultMap(result))
         .build();
+  }
+
+  private static @Nullable Boolean navResidualVerdict(TrackingDifferenceResult result) {
+    return navResidualEvaluated(result) ? result.navResidualBreach() : null;
+  }
+
+  private static boolean navResidualEvaluated(TrackingDifferenceResult result) {
+    return result.navResidual() != null;
   }
 
   static Map<String, Object> buildResultMap(TrackingDifferenceResult result) {
@@ -47,8 +56,6 @@ final class TrackingDifferenceEventMapper {
                 })
             .toList();
 
-    var navResidualEvaluated = result.navResidual() != null;
-
     return Map.of(
         "securityAttributions",
         attributions,
@@ -65,7 +72,7 @@ final class TrackingDifferenceEventMapper {
         "navResidualBreach",
         result.navResidualBreach(),
         "navResidualEvaluated",
-        navResidualEvaluated);
+        navResidualEvaluated(result));
   }
 
   record EventPayload(

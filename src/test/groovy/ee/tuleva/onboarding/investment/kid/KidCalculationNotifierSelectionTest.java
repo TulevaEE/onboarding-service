@@ -22,6 +22,7 @@ class KidCalculationNotifierSelectionTest {
           .withBean(
               KidPrintedFiguresRepository.class,
               () -> Mockito.mock(KidPrintedFiguresRepository.class))
+          .withBean(KidInForceReviewer.class, () -> Mockito.mock(KidInForceReviewer.class))
           .withUserConfiguration(
               SlackKidCalculationNotifier.class, LoggingKidCalculationNotifier.class);
 

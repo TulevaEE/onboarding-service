@@ -110,6 +110,79 @@ class KidCalculationDigestTest {
   }
 
   @Test
+  void aKidInForceThatNeedsAReviewTurnsTheDigestIntoAWarningWithTheReviewAsItsLastStep() {
+    var september = complete(50, YearMonth.of(2026, 9), "0.00500000");
+    var digest =
+        new KidCalculationDigest(
+            TKF100,
+            HOLDING_PERIOD_YEARS,
+            List.of(september),
+            Map.of(50L, List.of(printed(5, MODERATE, "11500"))),
+            List.of(september),
+            List.of(),
+            KidInForceCheck.compare(
+                september,
+                HOLDING_PERIOD_YEARS,
+                new KidDisclosure(
+                    "Pohiteave TKF100 18.09.2026",
+                    LocalDate.of(2026, 9, 18),
+                    List.of(
+                        new PrintedScenario(
+                            5, MODERATE, new BigDecimal("11500"), new BigDecimal("0.0700"))),
+                    List.of()),
+                List.of(printed(5, MODERATE, "11500")),
+                List.of()));
+
+    assertThat(digest.text())
+        .isEqualTo(
+            """
+            TKF100 põhiteabe kuu stsenaariumid
+            ✅ 2026-09, arvutus 50: jooksvad tasud 0,50%; 5 a: Mõõdukas 11500 €
+            🔴 Põhiteave vajab ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,\
+             trükitud → 2026-09 (arvutus 50): 5 a Mõõdukas tootlus aastas 7,00% → 1,00%\
+             (muutus -6,00 pp)
+            Avaldamata valmis kuud: 2026-09 (arvutus 50)
+            Next: kontrolli ja avalda: agent-gateway `kid.publish` KID_FUND=TKF100\
+             CALCULATION_IDS=50
+            Next: vaata põhiteave üle (2017/653 art 15); uue põhiteabe trükitud näitajad kanna\
+             tabelisse investment_kid_disclosure""");
+    assertThat(digest.severity()).isEqualTo(WARNING);
+  }
+
+  @Test
+  void aKidInForceTheMonthReproducesKeepsTheDigestInformational() {
+    var september = complete(50, YearMonth.of(2026, 9), "0.00500000");
+    var digest =
+        new KidCalculationDigest(
+            TKF100,
+            HOLDING_PERIOD_YEARS,
+            List.of(september),
+            Map.of(50L, List.of(printed(5, MODERATE, "11500"))),
+            List.of(),
+            List.of(),
+            KidInForceCheck.compare(
+                september,
+                HOLDING_PERIOD_YEARS,
+                new KidDisclosure(
+                    "Pohiteave TKF100 18.09.2026",
+                    LocalDate.of(2026, 9, 18),
+                    List.of(printed(5, MODERATE, "11500")),
+                    List.of()),
+                List.of(printed(5, MODERATE, "11500")),
+                List.of()));
+
+    assertThat(digest.text())
+        .isEqualTo(
+            """
+            TKF100 põhiteabe kuu stsenaariumid
+            ✅ 2026-09, arvutus 50: jooksvad tasud 0,50%; 5 a: Mõõdukas 11500 €
+            ✅ Põhiteave ei vaja ülevaatust (2017/653 art 15): Pohiteave TKF100 18.09.2026,\
+             trükitud → 2026-09 (arvutus 50): 5 a Mõõdukas tootlus aastas 1,00% → 1,00%\
+             (muutus 0,00 pp); 0 kulunäitajat samad""");
+    assertThat(digest.severity()).isEqualTo(INFO);
+  }
+
+  @Test
   void aReminderWithNothingStoredListsOnlyTheMonthsWaitingForPublication() {
     var digest =
         new KidCalculationDigest(

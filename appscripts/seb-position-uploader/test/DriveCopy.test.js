@@ -20,6 +20,7 @@ const {
   convertSebCsvToUs,
   notifyDriveProblemOncePerDay,
   dedupKeyFor,
+  orderEmailCopyQuery,
 } = require("../src/Code");
 
 const POSITIONS = SOURCES.SEB.files[0];
@@ -1537,14 +1538,14 @@ describe("one run: S3 first, then Drive", () => {
     expect(thread.labels).toEqual([]);
   });
 
-  test("a run searches Gmail once for both passes", () => {
+  test("a run searches Gmail for reports once for both passes", () => {
     const drive = fakeDrive();
     const thread = fakeThread([sebMessage("m1", [fakeAttachment("TULEVA_pos_raport_20261020.csv", "A;1\n")])], []);
     const fakes = installAppsScriptFakes(Object.assign(awsAndDrive(drive), { threads: [thread] }));
 
     processNewEmails();
 
-    expect(fakes.calls.search).toBe(1);
+    expect(fakes.queries.filter((query) => query !== orderEmailCopyQuery(2))).toEqual(["to:funds@tuleva.ee has:attachment newer_than:2d"]);
     expect(drive.names()).toEqual(["TULEVA_pos_raport_20261020_US.csv", "TULEVA_pos_raport_20261020.csv"]);
   });
 

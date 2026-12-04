@@ -2,8 +2,13 @@ package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.HIGH_RISK;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.REQUEST_COUNTRY_UNKNOWN;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.REQUEST_FROM_ANOTHER_COUNTRY;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RESIDENCE_COUNTRY_UNKNOWN;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RESIDENCE_RECENTLY_CHANGED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RISK_LEVEL_UNAVAILABLE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SCREENING_UNAVAILABLE;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding.REQUESTED_FROM_ANOTHER_COUNTRY;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Onboarding.NOT_CHECKED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Outcome.CLEAR;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Outcome.FREEZE;
@@ -19,6 +24,7 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.hol
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.outcome;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Evidence;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Risk;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Screening;
@@ -27,6 +33,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class RedemptionVerdictTest {
@@ -59,7 +66,8 @@ class RedemptionVerdictTest {
 
   @Test
   void twoTakeoverSignalsOfAHighRiskPartyHoldThePayoutForBothReasons() {
-    var evidence = new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(NEW_IBAN, LARGE_PAYOUT));
+    var evidence =
+        new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(NEW_IBAN, LARGE_PAYOUT), Set.of());
 
     assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
     assertThat(holdReasons(evidence))
@@ -68,7 +76,8 @@ class RedemptionVerdictTest {
 
   @Test
   void aSingleTakeoverSignalOfAHighRiskPartyHoldsThePayoutAsHighRiskAlone() {
-    var evidence = new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(CONTACT_CHANGED));
+    var evidence =
+        new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(CONTACT_CHANGED), Set.of());
 
     assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
     assertThat(holdReasons(evidence)).containsExactly(HIGH_RISK);
@@ -78,7 +87,11 @@ class RedemptionVerdictTest {
   void twoTakeoverSignalsStillRetryWhileTheRiskLevelIsUnavailableAndHoldForBothByTheDeadline() {
     var evidence =
         new Evidence(
-            Screening.CLEAR, Risk.UNAVAILABLE, NOT_CHECKED, Set.of(NEW_IBAN, CONTACT_CHANGED));
+            Screening.CLEAR,
+            Risk.UNAVAILABLE,
+            NOT_CHECKED,
+            Set.of(NEW_IBAN, CONTACT_CHANGED),
+            Set.of());
 
     assertThat(outcome(evidence)).isEqualTo(RETRY);
     assertThat(holdReasons(evidence))
@@ -89,7 +102,11 @@ class RedemptionVerdictTest {
   void twoTakeoverSignalsStillRetryWhileScreeningIsUnavailable() {
     var evidence =
         new Evidence(
-            Screening.UNAVAILABLE, NOT_ASKED, NOT_CHECKED, Set.of(LARGE_PAYOUT, CONTACT_CHANGED));
+            Screening.UNAVAILABLE,
+            NOT_ASKED,
+            NOT_CHECKED,
+            Set.of(LARGE_PAYOUT, CONTACT_CHANGED),
+            Set.of());
 
     assertThat(outcome(evidence)).isEqualTo(RETRY);
     assertThat(holdReasons(evidence))
@@ -100,12 +117,95 @@ class RedemptionVerdictTest {
   void twoTakeoverSignalsStillLetASanctionsHitFreezeTheOrder() {
     var evidence =
         new Evidence(
-            Screening.SANCTION_HIT, NOT_ASKED, NOT_CHECKED, Set.of(LARGE_PAYOUT, NEW_IBAN));
+            Screening.SANCTION_HIT,
+            NOT_ASKED,
+            NOT_CHECKED,
+            Set.of(LARGE_PAYOUT, NEW_IBAN),
+            Set.of());
 
     assertThat(outcome(evidence)).isEqualTo(FREEZE);
   }
 
+  @Test
+  void aClearPartyWithNoCountryFindingIsCleared() {
+    var evidence = clearPartyWithCountryFindings(Set.of());
+
+    assertThat(outcome(evidence)).isEqualTo(CLEAR);
+    assertThat(holdReasons(evidence)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "REQUESTED_FROM_ANOTHER_COUNTRY, REQUEST_FROM_ANOTHER_COUNTRY",
+    "REQUEST_COUNTRY_UNKNOWN, REQUEST_COUNTRY_UNKNOWN",
+    "RESIDENCE_UNKNOWN, RESIDENCE_COUNTRY_UNKNOWN",
+    "RESIDENCE_RECENTLY_CHANGED, RESIDENCE_RECENTLY_CHANGED"
+  })
+  void aCountryFindingAloneHoldsThePayoutUnderItsOwnReason(
+      CountryFinding finding, RedemptionHoldReason reason) {
+    var evidence = clearPartyWithCountryFindings(Set.of(finding));
+
+    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence)).containsExactly(reason);
+  }
+
+  @ParameterizedTest
+  @EnumSource(CountryFinding.class)
+  void everyCountryFindingHoldsThePayoutWithAReasonNamed(CountryFinding finding) {
+    var evidence = clearPartyWithCountryFindings(Set.of(finding));
+
+    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence)).isNotEmpty();
+  }
+
+  @Test
+  void countryFindingsHoldThePayoutUnderEveryReasonTheyName() {
+    var evidence = clearPartyWithCountryFindings(EnumSet.allOf(CountryFinding.class));
+
+    assertThat(holdReasons(evidence))
+        .containsExactlyInAnyOrder(
+            REQUEST_FROM_ANOTHER_COUNTRY,
+            REQUEST_COUNTRY_UNKNOWN,
+            RESIDENCE_COUNTRY_UNKNOWN,
+            RESIDENCE_RECENTLY_CHANGED);
+  }
+
+  @ParameterizedTest
+  @EnumSource(TakeoverSignal.class)
+  void aCountryFindingHoldsThePayoutWithoutCountingTowardTheTakeoverSignals(
+      TakeoverSignal theOnlyOneRaised) {
+    var evidence =
+        new Evidence(
+            Screening.CLEAR,
+            NOT_HIGH,
+            NOT_CHECKED,
+            Set.of(theOnlyOneRaised),
+            Set.of(REQUESTED_FROM_ANOTHER_COUNTRY));
+
+    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence)).containsExactly(REQUEST_FROM_ANOTHER_COUNTRY);
+  }
+
+  @Test
+  void twoTakeoverSignalsAndACountryFindingHoldThePayoutForBothReasons() {
+    var evidence =
+        new Evidence(
+            Screening.CLEAR,
+            NOT_HIGH,
+            NOT_CHECKED,
+            Set.of(NEW_IBAN, CONTACT_CHANGED),
+            Set.of(REQUESTED_FROM_ANOTHER_COUNTRY));
+
+    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence))
+        .containsExactlyInAnyOrder(ACCOUNT_TAKEOVER_SIGNALS, REQUEST_FROM_ANOTHER_COUNTRY);
+  }
+
   private static Evidence clearPartyWith(Set<TakeoverSignal> takeoverSignals) {
-    return new Evidence(Screening.CLEAR, NOT_HIGH, NOT_CHECKED, takeoverSignals);
+    return new Evidence(Screening.CLEAR, NOT_HIGH, NOT_CHECKED, takeoverSignals, Set.of());
+  }
+
+  private static Evidence clearPartyWithCountryFindings(Set<CountryFinding> countryFindings) {
+    return new Evidence(Screening.CLEAR, NOT_HIGH, NOT_CHECKED, Set.of(), countryFindings);
   }
 }

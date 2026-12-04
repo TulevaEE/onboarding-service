@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.currency.Currency.EUR;
 import static ee.tuleva.onboarding.event.TrackableEventType.MINOR_REDEMPTION;
 import static ee.tuleva.onboarding.event.TrackableEventType.SAVINGS_FUND_REDEMPTION_REQUESTED;
 import static java.math.BigDecimal.ZERO;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -133,6 +134,17 @@ class RedemptionServiceTest {
                     "ipAddress", "203.0.113.7",
                     "country", "EE",
                     "userAgent", "Mozilla/5.0")));
+  }
+
+  @Test
+  void createRedemptionRequest_keepsTheOriginItWasRequestedFromOnTheRequest() {
+    AuthenticatedPerson self = sampleAuthenticatedPersonAndMember().build();
+    givenRedeemable(PartyId.from(self));
+    given(clientConnection.origin()).willReturn(REQUESTED_FROM);
+
+    RedemptionRequest request = redemptionService.createRedemptionRequest(self, AMOUNT, EUR, IBAN);
+
+    assertThat(request.getRequestOrigin()).isEqualTo(REQUESTED_FROM);
   }
 
   @Test

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund.redemption;
 
+import static ee.tuleva.onboarding.aml.PersonRiskLevel.Level.NOT_HIGH;
 import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.authenticatedPersonFromUser;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.auth.authority.Authority.USER;
@@ -18,6 +19,10 @@ import static ee.tuleva.onboarding.savings.fund.OnboardingStatusChangeReason.*;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.MANUAL;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.REQUEST_COUNTRY_UNKNOWN;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.REQUEST_FROM_ANOTHER_COUNTRY;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RESIDENCE_COUNTRY_UNKNOWN;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RESIDENCE_RECENTLY_CHANGED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SANCTION;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
 import static java.math.BigDecimal.ZERO;
@@ -45,11 +50,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.microtripit.mandrillapp.lutung.model.LutungGsonUtils;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
+import ee.tuleva.onboarding.aml.PersonRiskLevel;
 import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.aml.RedemptionReleases;
 import ee.tuleva.onboarding.aml.RiskLevels;
+import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
+import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.role.Role;
+import ee.tuleva.onboarding.auth.role.RoleType;
 import ee.tuleva.onboarding.banking.payment.EndToEndIdConverter;
 import ee.tuleva.onboarding.banking.payment.PaymentApprovalBrief;
 import ee.tuleva.onboarding.banking.payment.PaymentApprovalBriefService;
@@ -61,6 +70,14 @@ import ee.tuleva.onboarding.company.CompanyPartyRepository;
 import ee.tuleva.onboarding.company.CompanyRepository;
 import ee.tuleva.onboarding.event.EventLog;
 import ee.tuleva.onboarding.event.EventLogRepository;
+import ee.tuleva.onboarding.kyc.survey.KycSurvey;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyRepository;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponse;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponseItem.Address;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponseItem.AddressDetails;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponseItem.AddressValue;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponseItem.Email;
+import ee.tuleva.onboarding.kyc.survey.KycSurveyResponseItem.EmailValue;
 import ee.tuleva.onboarding.ledger.LedgerAccount;
 import ee.tuleva.onboarding.ledger.LedgerParty;
 import ee.tuleva.onboarding.ledger.LedgerService;
@@ -80,11 +97,13 @@ import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.user.UserService;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -97,6 +116,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -119,6 +140,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -133,10 +155,13 @@ class RedemptionIntegrationTest {
 
   // Monday 2025-09-29 17:00 EET (15:00 UTC) - after 16:00 cutoff
   private static final Instant NOW = Instant.parse("2025-09-29T15:00:00Z");
+  private static final Instant A_YEAR_BEFORE_NOW = NOW.minus(Duration.ofDays(365));
   private static final String VALID_IBAN = "EE471000001020145685";
   private static final String NEW_EMAIL = "redemption-new-address@example.com";
   private static final String PERSONAL_CODE = "39901019992";
   private static final String COMPANY_REGISTRY_CODE = "16007788";
+  private static final String CHILD_CODE = "61506150006";
+  private static final String SECOND_CHILD_CODE = "61603140009";
   private static final String COMPANY_NAME = "Mesila OÜ";
   private static final List<String> PARTY_CODES = List.of(PERSONAL_CODE, COMPANY_REGISTRY_CODE);
   private static final Locale ESTONIAN = Locale.of("et");
@@ -167,6 +192,8 @@ class RedemptionIntegrationTest {
   @Autowired EmailPersistenceService emailPersistenceService;
   @Autowired JdbcClient jdbcClient;
   @Autowired EventLogRepository eventLogRepository;
+  @Autowired KycSurveyRepository kycSurveyRepository;
+  @Autowired EntityManager entityManager;
 
   @MockitoSpyBean EmailService emailService;
   @MockitoBean SebGatewayClient sebGatewayClient;
@@ -174,6 +201,7 @@ class RedemptionIntegrationTest {
   @MockitoBean FundNavProvider navProvider;
   @MockitoBean RiskLevels riskLevels;
   @MockitoBean RedemptionReleases redemptionReleases;
+  @MockitoBean PepAndSanctionCheckService pepAndSanctionCheckService;
   @Autowired RedemptionReleaseJob redemptionReleaseJob;
 
   User testUser;
@@ -612,6 +640,8 @@ class RedemptionIntegrationTest {
         authenticatedPersonFromUser(testUser)
             .role(new Role(LEGAL_ENTITY, registryCode, companyName))
             .build();
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("EE");
 
     var request =
         redemptionService.createRedemptionRequest(
@@ -623,10 +653,9 @@ class RedemptionIntegrationTest {
     assertThat(request.getPartyType()).isEqualTo(PartyId.Type.LEGAL_ENTITY);
     assertThat(request.getPartyCode()).isEqualTo(registryCode);
 
-    redemptionVerificationService.process(request);
-
-    var afterVerification = redemptionRequestRepository.findById(requestId).orElseThrow();
-    assertThat(afterVerification.getStatus()).isEqualTo(VERIFIED);
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
   }
 
   @Test
@@ -1098,6 +1127,8 @@ class RedemptionIntegrationTest {
     var friday = Instant.parse("2025-09-26T14:00:00Z");
     var tuesday = Instant.parse("2025-09-30T15:00:00Z");
     var boardMember = boardMemberOfACompanyWhoseEmailChangedTheDayBefore(friday);
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("EE");
 
     ClockHolder.setClock(Clock.fixed(friday, UTC));
     var request =
@@ -1129,6 +1160,8 @@ class RedemptionIntegrationTest {
   void aBoardMembersSmallRedemptionADayAfterTheirEmailChangeIsVerifiedWithoutAHold() {
     var friday = Instant.parse("2025-09-26T14:00:00Z");
     var boardMember = boardMemberOfACompanyWhoseEmailChangedTheDayBefore(friday);
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("EE");
 
     ClockHolder.setClock(Clock.fixed(friday, UTC));
     var request =
@@ -1396,9 +1429,428 @@ class RedemptionIntegrationTest {
   }
 
   @Test
+  void aRedemptionRequestedFromAnotherCountryThanTheRequestersResidenceHasItsPayoutHeld() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_FROM_ANOTHER_COUNTRY));
+  }
+
+  @Test
+  void aRedemptionRequestedFromTheRequestersResidenceCountryIsVerifiedWithoutAHold() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"XX", "T1"})
+  void aRedemptionCloudflareCouldNotPlaceInACountryHasItsPayoutHeld(String cloudflareCountry) {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom(cloudflareCountry);
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_COUNTRY_UNKNOWN));
+  }
+
+  @Test
+  void aRedemptionRequestedAroundOurWorkerHasItsPayoutHeldWhateverCountryItClaims() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingAroundOurWorkerClaimingToBeFrom("EE");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_COUNTRY_UNKNOWN));
+  }
+
+  @Test
+  void aRedemptionRequestedBeforeOriginsWereRecordedIsVerifiedWithoutAHold() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+    asIfRequestedBeforeOriginsWereRecorded(requestId);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aKycSurveySubmittedAfterTheRequestDoesNotChangeTheResidenceTheRequestIsJudgedBy() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("FI");
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+    declaresResidence(testUser, "FI", NOW.plus(Duration.ofHours(1)));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_FROM_ANOTHER_COUNTRY));
+  }
+
+  @Test
+  void aResidenceChangedTenDaysBeforeTheRequestHasItsPayoutHeld() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aResidenceChangedFortyDaysBeforeTheRequestIsJudgedByTheCurrentResidenceOnly() {
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(40)));
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aResidenceFirstNamedFiveDaysBeforeTheRequestAfterASurveyWithoutAnAddressIsARecentChange() {
+    answersWithoutAnAddress(testUser, A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "EE", NOW.minus(Duration.ofDays(5)));
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aFirstKycSurveyFiveDaysBeforeTheRequestIsNotAResidenceChange() {
+    declaresResidence(testUser, "EE", NOW.minus(Duration.ofDays(5)));
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aChildsRedemptionIsJudgedByTheGuardiansOwnResidence() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(100)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aChildsRedemptionIsJudgedByTheGuardiansOwnResidenceEvenWhenTheChildsSurveyIsNewer() {
+    var child = childWithFundUnits();
+    declaresResidence(testUser, "FI", A_YEAR_BEFORE_NOW);
+    submitsResidenceOf(child, testUser, "EE", NOW.minus(Duration.ofDays(100)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aGuardiansOwnResidenceDeclaredTenDaysBeforeTheChildsRedemptionIsARecentChange() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aGuardiansOwnSurveyWithoutAnAddressDoesNotHideTheResidenceTheyDeclaredForTheChild() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", A_YEAR_BEFORE_NOW);
+    answersWithoutAnAddress(testUser, NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aResidenceTheGuardianDeclaredForAnotherChildDoesNotCountForThisChildsRedemption() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", A_YEAR_BEFORE_NOW);
+    submitsResidenceOf(secondChild(), testUser, "FI", NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aGuardiansNewOwnSurveyMovingTheirResidenceIsARecentChangeWhateverTheChildsSurveySays() {
+    var child = childWithFundUnits();
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    submitsResidenceOf(child, testUser, "FI", NOW.minus(Duration.ofDays(100)));
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(5)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aGuardianRefilingTheSameOwnResidenceIsNotARecentChange() {
+    var child = childWithFundUnits();
+    declaresResidence(testUser, "FI", A_YEAR_BEFORE_NOW);
+    submitsResidenceOf(child, testUser, "EE", NOW.minus(Duration.ofDays(100)));
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aGuardianRefilingTheSameResidenceForTheChildIsNotARecentChange() {
+    var child = childWithFundUnits();
+    declaresResidence(testUser, "FI", A_YEAR_BEFORE_NOW);
+    submitsResidenceOf(child, testUser, "EE", NOW.minus(Duration.ofDays(200)));
+    submitsResidenceOf(child, testUser, "EE", NOW.minus(Duration.ofDays(10)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aChildsRedemptionByAGuardianWhoseFirstResidenceCameFiveDaysBeforeHasItsPayoutHeld() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", NOW.minus(Duration.ofDays(5)));
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aChildsRedemptionByAGuardianWithoutAKycSurveyOfTheirOwnIsJudgedByTheChildsSurvey() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aChildsRedemptionByAGuardianWhoseChildsSurveyNamesNoCountryIsHeldForAnUnknownResidence() {
+    var child = childWithFundUnits();
+    submitsResidenceOf(child, testUser, "", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_COUNTRY_UNKNOWN));
+  }
+
+  @Test
+  void aChildsSurveyRecordedBeforeSubmittersWereKeptJudgesTheRedemptionOfAGuardianWithoutOne() {
+    var child = childWithFundUnits();
+    residenceRecordedBeforeSubmittersWere(child, "EE", A_YEAR_BEFORE_NOW);
+    screenedClearAndNotHighRisk(CHILD_CODE);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(guardianOf(child));
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aCompanysRedemptionIsComparedWithTheBoardMembersOwnResidenceCountry() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    declaresResidence(testUser, "FI", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aCompanysRedemptionByABoardMemberWhoseResidenceIsAYearOldIsNotHeld() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aCompanysRedemptionByABoardMemberWhoseFirstResidenceCameFiveDaysBeforeHasItsPayoutHeld() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(5)));
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_RECENTLY_CHANGED));
+  }
+
+  @Test
+  void aCompanysRedemptionRequestedByABoardMemberAbroadHasItsPayoutHeld() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_FROM_ANOTHER_COUNTRY));
+  }
+
+  @Test
+  void aCompanysRedemptionByABoardMemberWithoutAKycSurveyOfTheirOwnIsHeldForAnUnknownResidence() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    submitsResidenceOf(child(), testUser, "EE", A_YEAR_BEFORE_NOW);
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_COUNTRY_UNKNOWN));
+  }
+
+  @Test
+  void aKycSurveyWithAnAnswerTheFormNoLongerOffersDoesNotStopTheRedemptionBeingJudged() {
+    storedWithAnAnswerTheFormNoLongerOffers(testUser, "EE", A_YEAR_BEFORE_NOW);
+    declaresResidence(testUser, "EE", NOW.minus(Duration.ofDays(100)));
+    screenedClearAndNotHighRisk(PERSONAL_CODE);
+    requestingThroughOurWorkerFrom("FI");
+
+    var requestId = redemptionRequestedBy(testAuthenticatedPerson);
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(REQUEST_FROM_ANOTHER_COUNTRY));
+  }
+
+  @Test
+  void aKycSurveyWithoutAnAddressDoesNotHideTheResidenceDeclaredBeforeIt() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
+    answersWithoutAnAddress(testUser, NOW.minus(Duration.ofDays(10)));
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of());
+  }
+
+  @Test
+  void aRequesterWhoseKycSurveysNameNoAddressHasTheirPayoutHeldForAnUnknownResidence() {
+    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    answersWithoutAnAddress(testUser, A_YEAR_BEFORE_NOW);
+    answersWithoutAnAddress(testUser, NOW.minus(Duration.ofDays(10)));
+    requestingThroughOurWorkerFrom("EE");
+
+    var requestId = redemptionRequestedBy(boardMemberOfTheCompany());
+
+    assertThat(verifiedAsTheJobWould(requestId))
+        .extracting(RedemptionRequest::getStatus, RedemptionRequest::getHoldReasons)
+        .containsExactly(VERIFIED, Set.of(RESIDENCE_COUNTRY_UNKNOWN));
+  }
+
+  @Test
   void
       aRedemptionRequestedThroughOurWorkerIsRecordedWithItsAmountAndTheVisitorsAddressCountryAndBrowser() {
-    requestingThroughOurWorker();
+    requestingThroughOurWorkerFrom("EE");
 
     var request =
         redemptionService.createRedemptionRequest(
@@ -1420,14 +1872,157 @@ class RedemptionIntegrationTest {
                 VISITOR_BROWSER));
   }
 
-  private static void requestingThroughOurWorker() {
+  private static void requestingThroughOurWorkerFrom(String country) {
     var request = new MockHttpServletRequest("POST", "/v1/savings/redemptions");
     request.setRemoteAddr("192.0.2.10");
     request.addHeader("X-Tuleva-Worker-Secret", WORKER_SECRET);
     request.addHeader("X-Tuleva-Client-IP", VISITOR_ADDRESS);
-    request.addHeader("X-Tuleva-Client-Country", "EE");
+    request.addHeader("X-Tuleva-Client-Country", country);
     request.addHeader(USER_AGENT, VISITOR_BROWSER);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+  }
+
+  private static void requestingAroundOurWorkerClaimingToBeFrom(String country) {
+    var request = new MockHttpServletRequest("POST", "/v1/savings/redemptions");
+    request.setRemoteAddr(VISITOR_ADDRESS);
+    request.addHeader("X-Tuleva-Client-Country", country);
+    request.addHeader(USER_AGENT, VISITOR_BROWSER);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+  }
+
+  private void asIfRequestedBeforeOriginsWereRecorded(UUID requestId) {
+    entityManager.flush();
+    jdbcClient
+        .sql("UPDATE redemption_request SET request_origin = NULL WHERE id = :id")
+        .param("id", requestId)
+        .update();
+  }
+
+  private User child() {
+    return savedChild(CHILD_CODE, "redemption-child@example.com");
+  }
+
+  private User secondChild() {
+    return savedChild(SECOND_CHILD_CODE, "redemption-second-child@example.com");
+  }
+
+  private User savedChild(String personalCode, String email) {
+    return userRepository.save(
+        sampleUser().id(null).member(null).personalCode(personalCode).email(email).build());
+  }
+
+  private User childWithFundUnits() {
+    var child = child();
+    var childParty = new PartyId(PartyId.Type.PERSON, CHILD_CODE);
+    savingsFundOnboardingRepository.saveOnboardingStatus(
+        CHILD_CODE, PartyId.Type.PERSON, COMPLETED, KYC_CHECK);
+    setupPartyDepositIban(childParty, VALID_IBAN, child.getFullName(), CHILD_CODE);
+    setupPartyWithFundUnits(childParty, new BigDecimal("1000.00"), new BigDecimal("100.00000"));
+    return child;
+  }
+
+  private AuthenticatedPerson guardianOf(User child) {
+    return authenticatedPersonFromUser(testUser)
+        .role(new Role(RoleType.PERSON, CHILD_CODE, child.getFullName()))
+        .build();
+  }
+
+  private AuthenticatedPerson boardMemberOfTheCompany() {
+    return authenticatedPersonFromUser(testUser)
+        .role(new Role(LEGAL_ENTITY, COMPANY_REGISTRY_CODE, COMPANY_NAME))
+        .build();
+  }
+
+  private void declaresResidence(User user, String countryCode, Instant declaredAt) {
+    savedAsDeclaredAt(surveyOf(user, countryCode).submittedByUserId(user.getId()), declaredAt);
+  }
+
+  private void submitsResidenceOf(
+      User child, User guardian, String countryCode, Instant declaredAt) {
+    savedAsDeclaredAt(surveyOf(child, countryCode).submittedByUserId(guardian.getId()), declaredAt);
+  }
+
+  private void residenceRecordedBeforeSubmittersWere(
+      User user, String countryCode, Instant declaredAt) {
+    savedAsDeclaredAt(surveyOf(user, countryCode), declaredAt);
+  }
+
+  private void storedWithAnAnswerTheFormNoLongerOffers(
+      User user, String countryCode, Instant declaredAt) {
+    entityManager.flush();
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO kyc_survey (id, user_id, submitted_by_user_id, survey, created_time)
+            VALUES (:id, :userId, :userId, CAST(:survey AS jsonb), :declaredAt)
+            """)
+        .param("id", UUID.randomUUID())
+        .param("userId", user.getId())
+        .param(
+            "survey",
+            """
+            {"answers":[{"type":"ADDRESS","value":{"type":"ADDRESS","value":{"street":"Street 1",            "city":"Tallinn","postalCode":"12345","countryCode":"%s"}}},            {"type":"PLANNED_CONTRIBUTION","value":{"type":"OPTION","value":"UP_TO_50"}}],            "purpose":"PERSONAL_ONBOARDING"}"""
+                .formatted(countryCode))
+        .param("declaredAt", OffsetDateTime.ofInstant(declaredAt, UTC))
+        .update();
+  }
+
+  private void answersWithoutAnAddress(User user, Instant answeredAt) {
+    savedAsDeclaredAt(
+        KycSurvey.builder()
+            .userId(user.getId())
+            .submittedByUserId(user.getId())
+            .survey(
+                new KycSurveyResponse(
+                    List.of(new Email(new EmailValue("TEXT", "person@example.com"))))),
+        answeredAt);
+  }
+
+  private static KycSurvey.KycSurveyBuilder surveyOf(User subject, String countryCode) {
+    return KycSurvey.builder()
+        .userId(subject.getId())
+        .survey(
+            new KycSurveyResponse(
+                List.of(
+                    new Address(
+                        new AddressValue(
+                            "ADDRESS",
+                            new AddressDetails("Street 1", "Tallinn", "12345", countryCode))))));
+  }
+
+  private void savedAsDeclaredAt(KycSurvey.KycSurveyBuilder survey, Instant declaredAt) {
+    var saved = kycSurveyRepository.save(survey.build());
+    entityManager.flush();
+    jdbcClient
+        .sql("UPDATE kyc_survey SET created_time = :declaredAt WHERE id = :id")
+        .param("declaredAt", OffsetDateTime.ofInstant(declaredAt, UTC))
+        .param("id", saved.getId())
+        .update();
+  }
+
+  private void screenedClearAndNotHighRisk(String personalCode) {
+    willReturn(
+            new MatchResponse(
+                JsonNodeFactory.instance.arrayNode(), JsonNodeFactory.instance.objectNode()))
+        .given(pepAndSanctionCheckService)
+        .match(argThat(person -> personalCode.equals(person.getPersonalCode())), any());
+    willReturn(new PersonRiskLevel(NOT_HIGH, NOW.minus(Duration.ofDays(1))))
+        .given(riskLevels)
+        .riskLevel(personalCode);
+  }
+
+  private UUID redemptionRequestedBy(AuthenticatedPerson requester) {
+    return redemptionService
+        .createRedemptionRequest(requester, new BigDecimal("25.00"), EUR, VALID_IBAN)
+        .getId();
+  }
+
+  private RedemptionRequest verifiedAsTheJobWould(UUID requestId) {
+    entityManager.flush();
+    entityManager.clear();
+    redemptionVerificationService.process(
+        redemptionRequestRepository.findById(requestId).orElseThrow());
+    return redemptionRequestRepository.findById(requestId).orElseThrow();
   }
 
   private List<Map<String, Object>> recordedRedemptionRequests() {

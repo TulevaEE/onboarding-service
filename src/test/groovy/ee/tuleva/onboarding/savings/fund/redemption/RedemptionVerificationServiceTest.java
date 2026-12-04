@@ -14,6 +14,7 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.KYB_SCREENING_FAILED;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ONBOARDING_INCOMPLETE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.REQUEST_FROM_ANOTHER_COUNTRY;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.RISK_LEVEL_UNAVAILABLE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SCREENING_UNAVAILABLE;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.RESERVED;
@@ -35,17 +36,23 @@ import ee.tuleva.onboarding.aml.PersonRiskLevel.Level;
 import ee.tuleva.onboarding.aml.RiskLevelUnavailableException;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.LegalEntityScreener;
 import ee.tuleva.onboarding.kyc.KycCountryService;
+import ee.tuleva.onboarding.kyc.ResidenceDeclaration;
+import ee.tuleva.onboarding.kyc.ResidenceHistory;
+import ee.tuleva.onboarding.kyc.ResidenceHistoryRepository;
 import ee.tuleva.onboarding.savings.SavingFundDeadlinesService;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.RedemptionRequestBuilder;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.TakeoverSignal;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserService;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Arrays;
@@ -76,12 +83,18 @@ class RedemptionVerificationServiceTest {
   private static final PersonRiskLevel HIGH_DECIDED_LAST_NIGHT =
       new PersonRiskLevel(Level.HIGH, THURSDAY_NIGHT);
   private static final PersonRiskLevel NOT_ASSESSED = new PersonRiskLevel(Level.NOT_ASSESSED, null);
+  private static final Long BOARD_MEMBER_USER_ID = 3L;
+  private static final ClientOrigin FROM_FINLAND =
+      new ClientOrigin("203.0.113.7", "FI", "Mozilla/5.0");
+  private static final ClientOrigin FROM_ESTONIA =
+      new ClientOrigin("203.0.113.7", "EE", "Mozilla/5.0");
 
   @Mock private RedemptionRequestRepository redemptionRequestRepository;
   @Mock private RedemptionStatusService redemptionStatusService;
   @Mock private RedemptionHoldService holdService;
   @Mock private UserService userService;
   @Mock private KycCountryService kycCountryService;
+  @Mock private ResidenceHistoryRepository residenceHistoryRepository;
   @Mock private SanctionAndPepScreener sanctionAndPepScreener;
   @Mock private RiskLevels riskLevels;
   @Mock private SavingsFundOnboardingRepository savingsFundOnboardingRepository;
@@ -98,6 +111,7 @@ class RedemptionVerificationServiceTest {
         new RedemptionEvidenceCollector(
             userService,
             kycCountryService,
+            new RequestCountryCheck(userService, residenceHistoryRepository),
             sanctionAndPepScreener,
             riskLevels,
             savingsFundOnboardingRepository,
@@ -874,6 +888,152 @@ class RedemptionVerificationServiceTest {
     verify(holdService).freeze(requestId);
   }
 
+  @Test
+  void
+      process_personRequest_holdsThePayoutWhenRequestedFromAnotherCountryThanTheRequesterLivesIn() {
+    var requestId = UUID.randomUUID();
+    givenAClearPersonWhoIsNotHighRisk();
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService).holdPayout(requestId, Set.of(REQUEST_FROM_ANOTHER_COUNTRY), Set.of());
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_verifiesWithoutAHoldWhenRequestedFromTheCountryTheRequesterLivesIn() {
+    var requestId = UUID.randomUUID();
+    givenAClearPersonWhoIsNotHighRisk();
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    service().process(personRequest(requestId, FROM_ESTONIA));
+
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verifyNoInteractions(holdService);
+  }
+
+  @Test
+  void
+      process_personRequest_verifiesARequestMadeBeforeItsOriginWasRecordedWithoutLookingForCountries() {
+    var requestId = UUID.randomUUID();
+    givenAClearPersonWhoIsNotHighRisk();
+
+    service().process(personRequest(requestId));
+
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+    verify(residenceHistoryRepository, never()).findByUserId(any());
+    verifyNoInteractions(holdService);
+  }
+
+  @Test
+  void process_personRequest_holdsThePayoutForEveryReasonWhenAHighRiskPartyRequestsFromAbroad() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(HIGH_DECIDED_LAST_NIGHT);
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService)
+        .holdPayout(requestId, Set.of(HIGH_RISK, REQUEST_FROM_ANOTHER_COUNTRY), Set.of());
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_holdsARequestFromAbroadWithASingleTakeoverSignalForTheCountryAlone() {
+    var requestId = UUID.randomUUID();
+    givenAClearPersonWhoIsNotHighRisk();
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+    givenChecksRaising(NEW_IBAN);
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService)
+        .holdPayout(requestId, Set.of(REQUEST_FROM_ANOTHER_COUNTRY), Set.of(NEW_IBAN));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_holdsARequestFromAbroadWithTwoTakeoverSignalsForBoth() {
+    var requestId = UUID.randomUUID();
+    givenAClearPersonWhoIsNotHighRisk();
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN);
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService)
+        .holdPayout(
+            requestId,
+            Set.of(ACCOUNT_TAKEOVER_SIGNALS, REQUEST_FROM_ANOTHER_COUNTRY),
+            Set.of(LARGE_PAYOUT, NEW_IBAN));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_retriesARequestFromAbroadWhileTheRiskLevelIsUnavailable() {
+    var request = personRequest(UUID.randomUUID(), FROM_FINLAND);
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    serviceAt(FRIDAY_NOON).process(request);
+
+    verify(redemptionRequestRepository).markVerificationAttempted(request.getId(), FRIDAY_NOON);
+    verifyNoInteractions(holdService, redemptionStatusService);
+  }
+
+  @Test
+  void
+      process_personRequest_holdsARequestFromAbroadForBothReasonsWhenNoRiskLevelCameByTheDeadline() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
+        .given(riskLevels)
+        .riskLevel(PERSONAL_CODE);
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService)
+        .holdPayout(
+            requestId, Set.of(RISK_LEVEL_UNAVAILABLE, REQUEST_FROM_ANOTHER_COUNTRY), Set.of());
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_freezesARequestFromAbroadOnASanctionsHit() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE")))
+        .willReturn(SANCTION_HIT);
+    given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
+
+    service().process(personRequest(requestId, FROM_FINLAND));
+
+    verify(holdService).freeze(requestId);
+    verify(holdService, never()).holdPayout(any(), any(), any());
+    verifyNoInteractions(redemptionStatusService);
+  }
+
+  @Test
+  void process_legalEntityRequest_holdsThePayoutWhenTheBoardMemberRequestsFromAbroad() {
+    var requestId = UUID.randomUUID();
+    givenAnOnboardedCompanyThatIsNotHighRisk();
+    given(residenceHistoryRepository.findByUserId(BOARD_MEMBER_USER_ID)).willReturn(livingIn("EE"));
+
+    service().process(legalEntityRequest(requestId, FROM_FINLAND));
+
+    verify(holdService).holdPayout(requestId, Set.of(REQUEST_FROM_ANOTHER_COUNTRY), Set.of());
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
   private void givenATakeoverCheckThatFails() {
     takeoverSignalChecks =
         List.of(
@@ -889,6 +1049,12 @@ class RedemptionVerificationServiceTest {
             .toList();
   }
 
+  private static ResidenceHistory livingIn(String countryCode) {
+    return new ResidenceHistory(
+        List.of(
+            new ResidenceDeclaration(THURSDAY_EVENING.minus(Duration.ofDays(400)), countryCode)));
+  }
+
   private User givenPersonWithCountries() {
     var user = sampleUser().id(1L).personalCode(PERSONAL_CODE).build();
     given(userService.findByPersonalCode(PERSONAL_CODE)).willReturn(Optional.of(user));
@@ -896,22 +1062,49 @@ class RedemptionVerificationServiceTest {
     return user;
   }
 
+  private void givenAClearPersonWhoIsNotHighRisk() {
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
+  }
+
+  private void givenAnOnboardedCompanyThatIsNotHighRisk() {
+    given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(true);
+    given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(false);
+  }
+
   private static RedemptionRequest personRequest(UUID requestId) {
+    return personRequestFixture(requestId).build();
+  }
+
+  private static RedemptionRequest personRequest(UUID requestId, ClientOrigin origin) {
+    return personRequestFixture(requestId).requestOrigin(origin).build();
+  }
+
+  private static RedemptionRequestBuilder personRequestFixture(UUID requestId) {
     return redemptionRequestFixture()
         .id(requestId)
         .userId(1L)
         .partyType(PERSON)
         .partyCode(PERSONAL_CODE)
-        .requestedAt(THURSDAY_EVENING)
-        .build();
+        .requestedAt(THURSDAY_EVENING);
   }
 
   private static RedemptionRequest legalEntityRequest(UUID requestId) {
+    return legalEntityRequestFixture(requestId).build();
+  }
+
+  private static RedemptionRequest legalEntityRequest(UUID requestId, ClientOrigin origin) {
+    return legalEntityRequestFixture(requestId).requestOrigin(origin).build();
+  }
+
+  private static RedemptionRequestBuilder legalEntityRequestFixture(UUID requestId) {
     return redemptionRequestFixture()
         .id(requestId)
+        .userId(BOARD_MEMBER_USER_ID)
         .partyType(LEGAL_ENTITY)
         .partyCode(REGISTRY_CODE)
-        .requestedAt(THURSDAY_EVENING)
-        .build();
+        .requestedAt(THURSDAY_EVENING);
   }
 }

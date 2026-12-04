@@ -59,11 +59,14 @@ class CustodianOrderEmailSenderTest {
   private static final String UUID_KEY = "UUID:12,13";
   private static final BigDecimal ONE_ORDERS_AMOUNT = new BigDecimal("1000");
   private static final OrderEmailSummary FT_SUMMARY =
-      new OrderEmailSummary(FT_KEY, OrderEmail.FT, 1, 0, ONE_ORDERS_AMOUNT, null);
+      new OrderEmailSummary(
+          FT_KEY, OrderEmail.FT, 1, 0, ONE_ORDERS_AMOUNT, null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary SEB_FUND_SUMMARY =
-      new OrderEmailSummary(SEB_FUND_KEY, OrderEmail.SEB_FUND, 1, 0, ONE_ORDERS_AMOUNT, null);
+      new OrderEmailSummary(
+          SEB_FUND_KEY, OrderEmail.SEB_FUND, 1, 0, ONE_ORDERS_AMOUNT, null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary UUID_SUMMARY =
-      new OrderEmailSummary(UUID_KEY, OrderEmail.UUID, 1, 0, ONE_ORDERS_AMOUNT, null);
+      new OrderEmailSummary(
+          UUID_KEY, OrderEmail.UUID, 1, 0, ONE_ORDERS_AMOUNT, null, SentLine.PER_EMAIL);
   private static final String FT_SUBJECT = "Tuleva ETF orders 26.11.2026 – MOC";
   private static final String SEB_FUND_SUBJECT = "Tuleva fund orders 26.11.2026";
   private static final String UUID_SUBJECT = "Tehingukorralduste UUID 26.11.2026";

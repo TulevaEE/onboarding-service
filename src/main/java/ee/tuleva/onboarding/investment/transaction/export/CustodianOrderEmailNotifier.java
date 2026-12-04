@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlack
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.resultUnknown;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.sent;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.sentButNotToEveryCopy;
+import static ee.tuleva.onboarding.investment.transaction.export.SentLine.PER_PACKAGE_BY_THE_DASHBOARD;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.TRADING;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
 import static ee.tuleva.onboarding.notification.email.EmailSendResult.Outcome.SENT;
@@ -54,10 +55,24 @@ class CustodianOrderEmailNotifier {
           case FAILED -> notSent(summary, cause(result));
           case UNKNOWN -> resultUnknown(summary, cause(result));
         };
-    post(
-        summary.key(),
-        text,
-        result.outcome() == SENT && everyoneAccepted ? INFO : problemSeverity(summary.email()));
+    if (result.outcome() != SENT || !everyoneAccepted) {
+      post(summary.key(), text, problemSeverity(summary.email()));
+    } else if (summary.sentLine() == PER_PACKAGE_BY_THE_DASHBOARD) {
+      leaveToTheDashboard(summary.key(), text);
+    } else {
+      post(summary.key(), text, INFO);
+    }
+  }
+
+  private void leaveToTheDashboard(String emailKey, String text) {
+    Runnable record = () -> alertRows.recordSendResultLeftToTheDashboard(emailKey, text);
+    if (!written(emailKey, record) && !written(emailKey, record)) {
+      log.error(
+          "Order email send result not recorded on retry either, so the scheduled run may post an"
+              + " UNKNOWN for this email: emailKey={}, leftToTheDashboard=true, text={}",
+          emailKey,
+          text);
+    }
   }
 
   void postMarkedSentByHand(

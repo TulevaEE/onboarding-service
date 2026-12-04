@@ -23,6 +23,10 @@ public record DayPackage(
     return stamp.packageNumber();
   }
 
+  SentLine sentLine() {
+    return version == null ? SentLine.PER_EMAIL : SentLine.PER_PACKAGE_BY_THE_DASHBOARD;
+  }
+
   @Nullable String line(LocalDate tradeDate) {
     boolean firstPackage = number() == FileStamp.FIRST_PACKAGE;
     if (firstPackage && version == null) {

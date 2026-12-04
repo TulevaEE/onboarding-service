@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -26,6 +27,9 @@ record SebHoldings(
     Map<String, BigDecimal> positionUnits,
     Set<String> isinsReportedWithoutAQuantity,
     OpenTrades openTrades) {
+
+  private static final int SIGNIFICANT_DIGITS_SEB_REPORTS_PENDING_QUANTITIES_IN = 10;
+  private static final BigDecimal HALF = new BigDecimal("0.5");
 
   static SebHoldings of(
       TulevaFund fund,
@@ -75,11 +79,27 @@ record SebHoldings(
         || (openTradesOfTheInstrument.isEmpty() && !positionUnits.containsKey(isin))) {
       return Optional.empty();
     }
-    return Optional.of(
+    var settled =
         positionUnits
             .getOrDefault(isin, ZERO)
             .subtract(quantity(openTradesOfTheInstrument, BUY))
-            .add(quantity(openTradesOfTheInstrument, SELL)));
+            .add(quantity(openTradesOfTheInstrument, SELL));
+    return Optional.of(
+        settled.abs().compareTo(sebsRoundingOf(openTradesOfTheInstrument)) <= 0 ? ZERO : settled);
+  }
+
+  private static BigDecimal sebsRoundingOf(List<OpenTrade> trades) {
+    return trades.stream()
+        .map(OpenTrade::quantity)
+        .filter(Objects::nonNull)
+        .map(SebHoldings::halfOfTheLastDigitSebReports)
+        .reduce(ZERO, BigDecimal::add);
+  }
+
+  private static BigDecimal halfOfTheLastDigitSebReports(BigDecimal quantity) {
+    var integerDigits = quantity.precision() - quantity.scale();
+    return ONE.movePointLeft(SIGNIFICANT_DIGITS_SEB_REPORTS_PENDING_QUANTITIES_IN - integerDigits)
+        .multiply(HALF);
   }
 
   private static BigDecimal quantity(List<OpenTrade> trades, TransactionType side) {

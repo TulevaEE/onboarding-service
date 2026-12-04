@@ -405,6 +405,45 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
+  void settledUnitsBelowZeroFailTheFundsDayAndKeepTheDaysStoredAccruals() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+    givenTheRate(PROVISIONAL, null);
+    navOn(FRIDAY, "1000.000", "12.00");
+    sebPositionOn(FRIDAY, "1000.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(Optional.of(new OpenTrades(List.of(), Set.of(), List.of())));
+    ownPrice("12.34");
+    service.accrueSince(SUNDAY);
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(
+            Optional.of(
+                new OpenTrades(
+                    List.of(
+                        new OpenTrade(
+                            TUK75,
+                            BUY,
+                            new BigDecimal("14400.00"),
+                            null,
+                            ISIN,
+                            FRIDAY.plusDays(3),
+                            new BigDecimal("1200.000"),
+                            null)),
+                    Set.of(),
+                    List.of())));
+
+    var run = service.accrueSince(SUNDAY);
+
+    assertThat(run.failedDays()).containsExactly(SUNDAY);
+    assertThat(stored())
+        .singleElement()
+        .satisfies(
+            accrual -> {
+              assertThat(accrual.units()).isEqualTo("1000.00000000");
+              assertThat(accrual.unitsSource()).isEqualTo("SETTLED");
+            });
+  }
+
+  @Test
   void aFundWhoseLastNavIsOverAWeekOldFailsItsDayAndKeepsTheDaysStoredAccruals() {
     agreedFrom(LocalDate.of(2026, 1, 1), "DAILY_HOLDING");
     givenTheRate(RESOLVED, resolvedRateId);

@@ -6,8 +6,10 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Sta
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.VERIFIED;
 import static jakarta.persistence.EnumType.STRING;
 import static java.util.stream.Collectors.toUnmodifiableSet;
+import static org.hibernate.type.SqlTypes.JSON;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.time.ClockHolder;
 import jakarta.persistence.*;
@@ -23,6 +25,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.jspecify.annotations.Nullable;
 
 @Data
@@ -117,6 +120,11 @@ public class RedemptionRequest {
   @JsonIgnore @Nullable private Instant requeuedAt;
 
   @JsonIgnore @Nullable private UUID batchId;
+
+  @JsonIgnore
+  @JdbcTypeCode(JSON)
+  @Nullable
+  private ClientOrigin requestOrigin;
 
   @Column(nullable = false)
   private Instant updatedAt;

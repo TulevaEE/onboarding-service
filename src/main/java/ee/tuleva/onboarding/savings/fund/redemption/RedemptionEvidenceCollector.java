@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.LegalEntityScreener;
 import ee.tuleva.onboarding.kyc.KycCountryService;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Evidence;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Onboarding;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Risk;
@@ -38,6 +39,7 @@ class RedemptionEvidenceCollector {
 
   private final UserService userService;
   private final KycCountryService kycCountryService;
+  private final RequestCountryCheck requestCountryCheck;
   private final SanctionAndPepScreener sanctionAndPepScreener;
   private final RiskLevels riskLevels;
   private final SavingsFundOnboardingRepository savingsFundOnboardingRepository;
@@ -45,13 +47,14 @@ class RedemptionEvidenceCollector {
   private final List<TakeoverSignalCheck> takeoverSignalChecks;
 
   Evidence collect(RedemptionRequest request) {
+    Set<CountryFinding> countryFindings = requestCountryCheck.findings(request);
     return switch (request.getPartyId().type()) {
-      case PERSON -> personEvidence(request);
-      case LEGAL_ENTITY -> legalEntityEvidence(request);
+      case PERSON -> personEvidence(request, countryFindings);
+      case LEGAL_ENTITY -> legalEntityEvidence(request, countryFindings);
     };
   }
 
-  private Evidence personEvidence(RedemptionRequest request) {
+  private Evidence personEvidence(RedemptionRequest request, Set<CountryFinding> countryFindings) {
     User user =
         userService
             .findByPersonalCode(request.getPartyId().code())
@@ -71,14 +74,23 @@ class RedemptionEvidenceCollector {
 
     Screening screening = Screening.of(sanctionAndPepScreener.screeningOutcome(user, allCountries));
     return withRiskLevel(
-        request, screening, Onboarding.NOT_CHECKED, () -> personRisk(request, user, screening));
+        request,
+        screening,
+        Onboarding.NOT_CHECKED,
+        countryFindings,
+        () -> personRisk(request, user, screening));
   }
 
-  private Evidence legalEntityEvidence(RedemptionRequest request) {
+  private Evidence legalEntityEvidence(
+      RedemptionRequest request, Set<CountryFinding> countryFindings) {
     var registryCode = request.getPartyId().code();
     if (savingsFundOnboardingRepository.isOnboardingCompleted(registryCode, LEGAL_ENTITY)) {
       return withRiskLevel(
-          request, Screening.NOT_REPEATED, Onboarding.COMPLETED, () -> companyRisk(registryCode));
+          request,
+          Screening.NOT_REPEATED,
+          Onboarding.COMPLETED,
+          countryFindings,
+          () -> companyRisk(registryCode));
     }
     Screening screening = reScreen(request, registryCode);
     Onboarding onboarding =
@@ -86,7 +98,8 @@ class RedemptionEvidenceCollector {
                 && savingsFundOnboardingRepository.isOnboardingCompleted(registryCode, LEGAL_ENTITY)
             ? Onboarding.COMPLETED
             : Onboarding.INCOMPLETE;
-    return withRiskLevel(request, screening, onboarding, () -> companyRisk(registryCode));
+    return withRiskLevel(
+        request, screening, onboarding, countryFindings, () -> companyRisk(registryCode));
   }
 
   private Screening reScreen(RedemptionRequest request, String registryCode) {
@@ -117,10 +130,12 @@ class RedemptionEvidenceCollector {
       RedemptionRequest request,
       Screening screening,
       Onboarding onboarding,
+      Set<CountryFinding> countryFindings,
       Supplier<Risk> askedRisk) {
     Risk risk =
         screening.leavesTheRiskLevelUnasked() ? Risk.NOT_ASKED : riskLevel(request, askedRisk);
-    return new Evidence(screening, risk, onboarding, takeoverSignals(request, screening));
+    return new Evidence(
+        screening, risk, onboarding, takeoverSignals(request, screening), countryFindings);
   }
 
   private Set<TakeoverSignal> takeoverSignals(RedemptionRequest request, Screening screening) {

@@ -58,11 +58,10 @@ public class RedemptionHoldService {
       throw new IllegalStateException(
           "Only reserved redemptions can be frozen: id=" + id + ", status=" + request.getStatus());
     }
-    startHold(request, Set.of(SANCTION), SYSTEM, null);
+    request.startHold(Set.of(SANCTION), SYSTEM, null);
+    repository.save(request);
     redemptionStatusService.changeStatus(id, FROZEN);
-    if (notifier.notifyFrozen(request)) {
-      markNotified(request);
-    }
+    markNotifiedIfSent(request, notifier::notifyFrozen);
     log.info("Redemption frozen: id={}, reason={}", id, SANCTION);
   }
 
@@ -90,13 +89,12 @@ public class RedemptionHoldService {
       addHoldReasons(request, reasons);
       return;
     }
-    startHold(request, reasons, by, comment);
+    request.startHold(reasons, by, comment);
+    repository.save(request);
     if (isFundedAwaitingPayout(request)) {
       redemptionStatusService.changeStatus(id, PAYOUT_HELD);
     }
-    if (notifier.notifyPayoutHold(request)) {
-      markNotified(request);
-    }
+    markNotifiedIfSent(request, notifier::notifyPayoutHold);
     log.info("Redemption payout held: id={}, reasons={}, by={}", id, reasons, by);
   }
 
@@ -210,20 +208,6 @@ public class RedemptionHoldService {
         request.getHoldReasons());
   }
 
-  private void startHold(
-      RedemptionRequest request,
-      Set<RedemptionHoldReason> reasons,
-      String by,
-      @Nullable String comment) {
-    request.setHoldReasons(reasons);
-    request.setHoldComment(comment);
-    request.setHoldAt(clock().instant());
-    request.setHeldBy(by);
-    request.setHoldNotifiedAt(null);
-    request.setHoldReleasedAt(null);
-    repository.save(request);
-  }
-
   private void recordReview(RedemptionRequest request, String by, String reason) {
     request.setReviewedBy(by);
     request.setReviewReason(reason);
@@ -232,9 +216,12 @@ public class RedemptionHoldService {
     repository.save(request);
   }
 
-  private void markNotified(RedemptionRequest request) {
-    request.setHoldNotifiedAt(clock().instant());
-    repository.save(request);
+  private void markNotifiedIfSent(
+      RedemptionRequest request, Predicate<RedemptionRequest> notification) {
+    if (notification.test(request)) {
+      request.setHoldNotifiedAt(clock().instant());
+      repository.save(request);
+    }
   }
 
   private boolean isFundedAwaitingPayout(RedemptionRequest request) {

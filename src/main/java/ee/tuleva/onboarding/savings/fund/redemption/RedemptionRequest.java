@@ -159,6 +159,15 @@ public class RedemptionRequest {
         reasons.isEmpty() ? EnumSet.noneOf(RedemptionHoldReason.class) : EnumSet.copyOf(reasons);
   }
 
+  void startHold(Set<RedemptionHoldReason> reasons, String by, @Nullable String comment) {
+    setHoldReasons(reasons);
+    holdComment = comment;
+    holdAt = ClockHolder.clock().instant();
+    heldBy = by;
+    holdNotifiedAt = null;
+    holdReleasedAt = null;
+  }
+
   public boolean hasActiveHold() {
     return !holdReasons.isEmpty() && holdReleasedAt == null;
   }

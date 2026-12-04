@@ -118,7 +118,8 @@ class RedemptionBatchJobTest {
         payoutValidator,
         paymentCheckService,
         payoutService,
-        holdNotifier);
+        holdNotifier,
+        new RedemptionsReadyToProcess(redemptionRequestRepository, navProvider));
   }
 
   @Test

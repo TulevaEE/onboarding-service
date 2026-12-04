@@ -30,13 +30,11 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -64,44 +62,25 @@ public class RedemptionBatchJob {
   private final PaymentCheckService paymentCheckService;
   private final RedemptionPayoutService payoutService;
   private final RedemptionHoldNotifier holdNotifier;
+  private final RedemptionsReadyToProcess redemptionsReadyToProcess;
 
   @Scheduled(fixedRateString = "1m")
   @SchedulerLock(name = "RedemptionBatchJob", lockAtMostFor = "30m", lockAtLeastFor = "10s")
   public void runJob() {
     Instant cutoff = getCutoffForProcessing();
+    LocalDate dealingDate = dealingDate(cutoff);
     List<RedemptionRequest> toProcess =
-        redemptionRequestRepository.findAcceptedBefore(VERIFIED, cutoff);
+        redemptionsReadyToProcess.acceptedBefore(cutoff, dealingDate);
 
     if (toProcess.isEmpty()) {
       return;
     }
 
-    LocalDate dealingDate = dealingDate(cutoff);
-    var heldDealingDay =
-        navProvider.findDealingDayWaitingForTheRelease(
-            TKF100, dealingDate, acceptedTimes(toProcess));
-    if (heldDealingDay.isPresent()) {
-      log.info(
-          "Redemptions wait for a dealing day's NAV, held for review until it is released: navDate={}, heldNavDate={}, requests={}",
-          dealingDate,
-          heldDealingDay.get(),
-          toProcess.size());
-      return;
-    }
     log.info(
         "Running redemption job for {} verified requests submitted before {}",
         toProcess.size(),
         cutoff);
     processVerifiedRequests(toProcess, dealingDate);
-  }
-
-  private static List<Instant> acceptedTimes(List<RedemptionRequest> requests) {
-    return requests.stream().map(RedemptionBatchJob::acceptedAt).filter(Objects::nonNull).toList();
-  }
-
-  private static @Nullable Instant acceptedAt(RedemptionRequest request) {
-    Instant requeuedAt = request.getRequeuedAt();
-    return requeuedAt != null ? requeuedAt : request.getRequestedAt();
   }
 
   private Instant getCutoffForProcessing() {

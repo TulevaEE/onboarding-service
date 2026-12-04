@@ -24,6 +24,7 @@ public record TransactionCommandResponse(
     @Nullable AcceptedHoldingDifferences acceptedHoldingDifferences,
     PriceDateRule priceDateRule,
     List<PriceDeviationConfirmation> confirmedPriceDeviations,
+    List<VenueOverride> venueOverrides,
     List<TransactionOrderResponse> orders,
     @Nullable Map<String, Object> calculationSnapshot) {
 
@@ -46,6 +47,7 @@ public record TransactionCommandResponse(
         acceptedInIsinOrder(command),
         command.getPriceDateRule(),
         command.sortedConfirmedPriceDeviations(),
+        command.sortedVenueOverrides(),
         orders.stream().map(TransactionOrderResponse::from).toList(),
         calculationSnapshot);
   }

@@ -80,6 +80,10 @@ public class TransactionCommand {
   @JdbcTypeCode(JSON)
   private List<PriceDeviationConfirmation> confirmedPriceDeviations = List.of();
 
+  @Builder.Default
+  @JdbcTypeCode(JSON)
+  private List<VenueOverride> venueOverrides = List.of();
+
   @NotNull
   @Enumerated(STRING)
   @Builder.Default
@@ -102,6 +106,7 @@ public class TransactionCommand {
     List<PriceOverride> prices = request.prices();
     PriceDateRule priceDateRule = request.priceDateRule();
     List<PriceDeviationConfirmation> confirmedPriceDeviations = request.confirmedPriceDeviations();
+    List<VenueOverride> venueOverrides = request.venueOverrides();
     return TransactionCommand.builder()
         .fund(request.fund())
         .mode(request.mode())
@@ -116,6 +121,7 @@ public class TransactionCommand {
             priceDateRule == null ? PriceDateRule.FRESHEST_PER_INSTRUMENT : priceDateRule)
         .confirmedPriceDeviations(
             confirmedPriceDeviations == null ? List.of() : List.copyOf(confirmedPriceDeviations))
+        .venueOverrides(venueOverrides == null ? List.of() : List.copyOf(venueOverrides))
         .actor(actor)
         .status(CommandStatus.PROCESSING)
         .build();
@@ -125,6 +131,10 @@ public class TransactionCommand {
     return confirmedPriceDeviations.stream()
         .sorted(Comparator.comparing(PriceDeviationConfirmation::isin))
         .toList();
+  }
+
+  List<VenueOverride> sortedVenueOverrides() {
+    return venueOverrides.stream().sorted(Comparator.comparing(VenueOverride::isin)).toList();
   }
 
   List<String> sortedExcludeIsins() {

@@ -8,6 +8,7 @@ import static java.util.stream.Collectors.toSet;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -49,7 +50,7 @@ public record FundTransactionInput(
     if (isins.isEmpty()) {
       return this;
     }
-    requireInFund(isins);
+    requireInFund(isins, "Excluded instrument");
     requireNoNegativeModelWeights();
     List<ModelWeight> remainingWeights =
         modelWeights.stream().filter(weight -> !isins.contains(weight.isin())).toList();
@@ -80,6 +81,60 @@ public record FundTransactionInput(
         positionAdjustments);
   }
 
+  public FundTransactionInput withVenueOverrides(List<VenueOverride> overrides) {
+    if (overrides.isEmpty()) {
+      return this;
+    }
+    Set<String> isins = overrides.stream().map(VenueOverride::isin).collect(toSet());
+    if (isins.size() != overrides.size()) {
+      throw new IllegalArgumentException(
+          "Venue override names an instrument more than once: fund=%s, overrides=%s"
+              .formatted(fund.name(), overrides));
+    }
+    requireInFund(isins, "Venue override");
+    requireNoIndexFunds(isins);
+    Map<String, OrderVenue> venues = new HashMap<>(orderVenues);
+    overrides.forEach(override -> venues.put(override.isin(), override.venue()));
+    return new FundTransactionInput(
+        fund,
+        positions,
+        excludedPositions,
+        modelWeights,
+        grossPortfolioValue,
+        cashBuffer,
+        liabilities,
+        receivables,
+        freeCash,
+        minTransactionThreshold,
+        positionLimits,
+        fastSellIsins,
+        instrumentTypes,
+        Map.copyOf(venues),
+        liabilityBreakdown,
+        reportCash,
+        appliedCash,
+        ledgerCash,
+        positionDate,
+        modelEffectiveDate,
+        inputWarnings,
+        cashSection,
+        sellableUnits,
+        positionAdjustments);
+  }
+
+  private void requireNoIndexFunds(Set<String> isins) {
+    List<String> indexFunds =
+        isins.stream()
+            .filter(isin -> instrumentTypes.get(isin) == InstrumentType.FUND)
+            .sorted()
+            .toList();
+    if (!indexFunds.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Index funds always go through SEB, their venue cannot be overridden: fund=%s, isins=%s"
+              .formatted(fund.name(), indexFunds));
+    }
+  }
+
   private List<PositionSnapshot> setAside(Set<String> isins) {
     Set<String> heldIsins =
         positions.stream().map(PositionSnapshot::isin).filter(Objects::nonNull).collect(toSet());
@@ -100,7 +155,7 @@ public record FundTransactionInput(
         .reduce(ZERO, BigDecimal::add);
   }
 
-  private void requireInFund(Set<String> isins) {
+  private void requireInFund(Set<String> isins, String named) {
     Set<String> fundIsins =
         Stream.concat(
                 positions.stream().map(PositionSnapshot::isin),
@@ -111,8 +166,8 @@ public record FundTransactionInput(
         isins.stream().filter(isin -> !fundIsins.contains(isin)).sorted().toList();
     if (!unknown.isEmpty()) {
       throw new IllegalArgumentException(
-          "Excluded instrument is neither held nor in the model portfolio: fund=%s, isins=%s"
-              .formatted(fund.name(), unknown));
+          "%s names an instrument neither held nor in the model portfolio: fund=%s, isins=%s"
+              .formatted(named, fund.name(), unknown));
     }
   }
 

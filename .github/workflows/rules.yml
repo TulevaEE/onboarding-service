@@ -71,6 +71,13 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/Actor.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/AdminTokenAuthenticator.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSendAccess.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionCommandController.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/DashboardSend.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/DashboardConfirmations.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionBatchFinalizer.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSends.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/SentOrderEmails.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/AfterSendChecks.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java
@@ -105,6 +112,7 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportCsvGenerator.java
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportRow.java
     src/main/resources/db/migration/V1_243__depot_fee_policy_and_tier_cutover.sql
+    src/main/resources/db/migration/V1_412__investment_order_send.sql
     build.gradle.kts
     .github/workflows/rules.yml
 

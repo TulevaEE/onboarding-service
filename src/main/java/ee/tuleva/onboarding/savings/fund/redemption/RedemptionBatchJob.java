@@ -62,13 +62,15 @@ public class RedemptionBatchJob {
   private final PaymentCheckService paymentCheckService;
   private final RedemptionPayoutService payoutService;
   private final RedemptionHoldNotifier holdNotifier;
+  private final RedemptionsReadyToProcess redemptionsReadyToProcess;
 
   @Scheduled(fixedRateString = "1m")
   @SchedulerLock(name = "RedemptionBatchJob", lockAtMostFor = "30m", lockAtLeastFor = "10s")
   public void runJob() {
     Instant cutoff = getCutoffForProcessing();
+    LocalDate dealingDate = dealingDate(cutoff);
     List<RedemptionRequest> toProcess =
-        redemptionRequestRepository.findAcceptedBefore(VERIFIED, cutoff);
+        redemptionsReadyToProcess.acceptedBefore(cutoff, dealingDate);
 
     if (toProcess.isEmpty()) {
       return;
@@ -78,7 +80,7 @@ public class RedemptionBatchJob {
         "Running redemption job for {} verified requests submitted before {}",
         toProcess.size(),
         cutoff);
-    processVerifiedRequests(toProcess, dealingDate(cutoff));
+    processVerifiedRequests(toProcess, dealingDate);
   }
 
   private Instant getCutoffForProcessing() {

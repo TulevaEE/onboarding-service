@@ -11,6 +11,7 @@ import static java.time.temporal.ChronoUnit.DAYS;
 import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.Level;
@@ -26,6 +27,7 @@ import ee.tuleva.onboarding.savings.fund.notification.IssuingCompletedEvent;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +42,7 @@ class IssuingJobTest {
   private SavingFundPaymentRepository paymentRepository;
   private FundNavProvider navProvider;
   private ApplicationEventPublisher eventPublisher;
+  private PaymentCheckService paymentCheckService;
   private static final BigDecimal nav = ONE;
 
   @BeforeEach
@@ -48,6 +51,7 @@ class IssuingJobTest {
     issuerService = mock(IssuerService.class);
     navProvider = mock(FundNavProvider.class);
     eventPublisher = mock(ApplicationEventPublisher.class);
+    paymentCheckService = mock(PaymentCheckService.class);
     lenient().when(navProvider.getVerifiedNavForIssuingAndRedeeming(any(), any())).thenReturn(nav);
     lenient()
         .when(issuerService.processPayment(any(), any(), any()))
@@ -57,12 +61,7 @@ class IssuingJobTest {
   private IssuingJob createIssuingJob(Instant now) {
     var clock = Clock.fixed(now, UTC);
     return new IssuingJob(
-        clock,
-        issuerService,
-        paymentRepository,
-        navProvider,
-        mock(PaymentCheckService.class),
-        eventPublisher);
+        clock, issuerService, paymentRepository, navProvider, paymentCheckService, eventPublisher);
   }
 
   private boolean isReservedDateWorkingDay(SavingFundPayment payment) {
@@ -75,6 +74,61 @@ class IssuingJobTest {
     var paymentReservedDate =
         LocalDate.ofInstant(payment.getReceivedBefore(), ZoneId.of("Europe/Tallinn"));
     return paymentReservedDate.getDayOfWeek();
+  }
+
+  @Test
+  void runJob_whileTheDealingDaysNavIsHeldForReview_issuesNothingAndThrowsNothing() {
+    var now = Instant.parse("2025-01-15T14:01:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var payment =
+        aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(payment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .willReturn(Optional.of(dealingDay));
+
+    createIssuingJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(issuerService, eventPublisher);
+  }
+
+  @Test
+  void
+      runJob_whileAnOlderPaymentsOwnDealingDayIsStillHeld_issuesNothingAndRecordsNoWrongNavFinding() {
+    var now = Instant.parse("2025-01-15T14:02:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var heldMonday = LocalDate.of(2025, 1, 13);
+    var mondayPayment =
+        aPayment().receivedBefore(now.minus(2, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(mondayPayment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(mondayPayment.getReceivedBefore())))
+        .willReturn(Optional.of(heldMonday));
+
+    createIssuingJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(issuerService, eventPublisher, paymentCheckService);
+  }
+
+  @Test
+  void runJob_onceTheHeldNavIsReleased_issuesAtIt() {
+    var now = Instant.parse("2025-01-15T14:02:00Z");
+    var dealingDay = LocalDate.of(2025, 1, 14);
+    var payment =
+        aPayment().receivedBefore(now.minus(1, DAYS).minus(4, HOURS)).status(RESERVED).build();
+    given(paymentRepository.findPaymentsWithStatus(RESERVED)).willReturn(List.of(payment));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, dealingDay, List.of(payment.getReceivedBefore())))
+        .willReturn(Optional.empty());
+
+    createIssuingJob(now).runJob();
+
+    verify(issuerService).processPayment(payment, nav, dealingDay);
   }
 
   @Test

@@ -17,15 +17,11 @@ import static org.mockito.Mockito.*;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueWriter;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
-import ee.tuleva.onboarding.savings.FundNavProvider;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -192,7 +188,7 @@ class NavPublisherTest {
   }
 
   @Test
-  void publish_skipsEmailAndAlerts_whenReportPersistFails() {
+  void publish_writesNoPublicNavAndSendsNothing_whenReportPersistFails() {
     LocalDate today = LocalDate.of(2025, 1, 15);
     Instant calcTime = Instant.parse("2025-01-15T14:00:00Z");
 
@@ -226,7 +222,7 @@ class NavPublisherTest {
 
     assertThat(navPublisher.publish(result)).isEqualTo(NavPublication.NOT_SENT);
 
-    verify(fundValueWriter, times(2)).save(any());
+    verifyNoInteractions(fundValueWriter);
     verifyNoInteractions(navReportEmailSender);
     verify(navReportRepository, never()).markAsPublished(any(UUID.class));
     verify(notificationService).sendMessage(contains("has no rows"), eq(SAVINGS));
@@ -410,7 +406,7 @@ class NavPublisherTest {
   }
 
   @Test
-  void aHeldReportStillPricesTheDealingDay() {
+  void aHeldTkf100NavLeavesItsDealingDayWithoutAPublicNav() {
     LocalDate calculationDay = LocalDate.of(2025, 1, 15);
     LocalDate dealingDay = LocalDate.of(2025, 1, 14);
     var fundValues = new InMemoryFundValues();
@@ -444,15 +440,146 @@ class NavPublisherTest {
 
     publisher.publish(result);
 
-    var dealing =
-        new FundNavProvider(
-            fundValues,
-            new PublicHolidays(),
-            Clock.fixed(Instant.parse("2025-01-15T14:00:00Z"), ZoneId.of("Europe/Tallinn")));
     then(navReportEmailSender).should(never()).send(any(), any());
-    assertThat(dealing.getVerifiedNavForIssuingAndRedeeming(TKF100, dealingDay))
-        .isEqualTo(new BigDecimal("9.6994"));
+    assertThat(fundValues.getValueForDate(TKF100.getIsin(), dealingDay)).isEmpty();
+    assertThat(fundValues.getValueForDate(TKF100.getAumKey(), dealingDay)).isEmpty();
   }
+
+  @Test
+  void publish_writesNoPublicNav_whenTheTdGateHoldsATkf100Nav() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(trackingDifferenceGate.check(TKF100, yesterday))
+        .willReturn(Optional.of("TD breach: fund=TKF100, MODEL_PORTFOLIO TD=0.015"));
+    given(navReportEmailSender.sendForReview(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    then(fundValueWriter).should(never()).save(any());
+  }
+
+  @Test
+  void publish_writesNoPublicNav_whenSebAlreadyHasATkf100NavForTheDate() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(navReportRepository.findPublishedNavPerUnit(yesterday, "TKF100", "NAV"))
+        .willReturn(Optional.of(new BigDecimal("9.75000")));
+    given(navReportEmailSender.sendForReview(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    then(fundValueWriter).should(never()).save(any());
+  }
+
+  @Test
+  void publish_writesThePublicNavBeforeTheSebEmail_soIssuingDoesNotWaitForTheEmail() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(navReportEmailSender.send(any(), eq(result))).willReturn(false);
+
+    navPublisher.publish(result);
+
+    var inOrder = inOrder(fundValueWriter, navReportEmailSender);
+    inOrder.verify(fundValueWriter, times(2)).save(any());
+    inOrder.verify(navReportEmailSender).send(any(), eq(result));
+  }
+
+  @Test
+  void aHeldTkf100NavNotYetPublicSaysTheWebsiteStillShowsThePreviousNav() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(trackingDifferenceGate.check(TKF100, yesterday))
+        .willReturn(Optional.of("TD breach: fund=TKF100, MODEL_PORTFOLIO TD=0.015"));
+    given(navReportEmailSender.sendForReview(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    then(notificationService).should().sendMessage(HELD_TKF100_NAV_NOT_YET_PUBLIC, SAVINGS);
+  }
+
+  @Test
+  void aHeldTkf100NavAlreadyPublicSaysToReleaseItAgainForSeb() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(fundValueQueries.getValueForDate(TKF100.getIsin(), yesterday))
+        .willReturn(Optional.of(publicValue(TKF100.getIsin(), yesterday, "9.69941")));
+    given(fundValueQueries.getValueForDate(TKF100.getAumKey(), yesterday))
+        .willReturn(Optional.of(publicValue(TKF100.getAumKey(), yesterday, "969941.07")));
+    given(trackingDifferenceGate.check(TKF100, yesterday))
+        .willReturn(Optional.of("TD breach: fund=TKF100, MODEL_PORTFOLIO TD=0.015"));
+    given(navReportEmailSender.sendForReview(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            HELD_TKF100_NAV_NOT_YET_PUBLIC.replace(NOT_YET_PUBLIC_LINE, ALREADY_PUBLIC_LINE),
+            SAVINGS);
+  }
+
+  @Test
+  void aHeldTkf100NavWithAnotherPublicNavSaysToCorrectIndexValuesBeforeTheRelease() {
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    LocalDate yesterday = LocalDate.of(2025, 1, 14);
+    var result = buildResult(TKF100, today, yesterday, Instant.parse("2025-01-15T14:00:00Z"));
+    given(navReportMapper.map(result))
+        .willReturn(List.of(NavReportRow.builder().navDate(yesterday).fundCode("TKF100").build()));
+    given(fundValueQueries.getValueForDate(TKF100.getIsin(), yesterday))
+        .willReturn(Optional.of(publicValue(TKF100.getIsin(), yesterday, "9.70000")));
+    given(fundValueQueries.getValueForDate(TKF100.getAumKey(), yesterday))
+        .willReturn(Optional.of(publicValue(TKF100.getAumKey(), yesterday, "969941.07")));
+    given(trackingDifferenceGate.check(TKF100, yesterday))
+        .willReturn(Optional.of("TD breach: fund=TKF100, MODEL_PORTFOLIO TD=0.015"));
+    given(navReportEmailSender.sendForReview(any(), eq(result))).willReturn(true);
+
+    navPublisher.publish(result);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            HELD_TKF100_NAV_NOT_YET_PUBLIC.replace(NOT_YET_PUBLIC_LINE, ANOTHER_PUBLIC_NAV_LINE),
+            SAVINGS);
+  }
+
+  private static final String NOT_YET_PUBLIC_LINE =
+      "The website still shows the previous NAV, and issuing and redemptions wait until this one is released.";
+  private static final String ALREADY_PUBLIC_LINE =
+      "The website, issuing and redemptions already use this NAV (it is in index_values), but SEB does not have it yet: release it again to send it to SEB.";
+  private static final String ANOTHER_PUBLIC_NAV_LINE =
+      "index_values holds another NAV for this date (publicNav=9.70000, publicAum=969941.07): correct it by hand first, the release refuses while it differs.";
+
+  private static final String HELD_TKF100_NAV_NOT_YET_PUBLIC =
+      """
+      🔴 NAV report HELD for review — NOT sent to SEB.
+      TD breach: fund=TKF100, MODEL_PORTFOLIO TD=0.015
+      The CSV report was emailed to funds@tuleva.ee.
+      %s
+      Until 17:45 today, unless it is released or passes the check first, the NAV is recalculated every 5–15 minutes and this message repeats. After 17:45 nothing repeats it.
+
+      What to do now:
+      1. Verify the NAV in the "TKF100 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
+      2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
+         agent-gateway nav_release (two ✅): fund=TKF100, navDate=2025-01-14
+         Until agent-gateway has nav_release: GET /admin/nav/TKF100/2025-01-14 shows the values to approve; POST navPerUnit, aum and approvedBy to /admin/nav/TKF100/2025-01-14/release
+      3. Optional (needs compliance sign-off) — widen the TD gate going forward:
+         INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);"""
+          .formatted(NOT_YET_PUBLIC_LINE);
 
   @Test
   void publish_holdsARecalculationOfADateSebAlreadyHasForReview_insteadOfSendingIt() {
@@ -552,6 +679,12 @@ class NavPublisherTest {
         .sendMessage(
             contains(
                 "The public NAV in index_values differs from the recalculation: publicNav=9.70000, recalculatedNav=9.69941"),
+            eq(SAVINGS));
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "Or release it once index_values holds its values; the release refuses while they differ."),
             eq(SAVINGS));
   }
 
@@ -662,6 +795,7 @@ class NavPublisherTest {
 
     navPublisher.publish(result);
 
+    verify(fundValueWriter, times(2)).save(any());
     verify(navReportEmailSender).send(any(), eq(result));
     verify(navReportRepository).markAsPublished(reportRow.getCalculationId());
   }

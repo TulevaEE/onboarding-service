@@ -8,8 +8,12 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -18,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
@@ -35,6 +40,7 @@ class HeldNavReminderJobIT {
   private static final LocalDate MONDAY_TODAYS_NAV_DATE = LocalDate.of(2026, 11, 30);
 
   @Autowired private NavReportRepository navReportRepository;
+  @Autowired private NamedParameterJdbcTemplate jdbcTemplate;
 
   @MockitoBean private OperationsNotificationService notificationService;
 
@@ -61,12 +67,15 @@ class HeldNavReminderJobIT {
             """
             🔴 NAV calculated on an earlier day but NOT sent to SEB.
             Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's \
-            older NAV that SEB has.
+            older NAV that SEB has, except TKF100's website, issuing and redemptions (see under \
+            TKF100 below).
             Either it is held for review (see its 🔴 HELD message in #nav-teated, and the \
             funds@tuleva.ee review email if one was sent), or the email to SEB failed. Check \
             #nav-teated for which.
             A release sends it either way (two approvers).
             fund=TKF100, navDate=2026-11-27
+               The website still shows the previous NAV, and issuing and redemptions wait until \
+            this one is released.
                agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27
                Until agent-gateway has nav_release: GET /admin/nav/TKF100/2026-11-27 shows the \
             values to approve; POST navPerUnit, aum and approvedBy to \
@@ -87,6 +96,62 @@ class HeldNavReminderJobIT {
             values to approve; POST navPerUnit, aum and approvedBy to \
             /admin/nav/TUK75/2026-11-27/release""",
             SAVINGS);
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void aPensionFundsHeldDate_isRemindedThatOnboardingServiceUsesTheOlderNav_withNoTkf100Line() {
+    navReports.calculation(TUK75, FRIDAY);
+
+    jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "\nUntil it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's"
+                    + " older NAV that SEB has.\n"),
+            eq(SAVINGS));
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void
+      aTkf100NavInIndexValuesThatSebDoesNotHave_isRemindedAsAlreadyUsedByTheWebsiteIssuingAndRedemptions() {
+    navReports.calculation(TKF100, FRIDAY);
+    publicNav(TKF100, FRIDAY, NavReportFixture.NAV_PER_UNIT, NavReportFixture.AUM);
+
+    jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "\nfund=TKF100, navDate=2026-11-27\n"
+                    + "   The website, issuing and redemptions already use the NAV in index_values"
+                    + " for this date, but SEB does not have it yet.\n"
+                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
+            eq(SAVINGS));
+    then(notificationService).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void aTkf100DateWhoseIndexValuesHoldAnotherNav_isRemindedToCorrectItByHandBeforeTheRelease() {
+    navReports.calculation(TKF100, FRIDAY);
+    publicNav(TKF100, FRIDAY, "1.25000", NavReportFixture.AUM);
+
+    jobAt(TUESDAY_AT_09_30).remindOfHeldNavs();
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "\nfund=TKF100, navDate=2026-11-27\n"
+                    + "   index_values holds another NAV for this date (publicNav=1.25000,"
+                    + " publicAum=900000.00000): correct it by hand first, the release refuses"
+                    + " while it differs.\n"
+                    + "   agent-gateway nav_release (two ✅): fund=TKF100, navDate=2026-11-27\n"),
+            eq(SAVINGS));
     then(notificationService).shouldHaveNoMoreInteractions();
   }
 
@@ -153,8 +218,26 @@ class HeldNavReminderJobIT {
     then(notificationService).shouldHaveNoInteractions();
   }
 
+  private void publicNav(TulevaFund fund, LocalDate navDate, String navPerUnit, String aum) {
+    var fundValues = fundValues(Clock.fixed(TUESDAY_AT_09_30, TALLINN));
+    var at = TUESDAY_AT_09_30;
+    fundValues.save(
+        new FundValue(fund.getIsin(), navDate, new BigDecimal(navPerUnit), "TULEVA", at));
+    fundValues.save(new FundValue(fund.getAumKey(), navDate, new BigDecimal(aum), "TULEVA", at));
+  }
+
+  private JdbcFundValueRepository fundValues(Clock clock) {
+    return new JdbcFundValueRepository(jdbcTemplate, clock);
+  }
+
   private HeldNavReminderJob jobAt(Instant now) {
+    var clock = Clock.fixed(now, TALLINN);
+    var fundValues = fundValues(clock);
     return new HeldNavReminderJob(
-        navReportRepository, notificationService, new PublicHolidays(), Clock.fixed(now, TALLINN));
+        navReportRepository,
+        new SavingsFundPublicNav(fundValues, fundValues),
+        notificationService,
+        new PublicHolidays(),
+        clock);
   }
 }

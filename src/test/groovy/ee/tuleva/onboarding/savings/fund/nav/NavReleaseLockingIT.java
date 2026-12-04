@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.savings.fund.nav.NavReleaseState.SENT;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.as;
@@ -14,8 +15,11 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -55,6 +59,8 @@ import org.springframework.transaction.annotation.Transactional;
   NavReleaseService.class,
   NavCalendar.class,
   PublicHolidays.class,
+  SavingsFundPublicNav.class,
+  JdbcFundValueRepository.class,
   NavReleaseLockingIT.LongAfterTheNavDate.class
 })
 class NavReleaseLockingIT {
@@ -75,6 +81,7 @@ class NavReleaseLockingIT {
   @Autowired private NavReportRepository navReportRepository;
   @Autowired private NavReleaseService navReleaseService;
   @Autowired private DataSource dataSource;
+  @Autowired private JdbcFundValueRepository fundValues;
 
   @MockitoBean private NavReportEmailSender navReportEmailSender;
   @MockitoBean private OperationsNotificationService notificationService;
@@ -85,14 +92,23 @@ class NavReleaseLockingIT {
   void removeTheCommittedRows() throws InterruptedException {
     executor.shutdownNow();
     assertThat(executor.awaitTermination(SECONDS_TO_REACH_A_LOCK, SECONDS)).isTrue();
-    navReportRepository.deleteAll(
-        navReportRepository.findByFundCodeAndNavDateOrderById(TUK75.getCode(), NAV_DATE));
+    Stream.of(TUK75, TKF100)
+        .forEach(
+            fund ->
+                navReportRepository.deleteAll(
+                    navReportRepository.findByFundCodeAndNavDateOrderById(
+                        fund.getCode(), NAV_DATE)));
+    JdbcClient.create(dataSource)
+        .sql("DELETE FROM index_values WHERE date = :date AND key IN (:keys)")
+        .param("date", NAV_DATE)
+        .param("keys", List.of(TKF100.getIsin(), TKF100.getAumKey()))
+        .update();
   }
 
   @Test
   void aReleaseWaitingForAReplacementWithTheApprovedValues_sendsAndStampsTheReplacementsRows()
       throws Exception {
-    committedCalculation(APPROVED_NAV, APPROVED_AUM);
+    committedCalculation(TUK75, APPROVED_NAV, APPROVED_AUM);
     var replacement = UUID.randomUUID();
     given(navReportEmailSender.send(anyList(), eq(TUK75), eq(NAV_DATE), any())).willReturn(true);
 
@@ -107,14 +123,14 @@ class NavReleaseLockingIT {
         .should()
         .send(argThat(rows -> allOf(rows, replacement)), eq(TUK75), eq(NAV_DATE), any());
     then(navReportEmailSender).shouldHaveNoMoreInteractions();
-    assertThat(calculationsOfTheDate()).containsExactly(replacement);
+    assertThat(calculationsOfTheDate(TUK75)).containsExactly(replacement);
     assertThat(navReportRepository.existsByCalculationIdAndPublishedAtIsNotNull(replacement))
         .isTrue();
   }
 
   @Test
   void aReleaseWaitingForAReplacementWithOtherValues_isRefusedAndSendsNothing() throws Exception {
-    committedCalculation(APPROVED_NAV, APPROVED_AUM);
+    committedCalculation(TUK75, APPROVED_NAV, APPROVED_AUM);
     var replacement = UUID.randomUUID();
 
     var outcome = releaseWhileAReplacementHoldsTheDate(replacement, "1.21000", "907500000.00");
@@ -125,7 +141,7 @@ class NavReleaseLockingIT {
         .withThrowableOfType(ExecutionException.class)
         .withCauseInstanceOf(NavReleaseRefusedException.class);
     then(navReportEmailSender).shouldHaveNoInteractions();
-    assertThat(calculationsOfTheDate()).containsExactly(replacement);
+    assertThat(calculationsOfTheDate(TUK75)).containsExactly(replacement);
     assertThat(navReportRepository.findPublishedNavPerUnit(NAV_DATE, TUK75.getCode(), "NAV"))
         .isEmpty();
   }
@@ -133,7 +149,7 @@ class NavReleaseLockingIT {
   @Test
   void aReplacementWaitsForTheReleaseInProgress_andLeavesTheNavSebReceivedStamped()
       throws Exception {
-    var held = committedCalculation(APPROVED_NAV, APPROVED_AUM);
+    var held = committedCalculation(TUK75, APPROVED_NAV, APPROVED_AUM);
     var releaseIsSending = new CountDownLatch(1);
     var sebAccepts = new CountDownLatch(1);
     given(navReportEmailSender.send(anyList(), eq(TUK75), eq(NAV_DATE), any()))
@@ -148,7 +164,7 @@ class NavReleaseLockingIT {
 
     var replacementId = UUID.randomUUID();
     Future<?> replacement =
-        executor.submit(() -> replace(replacementId, "1.21000", "907500000.00"));
+        executor.submit(() -> replace(TUK75, replacementId, "1.21000", "907500000.00"));
     awaitEveryRunningTaskWaitingForALock(replacement);
     var replacementFinishedWhileTheReleaseWasSending = replacement.isDone();
     sebAccepts.countDown();
@@ -162,10 +178,50 @@ class NavReleaseLockingIT {
     assertThat(navReportRepository.findPublishedNavPerUnit(NAV_DATE, TUK75.getCode(), "NAV"))
         .get(as(BIG_DECIMAL))
         .isEqualByComparingTo(APPROVED_NAV);
-    assertThat(calculationsOfTheDate()).containsExactly(held, replacementId);
+    assertThat(calculationsOfTheDate(TUK75)).containsExactly(held, replacementId);
     then(navReportEmailSender)
         .should()
         .send(argThat(rows -> allOf(rows, held)), eq(TUK75), eq(NAV_DATE), any());
+  }
+
+  @Test
+  void aTkf100ReleaseKeepsTheDateLockedThroughItsSebEmail_whileItsPublicNavIsAlreadyCommitted()
+      throws Exception {
+    var held = committedCalculation(TKF100, APPROVED_NAV, APPROVED_AUM);
+    var releaseIsSending = new CountDownLatch(1);
+    var sebAccepts = new CountDownLatch(1);
+    given(navReportEmailSender.send(anyList(), eq(TKF100), eq(NAV_DATE), any()))
+        .willAnswer(
+            invocation -> {
+              releaseIsSending.countDown();
+              return sebAccepts.await(SECONDS_TO_REACH_A_LOCK, SECONDS);
+            });
+    Future<NavReleaseStatus> release =
+        executor.submit(() -> navReleaseService.release(TKF100, NAV_DATE, approval()));
+    assertThat(releaseIsSending.await(SECONDS_TO_REACH_A_LOCK, SECONDS)).isTrue();
+
+    var replacementId = UUID.randomUUID();
+    Future<?> replacement =
+        executor.submit(() -> replace(TKF100, replacementId, "1.21000", "907500000.00"));
+    awaitEveryRunningTaskWaitingForALock(replacement);
+    var replacementFinishedWhileTheReleaseWasSending = replacement.isDone();
+    var publicNavWhileTheReleaseWasSending =
+        fundValues.getValueForDate(TKF100.getIsin(), NAV_DATE).map(FundValue::value);
+    sebAccepts.countDown();
+
+    assertThat(release.get(SECONDS_TO_REACH_A_LOCK, SECONDS).state()).isEqualTo(SENT);
+    replacement.get(SECONDS_TO_REACH_A_LOCK, SECONDS);
+    assertThat(replacementFinishedWhileTheReleaseWasSending).isFalse();
+    assertThat(publicNavWhileTheReleaseWasSending)
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo(APPROVED_NAV);
+    assertThat(navReportRepository.findPublishedNavPerUnit(NAV_DATE, TKF100.getCode(), "NAV"))
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo(APPROVED_NAV);
+    assertThat(calculationsOfTheDate(TKF100)).containsExactly(held, replacementId);
+    then(navReportEmailSender)
+        .should()
+        .send(argThat(rows -> allOf(rows, held)), eq(TKF100), eq(NAV_DATE), any());
   }
 
   private record Outcome(Future<?> replacement, Future<NavReleaseStatus> release) {}
@@ -174,7 +230,7 @@ class NavReleaseLockingIT {
       UUID replacementId, String navPerUnit, String aum) throws Exception {
     try (Connection tableWriteBarrier = dataSource.getConnection()) {
       holdEveryWriteToNavReport(tableWriteBarrier);
-      Future<?> replacement = executor.submit(() -> replace(replacementId, navPerUnit, aum));
+      Future<?> replacement = executor.submit(() -> replace(TUK75, replacementId, navPerUnit, aum));
       awaitEveryRunningTaskWaitingForALock(replacement);
 
       Future<NavReleaseStatus> release =
@@ -220,19 +276,19 @@ class NavReleaseLockingIT {
         .single();
   }
 
-  private void replace(UUID calculationId, String navPerUnit, String aum) {
+  private void replace(TulevaFund fund, UUID calculationId, String navPerUnit, String aum) {
     navReportRepository.replaceByNavDateAndFundCode(
-        NAV_DATE, TUK75.getCode(), rows(calculationId, navPerUnit, aum));
+        NAV_DATE, fund.getCode(), rows(fund, calculationId, navPerUnit, aum));
   }
 
-  private UUID committedCalculation(String navPerUnit, String aum) {
+  private UUID committedCalculation(TulevaFund fund, String navPerUnit, String aum) {
     var calculationId = UUID.randomUUID();
-    navReportRepository.saveAll(rows(calculationId, navPerUnit, aum));
+    navReportRepository.saveAll(rows(fund, calculationId, navPerUnit, aum));
     return calculationId;
   }
 
-  private List<UUID> calculationsOfTheDate() {
-    return navReportRepository.findByFundCodeAndNavDateOrderById(TUK75.getCode(), NAV_DATE).stream()
+  private List<UUID> calculationsOfTheDate(TulevaFund fund) {
+    return navReportRepository.findByFundCodeAndNavDateOrderById(fund.getCode(), NAV_DATE).stream()
         .map(NavReportRow::getCalculationId)
         .distinct()
         .toList();
@@ -251,7 +307,9 @@ class NavReleaseLockingIT {
         SENT,
         new BigDecimal(APPROVED_NAV),
         new BigDecimal(APPROVED_AUM),
-        new BigDecimal(APPROVED_NAV));
+        new BigDecimal(APPROVED_NAV),
+        null,
+        null);
   }
 
   private static NavReleaseApproval approval() {
@@ -261,11 +319,12 @@ class NavReleaseLockingIT {
         List.of("approver-one", "approver-two"));
   }
 
-  private static List<NavReportRow> rows(UUID calculationId, String navPerUnit, String aum) {
+  private static List<NavReportRow> rows(
+      TulevaFund fund, UUID calculationId, String navPerUnit, String aum) {
     return List.of(
         NavReportRow.builder()
             .navDate(NAV_DATE)
-            .fundCode(TUK75.getCode())
+            .fundCode(fund.getCode())
             .accountType("UNITS")
             .accountName("Total outstanding units:")
             .quantity(new BigDecimal("750000000.000"))
@@ -275,7 +334,7 @@ class NavReleaseLockingIT {
             .build(),
         NavReportRow.builder()
             .navDate(NAV_DATE)
-            .fundCode(TUK75.getCode())
+            .fundCode(fund.getCode())
             .accountType("NAV")
             .accountName("Net Asset Value")
             .quantity(BigDecimal.ONE)

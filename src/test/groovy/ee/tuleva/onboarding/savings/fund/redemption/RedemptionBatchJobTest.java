@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.banking.BankAccounts;
@@ -117,7 +118,8 @@ class RedemptionBatchJobTest {
         payoutValidator,
         paymentCheckService,
         payoutService,
-        holdNotifier);
+        holdNotifier,
+        new RedemptionsReadyToProcess(redemptionRequestRepository, navProvider));
   }
 
   @Test
@@ -131,6 +133,28 @@ class RedemptionBatchJobTest {
 
     verify(redemptionRequestRepository).findAcceptedBefore(eq(VERIFIED), any());
     verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
+  }
+
+  @Test
+  void runJob_whileARequestsOwnDealingDayNavIsHeldForReview_pricesAndPaysNothingAndThrowsNothing() {
+    var now = Instant.parse("2025-01-15T15:00:00Z");
+    var request =
+        redemptionRequestFixture()
+            .id(UUID.randomUUID())
+            .status(VERIFIED)
+            .requestedAt(Instant.parse("2025-01-13T12:00:00Z"))
+            .build();
+    given(redemptionRequestRepository.findAcceptedBefore(eq(VERIFIED), any()))
+        .willReturn(List.of(request));
+    given(
+            navProvider.findDealingDayWaitingForTheRelease(
+                TKF100, LocalDate.of(2025, 1, 14), List.of(request.getRequestedAt())))
+        .willReturn(Optional.of(LocalDate.of(2025, 1, 13)));
+
+    createBatchJob(now).runJob();
+
+    verify(navProvider, never()).getVerifiedNavForIssuingAndRedeeming(any(), any());
+    verifyNoInteractions(payoutValidator, transactionTemplate, eventPublisher);
   }
 
   @Test

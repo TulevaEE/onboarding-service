@@ -1,10 +1,16 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
+import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toMap;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 
 final class NavReviewMessages {
 
@@ -15,11 +21,15 @@ final class NavReviewMessages {
 
   private NavReviewMessages() {}
 
-  static String held(NavCalculationResult result, String reason, ReviewEmail reviewEmail) {
+  static String held(
+      NavCalculationResult result,
+      String reason,
+      ReviewEmail reviewEmail,
+      Optional<String> whatItMeansForThePublicNav) {
     return """
         🔴 NAV report HELD for review — NOT sent to SEB.
         %s
-        %s
+        %s%s
         Until 17:45 today, unless it is released or passes the check first, the NAV is recalculated every 5–15 minutes and this message repeats. After 17:45 nothing repeats it.
 
         What to do now:
@@ -28,7 +38,12 @@ final class NavReviewMessages {
         %s
         3. Optional (needs compliance sign-off) — widen the TD gate going forward:
            INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);"""
-        .formatted(reason, reviewEmail.csvLine(), result.fund().getCode(), howToRelease(result));
+        .formatted(
+            reason,
+            reviewEmail.csvLine(),
+            whatItMeansForThePublicNav.map(line -> "\n" + line).orElse(""),
+            result.fund().getCode(),
+            howToRelease(result));
   }
 
   static String publicNavChanged(
@@ -43,7 +58,7 @@ final class NavReviewMessages {
         What to do now:
         1. Check the recalculated NAV against the SEB custodian report.
         2. If it is correct, correct the NAV and AUM of navDate=%s in index_values by hand. The next recalculation then goes to SEB on its own.
-        3. Or release it as it is. The release sends the report to SEB and leaves index_values unchanged.
+        3. Or release it once index_values holds its values; the release refuses while they differ.
         %s"""
         .formatted(
             result.fund().getCode(),
@@ -95,23 +110,38 @@ final class NavReviewMessages {
         .formatted(deadline, fundCodesOf(navs), WHY_NOT_SENT_TODAY, howToRelease(navs));
   }
 
-  static String notSentToSebFromAnEarlierDay(List<UnsentNav> navs) {
+  static String notSentToSebFromAnEarlierDay(
+      List<UnsentNav> navs, Function<UnsentNav, Optional<String>> whatItMeansForThePublicNav) {
+    Map<UnsentNav, Optional<String>> publicNavLines =
+        navs.stream()
+            .collect(
+                toMap(
+                    identity(),
+                    whatItMeansForThePublicNav,
+                    (first, second) -> first,
+                    LinkedHashMap::new));
     return """
         🔴 NAV calculated on an earlier day but NOT sent to SEB.
-        Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has.
+        Until it reaches SEB, onboarding-service, R16, R45 and PEVA/RAVA use the fund's older NAV that SEB has%s.
         Either it is held for review (see its 🔴 HELD message in #nav-teated, and the funds@tuleva.ee review email if one was sent), or the email to SEB failed. Check #nav-teated for which.
         A release sends it either way (two approvers).
         %s"""
         .formatted(
-            navs.stream()
-                .map(
-                    nav ->
-                        "fund=%s, navDate=%s\n%s"
-                            .formatted(
-                                nav.fundCode(),
-                                nav.navDate(),
-                                howToRelease(nav.fundCode(), nav.navDate())))
+            publicNavLines.values().stream().anyMatch(Optional::isPresent)
+                ? ", except TKF100's website, issuing and redemptions (see under TKF100 below)"
+                : "",
+            publicNavLines.entrySet().stream()
+                .map(entry -> reminded(entry.getKey(), entry.getValue()))
                 .collect(joining("\n")));
+  }
+
+  private static String reminded(UnsentNav nav, Optional<String> whatItMeansForThePublicNav) {
+    return "fund=%s, navDate=%s\n%s%s"
+        .formatted(
+            nav.fundCode(),
+            nav.navDate(),
+            whatItMeansForThePublicNav.map(line -> "   " + line + "\n").orElse(""),
+            howToRelease(nav.fundCode(), nav.navDate()));
   }
 
   private static String fundCodesOf(List<UnsentNav> navs) {

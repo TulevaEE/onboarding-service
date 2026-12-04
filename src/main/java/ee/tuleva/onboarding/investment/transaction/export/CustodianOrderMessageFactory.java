@@ -49,7 +49,7 @@ class CustodianOrderMessageFactory {
     message.setFromEmail(day.sender().email());
     message.setFromName(day.sender().name());
     message.setSubject(subject(draftDay, email));
-    message.setText(text(day, draftDay, email));
+    message.setText(textBeforeTheSignature(day, draftDay, email) + signature(day.sender()));
     message.setPreserveRecipients(true);
     message.setTrackOpens(false);
     message.setTrackClicks(false);
@@ -160,11 +160,9 @@ class CustodianOrderMessageFactory {
     };
   }
 
-  private String text(OrderDay day, DraftDay draftDay, OrderEmail email) {
+  private String textBeforeTheSignature(OrderDay day, DraftDay draftDay, OrderEmail email) {
     String written = day.dayPackage().emailTexts().get(email);
-    return written == null
-        ? textBeforeTheSignature(draftDay, email) + signature(day.sender())
-        : written;
+    return written == null ? textBeforeTheSignature(draftDay, email) : written;
   }
 
   private String textBeforeTheSignature(DraftDay day, OrderEmail email) {

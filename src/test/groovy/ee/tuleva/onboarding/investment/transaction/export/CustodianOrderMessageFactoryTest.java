@@ -283,9 +283,9 @@ class CustodianOrderMessageFactoryTest {
   }
 
   @Test
-  void anEmailTextTheSenderChanged_goesOutAsWritten_withTheConfiguredSubjectRecipientsAndFile() {
-    var changedText =
-        "Hello,\n\nToday's orders are attached, at MOC.\n\nKind regards,\nFund Manager";
+  void
+      anEmailTextTheSenderChanged_goesOutAsWrittenAndSigned_withTheConfiguredSubjectRecipientsAndFile() {
+    var changedText = "Hello,\n\nToday's orders are attached, at MOC.\n\nKind regards,\n";
     var dayPackage =
         new DayPackage(
             FileStamp.firstPackage(TEN_TO_ELEVEN_IN_TALLINN),
@@ -295,7 +295,7 @@ class CustodianOrderMessageFactoryTest {
 
     var message = factory.create(day, OrderEmail.FT);
 
-    assertThat(message.getText()).isEqualTo(changedText);
+    assertThat(message.getText()).isEqualTo(changedText + "Fund Manager\nTuleva");
     assertThat(message.getSubject()).isEqualTo("Tuleva ETF orders 26.11.2026 – MOC");
     assertThat(message.getTo()).extracting(Recipient::getEmail).contains("desk@ft.example");
     assertThat(message.getAttachments())

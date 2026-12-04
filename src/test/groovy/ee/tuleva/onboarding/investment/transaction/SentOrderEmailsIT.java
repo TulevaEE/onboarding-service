@@ -243,6 +243,29 @@ class SentOrderEmailsIT {
   }
 
   @Test
+  void anEmailWithTheSendersOwnText_isSentAgainWithThatText_signedByThePersonWhoAsked() {
+    jdbcClient
+        .sql("UPDATE investment_order_email SET text_override = :text WHERE id = :id")
+        .param("text", "Hello,\n\nThe orders are attached.\n\nKind regards,\n")
+        .param("id", ftEmailId)
+        .update();
+    given(transport.send(any())).willReturn(new EmailSendResult(Outcome.SENT, List.of(), null));
+
+    sentOrderEmails.sendAgain(ftEmailId, null, SUBSTITUTE);
+
+    then(transport)
+        .should()
+        .send(
+            argThat(
+                message ->
+                    message
+                        .getText()
+                        .equals(
+                            "Hello,\n\nThe orders are attached.\n\nKind regards,\n"
+                                + "Substitute\nTuleva")));
+  }
+
+  @Test
   void twoConcurrentSendAgainsOfOneEmail_sendItOnce() throws Exception {
     var sending = new CountDownLatch(1);
     var release = new CountDownLatch(1);

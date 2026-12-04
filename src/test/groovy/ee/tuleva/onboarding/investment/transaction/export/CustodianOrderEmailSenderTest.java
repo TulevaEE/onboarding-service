@@ -273,17 +273,18 @@ class CustodianOrderEmailSenderTest {
     given(orderEmailTransport.send(any())).willReturn(accepted);
     given(
             ledger.recordSending(
-                ORDER_SEND_ID, OrderEmail.FT, "The sender's text", "fundmanager@tuleva.ee"))
+                ORDER_SEND_ID, OrderEmail.FT, "The sender's text\n", "fundmanager@tuleva.ee"))
         .willReturn(7L);
     given(ledger.recordSending(ORDER_SEND_ID, OrderEmail.UUID, null, "fundmanager@tuleva.ee"))
         .willReturn(8L);
-    var day = ftOnlyDay(Map.of(OrderEmail.FT, "The sender's text"));
+    var day = ftOnlyDay(Map.of(OrderEmail.FT, "The sender's text\n"));
 
     var sendTheOrders = sender.prepareSend(ORDER_SEND_ID, day);
 
     then(ledger)
         .should()
-        .recordSending(ORDER_SEND_ID, OrderEmail.FT, "The sender's text", "fundmanager@tuleva.ee");
+        .recordSending(
+            ORDER_SEND_ID, OrderEmail.FT, "The sender's text\n", "fundmanager@tuleva.ee");
     then(ledger).should(never()).recordOutcome(anyLong(), anyInt(), any(), any());
 
     sendTheOrders.run();
@@ -293,7 +294,7 @@ class CustodianOrderEmailSenderTest {
         .recordOutcome(
             eq(7L),
             eq(1),
-            argThat(message -> "The sender's text".equals(message.getText())),
+            argThat(message -> "The sender's text\nFund Manager\nTuleva".equals(message.getText())),
             eq(accepted));
     then(ledger)
         .should()

@@ -14,6 +14,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 @Data
 @Builder
@@ -35,6 +36,9 @@ class JobTrigger {
   private Instant startedAt;
   private Instant completedAt;
   private String errorMessage;
+  private @Nullable String reason;
+  private @Nullable String requestedBy;
+  private @Nullable String operatorStatementId;
 
   @PrePersist
   protected void onCreate() {

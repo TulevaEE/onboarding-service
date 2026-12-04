@@ -115,6 +115,7 @@ ADMIN_TOKEN_HOLDER POST /admin/child-aml-backfill
 ADMIN_TOKEN_HOLDER POST /admin/fetch-seb-history
 ADMIN_TOKEN_HOLDER POST /admin/general-ledger/sync
 ADMIN_TOKEN_HOLDER POST /admin/guardian-link
+ADMIN_TOKEN_HOLDER POST /admin/investment-jobs/{jobName}/runs
 ADMIN_TOKEN_HOLDER POST /admin/kid/{fund}/calculations
 ADMIN_TOKEN_HOLDER POST /admin/kid/{fund}/publications
 ADMIN_TOKEN_HOLDER POST /admin/missed-mandate-batch-emails/resend

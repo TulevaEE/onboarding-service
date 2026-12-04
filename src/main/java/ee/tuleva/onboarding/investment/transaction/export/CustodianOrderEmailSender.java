@@ -67,7 +67,7 @@ public class CustodianOrderEmailSender {
   public void sendAgain(OrderDay day, OrderEmail email, long emailId, int attempt) {
     requireSending();
     properties.requireConfigured(email);
-    var summary = OrderEmailSummary.of(day, email);
+    var summary = OrderEmailSummary.of(day, email).sentAgain();
     MandrillMessage message;
     try {
       message = messageFactory.create(day, email);

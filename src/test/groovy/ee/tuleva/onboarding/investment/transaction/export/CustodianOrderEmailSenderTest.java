@@ -353,6 +353,37 @@ class CustodianOrderEmailSenderTest {
   }
 
   @Test
+  void theFirstSendOfADashboardPackage_leavesEachEmailsSentLineToTheDashboard() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+
+    sender.prepareSend(ORDER_SEND_ID, dashboardFtOnlyDay());
+
+    then(notifier)
+        .should()
+        .reportSendAttempt(
+            argThat(
+                summary ->
+                    summary.email() == OrderEmail.FT
+                        && summary.sentLine() == SentLine.PER_PACKAGE_BY_THE_DASHBOARD));
+  }
+
+  @Test
+  void sendAgainOfADashboardEmail_postsItsOwnSentLine_sinceTheDashboardPostsOnlyThePackages() {
+    var sender =
+        new CustodianOrderEmailSender(properties, factory, orderEmailTransport, notifier, ledger);
+    var accepted = new EmailSendResult(SENT, List.of(), null);
+    given(orderEmailTransport.send(any())).willReturn(accepted);
+
+    sender.sendAgain(dashboardFtOnlyDay(), OrderEmail.FT, 7L, 2);
+
+    then(notifier)
+        .should()
+        .reportSendResult(
+            argThat(summary -> summary.sentLine() == SentLine.PER_EMAIL), any(), eq(accepted));
+  }
+
+  @Test
   void sendAgain_anEmailThatCannotBeBuilt_isRecordedAsFailedWithoutSending() {
     var sender =
         new CustodianOrderEmailSender(
@@ -441,6 +472,17 @@ class CustodianOrderEmailSenderTest {
 
   private static OrderDay ftOnlyDay() {
     return ftOnlyDay(Map.of());
+  }
+
+  private static OrderDay dashboardFtOnlyDay() {
+    var day = ftOnlyDay();
+    return new OrderDay(
+        day.batchIds(),
+        day.tradeDate(),
+        new DayPackage(day.dayPackage().stamp(), 3L, Map.of()),
+        day.sender(),
+        day.orders(),
+        day.brokerFiles());
   }
 
   private static OrderDay ftOnlyDay(Map<OrderEmail, String> emailTexts) {

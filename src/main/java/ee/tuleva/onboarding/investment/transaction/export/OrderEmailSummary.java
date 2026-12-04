@@ -35,4 +35,9 @@ record OrderEmailSummary(
         day.dayPackage().line(day.tradeDate()),
         day.dayPackage().sentLine());
   }
+
+  OrderEmailSummary sentAgain() {
+    return new OrderEmailSummary(
+        key, email, orderCount, ordersWithoutAmount, amount, packageLine, SentLine.PER_EMAIL);
+  }
 }

@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.investment.transaction.SendRequestChecks.BY_I
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
-import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -90,16 +89,11 @@ class TransactionAdminService {
   @Transactional
   List<TransactionBatchResponse> sendConfirmedOnTheDashboard(
       List<ReviewedBatch> reviewedBatches, DashboardSend send) {
-    StatementOperator operator = send.operator();
     ConfirmedDay day =
         confirmTheDrafts(
             reviewedBatches,
-            operator.recordedAs(),
-            draft -> {
-              TwoConfirmationsRule.requireTheReviewedVersion(
-                  draft.batch(), draft.reviewedVersion(), operator.loggedAs());
-              return send.sender();
-            });
+            send.operator().recordedAs(),
+            draft -> send.requireAllowedToSend(draft.batch(), draft.reviewedVersion()));
     batchFinalizer.finalizeConfirmedOnTheDashboard(day.batches(), send);
     return day.batches().stream().map(this::responseOf).toList();
   }

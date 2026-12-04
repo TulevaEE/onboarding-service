@@ -27,15 +27,7 @@ final class AfterSendChecks {
     switch (email.status()) {
       case FAILED -> {}
       case UNKNOWN, SENDING -> requireDesksWord(email, DESK_SAYS_THE_ORDERS_DID_NOT_ARRIVE, desk);
-      case SENT -> {
-        if (email.bounced()) {
-          requireDesksWord(email, DESK_SAYS_THE_ORDERS_DID_NOT_ARRIVE, desk);
-        } else if (email.delayed()) {
-          requireDesksWord(email, DESK_AGREES_TO_LEAVE_THE_LATE_ORIGINAL_UNEXECUTED, desk);
-        } else {
-          throw conflict("The email went out and nothing says it did not arrive", email);
-        }
-      }
+      case SENT -> requireDesksWordOnTheSentEmail(email, desk);
       case MANUAL -> throw conflict("The email was marked sent by hand", email);
     }
   }
@@ -44,12 +36,25 @@ final class AfterSendChecks {
     requireNotBeingSent(email, now);
     switch (email.status()) {
       case FAILED, UNKNOWN, SENDING -> {}
-      case SENT -> {
-        if (!email.bounced() && !email.delayed()) {
-          throw conflict("The email went out and nothing says it did not arrive", email);
-        }
-      }
+      case SENT -> requireSomethingSaysItDidNotArrive(email);
       case MANUAL -> throw conflict("The email was marked sent by hand", email);
+    }
+  }
+
+  private static void requireDesksWordOnTheSentEmail(
+      OrderEmailState email, @Nullable DeskConfirmation desk) {
+    requireSomethingSaysItDidNotArrive(email);
+    requireDesksWord(
+        email,
+        email.bounced()
+            ? DESK_SAYS_THE_ORDERS_DID_NOT_ARRIVE
+            : DESK_AGREES_TO_LEAVE_THE_LATE_ORIGINAL_UNEXECUTED,
+        desk);
+  }
+
+  private static void requireSomethingSaysItDidNotArrive(OrderEmailState email) {
+    if (!email.bounced() && !email.delayed()) {
+      throw conflict("The email went out and nothing says it did not arrive", email);
     }
   }
 

@@ -39,7 +39,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class TransactionBatchFinalizer {
 
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
-  private static final int FIRST_PACKAGE = 1;
 
   private final TransactionOrderRepository orderRepository;
   private final TransactionBatchRepository batchRepository;
@@ -88,50 +87,6 @@ public class TransactionBatchFinalizer {
   @Transactional
   void finalizeConfirmedOnTheDashboard(List<TransactionBatch> batches, DashboardSend send) {
     finalizeTheDay(batches, TheDaysSend.fromTheDashboard(send));
-  }
-
-  private record TheDaysSend(
-      OrderSender sender,
-      @Nullable String confirmedFingerprint,
-      int packageNumber,
-      @Nullable DashboardSend dashboard) {
-
-    static TheDaysSend byToken(
-        OrderSender sender, @Nullable DayFilesFingerprint confirmedFingerprint) {
-      return new TheDaysSend(
-          sender,
-          confirmedFingerprint == null ? null : confirmedFingerprint.value(),
-          FIRST_PACKAGE,
-          null);
-    }
-
-    static TheDaysSend fromTheDashboard(DashboardSend send) {
-      return new TheDaysSend(
-          send.sender(), send.confirmedFingerprint(), send.packageNumber(), send);
-    }
-
-    DayPackage dayPackageMadeAt(Instant now) {
-      var stamp = new FileStamp(now, packageNumber);
-      return dashboard == null
-          ? new DayPackage(stamp, null, Map.of())
-          : new DayPackage(
-              stamp, dashboard.confirmations().packageVersion(), dashboard.emailTexts());
-    }
-
-    @Nullable DashboardPackage dashboardPackage() {
-      return dashboard == null ? null : dashboard.dashboardPackage();
-    }
-
-    Map<String, Object> finalizedPayload(long orderSendId) {
-      Map<String, Object> payload = new HashMap<>();
-      payload.put("orderSendId", orderSendId);
-      payload.put("packageNumber", packageNumber);
-      payload.put("sentBy", sender.email());
-      if (dashboard != null) {
-        payload.put("dashboard", dashboard.evidence());
-      }
-      return payload;
-    }
   }
 
   private static void requireConfirmed(

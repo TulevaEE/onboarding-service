@@ -11,7 +11,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -156,6 +155,10 @@ class TransactionAdminService {
     batch.setStatus(BatchStatus.CONFIRMED);
     batch.setConfirmedBy(actor);
     batch.setConfirmedAt(confirmedAt);
+    saveUnlessModifiedMeanwhile(batch);
+  }
+
+  private void saveUnlessModifiedMeanwhile(TransactionBatch batch) {
     try {
       batchRepository.saveAndFlush(batch);
     } catch (ObjectOptimisticLockingFailureException e) {
@@ -184,7 +187,7 @@ class TransactionAdminService {
           "Only SENT batches can be cancelled: id=" + id + ", status=" + batch.getStatus());
     }
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
-    if (orders.stream().anyMatch(TransactionAdminService::isInMarket)) {
+    if (orders.stream().anyMatch(TransactionOrder::isInMarket)) {
       throw new ResponseStatusException(
           CONFLICT,
           "Batch has orders past SENT and cannot be cancelled: id="
@@ -223,11 +226,7 @@ class TransactionAdminService {
     Instant now = Instant.now(clock);
     log.info("Admin discarded transaction batch: id={}, actor={}", id, actor);
     batch.setStatus(BatchStatus.DISCARDED);
-    try {
-      batchRepository.saveAndFlush(batch);
-    } catch (ObjectOptimisticLockingFailureException e) {
-      throw new ResponseStatusException(CONFLICT, "Batch was modified concurrently: id=" + id);
-    }
+    saveUnlessModifiedMeanwhile(batch);
 
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
     orders.forEach(order -> order.setOrderStatus(OrderStatus.DISCARDED));
@@ -247,13 +246,7 @@ class TransactionAdminService {
 
   @Transactional
   TransactionOrderResponse cancelOrder(Long orderId, String reason, String actor) {
-    TransactionOrder order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction order not found: id=" + orderId));
+    TransactionOrder order = requireOrder(orderId);
     if (order.getOrderStatus() != OrderStatus.SENT) {
       throw new ResponseStatusException(
           CONFLICT,
@@ -282,13 +275,7 @@ class TransactionAdminService {
 
   @Transactional
   TransactionOrderResponse setOrderType(Long orderId, OrderType orderType, String actor) {
-    TransactionOrder order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction order not found: id=" + orderId));
+    TransactionOrder order = requireOrder(orderId);
     batchConfirmations.lockForOrderTypeChange(order.getBatch());
     if (order.getOrderStatus() != OrderStatus.DRAFT) {
       throw new ResponseStatusException(
@@ -322,20 +309,20 @@ class TransactionAdminService {
     return TransactionOrderResponse.from(order);
   }
 
-  private static boolean isInMarket(TransactionOrder order) {
-    return order.getOrderStatus() == OrderStatus.EXECUTED
-        || order.getOrderStatus() == OrderStatus.SETTLED;
+  private TransactionOrder requireOrder(Long orderId) {
+    return orderRepository
+        .findById(orderId)
+        .orElseThrow(
+            () ->
+                new ResponseStatusException(
+                    NOT_FOUND, "Transaction order not found: id=" + orderId));
   }
 
   Optional<byte[]> exportFile(Long id, String type) {
     if (!TransactionBatchResponse.EXPORT_TYPES.contains(type)) {
       return Optional.empty();
     }
-    return batchRepository
-        .findById(id)
-        .flatMap(batch -> Optional.ofNullable(batch.getMetadata().get(type)))
-        .filter(String.class::isInstance)
-        .map(export -> Base64.getDecoder().decode((String) export));
+    return batchRepository.findById(id).flatMap(batch -> batch.exportFile(type));
   }
 
   TransactionDailySummary dailySummary() {

@@ -102,6 +102,10 @@ class InstrumentFeeAccrualRepositoryIT {
         .sql("DELETE FROM instrument_reference WHERE isin = :isin")
         .param("isin", ISIN)
         .update();
+    jdbcClient
+        .sql("DELETE FROM reference_data_history WHERE record_key = :isin")
+        .param("isin", ISIN)
+        .update();
   }
 
   @Test

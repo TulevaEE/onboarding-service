@@ -490,6 +490,13 @@ class SavingsFundNotificationCommitIntegrationTest {
         .sql("delete from ledger.party where owner_id = :code")
         .param("code", REDEEMER_CODE)
         .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
+        .update();
+    jdbcClient.sql("delete from payment_check_event").update();
+    jdbcClient.sql("delete from investment_transaction_audit_event").update();
   }
 
   private void deleteFixturePayments() {
@@ -511,6 +518,10 @@ class SavingsFundNotificationCommitIntegrationTest {
         .sql("delete from savings_fund_onboarding where code = :code and type = :type")
         .param("code", REDEEMER_CODE)
         .param("type", PartyId.Type.PERSON.name())
+        .update();
+    jdbcClient
+        .sql("delete from savings_fund_onboarding_status_change where code = :code")
+        .param("code", REDEEMER_CODE)
         .update();
   }
 

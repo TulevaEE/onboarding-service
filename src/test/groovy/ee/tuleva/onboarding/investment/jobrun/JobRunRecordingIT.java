@@ -150,7 +150,10 @@ class JobRunRecordingIT {
   void emptyTheTables() {
     jdbcClient.sql("DELETE FROM investment_job_run").update();
     jdbcClient.sql("DELETE FROM investment_job_trigger").update();
-    jdbcClient.sql("DELETE FROM shedlock WHERE name = :name").param("name", LOCKED_JOB).update();
+    jdbcClient
+        .sql("DELETE FROM shedlock WHERE name IN (:names)")
+        .param("names", List.of(SUCCEEDING_JOB, FAILING_JOB, LOCKED_JOB, NOTIFYING_JOB))
+        .update();
   }
 
   @Test

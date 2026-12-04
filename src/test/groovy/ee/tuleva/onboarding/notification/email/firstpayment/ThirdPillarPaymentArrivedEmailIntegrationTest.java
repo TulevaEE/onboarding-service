@@ -37,6 +37,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,7 +105,15 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
     transactionRepository.deleteAll();
     unitOwnerRepository.deleteAll();
     emailRepository.deleteAll();
-    userRepository.deleteAll();
+    Stream.of(
+            ACCOUNT_HOLDER,
+            IN_APP_PAYER,
+            LONG_TIME_SAVER,
+            EMPLOYER_PAID,
+            REGISTRY_ONLY,
+            UNDERAGE,
+            DECEASED)
+        .forEach(code -> userRepository.findByPersonalCode(code).ifPresent(userRepository::delete));
     jdbcClient.sql("DELETE FROM third_pillar_payment_arrived_claim").update();
     jdbcClient.sql("DELETE FROM saving_fund_payment").update();
   }

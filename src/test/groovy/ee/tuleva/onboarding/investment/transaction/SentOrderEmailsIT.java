@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -240,6 +241,17 @@ class SentOrderEmailsIT {
                   .containsEntry("attempt", 2)
                   .containsEntry("operatorStatementId", "statement-9");
             });
+  }
+
+  @Test
+  void aDashboardEmailSentAgain_postsItsOwnSentLineOnce_sinceTheDashboardPostsOnlyThePackages() {
+    given(transport.send(any())).willReturn(new EmailSendResult(Outcome.SENT, List.of(), null));
+
+    sentOrderEmails.sendAgain(ftEmailId, null, SUBSTITUTE);
+
+    then(notificationService)
+        .should(times(1))
+        .sendMessage(argThat(text -> text.startsWith("✅ FT email sent:")), eq(TRADING), eq(INFO));
   }
 
   @Test

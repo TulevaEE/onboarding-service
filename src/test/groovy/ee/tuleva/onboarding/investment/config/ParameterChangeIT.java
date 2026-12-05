@@ -39,6 +39,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
   ParameterChangeController.class,
   ParameterChanges.class,
   ParameterChangeStore.class,
+  ParameterSourceStore.class,
   ParameterChangeIT.FixedClock.class
 })
 class ParameterChangeIT {

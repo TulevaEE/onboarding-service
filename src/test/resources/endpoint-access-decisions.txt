@@ -232,3 +232,4 @@ ADMIN_TOKEN_HOLDER GET /admin/order-emails/{id}/uuid-file
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/versions
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/withdrawals
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/unit-reconciliation-thresholds/versions
+ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/sources

@@ -113,7 +113,10 @@ class OperatorStatementVerifierTest {
     var defaultAudience =
         new OperatorStatementVerifier(
             new OperatorStatementProperties(
-                Map.of(DASHBOARD_KEY_ID, TestOperatorStatements.DASHBOARD_PUBLIC_KEY), null, null),
+                Map.of(DASHBOARD_KEY_ID, TestOperatorStatements.DASHBOARD_PUBLIC_KEY),
+                null,
+                null,
+                null),
             uses,
             Clock.fixed(NOW, UTC));
     var statement = signedByTheDashboard(claims(NOW).audience("onboarding-service").build());
@@ -186,7 +189,7 @@ class OperatorStatementVerifierTest {
   void everyStatementIsRefusedAsUnknownKeyWhenNoDashboardKeyIsConfigured() {
     var unconfigured =
         new OperatorStatementVerifier(
-            new OperatorStatementProperties(null, null, null), uses, Clock.fixed(NOW, UTC));
+            new OperatorStatementProperties(null, null, null, null), uses, Clock.fixed(NOW, UTC));
     var statement = signedByTheDashboard(claims(NOW).build());
 
     assertThatThrownBy(() -> unconfigured.verify(statement, METHOD, PATH, BODY))
@@ -327,7 +330,8 @@ class OperatorStatementVerifierTest {
     assertThatThrownBy(
             () ->
                 new OperatorStatementVerifier(
-                    new OperatorStatementProperties(Map.of(DASHBOARD_KEY_ID, p384Key), null, null),
+                    new OperatorStatementProperties(
+                        Map.of(DASHBOARD_KEY_ID, p384Key), null, null, null),
                     uses,
                     Clock.fixed(NOW, UTC)))
         .isInstanceOf(IllegalStateException.class);

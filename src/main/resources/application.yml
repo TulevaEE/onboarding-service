@@ -99,6 +99,9 @@ admin:
   # The ops dashboard's statement keys pin as operator-statement.public-keys.<kid>=<P-256 PEM resource>;
   # with none pinned every X-Operator-Statement is refused. A statement must name operator-statement.audience
   # (default onboarding-service); its request body may be at most operator-statement.max-body-size (default 1MB).
+  # A machine's key pins as operator-statement.machine-keys.<kid>.public-key=<P-256 PEM resource> with
+  # operator-statement.machine-keys.<kid>.path=<the one admin path it may sign for>; its statements reach the
+  # handler as a StatedMachine, never as a StatedOperator.
 
 nudge:
   payment-rate-redirect:

@@ -5,6 +5,8 @@ import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SETTLED;
 import static java.time.ZoneOffset.UTC;
 import static java.util.stream.Collectors.groupingBy;
 
+import ee.tuleva.onboarding.investment.transaction.ExpectedSettlementDates;
+import ee.tuleva.onboarding.investment.transaction.SettlementDateCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -32,6 +34,7 @@ class DroppedTradeFinder {
   private final TradeSettlementBookings tradeSettlementBookings;
   private final BankStatementArrival bankStatementArrival;
   private final SebTradeListingCheckProperties properties;
+  private final SettlementDateCorrections settlementDateCorrections;
 
   DroppedTrades find(PendingListing listing) {
     LocalDate since = listing.asOfDate().minusDays(ORDER_LOOKBACK_DAYS);
@@ -45,17 +48,21 @@ class DroppedTradeFinder {
     if (orders.isEmpty()) {
       return new DroppedTrades(List.of(), Set.of());
     }
+    List<TransactionExecution> executions =
+        executionRepository.findByOrderIdIn(orders.stream().map(TransactionOrder::getId).toList());
     Map<Long, List<TransactionExecution>> executionsByOrder =
-        executionRepository
-            .findByOrderIdIn(orders.stream().map(TransactionOrder::getId).toList())
-            .stream()
-            .collect(groupingBy(TransactionExecution::getOrderId));
+        executions.stream().collect(groupingBy(TransactionExecution::getOrderId));
+    ExpectedSettlementDates expectedDates =
+        settlementDateCorrections.expectedSettlementDatesOf(executions);
     List<DroppedTrade> offTheList =
         orders.stream()
             .flatMap(
                 order ->
                     piecesOffTheList(
-                        order, executionsByOrder.getOrDefault(order.getId(), List.of()), listing))
+                        order,
+                        executionsByOrder.getOrDefault(order.getId(), List.of()),
+                        expectedDates,
+                        listing))
             .toList();
     DroppedTrades withTheStatementIn =
         bankStatementArrival.keepThoseWhoseStatementIsIn(offTheList, listing.asOfDate());
@@ -69,9 +76,12 @@ class DroppedTradeFinder {
   }
 
   private Stream<DroppedTrade> piecesOffTheList(
-      TransactionOrder order, List<TransactionExecution> executions, PendingListing listing) {
+      TransactionOrder order,
+      List<TransactionExecution> executions,
+      ExpectedSettlementDates expectedDates,
+      PendingListing listing) {
     return executions.stream()
-        .flatMap(execution -> dueSinceAlertsFrom(order, execution).stream())
+        .flatMap(execution -> dueSinceAlertsFrom(order, execution, expectedDates).stream())
         .filter(trade -> !listing.mayStillListPiece(order, trade.reference()))
         .filter(trade -> !listing.asOfDate().isBefore(trade.settlementDate()));
   }
@@ -81,9 +91,11 @@ class DroppedTradeFinder {
   }
 
   private Optional<DroppedTrade> dueSinceAlertsFrom(
-      TransactionOrder order, TransactionExecution execution) {
+      TransactionOrder order,
+      TransactionExecution execution,
+      ExpectedSettlementDates expectedDates) {
     String reference = execution.getBrokerTransactionId();
-    LocalDate settlementDate = execution.getScheduledSettlementDate();
+    LocalDate settlementDate = expectedDates.of(execution);
     if (reference == null
         || settlementDate == null
         || settlementDate.isBefore(properties.alertsFrom())) {

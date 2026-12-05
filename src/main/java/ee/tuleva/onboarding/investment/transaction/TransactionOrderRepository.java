@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface TransactionOrderRepository extends JpaRepository<TransactionOrder, Long> {
@@ -16,6 +18,10 @@ public interface TransactionOrderRepository extends JpaRepository<TransactionOrd
   List<TransactionOrder> findByBatchId(Long batchId);
 
   Optional<TransactionOrder> findByOrderUuid(UUID orderUuid);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT o FROM TransactionOrder o WHERE o.id = :id")
+  Optional<TransactionOrder> findForUpdateById(Long id);
 
   List<TransactionOrder> findByOrderVenueAndOrderTimestampGreaterThanEqual(
       OrderVenue orderVenue, Instant since);

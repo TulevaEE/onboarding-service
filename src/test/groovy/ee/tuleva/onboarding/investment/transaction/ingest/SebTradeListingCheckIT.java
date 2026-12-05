@@ -33,6 +33,10 @@ import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrection;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrectionKind;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRepository;
+import ee.tuleva.onboarding.investment.transaction.SettlementDateCorrections;
 import ee.tuleva.onboarding.investment.transaction.SettlementSource;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
@@ -89,6 +93,8 @@ class SebTradeListingCheckIT {
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private BankAccounts bankAccounts;
   @Autowired private PublicHolidays publicHolidays;
+  @Autowired private SettlementDateCorrections settlementDateCorrections;
+  @Autowired private RegisterCorrectionRepository correctionRepository;
   @Autowired private EntityManager entityManager;
   private final OperationsNotificationService notificationService =
       mock(OperationsNotificationService.class);
@@ -107,6 +113,29 @@ class SebTradeListingCheckIT {
 
     then(notificationService)
         .should(times(1))
+        .sendMessage(
+            "⚠️ SEB tehing kadus ootel-tehingutest, pangas pole selle viitega makset: 1\n"
+                + "TKF100 · DLA0553690 · ost LU1291102447 · SEB arvelduspäev 12.02.2026\n"
+                + "Küsi SEB-lt, miks tehing nimekirjast kadus ja kas see arveldub.",
+            INVESTMENT,
+            WARNING);
+  }
+
+  @Test
+  void aTradeWhoseExpectedSettlementDateWasCorrected_isAlertedWithTheLatestCorrectedDate() {
+    TransactionOrder order = order(EXECUTED);
+    piece(order, REFERENCE, SETTLEMENT_DAY.plusDays(5));
+    TransactionExecution piece =
+        executionRepository.findByBrokerTransactionId(REFERENCE).orElseThrow();
+    correctExpectedDate(
+        piece, "proposal-1", SETTLEMENT_DAY.plusDays(5), SETTLEMENT_DAY.plusDays(4));
+    correctExpectedDate(piece, "proposal-2", SETTLEMENT_DAY.plusDays(4), SETTLEMENT_DAY);
+    pendingReport(SETTLEMENT_DAY, List.of(anotherOrdersRow()));
+
+    checkWithStatementsFor(SETTLEMENT_DAY).run(LOCK_HELD);
+
+    then(notificationService)
+        .should()
         .sendMessage(
             "⚠️ SEB tehing kadus ootel-tehingutest, pangas pole selle viitega makset: 1\n"
                 + "TKF100 · DLA0553690 · ost LU1291102447 · SEB arvelduspäev 12.02.2026\n"
@@ -540,7 +569,8 @@ class SebTradeListingCheckIT {
             settlementService,
             tradeSettlementBookings,
             new BankStatementArrival(accounts, statements, publicHolidays),
-            properties),
+            properties,
+            settlementDateCorrections),
         new NeverListedOrderFinder(orderRepository, overdueSettlementDetector, properties),
         new SebTradeListingAlerts(notificationService, auditEventRepository, clock));
   }
@@ -584,6 +614,29 @@ class SebTradeListingCheckIT {
             .scheduledSettlementDate(settlementDay)
             .source("SEB_OOTEL")
             .reportedDate(ORDERED.atZone(ZoneId.of("Europe/Tallinn")).toLocalDate())
+            .build());
+    entityManager.flush();
+  }
+
+  private void correctExpectedDate(
+      TransactionExecution piece, String proposalId, LocalDate from, LocalDate to) {
+    correctionRepository.save(
+        RegisterCorrection.builder()
+            .correctionKind(RegisterCorrectionKind.EXPECTED_SETTLEMENT_DATE)
+            .orderId(piece.getOrderId())
+            .executionId(piece.getId())
+            .previousDate(from)
+            .correctedDate(to)
+            .reason("SEB moved the settlement")
+            .proposedBy("proposer@tuleva.ee")
+            .proposedByName("Proposing Operator")
+            .proposedAt(ORDERED)
+            .approvedBy("approver@tuleva.ee")
+            .approvedByName("Approving Operator")
+            .approvedAt(ORDERED)
+            .dashboardProposalId(proposalId)
+            .operatorStatementId("statement-" + proposalId)
+            .createdAt(ORDERED)
             .build());
     entityManager.flush();
   }

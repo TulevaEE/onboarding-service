@@ -6,9 +6,11 @@ import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
+import ee.tuleva.onboarding.investment.transaction.ExpectedSettlementDates;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
+import ee.tuleva.onboarding.investment.transaction.SettlementDateCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -39,6 +41,7 @@ class OverdueSettlementDetector {
   private final PublicHolidays publicHolidays;
   private final SettlementDateCalculator settlementDateCalculator;
   private final TransactionExecutionRepository executionRepository;
+  private final SettlementDateCorrections settlementDateCorrections;
 
   record OverdueLine(TransactionOrder order, OrderStatus status, LocalDate deadline) {}
 
@@ -59,40 +62,44 @@ class OverdueSettlementDetector {
       Set<UUID> reportClientRefs,
       Set<String> reportOurRefs,
       List<TransactionOrder> candidates) {
-    Map<Long, List<TransactionExecution>> executionsByOrderId = executionsByOrderId(candidates);
+    List<TransactionExecution> executions =
+        executionRepository.findByOrderIdIn(
+            candidates.stream().map(TransactionOrder::getId).toList());
+    Map<Long, List<TransactionExecution>> executionsByOrderId =
+        executions.stream().collect(Collectors.groupingBy(TransactionExecution::getOrderId));
+    ExpectedSettlementDates expectedDates =
+        settlementDateCorrections.expectedSettlementDatesOf(executions);
 
     List<OverdueLine> overdue = new ArrayList<>();
     for (TransactionOrder order : candidates) {
       overdueLineFor(
-              order, referenceDate, fresh, reportClientRefs, reportOurRefs, executionsByOrderId)
+              order,
+              referenceDate,
+              fresh,
+              new ReportedRefs(reportClientRefs, reportOurRefs),
+              executionsByOrderId,
+              expectedDates)
           .ifPresent(overdue::add);
     }
     return overdue;
   }
 
-  private Map<Long, List<TransactionExecution>> executionsByOrderId(
-      List<TransactionOrder> candidates) {
-    return executionRepository
-        .findByOrderIdIn(candidates.stream().map(TransactionOrder::getId).toList())
-        .stream()
-        .collect(Collectors.groupingBy(TransactionExecution::getOrderId));
-  }
+  private record ReportedRefs(Set<UUID> clientRefs, Set<String> ourRefs) {}
 
   private Optional<OverdueLine> overdueLineFor(
       TransactionOrder order,
       LocalDate referenceDate,
       boolean fresh,
-      Set<UUID> reportClientRefs,
-      Set<String> reportOurRefs,
-      Map<Long, List<TransactionExecution>> executionsByOrderId) {
+      ReportedRefs reported,
+      Map<Long, List<TransactionExecution>> executionsByOrderId,
+      ExpectedSettlementDates expectedDates) {
     if (order.getOrderStatus() == SENT) {
       return sentOverdueLine(order, referenceDate);
     }
     if (order.getOrderStatus() == EXECUTED) {
       List<TransactionExecution> executions =
           executionsByOrderId.getOrDefault(order.getId(), List.of());
-      return executedOverdueLine(
-          order, executions, referenceDate, fresh, reportClientRefs, reportOurRefs);
+      return executedOverdueLine(order, executions, expectedDates, referenceDate, fresh, reported);
     }
     return Optional.empty();
   }
@@ -108,16 +115,16 @@ class OverdueSettlementDetector {
   private Optional<OverdueLine> executedOverdueLine(
       TransactionOrder order,
       List<TransactionExecution> executions,
+      ExpectedSettlementDates expectedDates,
       LocalDate referenceDate,
       boolean fresh,
-      Set<UUID> reportClientRefs,
-      Set<String> reportOurRefs) {
-    LocalDate deadline = executedDeadline(order, executions);
+      ReportedRefs reported) {
+    LocalDate deadline = executedDeadline(order, executions, expectedDates);
     if (deadline == null || !deadline.isBefore(referenceDate)) {
       return Optional.empty();
     }
     boolean settledSinceFreshReport =
-        fresh && !isPresentInReport(order, executions, reportClientRefs, reportOurRefs);
+        fresh && !isPresentInReport(order, executions, reported.clientRefs(), reported.ourRefs());
     if (settledSinceFreshReport) {
       return Optional.empty();
     }
@@ -138,15 +145,17 @@ class OverdueSettlementDetector {
   }
 
   private @Nullable LocalDate executedDeadline(
-      TransactionOrder order, List<TransactionExecution> executions) {
-    Optional<LocalDate> latestSettlement = latestPieceSettlementDate(executions);
+      TransactionOrder order,
+      List<TransactionExecution> executions,
+      ExpectedSettlementDates expectedDates) {
+    Optional<LocalDate> latestSettlement = latestPieceSettlementDate(executions, expectedDates);
     return latestSettlement.isPresent() ? latestSettlement.get() : sentDeadline(order);
   }
 
   private static Optional<LocalDate> latestPieceSettlementDate(
-      List<TransactionExecution> executions) {
+      List<TransactionExecution> executions, ExpectedSettlementDates expectedDates) {
     return executions.stream()
-        .map(TransactionExecution::getScheduledSettlementDate)
+        .map(expectedDates::of)
         .filter(Objects::nonNull)
         .max(Comparator.naturalOrder());
   }

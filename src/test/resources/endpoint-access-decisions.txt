@@ -159,6 +159,9 @@ ADMIN_TOKEN_HOLDER POST /admin/transaction-commands
 ADMIN_TOKEN_HOLDER POST /admin/transaction-commands/batch
 ADMIN_TOKEN_HOLDER POST /admin/transaction-orders/{id}/cancel
 ADMIN_TOKEN_HOLDER POST /admin/transaction-orders/{id}/order-type
+ADMIN_TOKEN_HOLDER POST /admin/transaction-orders/{orderId}/missing-execution
+ADMIN_TOKEN_HOLDER POST /admin/transaction-orders/{orderId}/actual-settlement-date
+ADMIN_TOKEN_HOLDER POST /admin/transaction-executions/{executionId}/expected-settlement-date
 ADMIN_TOKEN_HOLDER POST /admin/transaction-registry/ft-confirmation
 ADMIN_TOKEN_HOLDER POST /admin/transaction-registry/ft-confirmations
 ADMIN_TOKEN_HOLDER POST /admin/transaction-registry/import-history

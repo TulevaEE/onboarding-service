@@ -1,13 +1,19 @@
 package ee.tuleva.onboarding.investment.transaction.portfolio;
 
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
+import ee.tuleva.onboarding.investment.transaction.CorrectionApproval;
+import ee.tuleva.onboarding.investment.transaction.DashboardConfirmations.Confirmation;
+import ee.tuleva.onboarding.investment.transaction.MissingExecutionRequest;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisService;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
@@ -17,6 +23,7 @@ import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -46,6 +53,7 @@ class PortfolioCostBasisIT {
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private EntityManager entityManager;
+  @Autowired private RegisterCorrections registerCorrections;
 
   @BeforeEach
   void clean() {
@@ -70,6 +78,47 @@ class PortfolioCostBasisIT {
     assertThat(row.getAvgUnitCost()).isEqualByComparingTo("10.16666667");
     assertThat(row.getDeltaQuantity()).isEqualByComparingTo("20000.0000");
     assertThat(row.getSource()).isEqualTo("DERIVED");
+  }
+
+  @Test
+  void anExecutionRecordedByARegisterCorrection_entersTheCostBasisOnItsTradeDate() {
+    seedBaseline();
+    TransactionOrder order = persistOrder(BUY);
+    order.setOrderStatus(SENT);
+    orderRepository.save(order);
+    entityManager.flush();
+    registerCorrections.recordMissingExecution(
+        order.getId(),
+        new MissingExecutionRequest(
+            new BigDecimal("20000"),
+            new BigDecimal("11"),
+            TRADE_DATE,
+            TRADE_DATE.plusDays(2),
+            null,
+            "SEB never listed the trade",
+            new CorrectionApproval(
+                "proposal-1",
+                new Confirmation(
+                    "proposer@tuleva.ee",
+                    "Proposing Operator",
+                    Instant.parse("2026-05-04T08:00:00Z")),
+                new Confirmation(
+                    "approver@tuleva.ee",
+                    "Approving Operator",
+                    Instant.parse("2026-05-04T09:00:00Z")))),
+        new StatedOperator("approver@tuleva.ee", "Approving Operator", "statement-1"));
+    entityManager.flush();
+
+    service.runForFundAndDate(TUK75, TRADE_DATE);
+
+    assertThat(service.snapshotForFundAndDate(TUK75, TRADE_DATE))
+        .filteredOn(snapshot -> snapshot.instrumentIsin().equals(INSTRUMENT_ISIN))
+        .singleElement()
+        .satisfies(
+            snapshot -> {
+              assertThat(snapshot.quantity()).isEqualByComparingTo("120000");
+              assertThat(snapshot.totalCost()).isEqualByComparingTo("1220000.00");
+            });
   }
 
   @Test

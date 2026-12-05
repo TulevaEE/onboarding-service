@@ -330,6 +330,36 @@ class RegisterCorrectionIT {
   }
 
   @Test
+  void theLatestSettlementDateCorrection_winsOverDatesSebAndTheBankReportAfterIt()
+      throws Exception {
+    TransactionOrder order = order(FUND, EXECUTED);
+    TransactionExecution execution = execution(order, "DLA0000001", LocalDate.of(2026, 3, 12));
+    settled(order, LocalDate.of(2026, 3, 16));
+    correctExpectedDate(execution, "proposal-1", "2026-03-12", "2026-03-13")
+        .andExpect(status().isCreated());
+    perform(
+            "/admin/transaction-orders/{id}/actual-settlement-date",
+            order.getId(),
+            dateCorrection("proposal-2", "2026-03-16", "2026-03-17"))
+        .andExpect(status().isCreated());
+
+    TransactionExecution relistedBySeb =
+        executionRepository.findById(execution.getId()).orElseThrow();
+    relistedBySeb.setScheduledSettlementDate(LocalDate.of(2026, 3, 11));
+    executionRepository.save(relistedBySeb);
+    TransactionSettlement redatedByTheBank =
+        settlementRepository.findByOrderId(order.getId()).orElseThrow();
+    redatedByTheBank.setReportDate(LocalDate.of(2026, 3, 18));
+    settlementRepository.save(redatedByTheBank);
+    entityManager.flush();
+
+    assertThat(settlementDelayOf(order))
+        .containsEntry("benchmark_settlement_date", LocalDate.of(2026, 3, 13))
+        .containsEntry("actual_settlement_date", LocalDate.of(2026, 3, 17))
+        .containsEntry("settled_on_time", false);
+  }
+
+  @Test
   void anActualSettlementDateCorrectionOfAnUnsettledOrder_isRefused() throws Exception {
     TransactionOrder order = order(FUND, EXECUTED);
 

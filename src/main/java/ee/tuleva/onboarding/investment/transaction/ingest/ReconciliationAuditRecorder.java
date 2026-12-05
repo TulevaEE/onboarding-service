@@ -22,7 +22,6 @@ import org.springframework.stereotype.Component;
 class ReconciliationAuditRecorder {
 
   static final String EXECUTION_MATCHED = "EXECUTION_MATCHED";
-  static final String EXECUTION_UPDATED = "EXECUTION_UPDATED";
   static final String UNMATCHED_SEB_TRANSACTION = "UNMATCHED_SEB_TRANSACTION";
   static final String QUANTITY_AMOUNT_MISMATCH = "QUANTITY_AMOUNT_MISMATCH";
   static final String SETTLEMENT_DETECTED = "SETTLEMENT_DETECTED";
@@ -52,7 +51,8 @@ class ReconciliationAuditRecorder {
     save(EXECUTION_MATCHED, order, rowPayload(row, reportDate, sebReportedQuantity));
   }
 
-  void recordExecutionUpdated(
+  void recordExecutionChange(
+      ExecutionChange change,
       TransactionOrder order,
       SebPendingTransactionRow row,
       LocalDate reportDate,
@@ -62,7 +62,7 @@ class ReconciliationAuditRecorder {
     Map<String, Object> payload = rowPayload(row, reportDate, sebReportedQuantity);
     payload.put("before", before);
     payload.put("after", after);
-    save(EXECUTION_UPDATED, order, payload);
+    save(change.name(), order, payload);
   }
 
   void recordUnmatched(SebPendingTransactionRow row, LocalDate reportDate) {

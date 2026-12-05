@@ -16,6 +16,7 @@ import static ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRefu
 import static ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRefusal.ORDER_NOT_SENT;
 import static ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRefusal.ORDER_NOT_SETTLED;
 import static ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRefusal.SETTLEMENT_BEFORE_TRADE;
+import static ee.tuleva.onboarding.investment.transaction.TransactionExecution.SOURCE_REGISTER_CORRECTION;
 import static java.math.RoundingMode.HALF_UP;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
@@ -38,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @NullMarked
 public class RegisterCorrections {
 
-  static final String SOURCE_REGISTER_CORRECTION = "REGISTER_CORRECTION";
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
   private static final int CONSIDERATION_SCALE = 2;
 

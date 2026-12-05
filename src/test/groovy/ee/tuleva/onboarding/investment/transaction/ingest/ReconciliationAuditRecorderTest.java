@@ -116,9 +116,10 @@ class ReconciliationAuditRecorderTest {
   }
 
   @Test
-  void recordExecutionUpdated_quantitySubstituted_savesSebReportedQuantityBesideDelta() {
+  void recordExecutionChange_quantitySubstituted_savesSebReportedQuantityBesideDelta() {
     newRecorder()
-        .recordExecutionUpdated(
+        .recordExecutionChange(
+            ExecutionChange.EXECUTION_UPDATED,
             sampleOrder(),
             sampleRow(),
             REPORT_DATE,

@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
 @NoArgsConstructor
 public class TransactionExecution {
 
+  public static final String SOURCE_REGISTER_CORRECTION = "REGISTER_CORRECTION";
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
@@ -79,6 +81,10 @@ public class TransactionExecution {
   private Instant updatedAt;
 
   @Version private Long version;
+
+  public boolean isRecordedByRegisterCorrection() {
+    return SOURCE_REGISTER_CORRECTION.equals(source);
+  }
 
   @PrePersist
   protected void onCreate() {

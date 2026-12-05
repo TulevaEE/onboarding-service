@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.M
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.ISIN_NOT_IN_INSTRUMENT_REFERENCE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.UNPARSEABLE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.EFFECTIVE_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.HARD_LIMIT_PERCENT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.MIN_TRANSACTION;
@@ -142,6 +143,64 @@ class OfficialValuesCheckIT {
   }
 
   @Test
+  void aDifferenceOnlyOnAnIsinTheDocumentNoLongerNamesIsStoredButNotPosted() {
+    givenPositionLimit(TUK75, KEPT, "20", "25");
+    givenPositionLimit(TUK75, DROPPED, "5", "8");
+
+    var check =
+        service.check(document(POSITION_LIMIT, positionRow(TUK75, KEPT, "20", "25")), WORKFLOW);
+
+    assertThat(check.verdict()).isEqualTo(APPLICABLE);
+    assertThat(check.differences())
+        .containsExactly(
+            new Difference(TUK75, DROPPED, SOFT_LIMIT_PERCENT, null, "5"),
+            new Difference(TUK75, DROPPED, HARD_LIMIT_PERCENT, null, "8"));
+    then(notifications).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aModelWeightTheDocumentSetsToZeroWhileTheDatabaseStillHoldsItIsPosted() {
+    givenAllocation(TUK75, KEPT, "0.6");
+    givenAllocation(TUK75, DROPPED, "0.4");
+
+    var check =
+        service.check(
+            document(
+                MODEL_PORTFOLIO,
+                allocationRow(TUK75, KEPT, "100.00"),
+                allocationRow(TUK75, DROPPED, "0")),
+            WORKFLOW);
+
+    assertThat(check.differences())
+        .contains(new Difference(TUK75, DROPPED, WEIGHT_PERCENT, null, "40"));
+    then(notifications).should().sendMessage(anyString(), any(), any());
+  }
+
+  @Test
+  void aDocumentThatCouldNotBeParsedIsStoredAsUnparseableWithoutAVersionAndIsPosted() {
+    var check =
+        service.check(
+            new OfficialValuesCheckRequest(
+                "knowledge/example.md",
+                "0123456789abcdef0123456789abcdef01234567",
+                null,
+                null,
+                null,
+                null,
+                FUND_LIMIT,
+                List.of(),
+                "table width differs"),
+            WORKFLOW);
+
+    var stored = checks.findById(check.id()).orElseThrow().stored();
+    assertThat(stored.verdict()).isEqualTo(INVALID);
+    assertThat(stored.reasons())
+        .containsExactly(new Reason(UNPARSEABLE, null, null, "table width differs"));
+    assertThat(stored.version()).isNull();
+    then(notifications).should().sendMessage(anyString(), any(), any());
+  }
+
+  @Test
   void anIsinMissingFromTheInstrumentReferenceMakesTheVersionInvalidAndIsPosted() {
     var check =
         service.check(document(POSITION_LIMIT, positionRow(TUK75, UNKNOWN, "7", "9")), WORKFLOW);
@@ -234,7 +293,8 @@ class OfficialValuesCheckIT {
         "https://example.org/pull/1",
         "https://example.org/decision/1",
         kind,
-        List.of(rows));
+        List.of(rows),
+        null);
   }
 
   private static Map<String, String> positionRow(

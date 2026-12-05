@@ -39,7 +39,7 @@ class FundLimitValues {
     var limits = read.values();
     var comparisons =
         Arrays.stream(TulevaFund.values())
-            .map(fund -> compared(fund, limits, request.effectiveFrom()))
+            .map(fund -> compared(fund, limits, request.requireEffectiveFrom()))
             .toList();
     var reasons =
         Stream.of(

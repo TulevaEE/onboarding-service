@@ -39,10 +39,11 @@ public class PositionPriceResolver {
     return priorityPriceProvider.resolveAnyAge(isin, date).map(this::toResolvedPrice);
   }
 
-  private ResolvedPrice toResolvedPrice(FundValue fundValue) {
+  private ResolvedPrice toResolvedPrice(SourcedPrice price) {
+    var fundValue = price.fundValue();
     return ResolvedPrice.builder()
         .usedPrice(fundValue.value())
-        .priceSource(PriceSource.fromProviderName(fundValue.provider()))
+        .priceSource(price.source())
         .validationStatus(OK)
         .priceDate(fundValue.date())
         .storageKey(fundValue.key())

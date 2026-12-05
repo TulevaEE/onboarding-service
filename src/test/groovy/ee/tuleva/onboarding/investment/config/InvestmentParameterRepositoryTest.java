@@ -377,6 +377,68 @@ class InvestmentParameterRepositoryTest {
         .isInstanceOf(IllegalStateException.class);
   }
 
+  @Test
+  void findLatestValueIfPresent_globalScope_isEmptyFromTheDateTheValueIsWithdrawn() {
+    insert(TRACKING_BREACH_THRESHOLD, null, new BigDecimal("0.01"), LocalDate.of(2025, 1, 1));
+    insertRow(TRACKING_BREACH_THRESHOLD, null, null, null, LocalDate.of(2025, 6, 1));
+
+    assertThat(
+            repository.findLatestValueIfPresent(
+                TRACKING_BREACH_THRESHOLD, LocalDate.of(2025, 5, 31)))
+        .hasValueSatisfying(
+            value -> assertThat(value).isEqualByComparingTo(new BigDecimal("0.01")));
+    assertThat(
+            repository.findLatestValueIfPresent(
+                TRACKING_BREACH_THRESHOLD, LocalDate.of(2025, 6, 1)))
+        .isEmpty();
+  }
+
+  @Test
+  void findLatestValue_fundScope_throwsFromTheDateTheValueIsWithdrawn() {
+    insert(TRACKING_BREACH_THRESHOLD, TKF100, new BigDecimal("0.01"), LocalDate.of(2025, 1, 1));
+    insertRow(TRACKING_BREACH_THRESHOLD, TKF100.name(), null, null, LocalDate.of(2025, 6, 1));
+
+    assertThatThrownBy(
+            () ->
+                repository.findLatestValue(
+                    TRACKING_BREACH_THRESHOLD, TKF100, LocalDate.of(2025, 6, 15)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void findLatestValueIfPresent_fundScope_takesAValueSetAgainAfterAWithdrawal() {
+    insert(TRACKING_BREACH_THRESHOLD, TKF100, new BigDecimal("0.01"), LocalDate.of(2025, 1, 1));
+    insertRow(TRACKING_BREACH_THRESHOLD, TKF100.name(), null, null, LocalDate.of(2025, 6, 1));
+    insert(TRACKING_BREACH_THRESHOLD, TKF100, new BigDecimal("0.03"), LocalDate.of(2025, 7, 1));
+
+    assertThat(
+            repository.findLatestValueIfPresent(
+                TRACKING_BREACH_THRESHOLD, TKF100, LocalDate.of(2025, 7, 1)))
+        .hasValueSatisfying(
+            value -> assertThat(value).isEqualByComparingTo(new BigDecimal("0.03")));
+  }
+
+  @Test
+  void findLatestValueForIsinOrGlobal_fallsBackToTheGlobalRowFromTheDateTheIsinsRowIsWithdrawn() {
+    insert(
+        SEB_FUND_CONFIRMATION_NAV_TOLERANCE,
+        null,
+        new BigDecimal("0.004"),
+        LocalDate.of(2025, 1, 1));
+    insertForIsin(
+        SEB_FUND_CONFIRMATION_NAV_TOLERANCE,
+        ISIN,
+        new BigDecimal("0.009"),
+        LocalDate.of(2025, 1, 1));
+    insertRow(SEB_FUND_CONFIRMATION_NAV_TOLERANCE, null, ISIN, null, LocalDate.of(2025, 6, 1));
+
+    BigDecimal value =
+        repository.findLatestValueForIsinOrGlobal(
+            SEB_FUND_CONFIRMATION_NAV_TOLERANCE, ISIN, LocalDate.of(2025, 6, 15));
+
+    assertThat(value).isEqualByComparingTo(new BigDecimal("0.004"));
+  }
+
   private void insert(
       InvestmentParameter parameter,
       TulevaFund fund,

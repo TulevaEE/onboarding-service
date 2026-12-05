@@ -1,0 +1,104 @@
+package ee.tuleva.onboarding.investment.config;
+
+import static ee.tuleva.onboarding.investment.config.ParameterChangeType.VERSION;
+import static ee.tuleva.onboarding.investment.config.ParameterChangeType.WITHDRAWAL;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
+
+import ee.tuleva.onboarding.admin.StatedOperator;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+class ParameterChanges {
+
+  private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+
+  private final ParameterChangeStore store;
+  private final Clock clock;
+
+  @Transactional
+  ParameterChangeResponse version(ParameterVersionRequest request, StatedOperator operator) {
+    ParameterValueRules.requireSane(request.parameter(), request.value());
+    var scope = request.scope();
+    requireParameterValues(scope);
+    var change = record(scope, request.effectiveDate(), VERSION, request.evidence(), operator);
+    store.recordParameterValue(scope, request.effectiveDate(), request.value(), change.changeId());
+    return change;
+  }
+
+  @Transactional
+  ParameterChangeResponse withdraw(ParameterWithdrawalRequest request, StatedOperator operator) {
+    var scope = request.scope();
+    requireParameterValues(scope);
+    var change = record(scope, request.effectiveDate(), WITHDRAWAL, request.evidence(), operator);
+    store.recordParameterWithdrawal(scope, request.effectiveDate(), change.changeId());
+    return change;
+  }
+
+  @Transactional
+  ParameterChangeResponse unitReconciliationThreshold(
+      UnitReconciliationThresholdVersionRequest request, StatedOperator operator) {
+    ParameterValueRules.requireSane(request.warningUnits(), request.failUnits());
+    var scope = request.scope();
+    if (!store.hasUnitThresholds(request.fund().name())) {
+      throw neverHadAValue(scope);
+    }
+    var change = record(scope, request.effectiveDate(), VERSION, request.evidence(), operator);
+    store.recordUnitThreshold(
+        request.fund().name(),
+        request.effectiveDate(),
+        request.warningUnits(),
+        request.failUnits(),
+        change.changeId());
+    return change;
+  }
+
+  private void requireParameterValues(ParameterScope scope) {
+    if (!store.hasValues(scope)) {
+      throw neverHadAValue(scope);
+    }
+  }
+
+  private ParameterChangeResponse record(
+      ParameterScope scope,
+      LocalDate effectiveDate,
+      ParameterChangeType type,
+      ParameterChangeEvidence evidence,
+      StatedOperator operator) {
+    requireForwardOnly(effectiveDate);
+    evidence.requireApprovedBy(
+        operator, store.sourceTypeOf(scope.parameterName()).approvalsRequired());
+    if (store.proposalApplied(evidence.proposalId())) {
+      throw new ResponseStatusException(
+          CONFLICT, "Proposal already applied: proposalId=" + evidence.proposalId());
+    }
+    var at = clock.instant();
+    long changeId = store.recordChange(scope, effectiveDate, type, evidence, operator, at);
+    return new ParameterChangeResponse(
+        changeId, scope.parameterName(), scope.fundCode(), scope.isin(), effectiveDate, type, at);
+  }
+
+  private void requireForwardOnly(LocalDate effectiveDate) {
+    var today = LocalDate.now(clock.withZone(TALLINN));
+    if (effectiveDate.isBefore(today)) {
+      throw new ResponseStatusException(
+          BAD_REQUEST,
+          "Parameter change dated before today: effectiveDate="
+              + effectiveDate
+              + ", today="
+              + today);
+    }
+  }
+
+  private static ResponseStatusException neverHadAValue(ParameterScope scope) {
+    return new ResponseStatusException(
+        BAD_REQUEST, "Parameter scope has never had a value: " + scope.describe());
+  }
+}

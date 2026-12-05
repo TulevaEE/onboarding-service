@@ -1,0 +1,76 @@
+package ee.tuleva.onboarding.investment.officialvalues;
+
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.INVALID;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.WARNING;
+import static java.util.stream.Collectors.joining;
+
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
+import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import java.util.List;
+import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+class OfficialValuesCheckNotifier {
+
+  private final OperationsNotificationService notificationService;
+
+  void posted(StoredCheck check) {
+    if (!check.isWorthPosting()) {
+      return;
+    }
+    try {
+      notificationService.sendMessage(
+          message(check), INVESTMENT, check.verdict() == INVALID ? WARNING : INFO);
+    } catch (Exception e) {
+      log.error(
+          "Failed to post official values check: checkId={}, document={}",
+          check.id(),
+          check.document(),
+          e);
+    }
+  }
+
+  static String message(StoredCheck check) {
+    return "Official values check, nothing applied: document=%s, version=%s, kind=%s, verdict=%s, pr=%s"
+            .formatted(check.document(), check.version(), check.kind(), check.verdict(), check.pr())
+        + section("Reasons", check.reasons(), OfficialValuesCheckNotifier::line)
+        + section(
+            "Differences (document vs database)",
+            check.differences(),
+            OfficialValuesCheckNotifier::line);
+  }
+
+  private static <T> String section(String title, List<T> items, Function<T, String> line) {
+    return items.isEmpty()
+        ? ""
+        : items.stream().map(line).collect(joining("\n", "\n" + title + ":\n", ""));
+  }
+
+  private static String line(Reason reason) {
+    return "- %s fund=%s, isin=%s, detail=%s"
+        .formatted(reason.code(), reason.fund(), reason.isin(), reason.detail());
+  }
+
+  private static String line(Difference difference) {
+    return "- %s %s %s: %s vs %s"
+        .formatted(
+            difference.fund(),
+            orDash(difference.isin()),
+            difference.field(),
+            orDash(difference.inDocument()),
+            orDash(difference.inDatabase()));
+  }
+
+  private static String orDash(@Nullable String value) {
+    return value == null ? "-" : value;
+  }
+}

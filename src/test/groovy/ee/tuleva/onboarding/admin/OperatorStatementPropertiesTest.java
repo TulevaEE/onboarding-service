@@ -13,7 +13,7 @@ class OperatorStatementPropertiesTest {
 
   @Test
   void withNothingConfiguredABodyMayBeOneMegabyte() {
-    var properties = new OperatorStatementProperties(null, null, null);
+    var properties = new OperatorStatementProperties(null, null, null, null);
 
     assertThat(properties.maxBodyBytes()).isEqualTo(1024 * 1024);
   }
@@ -21,7 +21,8 @@ class OperatorStatementPropertiesTest {
   @Test
   void theLargestBodyCapThatCanStillBeReadPastByOneByteIsAccepted() {
     var properties =
-        new OperatorStatementProperties(Map.of(), null, DataSize.ofBytes(Integer.MAX_VALUE - 1L));
+        new OperatorStatementProperties(
+            Map.of(), null, null, DataSize.ofBytes(Integer.MAX_VALUE - 1L));
 
     assertThat(properties.maxBodyBytes()).isEqualTo(Integer.MAX_VALUE - 1);
   }
@@ -30,7 +31,7 @@ class OperatorStatementPropertiesTest {
   @ValueSource(longs = {Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, 0, -1})
   void aBodyCapTheFilterCannotReadPastByOneByteIsRefusedAtStartup(long bytes) {
     assertThatThrownBy(
-            () -> new OperatorStatementProperties(Map.of(), null, DataSize.ofBytes(bytes)))
+            () -> new OperatorStatementProperties(Map.of(), null, null, DataSize.ofBytes(bytes)))
         .isInstanceOf(IllegalStateException.class);
   }
 }

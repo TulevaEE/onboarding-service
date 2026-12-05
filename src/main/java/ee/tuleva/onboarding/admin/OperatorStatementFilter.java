@@ -42,9 +42,8 @@ class OperatorStatementFilter extends OncePerRequestFilter {
     }
     var buffered = new BufferedBodyRequest(request, body);
     try {
-      buffered.setAttribute(
-          StatedOperator.ATTRIBUTE,
-          verifier.verify(statement, request.getMethod(), signedPathOf(request), body));
+      var verified = verifier.verify(statement, request.getMethod(), signedPathOf(request), body);
+      buffered.setAttribute(verified.attribute(), verified);
     } catch (OperatorStatementRefusedException e) {
       log.warn(
           "Operator statement refused: refusal={}, method={}, path={}",

@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.BAD_SIGNATURE;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.BODY_MISMATCH;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.EXPIRED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.ISSUED_IN_THE_FUTURE;
+import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.KEY_NOT_FOR_THIS_PATH;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.MALFORMED;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.METHOD_MISMATCH;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.NOT_A_TULEVA_ADDRESS;
@@ -14,6 +15,7 @@ import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.UNKNOWN_KEY;
 import static ee.tuleva.onboarding.admin.OperatorStatementRefusal.WRONG_AUDIENCE;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.util.stream.Collectors.toUnmodifiableMap;
+import static java.util.stream.Stream.concat;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -25,6 +27,7 @@ import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import ee.tuleva.onboarding.admin.OperatorStatementProperties.MachineKey;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -47,35 +50,53 @@ class OperatorStatementVerifier {
   static final Duration CLOCK_SKEW = Duration.ofSeconds(10);
   private static final String TULEVA_DOMAIN = "tuleva.ee";
 
-  private final Map<String, JWSVerifier> pinnedKeysById;
+  private final Map<String, PinnedKey> pinnedKeysById;
   private final String audience;
   private final JdbcOperatorStatementUses uses;
   private final Clock clock;
 
   OperatorStatementVerifier(
       OperatorStatementProperties properties, JdbcOperatorStatementUses uses, Clock clock) {
-    this.pinnedKeysById =
-        properties.publicKeys().entrySet().stream()
-            .collect(
-                toUnmodifiableMap(
-                    Map.Entry::getKey, entry -> pinnedKey(entry.getKey(), entry.getValue())));
+    this.pinnedKeysById = pinnedKeys(properties);
     this.audience = properties.audience();
     this.uses = uses;
     this.clock = clock;
   }
 
-  StatedOperator verify(String statement, String method, String path, byte[] body) {
+  VerifiedStatement verify(String statement, String method, String path, byte[] body) {
     SignedJWT jwt = parse(statement);
-    requireSignedByAPinnedKey(jwt);
+    String keyId = keyIdOf(jwt);
+    PinnedKey pinnedKey = requireSignedByAPinnedKey(jwt, keyId);
     JWTClaimsSet claims = claimsOf(jwt);
     requireMeantForThisService(claims);
     requireFresh(claims);
     requireTheSameRequest(claims, method, path, body);
+    return switch (pinnedKey) {
+      case OperatorKey _ -> statedOperator(claims);
+      case MachineKeyForOnePath machineKey -> statedMachine(keyId, machineKey, path, claims);
+    };
+  }
+
+  private StatedOperator statedOperator(JWTClaimsSet claims) {
     String email = tulevaAddressOf(claims);
     String name = nameOf(claims);
     String jti = required(claims.getJWTID());
     requireFirstUse(jti);
     return new StatedOperator(email, name, jti);
+  }
+
+  private StatedMachine statedMachine(
+      String keyId, MachineKeyForOnePath machineKey, String path, JWTClaimsSet claims) {
+    if (!machineKey.path().equals(path)) {
+      throw new OperatorStatementRefusedException(KEY_NOT_FOR_THIS_PATH);
+    }
+    String actor = required(claims.getSubject()).strip();
+    if (actor.isEmpty()) {
+      throw new OperatorStatementRefusedException(MALFORMED);
+    }
+    String jti = required(claims.getJWTID());
+    requireFirstUse(jti);
+    return new StatedMachine(keyId, actor, jti);
   }
 
   private static SignedJWT parse(String statement) {
@@ -86,15 +107,24 @@ class OperatorStatementVerifier {
     }
   }
 
-  private void requireSignedByAPinnedKey(SignedJWT jwt) {
+  private static String keyIdOf(SignedJWT jwt) {
     String keyId = jwt.getHeader().getKeyID();
-    JWSVerifier pinnedKey = keyId == null ? null : pinnedKeysById.get(keyId);
+    if (keyId == null) {
+      throw new OperatorStatementRefusedException(UNKNOWN_KEY);
+    }
+    return keyId;
+  }
+
+  private PinnedKey requireSignedByAPinnedKey(SignedJWT jwt, String keyId) {
+    PinnedKey pinnedKey = pinnedKeysById.get(keyId);
     if (pinnedKey == null) {
       throw new OperatorStatementRefusedException(UNKNOWN_KEY);
     }
-    if (!JWSAlgorithm.ES256.equals(jwt.getHeader().getAlgorithm()) || !verifies(jwt, pinnedKey)) {
+    if (!JWSAlgorithm.ES256.equals(jwt.getHeader().getAlgorithm())
+        || !verifies(jwt, pinnedKey.verifier())) {
       throw new OperatorStatementRefusedException(BAD_SIGNATURE);
     }
+    return pinnedKey;
   }
 
   private static boolean verifies(SignedJWT jwt, JWSVerifier pinnedKey) {
@@ -200,7 +230,42 @@ class OperatorStatementVerifier {
     }
   }
 
-  private static JWSVerifier pinnedKey(String keyId, Resource pem) {
+  private static Map<String, PinnedKey> pinnedKeys(OperatorStatementProperties properties) {
+    Map<String, PinnedKey> operatorKeys =
+        properties.publicKeys().entrySet().stream()
+            .collect(
+                toUnmodifiableMap(
+                    Map.Entry::getKey,
+                    entry -> new OperatorKey(verifierOf(entry.getKey(), entry.getValue()))));
+    Map<String, PinnedKey> machineKeys =
+        properties.machineKeys().entrySet().stream()
+            .collect(
+                toUnmodifiableMap(
+                    Map.Entry::getKey, entry -> machineKey(entry.getKey(), entry.getValue())));
+    return concat(operatorKeys.entrySet().stream(), machineKeys.entrySet().stream())
+        .collect(
+            toUnmodifiableMap(
+                Map.Entry::getKey,
+                Map.Entry::getValue,
+                (operatorKey, machineKey) -> {
+                  throw new IllegalStateException(
+                      "Statement key pinned both for operators and for a machine");
+                }));
+  }
+
+  private static PinnedKey machineKey(String keyId, MachineKey key) {
+    return new MachineKeyForOnePath(verifierOf(keyId, key.publicKey()), key.path());
+  }
+
+  private sealed interface PinnedKey permits OperatorKey, MachineKeyForOnePath {
+    JWSVerifier verifier();
+  }
+
+  private record OperatorKey(JWSVerifier verifier) implements PinnedKey {}
+
+  private record MachineKeyForOnePath(JWSVerifier verifier, String path) implements PinnedKey {}
+
+  private static JWSVerifier verifierOf(String keyId, Resource pem) {
     try (var in = pem.getInputStream()) {
       if (JWK.parseFromPEMEncodedObjects(new String(in.readAllBytes(), US_ASCII))
               instanceof ECKey key

@@ -129,6 +129,7 @@ ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/exception
 ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/given
 ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/preview
 ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/review
+MACHINE_STATEMENT_SIGNER POST /admin/official-values/check
 ADMIN_TOKEN_HOLDER POST /admin/override-kyb-check
 ADMIN_TOKEN_HOLDER POST /admin/parent-child-link
 ADMIN_TOKEN_HOLDER POST /admin/publish-investment-reports

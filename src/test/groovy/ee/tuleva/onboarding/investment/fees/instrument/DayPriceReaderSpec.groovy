@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.instrument
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice
 import ee.tuleva.onboarding.instrument.InstrumentReference
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService
 import ee.tuleva.onboarding.investment.officialnav.OfficialNav
@@ -11,6 +12,7 @@ import spock.lang.Specification
 import java.time.Instant
 import java.time.LocalDate
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS
 
 class DayPriceReaderSpec extends Specification {
@@ -173,8 +175,8 @@ class DayPriceReaderSpec extends Specification {
     new OfficialNav(ISIN, navDate, 11.87654321, "EUR", DWS, Instant.parse("2026-11-21T18:00:00Z"))
   }
 
-  private static FundValue feedPrice(LocalDate date) {
-    new FundValue("${ISIN}.BLACKROCK", date, 12.34, "BLACKROCK", Instant.parse("2026-11-21T08:00:00Z"))
+  private static SourcedPrice feedPrice(LocalDate date) {
+    new SourcedPrice(BLACKROCK, new FundValue("${ISIN}.BLACKROCK", date, 12.34, "BLACKROCK", Instant.parse("2026-11-21T08:00:00Z")))
   }
 
   private static InstrumentReference instrument(String eodhdTicker) {

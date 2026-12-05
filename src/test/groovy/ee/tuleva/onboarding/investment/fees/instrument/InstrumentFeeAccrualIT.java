@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.instrument;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK;
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.PUBLISHED_FALLBACK;
@@ -16,6 +17,7 @@ import static org.mockito.BDDMockito.given;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.fees.rate.AccrualRate;
@@ -514,12 +516,14 @@ class InstrumentFeeAccrualIT {
     given(priorityPriceProvider.resolve(any(), any()))
         .willReturn(
             Optional.of(
-                new FundValue(
-                    ISIN + ".BLACKROCK",
-                    FRIDAY,
-                    new BigDecimal(price),
-                    "BLACKROCK",
-                    Instant.parse("2026-11-21T08:00:00Z"))));
+                new SourcedPrice(
+                    BLACKROCK,
+                    new FundValue(
+                        ISIN + ".BLACKROCK",
+                        FRIDAY,
+                        new BigDecimal(price),
+                        "BLACKROCK",
+                        Instant.parse("2026-11-21T08:00:00Z")))));
   }
 
   private void navOn(LocalDate navDate, String units, String price) {

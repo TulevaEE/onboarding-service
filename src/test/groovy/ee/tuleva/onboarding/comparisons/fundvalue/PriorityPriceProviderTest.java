@@ -1,8 +1,10 @@
 package ee.tuleva.onboarding.comparisons.fundvalue;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.DEUTSCHE_BOERSE;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EURONEXT;
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.MORNINGSTAR;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.YAHOO;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,12 +94,12 @@ class PriorityPriceProviderTest {
     when(fundValueProvider.getLatestValue(blackrockKey, DATE))
         .thenReturn(Optional.of(blackrockValue));
 
-    Optional<FundValue> result = provider.resolve(BLACKROCK_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(BLACKROCK_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("BLACKROCK");
-    assertThat(result.get().value()).isEqualByComparingTo(new BigDecimal("150.00"));
-    assertThat(result.get().date()).isEqualTo(DATE);
+    assertThat(result.get().source()).isEqualTo(BLACKROCK);
+    assertThat(result.get().fundValue().value()).isEqualByComparingTo(new BigDecimal("150.00"));
+    assertThat(result.get().fundValue().date()).isEqualTo(DATE);
   }
 
   @Test
@@ -112,10 +114,10 @@ class PriorityPriceProviderTest {
     when(fundValueProvider.getLatestValue(morningstarKey, DATE))
         .thenReturn(Optional.of(morningstarValue));
 
-    Optional<FundValue> result = provider.resolve(BLACKROCK_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(BLACKROCK_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("MORNINGSTAR");
+    assertThat(result.get().source()).isEqualTo(MORNINGSTAR);
   }
 
   @Test
@@ -135,10 +137,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("149.80"), "EODHD", null)));
 
-    Optional<FundValue> result = provider.resolve(BLACKROCK_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(BLACKROCK_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("MORNINGSTAR");
+    assertThat(result.get().source()).isEqualTo(MORNINGSTAR);
   }
 
   @Test
@@ -152,11 +154,11 @@ class PriorityPriceProviderTest {
     when(fundValueProvider.getLatestValue(xetraKey, DATE)).thenReturn(Optional.empty());
     when(fundValueProvider.getLatestValue(eodhdTicker, DATE)).thenReturn(Optional.of(eodhdValue));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().date()).isEqualTo(DATE);
-    assertThat(result.get().provider()).isEqualTo("EODHD");
+    assertThat(result.get().fundValue().date()).isEqualTo(DATE);
+    assertThat(result.get().source()).isEqualTo(EODHD);
   }
 
   @Test
@@ -183,10 +185,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("149.70"), "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(BLACKROCK_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(BLACKROCK_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("BLACKROCK");
+    assertThat(result.get().source()).isEqualTo(BLACKROCK);
   }
 
   @Test
@@ -204,7 +206,7 @@ class PriorityPriceProviderTest {
     when(fundValueProvider.getLatestValue(yahooTicker, DATE))
         .thenReturn(Optional.of(new FundValue(yahooTicker, DATE, BigDecimal.ZERO, "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isEmpty();
   }
@@ -230,7 +232,7 @@ class PriorityPriceProviderTest {
             Optional.of(
                 new FundValue(yahooTicker, STALE_DATE, new BigDecimal("100.00"), "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isEmpty();
   }
@@ -252,9 +254,9 @@ class PriorityPriceProviderTest {
                 new FundValue(
                     yahooTicker, DATE, new BigDecimal("101.00"), "PENSIONIKESKUS", null)));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
-    assertThat(result).contains(eodhdClose);
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
   }
 
   @Test
@@ -271,14 +273,14 @@ class PriorityPriceProviderTest {
             Optional.of(
                 new FundValue(yahooTicker, STALE_DATE, new BigDecimal("101.00"), "MANUAL", null)));
 
-    Optional<FundValue> result = provider.resolveAnyAge(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolveAnyAge(ETF_ISIN, DATE);
 
     assertThat(result).isEmpty();
   }
 
   @Test
   void resolve_unknownIsin_returnsEmpty() {
-    Optional<FundValue> result = provider.resolve("UNKNOWN_ISIN", DATE);
+    Optional<SourcedPrice> result = provider.resolve("UNKNOWN_ISIN", DATE);
 
     assertThat(result).isEmpty();
   }
@@ -296,10 +298,10 @@ class PriorityPriceProviderTest {
     when(fundValueProvider.getLatestValue(eodhdTicker, DATE, UPDATED_BEFORE))
         .thenReturn(Optional.of(eodhdValue));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE, UPDATED_BEFORE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE, UPDATED_BEFORE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("EODHD");
+    assertThat(result.get().source()).isEqualTo(EODHD);
   }
 
   @Test
@@ -318,10 +320,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("99.00"), "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("YAHOO");
+    assertThat(result.get().source()).isEqualTo(YAHOO);
   }
 
   @Test
@@ -338,10 +340,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("100.40"), "EODHD", null)));
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("EODHD");
+    assertThat(result.get().source()).isEqualTo(EODHD);
   }
 
   @Test
@@ -356,10 +358,10 @@ class PriorityPriceProviderTest {
                 new FundValue(xetraKey, DATE, new BigDecimal("100.50"), "DEUTSCHE_BOERSE", null)));
     when(fundValueProvider.getLatestValue(eodhdTicker, DATE)).thenReturn(Optional.empty());
 
-    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(ETF_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("DEUTSCHE_BOERSE");
+    assertThat(result.get().source()).isEqualTo(DEUTSCHE_BOERSE);
   }
 
   @Test
@@ -376,11 +378,11 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("48.02"), "EODHD", null)));
 
-    Optional<FundValue> result = provider.resolve(GAGH_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("EURONEXT");
-    assertThat(result.get().value()).isEqualByComparingTo("47.93");
+    assertThat(result.get().source()).isEqualTo(EURONEXT);
+    assertThat(result.get().fundValue().value()).isEqualByComparingTo("47.93");
   }
 
   @Test
@@ -397,9 +399,9 @@ class PriorityPriceProviderTest {
         .willReturn(
             Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
 
-    Optional<FundValue> result = provider.resolve(GAGH_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).contains(previousEuronextClose);
+    assertThat(result).contains(new SourcedPrice(EURONEXT, previousEuronextClose));
   }
 
   @Test
@@ -415,7 +417,7 @@ class PriorityPriceProviderTest {
     given(fundValueProvider.getLatestValue(instrument.getYahooTicker(), DATE))
         .willReturn(Optional.empty());
 
-    Optional<FundValue> result = provider.resolve(GAGH_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
     assertThat(result).isEmpty();
   }
@@ -437,9 +439,9 @@ class PriorityPriceProviderTest {
             Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
     given(fundValueProvider.getLatestValue(yahooTicker, DATE)).willReturn(Optional.of(yahooClose));
 
-    Optional<FundValue> result = provider.resolve(GAGH_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).contains(yahooClose);
+    assertThat(result).contains(new SourcedPrice(YAHOO, yahooClose));
   }
 
   @Test
@@ -460,10 +462,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("50.20"), "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(GAGH_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("EURONEXT");
+    assertThat(result.get().source()).isEqualTo(EURONEXT);
   }
 
   @Test
@@ -498,10 +500,10 @@ class PriorityPriceProviderTest {
         .thenReturn(
             Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("100.40"), "YAHOO", null)));
 
-    Optional<FundValue> result = provider.resolve(XWSC_ISIN, DATE);
+    Optional<SourcedPrice> result = provider.resolve(XWSC_ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().provider()).isEqualTo("DEUTSCHE_BOERSE");
+    assertThat(result.get().source()).isEqualTo(DEUTSCHE_BOERSE);
     verify(fundValueProvider, never()).getLatestValue(eq("XWSC.XETRA"), any(LocalDate.class));
   }
 

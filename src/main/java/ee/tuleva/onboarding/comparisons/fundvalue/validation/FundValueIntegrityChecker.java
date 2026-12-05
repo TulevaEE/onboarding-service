@@ -14,6 +14,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIntegrityThresholds;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
 import ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResult.Discrepancy;
 import ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResult.SourceValue;
@@ -282,6 +283,7 @@ public class FundValueIntegrityChecker {
   private String formatLastPrice(InstrumentReference instrument, LocalDate endDate) {
     return priorityPriceProvider
         .resolve(instrument.getIsin(), endDate)
+        .map(SourcedPrice::fundValue)
         .map(
             fundValue -> {
               long daysBehind = publicHolidays.countWorkingDaysBehind(fundValue.date(), endDate);

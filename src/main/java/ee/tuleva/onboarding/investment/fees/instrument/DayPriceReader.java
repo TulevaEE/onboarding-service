@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.fees.instrument.DayHoldings.INPUTS
 import static ee.tuleva.onboarding.investment.fees.instrument.InstrumentPrice.OFFICIAL_NAV;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice;
 import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.officialnav.OfficialNavs;
@@ -56,6 +57,7 @@ class DayPriceReader {
   private Optional<InstrumentPrice> ownPriceOn(String isin, LocalDate day) {
     return priorityPriceProvider
         .resolve(isin, day)
+        .map(SourcedPrice::fundValue)
         .filter(value -> isRecentEnough(value.date(), day))
         .map(value -> new InstrumentPrice(value.value(), value.date(), value.provider()));
   }

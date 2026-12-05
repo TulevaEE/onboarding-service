@@ -2,7 +2,9 @@ package ee.tuleva.onboarding.comparisons.fundvalue.validation
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIntegrityThresholds
+import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository
 import ee.tuleva.onboarding.instrument.InstrumentReference
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService
@@ -646,10 +648,10 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def ticker2 = ISHARES_DEVELOPED_WORLD_ESG_SCREENED
 
     priorityPriceProvider.resolve(ticker1.isin, endDate) >> Optional.of(
-        new FundValue(ticker1.eodhdTicker, endDate, 100.00, "EODHD", null)
+        new SourcedPrice(PriceSource.EODHD, new FundValue(ticker1.eodhdTicker, endDate, 100.00, "EODHD", null))
     )
     priorityPriceProvider.resolve(ticker2.isin, endDate) >> Optional.of(
-        new FundValue(ticker2.eodhdTicker, LocalDate.of(2026, 3, 2), 50.00, "BLACKROCK", null)
+        new SourcedPrice(PriceSource.BLACKROCK, new FundValue(ticker2.eodhdTicker, LocalDate.of(2026, 3, 2), 50.00, "BLACKROCK", null))
     )
 
     for (ticker in INSTRUMENTS) {

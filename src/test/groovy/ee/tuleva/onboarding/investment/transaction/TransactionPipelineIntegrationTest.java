@@ -1071,7 +1071,7 @@ class TransactionPipelineIntegrationTest {
             """
             INSERT INTO index_values (key, date, value, provider, updated_at)
             SELECT key, DATE '2026-02-09', value * 2, provider, updated_at
-            FROM index_values WHERE date = DATE '2026-02-10' AND provider = 'EODHD'
+            FROM index_values WHERE date = DATE '2026-02-10' AND provider = 'YAHOO'
             """)
         .update();
     jdbcClient

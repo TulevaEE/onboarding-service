@@ -42,7 +42,7 @@ class PositionLimitValues {
     var limits = read.values();
     var comparisons =
         Arrays.stream(TulevaFund.values())
-            .flatMap(fund -> compared(fund, limits, request.effectiveFrom()))
+            .flatMap(fund -> compared(fund, limits, request.requireEffectiveFrom()))
             .toList();
     var reasons =
         Stream.of(

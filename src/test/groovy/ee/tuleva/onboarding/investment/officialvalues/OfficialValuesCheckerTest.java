@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NO_ROWS;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.OPTIMAL_RESERVE_NOT_ABOVE_MINIMUM;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.PR_MISSING;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.UNPARSEABLE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.UNREADABLE_ROW;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.VERSION_DATES_DIFFER_WITHIN_FUND;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.WEIGHTS_DO_NOT_SUM_TO_ONE;
@@ -150,6 +151,36 @@ class OfficialValuesCheckerTest {
     assertThat(outcome.reasons()).isEmpty();
   }
 
+  @Test
+  void aDocumentThatCouldNotBeParsedIsUnparseableWithItsErrorInsteadOfHavingNoRows() {
+    var outcome = checker.check(unparseable("table width differs"));
+
+    assertThat(outcome.reasons())
+        .containsExactly(new Reason(UNPARSEABLE, null, null, "table width differs"));
+    assertThat(outcome.differences()).isEmpty();
+  }
+
+  @Test
+  void aLongParseErrorIsCutToAThousandCharacters() {
+    var outcome = checker.check(unparseable("x".repeat(5000)));
+
+    assertThat(outcome.reasons())
+        .containsExactly(new Reason(UNPARSEABLE, null, null, "x".repeat(999) + "…"));
+  }
+
+  private static OfficialValuesCheckRequest unparseable(String error) {
+    return new OfficialValuesCheckRequest(
+        "knowledge/example.md",
+        "0123456789abcdef0123456789abcdef01234567",
+        "01.12.2026",
+        LocalDate.parse(VERSION_DATE),
+        "https://example.org/pull/1",
+        "https://example.org/decision/1",
+        POSITION_LIMIT,
+        List.of(),
+        error);
+  }
+
   private static OfficialValuesCheckRequest request(
       OfficialValueKind kind, List<Map<String, String>> rows) {
     return request(kind, "https://example.org/pull/1", "https://example.org/decision/1", rows);
@@ -168,7 +199,8 @@ class OfficialValuesCheckerTest {
         pr,
         protokoll,
         kind,
-        rows);
+        rows,
+        null);
   }
 
   private static Map<String, String> position(

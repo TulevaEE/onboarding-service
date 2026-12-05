@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.officialvalues;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.MIN_TRANSACTION;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.INVALID;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -118,6 +119,40 @@ class OfficialValuesCheckControllerTest {
     then(service).should(never()).check(any(), any());
   }
 
+  @Test
+  void aCheckOfAnUnparseableDocumentNeedsNoVersionOrRows() throws Exception {
+    given(service.check(any(), any()))
+        .willReturn(new OfficialValuesCheckResponse(8L, INVALID, List.of(), List.of()));
+
+    mockMvc
+        .perform(
+            post(PATH)
+                .with(csrf())
+                .requestAttr(StatedMachine.ATTRIBUTE, WORKFLOW)
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"document": "knowledge/example.md",
+                     "commit": "0123456789abcdef0123456789abcdef01234567",
+                     "kind": "FUND_LIMIT", "rows": [], "parseError": "table width differs"}
+                    """))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void aCheckWithoutAVersionThatGivesNoParseErrorIsABadRequest() throws Exception {
+    mockMvc
+        .perform(
+            post(PATH)
+                .with(csrf())
+                .requestAttr(StatedMachine.ATTRIBUTE, WORKFLOW)
+                .contentType(APPLICATION_JSON)
+                .content(BODY.replace("\"version\": \"01.12.2026\",", "")))
+        .andExpect(status().isBadRequest());
+
+    then(service).should(never()).check(any(), any());
+  }
+
   private static OfficialValuesCheckRequest expectedRequest() {
     return new OfficialValuesCheckRequest(
         "knowledge/example.md",
@@ -133,6 +168,7 @@ class OfficialValuesCheckControllerTest {
                 "effectiveDate", "2026-12-01",
                 "reserveSoft", "200000",
                 "reserveHard", "100000",
-                "minTransaction", "40000")));
+                "minTransaction", "40000")),
+        null);
   }
 }

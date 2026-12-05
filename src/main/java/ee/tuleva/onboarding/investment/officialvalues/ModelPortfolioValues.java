@@ -48,7 +48,7 @@ class ModelPortfolioValues {
     var rows = read.values();
     var comparisons =
         Arrays.stream(TulevaFund.values())
-            .map(fund -> compared(fund, rows, request.effectiveFrom()))
+            .map(fund -> compared(fund, rows, request.requireEffectiveFrom()))
             .toList();
     var reasons =
         Stream.of(

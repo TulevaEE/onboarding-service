@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -10,9 +11,28 @@ import org.jspecify.annotations.Nullable;
 public record OfficialValuesCheckRequest(
     @NotBlank String document,
     @NotBlank String commit,
-    @NotBlank String version,
-    @NotNull LocalDate effectiveFrom,
+    @Nullable String version,
+    @Nullable LocalDate effectiveFrom,
     @Nullable String pr,
     @Nullable String protokoll,
     @NotNull OfficialValueKind kind,
-    @NotNull List<Map<String, String>> rows) {}
+    @NotNull List<Map<String, String>> rows,
+    @Nullable String parseError) {
+
+  @AssertTrue
+  boolean isVersionedOrUnparseable() {
+    return isUnparseable() || (version != null && !version.isBlank() && effectiveFrom != null);
+  }
+
+  boolean isUnparseable() {
+    return parseError != null && !parseError.isBlank();
+  }
+
+  LocalDate requireEffectiveFrom() {
+    if (effectiveFrom == null) {
+      throw new IllegalStateException(
+          "Official values without an effective date: document=" + document);
+    }
+    return effectiveFrom;
+  }
+}

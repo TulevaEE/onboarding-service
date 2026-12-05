@@ -39,8 +39,8 @@ public class OfficialValuesCheck {
   @Column(name = "commit_sha")
   private String commit;
 
-  private String version;
-  private LocalDate effectiveFrom;
+  private @Nullable String version;
+  private @Nullable LocalDate effectiveFrom;
   private @Nullable String pr;
   private @Nullable String protokoll;
 
@@ -104,6 +104,7 @@ public class OfficialValuesCheck {
         verdict,
         reasons,
         differences,
+        documentRows,
         actor,
         statementKeyId,
         statementId,
@@ -126,6 +127,7 @@ public class OfficialValuesCheck {
   }
 
   public enum ReasonCode {
+    UNPARSEABLE,
     PR_MISSING,
     DECISION_REFERENCE_MISSING,
     NO_ROWS,

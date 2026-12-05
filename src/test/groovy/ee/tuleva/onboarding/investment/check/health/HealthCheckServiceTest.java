@@ -514,7 +514,7 @@ class HealthCheckServiceTest {
         .willReturn(List.of());
     given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
         .willReturn(Optional.empty());
-    given(unitReconciliationThresholdRepository.findByFundCode(TUK75))
+    given(unitReconciliationThresholdRepository.inForceOn(TUK75, NAV_DATE))
         .willReturn(Optional.of(threshold));
     given(authoritativeUnitsSource.resolve(TUK75, NAV_DATE)).willReturn(Optional.of(authoritative));
 
@@ -532,7 +532,8 @@ class HealthCheckServiceTest {
         .willReturn(List.of());
     given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
         .willReturn(Optional.empty());
-    given(unitReconciliationThresholdRepository.findByFundCode(TUK75)).willReturn(Optional.empty());
+    given(unitReconciliationThresholdRepository.inForceOn(TUK75, NAV_DATE))
+        .willReturn(Optional.empty());
     given(authoritativeUnitsSource.resolve(TUK75, NAV_DATE)).willReturn(Optional.empty());
 
     healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);

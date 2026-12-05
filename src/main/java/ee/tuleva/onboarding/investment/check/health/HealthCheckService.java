@@ -145,7 +145,7 @@ public class HealthCheckService {
                     OpenTradeChanges.unavailable(
                         "no position report before %s".formatted(navDate)));
 
-    var threshold = unitReconciliationThresholdRepository.findByFundCode(fund).orElse(null);
+    var threshold = unitReconciliationThresholdRepository.inForceOn(fund, navDate).orElse(null);
     var authoritativeUnits = authoritativeUnitsSource.resolve(fund, navDate).orElse(null);
 
     var reportedUnits = unitsPositions.isEmpty() ? null : unitsPositions.getFirst().getQuantity();

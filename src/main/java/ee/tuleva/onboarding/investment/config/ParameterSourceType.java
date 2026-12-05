@@ -3,7 +3,7 @@ package ee.tuleva.onboarding.investment.config;
 import java.util.EnumSet;
 import java.util.Set;
 
-enum ParameterSourceType {
+public enum ParameterSourceType {
   SISEKORD,
   FUND_TERMS,
   PROSPECTUS,

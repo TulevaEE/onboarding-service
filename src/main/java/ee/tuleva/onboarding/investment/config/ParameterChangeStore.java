@@ -21,19 +21,6 @@ class ParameterChangeStore {
 
   private final JdbcClient jdbcClient;
 
-  ParameterSourceType sourceTypeOf(String parameterName) {
-    return jdbcClient
-        .sql("SELECT source_type FROM investment_parameter_source WHERE parameter_name = :name")
-        .param("name", parameterName)
-        .query(String.class)
-        .optional()
-        .map(ParameterSourceType::valueOf)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Parameter has no stored source: parameter=" + parameterName));
-  }
-
   boolean hasValues(ParameterScope scope) {
     return jdbcClient
             .sql(

@@ -49,7 +49,7 @@ public class ParameterChangeController {
     return changes.unitReconciliationThreshold(request, required(statedOperator));
   }
 
-  private static StatedOperator required(@Nullable StatedOperator statedOperator) {
+  static StatedOperator required(@Nullable StatedOperator statedOperator) {
     if (statedOperator == null) {
       throw new ResponseStatusException(
           UNAUTHORIZED, "Parameter changes need the dashboard's operator statement");

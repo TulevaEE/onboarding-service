@@ -21,6 +21,7 @@ class ParameterChanges {
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
 
   private final ParameterChangeStore store;
+  private final ParameterSourceStore sources;
   private final Clock clock;
 
   @Transactional
@@ -73,8 +74,7 @@ class ParameterChanges {
       ParameterChangeEvidence evidence,
       StatedOperator operator) {
     requireForwardOnly(effectiveDate);
-    evidence.requireApprovedBy(
-        operator, store.sourceTypeOf(scope.parameterName()).approvalsRequired());
+    evidence.requireApprovedBy(operator, sourceTypeOf(scope).approvalsRequired());
     if (store.proposalApplied(evidence.proposalId())) {
       throw new ResponseStatusException(
           CONFLICT, "Proposal already applied: proposalId=" + evidence.proposalId());
@@ -83,6 +83,15 @@ class ParameterChanges {
     long changeId = store.recordChange(scope, effectiveDate, type, evidence, operator, at);
     return new ParameterChangeResponse(
         changeId, scope.parameterName(), scope.fundCode(), scope.isin(), effectiveDate, type, at);
+  }
+
+  private ParameterSourceType sourceTypeOf(ParameterScope scope) {
+    return sources
+        .sourceTypeOf(scope.parameterName())
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Parameter has no stored source: parameter=" + scope.parameterName()));
   }
 
   private void requireForwardOnly(LocalDate effectiveDate) {

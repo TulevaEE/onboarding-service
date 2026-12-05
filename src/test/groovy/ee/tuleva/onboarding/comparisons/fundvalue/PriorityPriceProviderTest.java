@@ -236,6 +236,47 @@ class PriorityPriceProviderTest {
   }
 
   @Test
+  void resolve_rowAnotherProviderStoredUnderAFeedsKey_isNotThatFeedsPrice() {
+    InstrumentReference instrument = givenKnown(XETRA_ETF);
+    String xetraKey = instrument.getXetraStorageKey().orElseThrow();
+    String eodhdTicker = instrument.getEodhdTicker();
+    String yahooTicker = instrument.getYahooTicker();
+    FundValue eodhdClose =
+        new FundValue(eodhdTicker, OLDER_DATE, new BigDecimal("100.00"), "EODHD", null);
+
+    given(fundValueProvider.getLatestValue(xetraKey, DATE)).willReturn(Optional.empty());
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(
+                    yahooTicker, DATE, new BigDecimal("101.00"), "PENSIONIKESKUS", null)));
+
+    Optional<FundValue> result = provider.resolve(ETF_ISIN, DATE);
+
+    assertThat(result).contains(eodhdClose);
+  }
+
+  @Test
+  void resolveAnyAge_rowAnotherProviderStoredUnderAFeedsKey_isNotThatFeedsPrice() {
+    InstrumentReference instrument = givenKnown(XETRA_ETF);
+    String xetraKey = instrument.getXetraStorageKey().orElseThrow();
+    String eodhdTicker = instrument.getEodhdTicker();
+    String yahooTicker = instrument.getYahooTicker();
+
+    given(fundValueProvider.getLatestValue(xetraKey, DATE)).willReturn(Optional.empty());
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.empty());
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(yahooTicker, STALE_DATE, new BigDecimal("101.00"), "MANUAL", null)));
+
+    Optional<FundValue> result = provider.resolveAnyAge(ETF_ISIN, DATE);
+
+    assertThat(result).isEmpty();
+  }
+
+  @Test
   void resolve_unknownIsin_returnsEmpty() {
     Optional<FundValue> result = provider.resolve("UNKNOWN_ISIN", DATE);
 

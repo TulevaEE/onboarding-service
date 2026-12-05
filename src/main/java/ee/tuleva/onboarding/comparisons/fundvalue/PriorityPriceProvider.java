@@ -24,7 +24,12 @@ public class PriorityPriceProvider {
   public static final int MAX_LOOKBACK_DAYS = 14;
 
   public record PriceFeed(
-      PriceSource source, Function<InstrumentReference, Optional<String>> storageKey) {}
+      PriceSource source, Function<InstrumentReference, Optional<String>> storageKey) {
+
+    boolean published(FundValue fundValue) {
+      return source.name().equals(fundValue.provider());
+    }
+  }
 
   private static final List<PriceFeed> PRICE_FEEDS =
       List.of(
@@ -79,10 +84,14 @@ public class PriorityPriceProvider {
   private Stream<FundValue> candidates(
       InstrumentReference instrument, Function<String, Optional<FundValue>> latestValue) {
     return PRICE_FEEDS.stream()
-        .map(feed -> feed.storageKey().apply(instrument))
-        .flatMap(Optional::stream)
-        .map(latestValue)
-        .flatMap(Optional::stream)
+        .flatMap(
+            feed ->
+                feed
+                    .storageKey()
+                    .apply(instrument)
+                    .flatMap(latestValue)
+                    .filter(feed::published)
+                    .stream())
         .filter(fundValue -> fundValue.value().compareTo(ZERO) != 0)
         .filter(fundValue -> !isEodhdLastTradeOfAParisListing(instrument, fundValue));
   }

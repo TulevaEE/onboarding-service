@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.config;
 
-import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.CREATED;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -8,8 +7,6 @@ import ee.tuleva.onboarding.admin.StatedOperator;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -51,10 +48,6 @@ public class ParameterChangeController {
       @Valid @RequestBody UnitReconciliationThresholdVersionRequest request) {
     return changes.unitReconciliationThreshold(request, required(statedOperator));
   }
-
-  @ExceptionHandler(DuplicateKeyException.class)
-  @ResponseStatus(CONFLICT)
-  void onProposalAppliedConcurrently() {}
 
   private static StatedOperator required(@Nullable StatedOperator statedOperator) {
     if (statedOperator == null) {

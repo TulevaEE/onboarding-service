@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -353,6 +354,33 @@ class ParameterChangeIT {
                 .query(String.class)
                 .list())
         .containsExactlyInAnyOrderElementsOf(known);
+  }
+
+  @Test
+  void everyStoredParameterIsOneACheckReadsOrIsRetired() {
+    var known = Arrays.stream(InvestmentParameter.values()).map(Enum::name).toList();
+    var retired =
+        jdbcClient
+            .sql("SELECT parameter_name FROM investment_parameter_retirement")
+            .query(String.class)
+            .list();
+
+    assertThat(retired)
+        .containsExactlyInAnyOrder(
+            "FUND_VALUE_INTEGRITY_DEUTSCHE_BOERSE_ROUNDING_ALLOWANCE",
+            "R16_BUFFER_PERCENT",
+            "R16_ROUNDING_STEP")
+        .doesNotContainAnyElementsOf(known);
+    assertThat(
+            jdbcClient
+                .sql("SELECT DISTINCT parameter_name FROM investment_parameter")
+                .query(String.class)
+                .list())
+        .allSatisfy(name -> assertThat(name).isIn(union(known, retired)));
+  }
+
+  private static List<String> union(List<String> known, List<String> retired) {
+    return Stream.concat(known.stream(), retired.stream()).toList();
   }
 
   private ResultActions versionOf(String parameter, String value) throws Exception {

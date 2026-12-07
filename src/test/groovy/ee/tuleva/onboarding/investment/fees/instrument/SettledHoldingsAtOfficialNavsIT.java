@@ -90,6 +90,31 @@ class SettledHoldingsAtOfficialNavsIT {
   }
 
   @Test
+  void aFundsNegativeSettledUnitsLeaveTheValueUnknownRatherThanNettingAgainstAnotherFunds() {
+    everyFundPublishesOn(FRIDAY, Map.of(TUK75, "100.000", TUV100, "500.000"));
+    sebPositionOn(FRIDAY, ISIN, "100.000");
+    given(openTradeSource.openTrades(FRIDAY))
+        .willReturn(
+            Optional.of(
+                new OpenTrades(
+                    List.of(
+                        new OpenTrade(
+                            TUK75,
+                            BUY,
+                            new BigDecimal("1440.00"),
+                            null,
+                            ISIN,
+                            FRIDAY.plusDays(3),
+                            new BigDecimal("120.000"),
+                            null)),
+                    Set.of(),
+                    List.of())));
+    officialNavInEur(ISIN, FRIDAY, "11.87654321");
+
+    assertThat(settledHoldings.valuedOn(Set.of(ISIN), SUNDAY)).isEmpty();
+  }
+
+  @Test
   void anEtfNoFundHoldsCountsAsNothingWithoutNeedingAnOfficialNav() {
     everyFundPublishesOn(FRIDAY, Map.of(TUK75, "0.000"));
 

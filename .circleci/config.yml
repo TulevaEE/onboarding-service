@@ -294,31 +294,16 @@ jobs:
       SENTRY_PROJECT: onboarding-service
     steps:
       - checkout
-      - restore_cache:
-          keys:
-            - v2-sentry-cli-{{ arch }}
-      - run:
-          name: Install Sentry CLI if not cached
-          command: |
-            if [ -f ~/.local/bin/sentry-cli ]; then
-              echo "Sentry CLI already installed (cached)"
-              ~/.local/bin/sentry-cli --version
-            else
-              echo "Installing Sentry CLI"
-              curl -sL https://sentry.io/get-cli/ | bash
-            fi
-      - save_cache:
-          key: v2-sentry-cli-{{ arch }}
-          paths:
-            - ~/.local/bin/sentry-cli
       - run:
           name: Create release and notify Sentry of deploy
           command: |
-            export SENTRY_RELEASE=$(sentry-cli releases propose-version)
-            sentry-cli releases new -p $SENTRY_PROJECT $SENTRY_RELEASE
-            sentry-cli releases set-commits $SENTRY_RELEASE --auto
-            sentry-cli releases finalize $SENTRY_RELEASE
-            sentry-cli releases deploys $SENTRY_RELEASE new -e $SENTRY_ENVIRONMENT
+            curl -sL https://sentry.io/get-cli/ | SENTRY_INSTALL_DIR="$HOME/.local/bin" bash
+            export PATH="$HOME/.local/bin:$PATH"
+            export SENTRY_RELEASE=$(sentry release propose-version)
+            sentry release create "$SENTRY_RELEASE" --project "$SENTRY_PROJECT"
+            sentry release set-commits "$SENTRY_RELEASE" --auto
+            sentry release finalize "$SENTRY_RELEASE"
+            sentry release deploy "$SENTRY_RELEASE" "$SENTRY_ENVIRONMENT"
 
   emails-build:
     executor: node

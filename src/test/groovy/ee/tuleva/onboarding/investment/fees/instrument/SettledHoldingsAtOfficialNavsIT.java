@@ -91,7 +91,7 @@ class SettledHoldingsAtOfficialNavsIT {
 
   @Test
   void aFundsNegativeSettledUnitsCountAsItsNavUnitsRatherThanNettingAgainstAnotherFunds() {
-    everyFundPublishesOn(FRIDAY, Map.of(TUK75, "100.000", TUV100, "500.000"));
+    everyFundPublishesOn(FRIDAY, Map.of(TUK75, "110.000", TUV100, "500.000"));
     sebPositionOn(FRIDAY, ISIN, "100.000");
     given(openTradeSource.openTrades(FRIDAY))
         .willReturn(
@@ -117,7 +117,7 @@ class SettledHoldingsAtOfficialNavsIT {
         .get()
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-        .isEqualTo(new ValuedHoldings(new BigDecimal("7125.925926"), FRIDAY));
+        .isEqualTo(new ValuedHoldings(new BigDecimal("7244.6913581"), FRIDAY));
   }
 
   @Test

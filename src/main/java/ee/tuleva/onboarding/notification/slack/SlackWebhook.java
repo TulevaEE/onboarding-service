@@ -61,27 +61,23 @@ final class SlackWebhook {
 
   private RestClientResponseException answerWithoutUrl(RestClientResponseException answer) {
     String message = describe(answer);
+    String statusText = scrubbed(answer.getStatusText());
     HttpHeaders headers = headersWithoutUrl(answer.getResponseHeaders());
     byte[] body = bodyWithoutUrl(answer.getResponseBodyAsByteArray(), headers);
     Charset charset = charsetOf(headers);
     return switch (answer) {
       case HttpClientErrorException refusal ->
           HttpClientErrorException.create(
-              message, refusal.getStatusCode(), refusal.getStatusText(), headers, body, charset);
+              message, refusal.getStatusCode(), statusText, headers, body, charset);
       case HttpServerErrorException error ->
           HttpServerErrorException.create(
-              message, error.getStatusCode(), error.getStatusText(), headers, body, charset);
+              message, error.getStatusCode(), statusText, headers, body, charset);
       case UnknownHttpStatusCodeException unknown ->
           new UnknownHttpStatusCodeException(
-              message,
-              unknown.getStatusCode().value(),
-              unknown.getStatusText(),
-              headers,
-              body,
-              charset);
+              message, unknown.getStatusCode().value(), statusText, headers, body, charset);
       default ->
           new RestClientResponseException(
-              message, answer.getStatusCode(), answer.getStatusText(), headers, body, charset);
+              message, answer.getStatusCode(), statusText, headers, body, charset);
     };
   }
 
@@ -91,7 +87,7 @@ final class SlackWebhook {
         unreadable.getTargetType(),
         unreadable.getContentType(),
         unreadable.getStatusCode(),
-        unreadable.getStatusText(),
+        scrubbed(unreadable.getStatusText()),
         headers,
         bodyWithoutUrl(unreadable.getResponseBody(), headers));
   }
@@ -109,7 +105,7 @@ final class SlackWebhook {
     return "Slack answered with an error: status="
         + answer.getStatusCode().value()
         + " "
-        + answer.getStatusText()
+        + scrubbed(answer.getStatusText())
         + ", body="
         + scrubbed(LogFormatUtils.formatValue(answer.getResponseBodyAsString(UTF_8), -1, true));
   }
@@ -180,7 +176,8 @@ final class SlackWebhook {
   }
 
   private static String lastSegment(String path) {
-    return path.substring(path.lastIndexOf('/') + 1);
+    String withoutTrailingSlashes = path.replaceAll("/+$", "");
+    return withoutTrailingSlashes.substring(withoutTrailingSlashes.lastIndexOf('/') + 1);
   }
 
   private static URI webUri(String url) {

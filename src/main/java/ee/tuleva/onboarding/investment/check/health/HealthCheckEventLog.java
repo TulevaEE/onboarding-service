@@ -29,7 +29,9 @@ class HealthCheckEventLog {
           checkedAt);
       return List.of();
     }
-    results.forEach(result -> save(result, checkedAt));
+    results.stream()
+        .flatMap(result -> result.checkTypes().stream().map(type -> event(result, type, checkedAt)))
+        .forEach(eventRepository::save);
     return results.stream()
         .flatMap(result -> result.checkTypes().stream().flatMap(type -> transition(result, type)))
         .toList();
@@ -44,20 +46,18 @@ class HealthCheckEventLog {
                     result.fund(), result.checkDate(), checkedAt));
   }
 
-  private void save(HealthCheckResult result, Instant checkedAt) {
-    for (var checkType : result.checkTypes()) {
-      var severity = currentSeverity(result, checkType);
-      eventRepository.save(
-          HealthCheckEvent.builder()
-              .fund(result.fund())
-              .checkDate(result.checkDate())
-              .checkType(checkType)
-              .issuesFound(severity != PASS)
-              .severity(severity)
-              .result(result.eventResult(checkType, findings(result, checkType)))
-              .createdAt(checkedAt)
-              .build());
-    }
+  private static HealthCheckEvent event(
+      HealthCheckResult result, HealthCheckType checkType, Instant checkedAt) {
+    var severity = currentSeverity(result, checkType);
+    return HealthCheckEvent.builder()
+        .fund(result.fund())
+        .checkDate(result.checkDate())
+        .checkType(checkType)
+        .issuesFound(severity != PASS)
+        .severity(severity)
+        .result(result.eventResult(checkType, findings(result, checkType)))
+        .createdAt(checkedAt)
+        .build();
   }
 
   private Stream<HealthCheckTransition> transition(

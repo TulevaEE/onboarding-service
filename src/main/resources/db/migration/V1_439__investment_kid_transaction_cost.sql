@@ -66,6 +66,3 @@ CREATE TABLE investment_kid_transaction_cost_trade (
 
 CREATE INDEX idx_kid_transaction_cost_trade_execution
     ON investment_kid_transaction_cost_trade (execution_id);
-
-COMMENT ON TABLE investment_kid_transaction_cost IS
-    'TKF100 transaction costs by the decided method (tuleva #777, Annex VI p 12-23 of 2017/653). ACTUAL_PERIOD: actual costs of the period. KID_FIGURE: the period runs from the launch to the data date; the actual_* columns hold its full half-years (p 21(a)) and estimated_cost_per_traded_value the p 21(b)-(c) estimate.';

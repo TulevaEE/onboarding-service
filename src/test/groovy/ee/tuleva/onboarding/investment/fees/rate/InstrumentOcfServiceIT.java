@@ -857,6 +857,19 @@ class InstrumentOcfServiceIT {
   }
 
   @Test
+  void aValueExactlyHalfACentShortOfAEurMinimumRoundsUpToMeetIt() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    valuedAt(APRIL_30, "49999999.995", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+  }
+
+  @Test
   void aUsdValueACentShortOfTheMinimumStaysBelowIt() {
     twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
     valuedAt(APRIL_30, "49999999.99", APRIL_30);

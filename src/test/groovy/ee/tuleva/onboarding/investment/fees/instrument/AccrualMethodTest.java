@@ -53,19 +53,33 @@ class AccrualMethodTest {
   }
 
   @Test
-  void theQuarterlyAverageSpreadsAQuarterOfTheRateOverTheQuartersDays() {
+  void theMonthEndHoldingAtActual365DividesTheYearsRateByThreeHundredSixtyFive() {
     assertThat(
             MONTH_END_HOLDING_ACT_365.dailyAmount(
                 HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 11, 24)))
-        .isEqualByComparingTo("1.3586956522");
+        .isEqualByComparingTo("1.3698630137");
   }
 
   @Test
-  void theQuarterlyAverageCountsTheDaysOfItsOwnQuarter() {
+  void theMonthEndHoldingAtActual365DividesByThreeHundredSixtyFiveInALeapYearToo() {
     assertThat(
             MONTH_END_HOLDING_ACT_365.dailyAmount(
-                HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 2, 15)))
-        .isEqualByComparingTo("1.3888888889");
+                HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2028, 2, 29)))
+        .isEqualByComparingTo("1.3698630137");
+  }
+
+  @Test
+  void theMonthEndHoldingAtActual365AddsUpToTheMonthsDaysOverThreeHundredSixtyFive() {
+    var september = YearMonth.of(2026, 9);
+
+    var monthTotal =
+        september
+            .atDay(1)
+            .datesUntil(september.plusMonths(1).atDay(1))
+            .map(day -> MONTH_END_HOLDING_ACT_365.dailyAmount(HOLDING_VALUE, ANNUAL_RATE, day))
+            .reduce(ZERO, BigDecimal::add);
+
+    assertThat(monthTotal).isEqualByComparingTo("41.0958904110");
   }
 
   @Test

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.rate;
 
+import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.EcbReferenceRates;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 class ProviderMinimumGate {
+
+  private static final int THE_MINIMUM_IS_HELD_IN_WHOLE_CENTS = 2;
 
   private final ProviderMinimumRepository minimums;
   private final InstrumentFeeAgreementRepository agreements;
@@ -74,7 +77,10 @@ class ProviderMinimumGate {
       BigDecimal valueInTheMinimumsCurrency,
       ProviderMinimum minimum,
       @Nullable BigDecimal usdPerEur) {
-    return valueInTheMinimumsCurrency.compareTo(minimum.amount()) < 0
+    return valueInTheMinimumsCurrency
+                .setScale(THE_MINIMUM_IS_HELD_IN_WHOLE_CENTS, HALF_UP)
+                .compareTo(minimum.amount())
+            < 0
         ? new Below(holdings, usdPerEur)
         : new Reached(holdings, usdPerEur);
   }

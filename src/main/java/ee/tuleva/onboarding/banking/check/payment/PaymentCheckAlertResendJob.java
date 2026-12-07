@@ -12,7 +12,7 @@ class PaymentCheckAlertResendJob {
   private final PaymentCheckService paymentCheckService;
 
   @Scheduled(cron = "0 */10 * * * *", zone = "Europe/Tallinn")
-  @SchedulerLock(name = "PaymentCheckAlertResendJob", lockAtMostFor = "9m", lockAtLeastFor = "1m")
+  @SchedulerLock(name = "PaymentCheckAlertResendJob", lockAtMostFor = "30m", lockAtLeastFor = "1m")
   void resendUndeliveredAlerts() {
     paymentCheckService.resendUndeliveredAlerts();
   }

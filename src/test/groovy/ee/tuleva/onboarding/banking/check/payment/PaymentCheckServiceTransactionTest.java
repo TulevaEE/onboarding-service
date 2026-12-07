@@ -8,8 +8,10 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Ch
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
@@ -112,7 +114,9 @@ class PaymentCheckServiceTransactionTest {
     service.resendUndeliveredAlerts();
 
     verify(notificationService)
-        .sendMessage("🔴 PAYOUT_WITHOUT_REQUEST — no matching redemption request", INVESTMENT);
+        .sendMessage(
+            "🔴 PAYOUT_WITHOUT_REQUEST — no matching redemption request (delayed, recorded 28.09 12:00)",
+            INVESTMENT);
     assertThat(repository.findByCheckTypeAndExternalKey(PAYOUT_WITHOUT_REQUEST, ENTRY_KEY))
         .get()
         .extracting(PaymentCheckEvent::isAlertFailed)
@@ -125,10 +129,37 @@ class PaymentCheckServiceTransactionTest {
 
     service.resendUndeliveredAlerts();
 
+    verify(notificationService, times(2)).sendMessage(any(), any());
     assertThat(repository.findByCheckTypeAndExternalKey(PAYOUT_WITHOUT_REQUEST, ENTRY_KEY))
         .get()
         .extracting(PaymentCheckEvent::isAlertFailed)
         .isEqualTo(true);
+  }
+
+  @Test
+  void aResendOfAnOlderRecording_doesNotClearTheFlagOfANewerOneWhosePostFailed() {
+    recordTheFindingWhileSlackIsDown();
+    reset(notificationService);
+    willAnswer(call -> recordedAgainElsewhereAndItsPostFailed())
+        .given(notificationService)
+        .sendMessage(any(), any());
+
+    service.resendUndeliveredAlerts();
+
+    assertThat(repository.findByCheckTypeAndExternalKey(PAYOUT_WITHOUT_REQUEST, ENTRY_KEY))
+        .get()
+        .extracting(PaymentCheckEvent::isAlertFailed)
+        .isEqualTo(true);
+  }
+
+  private Void recordedAgainElsewhereAndItsPostFailed() {
+    var event =
+        repository.findByCheckTypeAndExternalKey(PAYOUT_WITHOUT_REQUEST, ENTRY_KEY).orElseThrow();
+    event.setDetail("a newer detail");
+    event.setLastSeenAt(NOW.plusSeconds(60));
+    event.setAlertFailed(true);
+    repository.save(event);
+    return null;
   }
 
   @Test
@@ -151,11 +182,18 @@ class PaymentCheckServiceTransactionTest {
     reset(notificationService);
     willThrow(new RestClientException("Slack rejected the message"))
         .given(notificationService)
-        .sendMessage("🟠 UNCLASSIFIED_BANK_OPERATION — first", INVESTMENT);
+        .sendMessage(
+            "🟠 UNCLASSIFIED_BANK_OPERATION — first (delayed, recorded 28.09 12:00)", INVESTMENT);
 
     service.resendUndeliveredAlerts();
 
-    verify(notificationService).sendMessage("🟠 UNCLASSIFIED_BANK_OPERATION — second", INVESTMENT);
+    verify(notificationService)
+        .sendMessage(
+            "🟠 UNCLASSIFIED_BANK_OPERATION — second (delayed, recorded 28.09 12:00)", INVESTMENT);
+    assertThat(repository.findByCheckTypeAndExternalKey(UNCLASSIFIED_BANK_OPERATION, "entry-1"))
+        .get()
+        .extracting(PaymentCheckEvent::isAlertFailed)
+        .isEqualTo(true);
     assertThat(repository.findByCheckTypeAndExternalKey(UNCLASSIFIED_BANK_OPERATION, "entry-2"))
         .get()
         .extracting(PaymentCheckEvent::isAlertFailed)

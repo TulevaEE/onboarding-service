@@ -33,6 +33,7 @@ import org.springframework.core.env.Environment
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.client.observation.DefaultClientRequestObservationConvention
+import org.springframework.mock.http.client.MockClientHttpResponse
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.ResponseCreator
 import org.springframework.web.client.HttpClientErrorException
@@ -377,6 +378,43 @@ class SlackServiceSpec extends Specification {
     !failure.responseBodyAsString.contains(WEBHOOK_PATH)
     !failure.responseHeaders.toString().contains(WEBHOOK_PATH)
     !printedWithEveryCause(failure).contains(WEBHOOK_PATH)
+  }
+
+  def "an answer whose reason phrase echoes the webhook keeps its type and status, and its status text never carries the webhook URL"() {
+    given:
+    webhookConfiguration.webhooks = [trading: WEBHOOK_URL]
+    server.expect(requestTo(WEBHOOK_URL)).andRespond({ request ->
+      new MockClientHttpResponse("rollup".getBytes(UTF_8), BAD_GATEWAY) {
+        @Override
+        String getStatusText() {
+          "Bad gateway for " + WEBHOOK_URL
+        }
+      }
+    } as ResponseCreator)
+
+    when:
+    slackService.sendMessage("Orders NOT sent", TRADING, ERROR)
+
+    then:
+    def failure = thrown(HttpServerErrorException.BadGateway)
+    failure.statusCode == BAD_GATEWAY
+    !failure.statusText.contains(WEBHOOK_PATH)
+    !printedWithEveryCause(failure).contains(WEBHOOK_PATH)
+  }
+
+  def "an I/O error that names a webhook configured with a trailing slash, without that slash, is replaced, so the post never carries the token"() {
+    given:
+    webhookConfiguration.webhooks = [trading: WEBHOOK_URL + "/"]
+    server.expect(requestTo(WEBHOOK_URL + "/"))
+        .andRespond(withException(new ClientProtocolException("Circular redirect to '" + WEBHOOK_URL + "'")))
+
+    when:
+    slackService.sendMessage("Orders NOT sent", TRADING, ERROR)
+
+    then:
+    def failure = thrown(ResourceAccessException)
+    failure.cause.class == IOException
+    !printedWithEveryCause(failure).contains(WEBHOOK_TOKEN)
   }
 
   def "an answer in a content type the client cannot read keeps its type and status, and never carries the webhook URL"() {

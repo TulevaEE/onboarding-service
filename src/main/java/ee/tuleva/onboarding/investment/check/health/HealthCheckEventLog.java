@@ -70,7 +70,7 @@ class HealthCheckEventLog {
     if (current == previous && !reasonChanged(result, checkType, current, latestEvents)) {
       return Stream.empty();
     }
-    return Stream.of(new HealthCheckTransition(result, checkType, current, previous));
+    return Stream.of(new HealthCheckTransition(result, checkType, current));
   }
 
   private static List<HealthCheckFinding> findings(

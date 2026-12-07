@@ -5,10 +5,7 @@ import static ee.tuleva.onboarding.investment.check.health.HealthCheckSeverity.P
 import java.util.stream.Stream;
 
 record HealthCheckTransition(
-    HealthCheckResult result,
-    HealthCheckType checkType,
-    HealthCheckSeverity current,
-    HealthCheckSeverity previous) {
+    HealthCheckResult result, HealthCheckType checkType, HealthCheckSeverity current) {
 
   Stream<HealthCheckFinding> activeFindings() {
     return result.findings().stream()

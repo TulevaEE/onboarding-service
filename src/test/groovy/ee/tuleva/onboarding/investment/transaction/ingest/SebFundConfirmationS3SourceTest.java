@@ -94,7 +94,7 @@ class SebFundConfirmationS3SourceTest {
     S3Object resent = object("seb-confirmations/DLA0000001-002.pdf", second.plusMillis(100));
     given(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
         .willReturn(
-            ListObjectsV2Response.builder().contents(first, resent).isTruncated(false).build());
+            ListObjectsV2Response.builder().contents(resent, first).isTruncated(false).build());
 
     assertThat(source.allKeys()).containsExactly(first.key(), resent.key());
   }

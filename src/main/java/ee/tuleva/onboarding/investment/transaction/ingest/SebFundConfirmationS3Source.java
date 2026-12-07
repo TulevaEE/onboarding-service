@@ -58,7 +58,8 @@ class SebFundConfirmationS3Source {
     } while (continuationToken != null);
     List<String> keys =
         objects.stream()
-            .sorted(comparing(SebFundConfirmationS3Source::uploadSecond))
+            .sorted(
+                comparing(SebFundConfirmationS3Source::uploadSecond).thenComparing(S3Object::key))
             .map(S3Object::key)
             .toList();
     log.info(

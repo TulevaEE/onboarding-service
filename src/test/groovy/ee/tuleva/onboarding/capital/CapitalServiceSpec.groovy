@@ -193,6 +193,25 @@ class CapitalServiceSpec extends Specification {
     )
   }
 
+  def "reads the latest unit price once however many events the member has"() {
+    given:
+    def member = memberFixture().build()
+    def events = (1..5).collect {
+      memberCapitalEventFixture(member).type(CAPITAL_PAYMENT).fiatValue(100.00).ownershipUnitAmount(90.0).build()
+    }
+    memberCapitalEventRepository.findAllByMemberId(member.id) >> events
+
+    when:
+    List<CapitalRow> capitalRows = service.getCapitalRows(member.id)
+
+    then:
+    1 * aggregatedCapitalEventRepository.findTopByOrderByDateDesc() >> getAggregatedCapitalEvent(1.0)
+    with(capitalRows.find({ it.type() == CAPITAL_PAYMENT })) {
+      contributions() == 500.00
+      profit() == -50.00
+    }
+  }
+
   def "excludes future-dated events from capital rows"() {
     given:
     def member = memberFixture().build()

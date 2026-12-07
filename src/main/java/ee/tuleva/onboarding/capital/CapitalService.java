@@ -66,8 +66,7 @@ public class CapitalService {
                     MemberCapitalEvent::getType,
                     reducing(
                         CapitalRow.empty(),
-                        event ->
-                            CapitalRow.from(event, latestUnitPrice.orElseThrow(), getProfit(event)),
+                        event -> toCapitalRow(event, latestUnitPrice.orElseThrow()),
                         CapitalRow::sum)));
 
     return grouped.values().stream().map(CapitalRow::rounded).toList();
@@ -110,12 +109,17 @@ public class CapitalService {
         .setScale(2, HALF_DOWN);
   }
 
-  private BigDecimal getProfit(MemberCapitalEvent event) {
-    return getProfit(List.of(event));
+  private CapitalRow toCapitalRow(MemberCapitalEvent event, BigDecimal latestUnitPrice) {
+    return CapitalRow.from(event, latestUnitPrice, getProfit(List.of(event), latestUnitPrice));
   }
 
   private BigDecimal getProfit(List<MemberCapitalEvent> events) {
+    return getLatestOwnershipUnitPrice()
+        .map(latestUnitPrice -> getProfit(events, latestUnitPrice))
+        .orElse(ZERO);
+  }
 
+  private BigDecimal getProfit(List<MemberCapitalEvent> events, BigDecimal latestUnitPrice) {
     BigDecimal totalFiatValue =
         events.stream()
             .filter(pastEvents())
@@ -128,13 +132,7 @@ public class CapitalService {
             .map(MemberCapitalEvent::getOwnershipUnitAmount)
             .reduce(ZERO, BigDecimal::add);
 
-    Optional<BigDecimal> latestUnitPrice = getLatestOwnershipUnitPrice();
-
-    if (latestUnitPrice.isEmpty()) {
-      return ZERO;
-    }
-
-    BigDecimal investmentFiatValue = latestUnitPrice.get().multiply(totalOwnershipUnitAmount);
+    BigDecimal investmentFiatValue = latestUnitPrice.multiply(totalOwnershipUnitAmount);
 
     return investmentFiatValue.subtract(totalFiatValue).setScale(2, HALF_DOWN);
   }

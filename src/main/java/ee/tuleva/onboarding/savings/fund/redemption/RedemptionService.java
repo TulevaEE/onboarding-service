@@ -17,6 +17,7 @@ import ee.tuleva.onboarding.event.TrackableEventType;
 import ee.tuleva.onboarding.iban.IbanValidator;
 import ee.tuleva.onboarding.ledger.LedgerService;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
+import ee.tuleva.onboarding.ledger.UnitBalanceViolationException;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.FundNavProvider;
 import ee.tuleva.onboarding.savings.SavingFundDeadlinesService;
@@ -99,8 +100,7 @@ public class RedemptionService {
 
     RedemptionRequest saved = redemptionRequestRepository.save(request);
 
-    savingsFundLedger.reserveFundUnitsForRedemption(
-        LedgerRefs.from(partyId), fundUnits, saved.getId());
+    reserveFundUnits(partyId, fundUnits, saved.getId());
     log.info(
         "Created redemption request: id={}, userId={}, party={}, requestedAmount={}, fundUnits={}, nav={}, customerIban={}",
         saved.getId(),
@@ -143,13 +143,22 @@ public class RedemptionService {
     return saved;
   }
 
+  private void reserveFundUnits(PartyId partyId, BigDecimal fundUnits, UUID redemptionRequestId) {
+    try {
+      savingsFundLedger.reserveFundUnitsForRedemption(
+          LedgerRefs.from(partyId), fundUnits, redemptionRequestId);
+    } catch (UnitBalanceViolationException concurrentRequestTookTheUnits) {
+      throw new InsufficientFundUnitsException(fundUnits, concurrentRequestTookTheUnits);
+    }
+  }
+
   private BigDecimal convertAmountToFundUnits(
       BigDecimal amount, BigDecimal nav, BigDecimal availableUnits) {
     BigDecimal fundUnits = amount.divide(nav, FUND_UNITS_SCALE, HALF_UP);
     BigDecimal maxWithdrawalValue = availableUnits.multiply(nav);
     BigDecimal difference = amount.subtract(maxWithdrawalValue).abs();
 
-    if (difference.compareTo(MAX_WITHDRAWAL_TOLERANCE) <= 0) {
+    if (availableUnits.signum() > 0 && difference.compareTo(MAX_WITHDRAWAL_TOLERANCE) <= 0) {
       log.info(
           "Max withdrawal detected: requestedAmount={}, maxValue={}, roundingToAllUnits={}",
           amount,

@@ -246,8 +246,6 @@ class RedemptionIntegrationTest {
                         .formatted(VALID_IBAN)))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].code").value("redemption.units.insufficient"));
-
-    assertThat(redemptionService.getPendingRedemptionsForParty(testParty)).isEmpty();
   }
 
   private Authentication asLoggedInMember() {

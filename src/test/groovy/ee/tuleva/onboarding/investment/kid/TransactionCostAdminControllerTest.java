@@ -69,12 +69,12 @@ class TransactionCostAdminControllerTest {
                       "period": {
                         "from": "2026-02-02",
                         "to": "2026-11-30",
-                        "totalCosts": 900.0,
+                        "totalCosts": 900.00000000,
                         "days": 302,
                         "costRate": 0.000045
                       },
                       "trades": [
-                        { "executionId": 11, "isin": "IE000F60HVH9", "implicitCost": 2.0 }
+                        { "executionId": 11, "isin": "IE000F60HVH9", "implicitCost": 2.00 }
                       ]
                     }
                     """));
@@ -103,7 +103,7 @@ class TransactionCostAdminControllerTest {
                       "kidFigure": {
                         "actualHalfYears": 1,
                         "estimatedYears": 2.5,
-                        "figure": 0.00006,
+                        "figure": 0.0000600000000000000,
                         "printedFigure": 0.0001
                       }
                     }

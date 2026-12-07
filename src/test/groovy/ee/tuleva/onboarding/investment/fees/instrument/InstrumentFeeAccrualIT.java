@@ -452,7 +452,7 @@ class InstrumentFeeAccrualIT {
 
   @Test
   void settledUnitsBelowZeroFailTheFundsDayAndKeepTheDaysStoredAccruals() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_30_360");
     givenTheRate(PROVISIONAL, null);
     navOn(FRIDAY, "1000.000", "12.00");
     sebPositionOn(FRIDAY, "1000.000");

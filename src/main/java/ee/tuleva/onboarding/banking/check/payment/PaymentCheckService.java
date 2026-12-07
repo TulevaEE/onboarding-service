@@ -98,14 +98,38 @@ public class PaymentCheckService {
       return;
     }
     try {
-      notificationService.sendMessage(
-          "%s %s — %s"
-              .formatted(icon(recorded.severity()), recorded.checkType(), recorded.detail()),
-          INVESTMENT);
+      post(recorded.checkType(), recorded.severity(), recorded.detail());
     } catch (Exception e) {
       log.error("Failed to send payment check notification: checkType={}", recorded.checkType(), e);
       paymentCheckEventRepository.markAlertFailed(recorded.eventId());
     }
+  }
+
+  public void resendUndeliveredAlerts() {
+    paymentCheckEventRepository.findByAlertFailedTrue().forEach(this::resend);
+  }
+
+  private void resend(PaymentCheckEvent event) {
+    try {
+      post(event.getCheckType(), event.getSeverity(), event.getDetail());
+    } catch (Exception e) {
+      log.error(
+          "Failed to resend payment check notification: id={}, checkType={}",
+          event.getId(),
+          event.getCheckType(),
+          e);
+      return;
+    }
+    paymentCheckEventRepository.markAlertDelivered(requireNonNull(event.getId()));
+    log.info(
+        "Resent payment check notification: id={}, checkType={}",
+        event.getId(),
+        event.getCheckType());
+  }
+
+  private void post(PaymentCheckType checkType, PaymentCheckSeverity severity, String detail) {
+    notificationService.sendMessage(
+        "%s %s — %s".formatted(icon(severity), checkType, detail), INVESTMENT);
   }
 
   private static String icon(PaymentCheckSeverity severity) {

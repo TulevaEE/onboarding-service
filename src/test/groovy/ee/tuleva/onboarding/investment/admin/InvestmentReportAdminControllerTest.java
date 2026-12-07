@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.admin;
 
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -70,6 +71,21 @@ class InvestmentReportAdminControllerTest {
         .andExpect(status().isConflict())
         .andExpect(content().contentTypeCompatibleWith(TEXT_PLAIN))
         .andExpect(content().string(reason));
+  }
+
+  @Test
+  void answersARefusalAsUtf8SoTheToleranceDashReachesTheGateway() throws Exception {
+    var reason =
+        "TUK00's assets add up to 97.00% of its NAV on 2026-10-30, outside 98.5–101.5%, so its"
+            + " report was not made";
+    given(reportFiles.fileFor(TUK00, OCTOBER))
+        .willThrow(new InvestmentReportRefusedException(reason));
+
+    mockMvc
+        .perform(
+            get("/admin/investment-reports/TUK00/2026-10").header("X-Admin-Token", "ops-token"))
+        .andExpect(status().isConflict())
+        .andExpect(content().bytes(reason.getBytes(UTF_8)));
   }
 
   @Test

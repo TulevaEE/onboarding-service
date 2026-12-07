@@ -26,6 +26,8 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,7 +83,9 @@ public class FundPositionImportJob {
   private void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
     var totals = runImport();
-    if (totals == null) {
+    if (importCrashDetail != null) {
+      pipelineTracker.stepFailed(POSITION_IMPORT, importCrashDetail);
+    } else if (totals == null) {
       pipelineTracker.stepCompleted(POSITION_IMPORT);
     } else {
       pipelineTracker.stepCompleted(POSITION_IMPORT, totals);
@@ -101,12 +105,15 @@ public class FundPositionImportJob {
 
   private boolean healthCheckFailed;
   private @Nullable String healthCheckFailureDetail;
+  private @Nullable String importCrashDetail;
 
   public @Nullable String runImport() {
     healthCheckFailed = false;
     healthCheckFailureDetail = null;
     LocalDate today = LocalDate.now(clock);
     int[] totals = {0, 0};
+    List<LocalDate> crashedDates = new ArrayList<>();
+    Set<String> crashErrors = new LinkedHashSet<>();
     IntStream.iterate(LOOKBACK_DAYS, i -> i >= 1, i -> i - 1)
         .mapToObj(today::minusDays)
         .forEach(
@@ -117,8 +124,15 @@ public class FundPositionImportJob {
                 totals[1] += result.updated();
               } catch (Exception e) {
                 log.error("Fund position import failed: provider={}, date={}", SEB, date, e);
+                crashedDates.add(date);
+                crashErrors.add(e.getClass().getSimpleName());
               }
             });
+    importCrashDetail =
+        crashedDates.isEmpty()
+            ? null
+            : "Import crashed: provider=%s, dates=%s, error=%s (cause in the application log)"
+                .formatted(SEB, crashedDates, String.join(", ", crashErrors));
     if (totals[0] == 0 && totals[1] == 0) {
       return null;
     }

@@ -8,9 +8,11 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 public class CostBasisCalculator {
 
@@ -72,14 +74,18 @@ public class CostBasisCalculator {
 
   private static BigDecimal costCarriedIn(
       PriorPosition prior, String fundIsin, String instrumentIsin, LocalDate asOfDate) {
-    if (prior.totalCost().signum() < 0) {
-      throw new IllegalStateException(
-          String.format(
-              "Cost-basis prior total cost is negative: fund=%s, isin=%s, asOfDate=%s,"
-                  + " quantity=%s, totalCost=%s",
-              fundIsin, instrumentIsin, asOfDate, prior.quantity(), prior.totalCost()));
-    }
     if (prior.quantity().signum() == 0) {
+      return BigDecimal.ZERO;
+    }
+    if (prior.totalCost().signum() < 0) {
+      log.warn(
+          "Negative prior totalCost clamped to zero: fundIsin={}, instrumentIsin={}, asOfDate={},"
+              + " quantity={}, totalCost={}",
+          fundIsin,
+          instrumentIsin,
+          asOfDate,
+          prior.quantity(),
+          prior.totalCost());
       return BigDecimal.ZERO;
     }
     return prior.totalCost();

@@ -314,15 +314,27 @@ class CostBasisCalculatorSpec extends Specification {
         result == costBasis(1.0000, 12.00000000, 12.00, 1.0000)
     }
 
-    def "a negative prior total cost fails loudly instead of being carried forward"() {
+    def "a negative prior total cost is clamped to zero so the fund's other instruments keep advancing"() {
         given:
         def prior = Optional.of(new PriorPosition(100.0000, -1000.00))
 
         when:
-        calculator.calculate(prior, [], FUND_ISIN, INSTRUMENT_ISIN, DATE)
+        def result = calculator.calculate(prior, [], FUND_ISIN, INSTRUMENT_ISIN, DATE)
 
         then:
-        thrown(IllegalStateException)
+        result == costBasis(100.0000, 0.00000000, 0.00, 0.0000)
+    }
+
+    def "a sold-out prior row with a negative leftover total also starts the next purchase at zero cost"() {
+        given:
+        def prior = Optional.of(new PriorPosition(0.0000, -0.01))
+        def execs = [new ExecutionEvent(TransactionType.BUY, 1.0000, 12.00, 0.00)]
+
+        when:
+        def result = calculator.calculate(prior, execs, FUND_ISIN, INSTRUMENT_ISIN, DATE)
+
+        then:
+        result == costBasis(1.0000, 12.00000000, 12.00, 1.0000)
     }
 
     def "a baseline entry starts from its quantity times its average cost"() {

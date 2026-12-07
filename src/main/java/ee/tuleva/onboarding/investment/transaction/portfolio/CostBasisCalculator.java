@@ -27,7 +27,10 @@ public class CostBasisCalculator {
     BigDecimal priorQty = prior.map(PriorPosition::quantity).orElse(BigDecimal.ZERO);
 
     BigDecimal qty = priorQty;
-    BigDecimal totalCost = prior.map(PriorPosition::totalCost).orElse(BigDecimal.ZERO);
+    BigDecimal totalCost =
+        prior
+            .map(position -> costCarriedIn(position, fundIsin, instrumentIsin, asOfDate))
+            .orElse(BigDecimal.ZERO);
 
     for (ExecutionEvent event : executions) {
       BigDecimal execQty =
@@ -65,6 +68,21 @@ public class CostBasisCalculator {
         .deltaQuantity(qty.subtract(priorQty).setScale(QUANTITY_SCALE, RoundingMode.HALF_UP))
         .source("DERIVED")
         .build();
+  }
+
+  private static BigDecimal costCarriedIn(
+      PriorPosition prior, String fundIsin, String instrumentIsin, LocalDate asOfDate) {
+    if (prior.totalCost().signum() < 0) {
+      throw new IllegalStateException(
+          String.format(
+              "Cost-basis prior total cost is negative: fund=%s, isin=%s, asOfDate=%s,"
+                  + " quantity=%s, totalCost=%s",
+              fundIsin, instrumentIsin, asOfDate, prior.quantity(), prior.totalCost()));
+    }
+    if (prior.quantity().signum() == 0) {
+      return BigDecimal.ZERO;
+    }
+    return prior.totalCost();
   }
 
   private static BigDecimal costOfTheUnitsKept(

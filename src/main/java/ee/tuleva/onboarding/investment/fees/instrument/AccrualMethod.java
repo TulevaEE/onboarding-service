@@ -16,7 +16,7 @@ enum AccrualMethod {
           .divide(BigDecimal.valueOf(day.lengthOfYear()), AMOUNT_SCALE, HALF_UP);
     }
   },
-  MONTH_END_HOLDING {
+  MONTH_END_HOLDING_30_360 {
     @Override
     BigDecimal dailyAmount(BigDecimal holdingValue, BigDecimal annualRate, LocalDate day) {
       return holdingValue
@@ -28,7 +28,7 @@ enum AccrualMethod {
               HALF_UP);
     }
   },
-  QUARTER_AVERAGE_MONTH_END {
+  MONTH_END_HOLDING_ACT_365 {
     @Override
     BigDecimal dailyAmount(BigDecimal holdingValue, BigDecimal annualRate, LocalDate day) {
       var quarterStart = day.with(DAY_OF_QUARTER, 1);

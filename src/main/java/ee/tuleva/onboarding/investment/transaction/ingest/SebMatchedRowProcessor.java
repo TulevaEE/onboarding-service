@@ -37,7 +37,7 @@ class SebMatchedRowProcessor {
       LocalDate asOfDate,
       TransactionMatchingProperties matchingProperties,
       ReconciliationRun run) {
-    if (!consistencyChecker.isConsistent(order, row, reportDate)) {
+    if (!consistencyChecker.isConsistent(order, row, reportDate, run)) {
       executionUpserter.dateByFirstListingOnly(row, reportDate, asOfDate, run);
       return RowOutcome.MATCHED;
     }

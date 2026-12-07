@@ -88,6 +88,7 @@ class SebPendingTransactionReconciliationIT {
   @Autowired private EntityManager entityManager;
   @Autowired private InvestmentReportService reportService;
   @Autowired private RegisterCorrections registerCorrections;
+  @Autowired private SebListingsOfOrdersElsewhere listingsElsewhere;
   @Autowired private PortfolioCostBasisService costBasisService;
   @Autowired private PortfolioBaselineRepository baselineRepository;
   @Autowired private SebFundConfirmationRecorder confirmationRecorder;
@@ -209,6 +210,67 @@ class SebPendingTransactionReconciliationIT {
                 new BigDecimal("91782.00"),
                 new BigDecimal("0.00"),
                 new BigDecimal("91782.00"))));
+  }
+
+  @Test
+  void tradeDayRowOfOurOrderOnAnotherInstrument_isAlertedOnceAndRecordsNoExecution(
+      ApplicationEvents events) {
+    report.getRawData().get(0).put("Our ref", "");
+    report.getRawData().get(0).put("ISIN", "IE000O58J820");
+    reportRepository.save(report);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(events.stream(MisbookedOrderRowEvent.class))
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.reason()).isEqualTo("ISIN_SIDE_MISMATCH");
+              assertThat(event.row().isin()).isEqualTo("IE000O58J820");
+              assertThat(event.row().ourRef()).isNull();
+              assertThat(event.reportDate()).isEqualTo(LocalDate.of(2026, 2, 13));
+            });
+    assertThat(executionRepository.findAllByOrderId(order.getId())).isEmpty();
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "INCONSISTENT_MATCHED_ROW"))
+        .singleElement()
+        .satisfies(
+            event -> assertThat(event.getPayload()).containsEntry("reason", "ISIN_SIDE_MISMATCH"));
+  }
+
+  @Test
+  void ftCheckReadsSebsLatestStoredReport_andNamesTheRowThatBooksOurOrderElsewhere() {
+    report.getRawData().get(0).put("Our ref", "");
+    report.getRawData().get(0).put("ISIN", "IE000O58J820");
+    reportRepository.save(report);
+    entityManager.flush();
+
+    assertThat(listingsElsewhere.latestOf(order))
+        .contains(
+            "SEB's pending report of 2026-02-13 lists it as BUY IE000O58J820 2669.9"
+                + " (Our ref not given yet)");
+  }
+
+  @Test
+  void tradeDayRowOfOurOrderWithoutOurRef_waitsForItWithoutAnAlert(ApplicationEvents events) {
+    report.getRawData().get(0).put("Our ref", "");
+    reportRepository.save(report);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(events.stream(MisbookedOrderRowEvent.class)).isEmpty();
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "INCONSISTENT_MATCHED_ROW"))
+        .singleElement()
+        .satisfies(
+            event -> assertThat(event.getPayload()).containsEntry("reason", "MISSING_OUR_REF"));
   }
 
   @Test

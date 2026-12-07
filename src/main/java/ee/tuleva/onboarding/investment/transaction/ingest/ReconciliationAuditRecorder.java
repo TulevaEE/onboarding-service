@@ -31,9 +31,11 @@ class ReconciliationAuditRecorder {
   static final String EXECUTION_UNITS_FROM_BANK = "EXECUTION_UNITS_FROM_BANK";
   static final String INCONSISTENT_MATCHED_ROW = "INCONSISTENT_MATCHED_ROW";
   static final String SEB_PENDING_REPORT_RECONCILED = "SEB_PENDING_REPORT_RECONCILED";
+  static final String MISBOOKED_ORDER_ALERTED = "MISBOOKED_ORDER_ALERTED";
 
   static final String REASON_MISSING_OUR_REF = "MISSING_OUR_REF";
   static final String REASON_MISSING_ISIN = "MISSING_ISIN";
+  static final String REASON_MISSING_SIDE = "MISSING_SIDE";
   static final String REASON_ISIN_SIDE_MISMATCH = "ISIN_SIDE_MISMATCH";
   static final String REASON_FUND_MISMATCH = "FUND_MISMATCH";
   static final String REASON_SEB_REPORTED_PRECISION = "SEB_REPORTED_PRECISION";
@@ -74,13 +76,17 @@ class ReconciliationAuditRecorder {
   }
 
   void recordInconsistentMatchedRow(
-      TransactionOrder order, SebPendingTransactionRow row, String reason, LocalDate reportDate) {
-    String dedupKey = inconsistentMatchedRowDedupKey(order, reportDate, reason);
+      TransactionOrder order,
+      SebPendingTransactionRow row,
+      MatchedRowInconsistency inconsistency,
+      LocalDate reportDate) {
+    String dedupKey = inconsistentMatchedRowDedupKey(order, reportDate, inconsistency.reason());
     if (alreadyRecordedForDedupKey(INCONSISTENT_MATCHED_ROW, dedupKey)) {
       return;
     }
     Map<String, Object> payload = rowPayload(row, reportDate);
-    payload.put("reason", reason);
+    payload.put("reason", inconsistency.reason());
+    payload.put("evidence", inconsistency.evidence().name());
     save(INCONSISTENT_MATCHED_ROW, order, payload, dedupKey);
   }
 

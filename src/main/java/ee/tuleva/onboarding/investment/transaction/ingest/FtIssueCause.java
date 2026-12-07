@@ -33,6 +33,11 @@ enum FtIssueCause {
       "orderQuantityMismatch",
       (value, confirmation, details) -> "order quantity " + value,
       "correct the order in the registry, or have FT correct the confirmation"),
+  SEB_LISTS_IT_ELSEWHERE(
+      "sebListsElsewhere",
+      (value, confirmation, details) -> value,
+      "SEB booked our order, or a piece of it, on another instrument, side or fund: ask SEB to"
+          + " correct the report; the misbooked piece is not recorded as an execution"),
   EXECUTION_MISSING_AFTER_SEB_REPORT(
       "sebReportAsOf",
       (value, confirmation, details) ->

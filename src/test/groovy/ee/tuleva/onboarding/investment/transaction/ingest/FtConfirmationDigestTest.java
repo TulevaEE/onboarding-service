@@ -81,6 +81,38 @@ class FtConfirmationDigestTest {
   }
 
   @Test
+  void executionMissingBecauseSebListsTheOrderElsewhere_isSentWithThatListingAndItsNextStep() {
+    String listing =
+        "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
+            + " (Our ref DLA0000002, ISIN_SIDE_MISMATCH)";
+    digest(true)
+        .publish(
+            List.of(
+                outcome(
+                    ERROR,
+                    OK,
+                    Map.of(
+                        "orderQuantity",
+                        "40434",
+                        "executionMissing",
+                        "no execution, " + listing,
+                        "sebListsElsewhere",
+                        listing))));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT issue: fund=TUK75, isin=IE000F60HVH9, tradeDate=2026-06-08, quantity=40434"
+                + " — "
+                + listing
+                + "\n"
+                + "Next: SEB booked our order, or a piece of it, on another instrument, side or"
+                + " fund: ask SEB to correct the report; the misbooked piece is not recorded as an"
+                + " execution",
+            INVESTMENT);
+  }
+
+  @Test
   void severalRowsWithOneCause_shareOneNextStep() {
     Map<String, String> missing =
         Map.of(

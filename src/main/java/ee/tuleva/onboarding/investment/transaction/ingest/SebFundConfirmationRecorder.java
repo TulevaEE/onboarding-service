@@ -23,7 +23,7 @@ class SebFundConfirmationRecorder {
     }
     RecordedSebFundConfirmation recorded =
         repository.lockByTradeReference(uploaded.tradeReference()).orElseThrow();
-    if (uploaded.isALaterUploadOf(recorded)) {
+    if (uploaded.isALaterUploadOf(recorded) || uploaded.readsTheSameUploadDifferently(recorded)) {
       replace(recorded, uploaded);
     } else if (!uploaded.sourceFileKey().equals(recorded.sourceFileKey())) {
       log.info(

@@ -47,6 +47,12 @@ record RecordedSebFundConfirmation(
         && pricingDate.equals(other.pricingDate);
   }
 
+  boolean readsTheSameUploadDifferently(RecordedSebFundConfirmation recorded) {
+    return sourceFileKey.equals(recorded.sourceFileKey)
+        && sourceUploadedAt.equals(recorded.sourceUploadedAt)
+        && !saysTheSameAs(recorded);
+  }
+
   boolean isALaterUploadOf(RecordedSebFundConfirmation recorded) {
     return tradeReference.equals(recorded.tradeReference)
         && (sourceUploadedAt.isAfter(recorded.sourceUploadedAt)

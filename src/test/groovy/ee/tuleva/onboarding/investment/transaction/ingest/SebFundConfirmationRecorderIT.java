@@ -58,6 +58,41 @@ class SebFundConfirmationRecorderIT {
   }
 
   @Test
+  void record_replacesTheRowWhenTheSameUploadReadsDifferentlyAfterAParserFix() {
+    recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
+
+    recorderAt(RESENT_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, CORRECTED_PRICING_DATE));
+
+    assertThat(repository().findByTradeReference(REFERENCE))
+        .contains(
+            new RecordedSebFundConfirmation(
+                REFERENCE,
+                TUK75,
+                ISIN,
+                BUY,
+                RECEIVED_AT,
+                CORRECTED_PRICING_DATE,
+                FIRST_KEY,
+                FIRST_UPLOADED));
+    assertThat(recordedAndChangedAt()).containsExactly(FIRST_READ, RESENT_READ);
+    assertThat(auditEventRepository.findByEventTypeAndDedupKey(REPLACED, REFERENCE))
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.getPayload())
+                    .containsEntry("pricingDate", "2026-01-07")
+                    .containsEntry(
+                        "previous",
+                        Map.of(
+                            "fund", "TUK75",
+                            "isin", ISIN,
+                            "side", "BUY",
+                            "orderReceivedAt", "2026-01-05T09:48:17Z",
+                            "pricingDate", "2026-01-06",
+                            "sourceFileKey", FIRST_KEY)));
+  }
+
+  @Test
   void record_movesTheRowToANewerUploadThatSaysTheSameWithoutRecordingAReplacement() {
     recorderAt(FIRST_READ).record(upload(FIRST_KEY, FIRST_UPLOADED, PRICING_DATE));
 

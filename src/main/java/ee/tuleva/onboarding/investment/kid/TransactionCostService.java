@@ -49,11 +49,11 @@ class TransactionCostService {
       TulevaFund fund, TradeCosts trades, LocalDate from, LocalDate to) {
     var average =
         averageNetAssets
-            .overPublishedNavDates(fund, from, to)
+            .overWorkingDays(fund, from, to)
             .orElseThrow(
                 () ->
                     new KidCalculationRefusedException(
-                        "No published NAV to average the net assets over: fund=%s, from=%s, to=%s"
+                        "No working day to average the net assets over: fund=%s, from=%s, to=%s"
                             .formatted(fund, from, to)));
     return trades.over(from, to, average);
   }

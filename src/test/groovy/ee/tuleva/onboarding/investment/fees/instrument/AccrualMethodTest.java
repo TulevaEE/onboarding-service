@@ -1,8 +1,8 @@
 package ee.tuleva.onboarding.investment.fees.instrument;
 
 import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.DAILY_HOLDING;
-import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.MONTH_END_HOLDING;
-import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.QUARTER_AVERAGE_MONTH_END;
+import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.MONTH_END_HOLDING_30_360;
+import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.MONTH_END_HOLDING_ACT_365;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.SETTLED;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.TRADE_DATE;
 import static java.math.BigDecimal.ZERO;
@@ -31,21 +31,22 @@ class AccrualMethodTest {
   }
 
   @Test
-  void theMonthEndHoldingSpreadsThirtyThreeHundredSixtiethsOfTheRateOverTheMonthsDays() {
+  void theMonthEndHoldingAtThirty360SpreadsThirtyThreeHundredSixtiethsOfTheRateOverTheMonthsDays() {
     assertThat(
-            MONTH_END_HOLDING.dailyAmount(HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 11, 24)))
+            MONTH_END_HOLDING_30_360.dailyAmount(
+                HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 11, 24)))
         .isEqualByComparingTo("1.3888888889");
   }
 
   @Test
-  void theMonthEndHoldingAddsUpToATwelfthOfTheRateInFebruaryToo() {
+  void theMonthEndHoldingAtThirty360AddsUpToATwelfthOfTheRateInFebruaryToo() {
     var february = YearMonth.of(2026, 2);
 
     var monthTotal =
         february
             .atDay(1)
             .datesUntil(february.plusMonths(1).atDay(1))
-            .map(day -> MONTH_END_HOLDING.dailyAmount(HOLDING_VALUE, ANNUAL_RATE, day))
+            .map(day -> MONTH_END_HOLDING_30_360.dailyAmount(HOLDING_VALUE, ANNUAL_RATE, day))
             .reduce(ZERO, BigDecimal::add);
 
     assertThat(monthTotal).isEqualByComparingTo("41.6666666668");
@@ -54,7 +55,7 @@ class AccrualMethodTest {
   @Test
   void theQuarterlyAverageSpreadsAQuarterOfTheRateOverTheQuartersDays() {
     assertThat(
-            QUARTER_AVERAGE_MONTH_END.dailyAmount(
+            MONTH_END_HOLDING_ACT_365.dailyAmount(
                 HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 11, 24)))
         .isEqualByComparingTo("1.3586956522");
   }
@@ -62,7 +63,7 @@ class AccrualMethodTest {
   @Test
   void theQuarterlyAverageCountsTheDaysOfItsOwnQuarter() {
     assertThat(
-            QUARTER_AVERAGE_MONTH_END.dailyAmount(
+            MONTH_END_HOLDING_ACT_365.dailyAmount(
                 HOLDING_VALUE, ANNUAL_RATE, LocalDate.of(2026, 2, 15)))
         .isEqualByComparingTo("1.3888888889");
   }
@@ -76,7 +77,7 @@ class AccrualMethodTest {
   @Test
   void theDailyHoldingCountsTradeDateUnitsAndThePeriodEndMethodsSettledUnits() {
     assertThat(UnitsBasis.of(DAILY_HOLDING)).isEqualTo(TRADE_DATE);
-    assertThat(UnitsBasis.of(MONTH_END_HOLDING)).isEqualTo(SETTLED);
-    assertThat(UnitsBasis.of(QUARTER_AVERAGE_MONTH_END)).isEqualTo(SETTLED);
+    assertThat(UnitsBasis.of(MONTH_END_HOLDING_30_360)).isEqualTo(SETTLED);
+    assertThat(UnitsBasis.of(MONTH_END_HOLDING_ACT_365)).isEqualTo(SETTLED);
   }
 }

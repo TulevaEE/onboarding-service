@@ -169,8 +169,8 @@ class InstrumentFeeAccrualIT {
   }
 
   @Test
-  void theMonthEndHoldingAccruesOnSettledUnitsLeavingOutAnUnsettledBuy() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+  void theMonthEndHoldingAt30360AccruesOnSettledUnitsLeavingOutAnUnsettledBuy() {
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_30_360");
     givenTheRate(PROVISIONAL, null);
     navOn(FRIDAY, "1000.000", "12.00");
     sebPositionOn(FRIDAY, "1000.000");
@@ -199,7 +199,7 @@ class InstrumentFeeAccrualIT {
             new StoredAccrual(
                 "TUK75",
                 SUNDAY,
-                "MONTH_END_HOLDING",
+                "MONTH_END_HOLDING_30_360",
                 "PROVISIONAL",
                 null,
                 "880.00000000",
@@ -465,7 +465,7 @@ class InstrumentFeeAccrualIT {
 
   @Test
   void aStartedFundWithoutAPublishedNavFailsItsDayEvenOnSettledUnitsFromFreshSebReports() {
-    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING");
+    agreedFrom(LocalDate.of(2026, 1, 1), "MONTH_END_HOLDING_30_360");
     givenTheRate(PROVISIONAL, null);
     sebPositionOn(FRIDAY, "1000.000");
     given(openTradeSource.openTrades(FRIDAY))

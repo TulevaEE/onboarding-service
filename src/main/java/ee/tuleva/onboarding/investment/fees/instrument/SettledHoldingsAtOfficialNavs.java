@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 
 import static ee.tuleva.onboarding.investment.fees.instrument.DayHoldings.INPUTS_AT_MOST_DAYS_BEFORE_THE_DAY;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.SETTLED;
+import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.TRADE_DATE;
 import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.ECB_REFERENCE;
 import static java.math.BigDecimal.ZERO;
 
@@ -49,19 +50,10 @@ class SettledHoldingsAtOfficialNavs implements SettledHoldings {
   }
 
   private Optional<ValuedHoldings> valued(String isin, DayHoldings holdings, LocalDate day) {
-    var unitsOfEachFund =
+    var units =
         Arrays.stream(TulevaFund.values())
-            .flatMap(fund -> holdings.of(fund, isin, SETTLED).stream())
-            .map(Holding::units)
-            .toList();
-    if (unitsOfEachFund.stream().anyMatch(units -> units.signum() < 0)) {
-      log.warn(
-          "A fund's settled units are negative, the holdings cannot be valued: isin={}, day={}",
-          isin,
-          day);
-      return Optional.empty();
-    }
-    var units = unitsOfEachFund.stream().reduce(ZERO, BigDecimal::add);
+            .flatMap(fund -> unitsOf(fund, isin, holdings, day).stream())
+            .reduce(ZERO, BigDecimal::add);
     if (units.signum() == 0) {
       return Optional.of(NOTHING_HELD);
     }
@@ -69,6 +61,33 @@ class SettledHoldingsAtOfficialNavs implements SettledHoldings {
         .latestInEurOnOrBefore(isin, day, ECB_REFERENCE)
         .filter(nav -> !nav.navDate().isBefore(day.minusDays(INPUTS_AT_MOST_DAYS_BEFORE_THE_DAY)))
         .map(nav -> new ValuedHoldings(units.multiply(nav.nav()), nav.navDate()));
+  }
+
+  private static Optional<BigDecimal> unitsOf(
+      TulevaFund fund, String isin, DayHoldings holdings, LocalDate day) {
+    return holdings
+        .of(fund, isin, SETTLED)
+        .flatMap(
+            settled ->
+                settled.units().signum() < 0
+                    ? navUnitsInsteadOf(settled, fund, isin, holdings, day)
+                    : Optional.of(settled.units()));
+  }
+
+  private static Optional<BigDecimal> navUnitsInsteadOf(
+      Holding negativeSettled, TulevaFund fund, String isin, DayHoldings holdings, LocalDate day) {
+    var navUnits = holdings.of(fund, isin, TRADE_DATE).map(Holding::units);
+    log.warn(
+        "Settled units are negative, the provider's minimum counts the NAV's units instead:"
+            + " fund={}, isin={}, day={}, settledUnits={}, source={}, unitsDate={}, navUnits={}",
+        fund,
+        isin,
+        day,
+        negativeSettled.units(),
+        negativeSettled.source(),
+        negativeSettled.unitsDate(),
+        navUnits.orElse(null));
+    return navUnits;
   }
 
   private static Optional<ValuedHoldings> together(

@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.auth.authority.Authority.USER;
 import static ee.tuleva.onboarding.currency.Currency.EUR;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestFixture.redemptionRequestFixture;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -15,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
+import ee.tuleva.onboarding.ledger.UnitBalanceViolationException;
 import ee.tuleva.onboarding.party.PartyId;
 import java.math.BigDecimal;
 import java.util.List;
@@ -211,6 +213,29 @@ class RedemptionControllerTest {
                 .with(csrf())
                 .with(authentication(legalEntityAuthentication)))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void createRedemption_losingAConcurrentRequestForTheSameUnits_isRefusedWithTheSameErrorCode()
+      throws Exception {
+    given(
+            redemptionService.createRedemptionRequest(
+                eq(authPerson), eq(new BigDecimal("10.00")), eq(EUR), eq("EE471000001020145685")))
+        .willThrow(
+            new UnitBalanceViolationException(
+                "FUND_UNITS", new BigDecimal("5.00000"), new BigDecimal("10.00000")));
+
+    mvc.perform(
+            post("/v1/savings/redemptions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"amount": 10.00, "currency": "EUR", "iban": "EE471000001020145685"}
+                    """)
+                .with(csrf())
+                .with(authentication(authentication)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].code").value("redemption.units.insufficient"));
   }
 
   @Test

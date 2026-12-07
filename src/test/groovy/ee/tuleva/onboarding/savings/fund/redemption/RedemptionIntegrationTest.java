@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.authenticatedPersonFromUser;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
+import static ee.tuleva.onboarding.auth.authority.Authority.USER;
 import static ee.tuleva.onboarding.auth.role.RoleType.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.company.RelationshipType.BOARD_MEMBER;
 import static ee.tuleva.onboarding.currency.Currency.EUR;
@@ -34,8 +35,11 @@ import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 import static org.springframework.http.HttpHeaders.USER_AGENT;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.microtripit.mandrillapp.lutung.model.LutungGsonUtils;
@@ -101,6 +105,9 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.util.Streamable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -225,14 +232,27 @@ class RedemptionIntegrationTest {
   }
 
   @Test
-  void createRedemptionRequest_failsWhenInsufficientUnits() {
-    var amount = new BigDecimal("200.00");
+  void aRedemptionForMoreUnitsThanHeldIsRefusedWithAnErrorCodeTheClientCanShow() throws Exception {
+    mockMvc
+        .perform(
+            post("/v1/savings/redemptions")
+                .with(csrf())
+                .with(authentication(asLoggedInMember()))
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"amount": 200.00, "currency": "EUR", "iban": "%s"}
+                    """
+                        .formatted(VALID_IBAN)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].code").value("redemption.units.insufficient"));
 
-    assertThatThrownBy(
-            () ->
-                redemptionService.createRedemptionRequest(
-                    testAuthenticatedPerson, amount, EUR, VALID_IBAN))
-        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(redemptionService.getPendingRedemptionsForParty(testParty)).isEmpty();
+  }
+
+  private Authentication asLoggedInMember() {
+    return new UsernamePasswordAuthenticationToken(
+        testAuthenticatedPerson, null, List.of(new SimpleGrantedAuthority(USER)));
   }
 
   @Test

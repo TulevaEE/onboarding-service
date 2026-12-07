@@ -303,6 +303,54 @@ class NavReportRepositoryTest {
   }
 
   @Test
+  void sumLatestCalculationMarketValueByAccountTypes_readsARevisionWrittenAfterThePublishedNav() {
+    var navDate = LocalDate.of(2026, 12, 3);
+    var publishedCalculation = UUID.randomUUID();
+    navReportRepository.save(
+        componentRow(navDate, publishedCalculation, "SECURITY", "22873456.96"));
+    navReportRepository.markAsPublished(publishedCalculation);
+
+    var revision = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, revision, "SECURITY", "22952291.66"));
+    navReportRepository.save(componentRow(navDate, revision, "LIABILITY", "-100000.00"));
+
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100", navDate, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo("22852291.66");
+  }
+
+  @Test
+  void sumLatestCalculationMarketValueByAccountTypes_readsAnUnsentRevisionAfterAReleasedOne() {
+    var navDate = LocalDate.of(2026, 12, 3);
+    var original = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, original, "SECURITY", "22873456.96"));
+    navReportRepository.markAsPublished(original);
+    var releasedRevision = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, releasedRevision, "SECURITY", "22860000.00"));
+    navReportRepository.markAsPublished(releasedRevision);
+
+    navReportRepository.save(componentRow(navDate, UUID.randomUUID(), "SECURITY", "22852291.66"));
+
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100", navDate, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo("22852291.66");
+  }
+
+  @Test
+  void sumLatestCalculationMarketValueByAccountTypes_isEmptyForADateWithoutACalculation() {
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100",
+                LocalDate.of(2026, 12, 3),
+                List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .isEmpty();
+  }
+
+  @Test
   void findLatestNavPerUnit_readsTheCalculationBeingGatedBeforeItIsPublished() {
     var navDate = LocalDate.of(2026, 8, 27);
     var publishedCalculation = UUID.randomUUID();

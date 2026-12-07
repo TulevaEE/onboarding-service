@@ -391,12 +391,34 @@ class FundPositionImportJobTest {
     verify(pipelineTracker)
         .stepFailed(
             POSITION_IMPORT,
-            "Import crashed: provider=SEB, dates=["
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
                 + crashedDate
-                + "], error=IllegalStateException (cause in the application log)");
+                + "], error=IllegalStateException");
     verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT));
     verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT), anyString());
     verify(eventPublisher).publishEvent(any(FundPositionsImported.class));
+  }
+
+  @Test
+  void aCrashedDaysFailureAlsoSaysWhatTheOtherDaysImported() {
+    var crashedDate = LocalDate.now(ZoneOffset.UTC).minusDays(2);
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, crashedDate))
+        .willThrow(new IllegalStateException("unparseable row"));
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker)
+        .stepFailed(
+            POSITION_IMPORT,
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
+                + crashedDate
+                + "], error=IllegalStateException, imported=3 new, 0 updated");
   }
 
   @Test

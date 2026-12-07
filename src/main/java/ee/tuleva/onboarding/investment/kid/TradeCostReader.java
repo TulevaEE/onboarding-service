@@ -79,7 +79,11 @@ class TradeCostReader {
 
   private static TransactionOrder orderOf(
       Map<Long, TransactionOrder> ordersById, TransactionExecution execution) {
-    return requireNonNull(ordersById.get(execution.getOrderId()), "An execution of a fund order");
+    return requireNonNull(
+        ordersById.get(execution.getOrderId()),
+        () ->
+            "Execution of an order outside the fund: executionId=%d, orderId=%d"
+                .formatted(execution.getId(), execution.getOrderId()));
   }
 
   private static Optional<String> whyTheFillCannotBeCosted(

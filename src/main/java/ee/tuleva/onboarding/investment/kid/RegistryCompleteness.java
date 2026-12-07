@@ -73,7 +73,11 @@ class RegistryCompleteness {
         .filter(
             fill ->
                 mayHaveTradedBefore(
-                    requireNonNull(ordersById.get(fill.getOrderId()), "A fill of a fund order"),
+                    requireNonNull(
+                        ordersById.get(fill.getOrderId()),
+                        () ->
+                            "Fill of an order outside the fund: executionId=%d, orderId=%d"
+                                .formatted(fill.getId(), fill.getOrderId())),
                     periodEnds))
         .sorted(comparing(TransactionExecution::getId))
         .map(

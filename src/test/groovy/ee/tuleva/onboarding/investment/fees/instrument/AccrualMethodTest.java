@@ -3,8 +3,11 @@ package ee.tuleva.onboarding.investment.fees.instrument;
 import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.DAILY_HOLDING;
 import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.MONTH_END_HOLDING_30_360;
 import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.MONTH_END_HOLDING_ACT_365;
+import static ee.tuleva.onboarding.investment.fees.instrument.AccrualMethod.usdPerEurRateOf;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.SETTLED;
 import static ee.tuleva.onboarding.investment.fees.instrument.UnitsBasis.TRADE_DATE;
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.ECB_REFERENCE;
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.LONDON_1600;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,5 +96,12 @@ class AccrualMethodTest {
     assertThat(UnitsBasis.of(DAILY_HOLDING)).isEqualTo(TRADE_DATE);
     assertThat(UnitsBasis.of(MONTH_END_HOLDING_30_360)).isEqualTo(SETTLED);
     assertThat(UnitsBasis.of(MONTH_END_HOLDING_ACT_365)).isEqualTo(SETTLED);
+  }
+
+  @Test
+  void theMonthEndHoldingAtActual365ConvertsDollarNavsAtTheEcbRateAndTheOthersAtTheLondonRate() {
+    assertThat(usdPerEurRateOf(DAILY_HOLDING)).isEqualTo(LONDON_1600);
+    assertThat(usdPerEurRateOf(MONTH_END_HOLDING_30_360)).isEqualTo(LONDON_1600);
+    assertThat(usdPerEurRateOf(MONTH_END_HOLDING_ACT_365)).isEqualTo(ECB_REFERENCE);
   }
 }

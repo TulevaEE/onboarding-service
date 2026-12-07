@@ -14,6 +14,8 @@ import java.time.LocalDate
 
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK
 import static ee.tuleva.onboarding.instrument.OfficialNavSource.DWS
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.ECB_REFERENCE
+import static ee.tuleva.onboarding.investment.officialnav.UsdPerEurRate.LONDON_1600
 
 class DayPriceReaderSpec extends Specification {
 
@@ -33,7 +35,7 @@ class DayPriceReaderSpec extends Specification {
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(FRIDAY))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) ==
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600) ==
         Optional.of(new InstrumentPrice(12.34, FRIDAY, "BLACKROCK"))
   }
 
@@ -43,41 +45,64 @@ class DayPriceReaderSpec extends Specification {
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(SUNDAY.minusDays(8)))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) == Optional.of(navPrice())
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600) == Optional.of(navPrice())
   }
 
   def "an exchange traded fund takes its issuer's official NAV in euros for the date the NAV priced it at"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
     officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY) >> true
-    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY) >> Optional.of(officialNavInEur(FRIDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, LONDON_1600) >> Optional.of(officialNavInEur(FRIDAY))
 
     when:
-    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()))
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600)
 
     then:
     price == Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
     0 * priorityPriceProvider.resolve(_, _)
   }
 
+  def "an exchange traded fund takes its official NAV converted at the dollar rate it is asked for"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY) >> true
+    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, ECB_REFERENCE) >> Optional.of(officialNavInEur(FRIDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, LONDON_1600) >> Optional.empty()
+
+    expect:
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), ECB_REFERENCE) ==
+        Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
+  }
+
+  def "an exchange traded fund missing from the NAV report takes its official NAV converted at the dollar rate it is asked for"() {
+    given:
+    instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY, ECB_REFERENCE) >> Optional.of(officialNavInEur(FRIDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY, LONDON_1600) >> Optional.empty()
+
+    expect:
+    reader.priceOn(ISIN, SUNDAY, holding(null), ECB_REFERENCE) ==
+        Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
+  }
+
   def "an exchange traded fund whose issuer has not published that date yet takes the close the NAV used, the same date"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
     officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY) >> false
-    officialNavs.latestInEurOnOrBefore(ISIN, _) >> Optional.of(officialNavInEur(THURSDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, _, LONDON_1600) >> Optional.of(officialNavInEur(THURSDAY))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) == Optional.of(navPrice())
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600) == Optional.of(navPrice())
   }
 
   def "on the issuer's non-dealing day an exchange traded fund takes the issuer's previous NAV"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
     officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY) >> true
-    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY) >> Optional.of(officialNavInEur(THURSDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, LONDON_1600) >> Optional.of(officialNavInEur(THURSDAY))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) ==
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600) ==
         Optional.of(new InstrumentPrice(11.87654321, THURSDAY, "OFFICIAL_NAV"))
   }
 
@@ -85,10 +110,10 @@ class DayPriceReaderSpec extends Specification {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
     officialNavs.hasPublishedOnOrAfter(ISIN, FRIDAY) >> true
-    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY) >> officialNav
+    officialNavs.latestInEurOnOrBefore(ISIN, FRIDAY, LONDON_1600) >> officialNav
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPrice())) == Optional.of(navPrice())
+    reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600) == Optional.of(navPrice())
 
     where:
     officialNav << [Optional.empty(), Optional.of(officialNavInEur(SUNDAY.minusDays(8)))]
@@ -97,21 +122,21 @@ class DayPriceReaderSpec extends Specification {
   def "an exchange traded fund missing from the NAV report takes its latest official NAV of the week"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
-    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.of(officialNavInEur(FRIDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY, LONDON_1600) >> Optional.of(officialNavInEur(FRIDAY))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(null)) ==
+    reader.priceOn(ISIN, SUNDAY, holding(null), LONDON_1600) ==
         Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
   }
 
   def "an exchange traded fund missing from the NAV report and without an official NAV takes its own price"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.PA.EODHD"))
-    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.empty()
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY, LONDON_1600) >> Optional.empty()
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(FRIDAY))
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(null)) ==
+    reader.priceOn(ISIN, SUNDAY, holding(null), LONDON_1600) ==
         Optional.of(new InstrumentPrice(12.34, FRIDAY, "BLACKROCK"))
   }
 
@@ -121,7 +146,7 @@ class DayPriceReaderSpec extends Specification {
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.of(feedPrice(FRIDAY))
 
     when:
-    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()))
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPrice()), LONDON_1600)
 
     then:
     price == Optional.of(new InstrumentPrice(12.34, FRIDAY, "BLACKROCK"))
@@ -134,16 +159,16 @@ class DayPriceReaderSpec extends Specification {
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.empty()
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8)))) == Optional.empty()
+    reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8))), LONDON_1600) == Optional.empty()
   }
 
   def "an exchange traded fund whose NAV used a close over a week old takes its latest official NAV of the week"() {
     given:
     instrumentReferenceService.findByIsin(ISIN) >> Optional.of(instrument("ZZ01.XETRA"))
-    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY) >> Optional.of(officialNavInEur(FRIDAY))
+    officialNavs.latestInEurOnOrBefore(ISIN, SUNDAY, LONDON_1600) >> Optional.of(officialNavInEur(FRIDAY))
 
     when:
-    def price = reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8))))
+    def price = reader.priceOn(ISIN, SUNDAY, holding(navPriceOn(SUNDAY.minusDays(8))), LONDON_1600)
 
     then:
     price == Optional.of(new InstrumentPrice(11.87654321, FRIDAY, "OFFICIAL_NAV"))
@@ -156,7 +181,7 @@ class DayPriceReaderSpec extends Specification {
     priorityPriceProvider.resolve(ISIN, SUNDAY) >> Optional.empty()
 
     expect:
-    reader.priceOn(ISIN, SUNDAY, holding(null)) == Optional.empty()
+    reader.priceOn(ISIN, SUNDAY, holding(null), LONDON_1600) == Optional.empty()
   }
 
   private static InstrumentPrice navPrice() {

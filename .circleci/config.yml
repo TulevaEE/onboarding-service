@@ -288,16 +288,30 @@ jobs:
           service: onboarding-service-production
 
   notify-sentry-deploy:
+    parameters:
+      sentry-cli-version:
+        type: string
+        default: "4.6.0"
     docker:
       - image: cimg/base:stable
     environment:
       SENTRY_PROJECT: onboarding-service
     steps:
       - checkout
+      - restore_cache:
+          keys:
+            - sentry-cli-<< parameters.sentry-cli-version >>-{{ arch }}
+      - run:
+          name: Install Sentry CLI if not cached
+          command: |
+            [ -x ~/.local/bin/sentry ] || curl -fsSL https://cli.sentry.dev/install | SENTRY_INSTALL_DIR="$HOME/.local/bin" bash -s -- --version << parameters.sentry-cli-version >> --no-modify-path --no-completions --no-agent-skills
+      - save_cache:
+          key: sentry-cli-<< parameters.sentry-cli-version >>-{{ arch }}
+          paths:
+            - ~/.local/bin/sentry
       - run:
           name: Create release and notify Sentry of deploy
           command: |
-            curl -sL https://sentry.io/get-cli/ | SENTRY_INSTALL_DIR="$HOME/.local/bin" bash
             export PATH="$HOME/.local/bin:$PATH"
             export SENTRY_RELEASE=$(sentry release propose-version)
             sentry release create "$SENTRY_RELEASE" --project "$SENTRY_PROJECT"

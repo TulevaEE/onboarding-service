@@ -85,7 +85,8 @@ class SebPendingTransactionReconciliationServiceTest {
         new SebExecutionUpserter(
             mapper, executionRepository, orderRepository, auditRecorder, navDateWriter);
     SebMatchedRowConsistencyChecker consistencyChecker =
-        new SebMatchedRowConsistencyChecker(resolver, auditRecorder);
+        new SebMatchedRowConsistencyChecker(
+            resolver, auditRecorder, auditEventRepository, reportService, clock);
     SebMatchedRowProcessor matchedRowProcessor =
         new SebMatchedRowProcessor(
             consistencyChecker,
@@ -684,7 +685,11 @@ class SebPendingTransactionReconciliationServiceTest {
     given(auditEventRepository.findByEventTypeAndDedupKey("INCONSISTENT_MATCHED_ROW", dedupKey))
         .willReturn(
             List.of(),
-            List.of(TransactionAuditEvent.builder().eventType("INCONSISTENT_MATCHED_ROW").build()));
+            List.of(
+                TransactionAuditEvent.builder()
+                    .eventType("INCONSISTENT_MATCHED_ROW")
+                    .payload(Map.of("reason", "ISIN_SIDE_MISMATCH", "evidence", "ANOTHER_BOOKING"))
+                    .build()));
 
     service.reconcile(reportWithSingleRow(clientRef), LOCK_HELD);
     service.reconcile(reportWithSingleRow(clientRef), LOCK_HELD);

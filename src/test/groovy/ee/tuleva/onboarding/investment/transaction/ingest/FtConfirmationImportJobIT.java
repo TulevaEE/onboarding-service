@@ -114,6 +114,7 @@ class FtConfirmationImportJobIT {
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private PositionPriceResolver positionPriceResolver;
   @Autowired private ReconciliationAuditRecorder reconciliationRecorder;
+  @Autowired private SebListingsOfOrdersElsewhere listingsElsewhere;
   @Autowired private FtConfirmationAuditRecorder ftAuditRecorder;
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
@@ -893,6 +894,7 @@ class FtConfirmationImportJobIT {
                 ALERTS_FROM),
             new FtQuantityCheck(
                 executionRepository,
+                listingsElsewhere,
                 new FtExecutionWait(
                     reconciliationRecorder, new EstonianCalendar(new PublicHolidays()), clock)),
             ftAuditRecorder,

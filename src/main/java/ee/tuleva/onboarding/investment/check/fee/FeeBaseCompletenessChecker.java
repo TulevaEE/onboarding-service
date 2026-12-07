@@ -99,7 +99,27 @@ class FeeBaseCompletenessChecker {
       notRunDays.add(date);
       return ZERO;
     }
+    if (allMatch(bases, expected.get()) || followTheLastRecalculation(fund, date, bases)) {
+      return ZERO;
+    }
     return checkDivergence(date, bases, expected.get(), mismatches);
+  }
+
+  private boolean followTheLastRecalculation(
+      TulevaFund fund, LocalDate date, List<FeeBaseValue> bases) {
+    return publishedFeeBase
+        .findAsLastRecalculated(fund, date)
+        .filter(recalculated -> allMatch(bases, recalculated))
+        .isPresent();
+  }
+
+  private boolean allMatch(List<FeeBaseValue> bases, BigDecimal navComponents) {
+    return bases.stream()
+        .allMatch(base -> withinTolerance(navComponents.subtract(base.baseValue())));
+  }
+
+  private boolean withinTolerance(BigDecimal deviation) {
+    return deviation.abs().compareTo(feeBaseTolerance) <= 0;
   }
 
   private BigDecimal checkDivergence(
@@ -111,7 +131,7 @@ class FeeBaseCompletenessChecker {
     var widestAbsoluteDeviation = ZERO;
     for (var base : bases) {
       var deviation = navComponent.subtract(base.baseValue());
-      if (deviation.abs().compareTo(feeBaseTolerance) <= 0) {
+      if (withinTolerance(deviation)) {
         continue;
       }
       divergent.put(
@@ -124,9 +144,7 @@ class FeeBaseCompletenessChecker {
               + deviation.toPlainString());
       widestAbsoluteDeviation = widestAbsoluteDeviation.max(deviation.abs());
     }
-    if (!divergent.isEmpty()) {
-      mismatches.add(new DatedCondition(date, divergent.toString()));
-    }
+    mismatches.add(new DatedCondition(date, divergent.toString()));
     return widestAbsoluteDeviation;
   }
 

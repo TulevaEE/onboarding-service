@@ -96,6 +96,17 @@ class FundNavQueryServiceTest {
   }
 
   @Test
+  void findLatestFeeBaseComponentTotal_sumsTheNewestCalculationsComponentsSentOrNot() {
+    given(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TUK00", NAV_DATE, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .willReturn(Optional.of(new BigDecimal("22852291.66")));
+
+    assertThat(service.findLatestFeeBaseComponentTotal("TUK00", NAV_DATE))
+        .hasValue(new BigDecimal("22852291.66"));
+  }
+
+  @Test
   void findLatestNavDateOnOrBefore_delegatesToRepositoryWithNavAccountType() {
     given(
             navReportRepository.findLatestNavDateByFundAndAccountTypeOnOrBefore(

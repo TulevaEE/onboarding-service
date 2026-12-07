@@ -40,6 +40,7 @@ class FeeCheckIntegrationTest {
   private static final LocalDate SECURITY_POSITION_DATE = LocalDate.of(2026, 5, 29);
   private static final BigDecimal BASE_VALUE = new BigDecimal("1000000000");
   private static final BigDecimal CORRECTION = new BigDecimal("5.00");
+  private static final BigDecimal SWAPPED_QUANTITIES_OVERSTATEMENT = new BigDecimal("21165.30");
   private static final BigDecimal CUSTODIAN_CASH = new BigDecimal("500000.00");
   private static final BigDecimal TRADE_PAYABLES = new BigDecimal("-91782.00");
   private static final BigDecimal PENDING_REDEMPTIONS = new BigDecimal("-12000.00");
@@ -214,6 +215,30 @@ class FeeCheckIntegrationTest {
     feeCheckService.runDailyChecks(List.of(TUK75), DAY_ONE);
 
     assertThat(findEvent(TUK75, "FEE_BASE_COMPLETENESS", "ALL").get("severity")).isEqualTo("PASS");
+  }
+
+  @Test
+  void aFeeBaseRevisedWithTheCustodiansCorrectedReportPassesWhileThePublishedNavKeepsTheError() {
+    accrueFor(DAY_ONE);
+    insertNavReportRow(
+        DAY_ONE, "SECURITY", "Security", BASE_VALUE.add(SWAPPED_QUANTITIES_OVERSTATEMENT));
+    insertUnpublishedNavReportRow(DAY_ONE, "SECURITY", "Security", BASE_VALUE);
+
+    feeCheckService.runDailyChecks(List.of(TUK75), DAY_ONE);
+
+    assertThat(findEvent(TUK75, "FEE_BASE_COMPLETENESS", "ALL").get("severity")).isEqualTo("PASS");
+  }
+
+  @Test
+  void aFeeBaseMatchingNeitherThePublishedNavNorItsUnsentRevisionFails() {
+    accrueFor(DAY_ONE);
+    insertNavReportRow(
+        DAY_ONE, "SECURITY", "Security", BASE_VALUE.add(SWAPPED_QUANTITIES_OVERSTATEMENT));
+    insertUnpublishedNavReportRow(DAY_ONE, "SECURITY", "Security", BASE_VALUE.add(CORRECTION));
+
+    feeCheckService.runDailyChecks(List.of(TUK75), DAY_ONE);
+
+    assertThat(findEvent(TUK75, "FEE_BASE_COMPLETENESS", "ALL").get("severity")).isEqualTo("FAIL");
   }
 
   @Test

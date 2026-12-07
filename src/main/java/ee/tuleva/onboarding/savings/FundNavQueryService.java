@@ -64,6 +64,11 @@ public class FundNavQueryService {
     return sumForPublishedCalculation(fundCode, navDate, FEE_BASE_ACCOUNT_TYPES);
   }
 
+  public Optional<BigDecimal> findLatestFeeBaseComponentTotal(String fundCode, LocalDate navDate) {
+    return navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+        fundCode, navDate, FEE_BASE_ACCOUNT_TYPES);
+  }
+
   public List<LocalDate> findPublishedNavDatesBetween(
       String fundCode, LocalDate from, LocalDate to) {
     return navReportRepository.findPublishedNavDatesBetween(fundCode, from, to);

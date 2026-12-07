@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
@@ -58,9 +59,11 @@ class FundNavProviderTest {
   }
 
   @Test
-  void findDealingDayWaitingForTheRelease_isEmptyOnceEveryDealingDaysNavIsPublic() {
+  void
+      findDealingDayWaitingForTheRelease_isEmptyOnceEveryDealingDaysNavIsPublic_evenBeforeSebHasThem() {
     var monday = LocalDate.of(2025, 1, 13);
     var tuesday = LocalDate.of(2025, 1, 14);
+    lenient().when(fundNavQueryService.isHeldForReview(eq("TKF100"), any())).thenReturn(true);
     var mondayOrder =
         java.time.LocalDateTime.parse("2025-01-13T15:00:00").atZone(TALLINN).toInstant();
     given(fundValueQueries.getValueForDate(eq(ISIN), any()))
@@ -95,8 +98,9 @@ class FundNavProviderTest {
   }
 
   @Test
-  void isWaitingForTheRelease_notOnceTheReleaseWroteThePublicNav() {
+  void isWaitingForTheRelease_notOnceTheReleaseWroteThePublicNav_evenBeforeSebHasIt() {
     var dealingDay = LocalDate.of(2025, 1, 14);
+    lenient().when(fundNavQueryService.isHeldForReview("TKF100", dealingDay)).thenReturn(true);
     given(fundValueQueries.getValueForDate(ISIN, dealingDay))
         .willReturn(
             Optional.of(new FundValue(ISIN, dealingDay, new BigDecimal("1.4066"), "TULEVA", null)));

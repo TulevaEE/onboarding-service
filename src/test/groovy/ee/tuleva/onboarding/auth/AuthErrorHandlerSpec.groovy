@@ -5,7 +5,6 @@ import ee.tuleva.onboarding.auth.idcard.exception.UnsupportedDocumentTypeExcepti
 import ee.tuleva.onboarding.auth.idcard.exception.UnknownCountryException
 import ee.tuleva.onboarding.auth.partner.HandoverTokenRejectedException
 import ee.tuleva.onboarding.auth.partner.UnverifiableHandoverTokenException
-import ee.tuleva.onboarding.auth.response.AuthNotCompleteException
 import ee.tuleva.onboarding.auth.smartid.SmartIdSessionNotFoundException
 import ee.tuleva.onboarding.error.response.ErrorsResponse
 import io.jsonwebtoken.ExpiredJwtException
@@ -74,7 +73,7 @@ class AuthErrorHandlerSpec extends Specification {
 
   def "handle AuthNotCompleteException returns OK response with specific message"() {
     when:
-        def result = handler.handleErrors(new AuthNotCompleteException())
+        def result = handler.handleAuthNotCompleteInOauthErrorFormat()
 
     then:
         result.statusCode == HttpStatus.OK

@@ -11,7 +11,6 @@ import ee.tuleva.onboarding.auth.webeid.WebEidAuthService;
 import ee.tuleva.onboarding.error.ValidationErrorsException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +32,7 @@ public class AuthController {
   @Operation(summary = "Initiate authentication")
   @PostMapping(value = "/authenticate", consumes = MediaType.APPLICATION_JSON_VALUE)
   public AuthenticateResponse authenticate(
-      @Valid @RequestBody AuthenticateCommand command,
-      @Parameter(hidden = true) Errors errors,
-      @Parameter(hidden = true) HttpServletRequest request) {
+      @Valid @RequestBody AuthenticateCommand command, @Parameter(hidden = true) Errors errors) {
     if (errors != null && errors.hasErrors()) {
       throw new ValidationErrorsException(errors);
     }

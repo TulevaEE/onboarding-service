@@ -305,7 +305,7 @@ jobs:
               ~/.local/bin/sentry-cli --version
             else
               echo "Installing Sentry CLI"
-              curl -sL https://sentry.io/get-cli/ | bash
+              curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.3 bash
             fi
       - save_cache:
           key: v2-sentry-cli-{{ arch }}

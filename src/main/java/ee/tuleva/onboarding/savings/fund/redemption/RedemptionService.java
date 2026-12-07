@@ -5,8 +5,6 @@ import static ee.tuleva.onboarding.event.TrackableEventType.SAVINGS_FUND_REDEMPT
 import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
-import static java.math.BigDecimal.ZERO;
-import static java.math.RoundingMode.HALF_UP;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
@@ -45,8 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RedemptionService {
 
-  private static final int FUND_UNITS_SCALE = 5;
-  private static final BigDecimal MAX_WITHDRAWAL_TOLERANCE = new BigDecimal("0.01");
   private static final Set<RedemptionRequest.Status> CANCELLABLE_STATUSES =
       Set.of(RESERVED, VERIFIED);
 
@@ -82,10 +78,8 @@ public class RedemptionService {
     validateIbanBelongsToParty(canonicalIban, partyId);
 
     BigDecimal nav = navProvider.getDisplayNav(TKF100);
-    BigDecimal availableUnits = getEffectiveAvailableFundUnits(partyId);
-    BigDecimal fundUnits = convertAmountToFundUnits(amount, nav, availableUnits);
-
-    validateFundUnits(fundUnits, availableUnits);
+    BigDecimal fundUnits =
+        new HeldFundUnits(getEffectiveAvailableFundUnits(partyId)).toRedeem(amount, nav);
 
     RedemptionRequest request =
         RedemptionRequest.builder()
@@ -150,24 +144,6 @@ public class RedemptionService {
     } catch (UnitBalanceViolationException concurrentRequestTookTheUnits) {
       throw new InsufficientFundUnitsException(fundUnits, concurrentRequestTookTheUnits);
     }
-  }
-
-  private BigDecimal convertAmountToFundUnits(
-      BigDecimal amount, BigDecimal nav, BigDecimal availableUnits) {
-    BigDecimal fundUnits = amount.divide(nav, FUND_UNITS_SCALE, HALF_UP);
-    BigDecimal maxWithdrawalValue = availableUnits.multiply(nav);
-    BigDecimal difference = amount.subtract(maxWithdrawalValue).abs();
-
-    if (availableUnits.signum() > 0 && difference.compareTo(MAX_WITHDRAWAL_TOLERANCE) <= 0) {
-      log.info(
-          "Max withdrawal detected: requestedAmount={}, maxValue={}, roundingToAllUnits={}",
-          amount,
-          maxWithdrawalValue,
-          availableUnits);
-      return availableUnits;
-    }
-
-    return fundUnits;
   }
 
   public List<RedemptionRequest> getPendingRedemptionsForParty(PartyId partyId) {
@@ -244,16 +220,6 @@ public class RedemptionService {
     }
     if (!savingsFundOnboardingService.isOnboardingCompleted(partyId)) {
       throw new IllegalStateException("Savings fund onboarding not completed: party=" + partyId);
-    }
-  }
-
-  private void validateFundUnits(BigDecimal fundUnits, BigDecimal effectiveAvailable) {
-    if (fundUnits.compareTo(effectiveAvailable) > 0) {
-      throw new InsufficientFundUnitsException(fundUnits, effectiveAvailable);
-    }
-
-    if (fundUnits.compareTo(ZERO) <= 0) {
-      throw new IllegalArgumentException("Fund units must be positive: " + fundUnits);
     }
   }
 

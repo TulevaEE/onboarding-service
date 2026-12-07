@@ -240,8 +240,7 @@ public class RedemptionService {
 
   private void validateFundUnits(BigDecimal fundUnits, BigDecimal effectiveAvailable) {
     if (fundUnits.compareTo(effectiveAvailable) > 0) {
-      throw new IllegalArgumentException(
-          "Insufficient fund units: requested=" + fundUnits + ", available=" + effectiveAvailable);
+      throw new InsufficientFundUnitsException(fundUnits, effectiveAvailable);
     }
 
     if (fundUnits.compareTo(ZERO) <= 0) {

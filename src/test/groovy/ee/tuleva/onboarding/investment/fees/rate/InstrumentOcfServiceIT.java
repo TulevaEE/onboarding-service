@@ -38,6 +38,7 @@ import java.util.UUID;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -979,6 +980,7 @@ class InstrumentOcfServiceIT {
   }
 
   @Test
+  @EnabledIfEnvironmentVariable(named = "SPRING_PROFILES_ACTIVE", matches = ".*(pg|ci).*")
   void aProviderVersionWithAMinimumButNoCurrencyIsRefused() {
     var providerAgreementId = twoEtfsUnderAProviderWithAMinimumOf(null, null);
 

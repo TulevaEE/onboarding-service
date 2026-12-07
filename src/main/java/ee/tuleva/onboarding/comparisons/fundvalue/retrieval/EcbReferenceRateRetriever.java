@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.comparisons.fundvalue.retrieval;
 
 import static java.util.function.Predicate.not;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.EcbReferenceRates;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -19,7 +20,7 @@ import org.springframework.web.client.RestClient;
 @ToString(onlyExplicitlyIncluded = true)
 public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
 
-  @ToString.Include public static final String KEY = "EURUSD.ECB";
+  @ToString.Include private static final String STORAGE_KEY = EcbReferenceRates.EUR_USD_KEY;
   private static final String PROVIDER = "ECB";
 
   private static final String USD_PER_EURO_URL =
@@ -44,7 +45,7 @@ public class EcbReferenceRateRetriever implements ComparisonIndexRetriever {
 
   @Override
   public String getKey() {
-    return KEY;
+    return STORAGE_KEY;
   }
 
   @Override

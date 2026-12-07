@@ -91,7 +91,7 @@ class SebHoldingsTest {
   }
 
   @Test
-  void anUnsettledBuyBeyondSebsRoundingOfThePositionLeavesTheSettledUnitsNegative() {
+  void anUnsettledBuyBeyondSebsRoundingOfThePendingTradeLeavesTheSettledUnitsNegative() {
     var holdings =
         holdings(
             Map.of(ISIN, new BigDecimal("18811874.096")),

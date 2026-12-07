@@ -82,14 +82,7 @@ public class FundPositionImportJob {
 
   private void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
-    var totals = runImport();
-    if (importCrashDetail != null) {
-      pipelineTracker.stepFailed(POSITION_IMPORT, importCrashDetail);
-    } else if (totals == null) {
-      pipelineTracker.stepCompleted(POSITION_IMPORT);
-    } else {
-      pipelineTracker.stepCompleted(POSITION_IMPORT, totals);
-    }
+    runImport().reportTo(pipelineTracker);
 
     pipelineTracker.stepStarted(HEALTH_CHECK);
     if (healthCheckFailed) {
@@ -105,9 +98,21 @@ public class FundPositionImportJob {
 
   private boolean healthCheckFailed;
   private @Nullable String healthCheckFailureDetail;
-  private @Nullable String importCrashDetail;
 
-  public @Nullable String runImport() {
+  record PositionImportRun(@Nullable String totals, @Nullable String crash) {
+    void reportTo(PipelineTracker tracker) {
+      if (crash != null) {
+        tracker.stepFailed(
+            POSITION_IMPORT, totals == null ? crash : crash + ", imported=" + totals);
+      } else if (totals == null) {
+        tracker.stepCompleted(POSITION_IMPORT);
+      } else {
+        tracker.stepCompleted(POSITION_IMPORT, totals);
+      }
+    }
+  }
+
+  PositionImportRun runImport() {
     healthCheckFailed = false;
     healthCheckFailureDetail = null;
     LocalDate today = LocalDate.now(clock);
@@ -128,15 +133,16 @@ public class FundPositionImportJob {
                 crashErrors.add(e.getClass().getSimpleName());
               }
             });
-    importCrashDetail =
+    var crash =
         crashedDates.isEmpty()
             ? null
-            : "Import crashed: provider=%s, dates=%s, error=%s (cause in the application log)"
+            : "Position import crashed, cause in the application log: provider=%s, dates=%s, error=%s"
                 .formatted(SEB, crashedDates, String.join(", ", crashErrors));
-    if (totals[0] == 0 && totals[1] == 0) {
-      return null;
-    }
-    return "%d new, %d updated".formatted(totals[0], totals[1]);
+    var imported =
+        totals[0] == 0 && totals[1] == 0
+            ? null
+            : "%d new, %d updated".formatted(totals[0], totals[1]);
+    return new PositionImportRun(imported, crash);
   }
 
   private Map<TulevaFund, Instant> earlierImportsOfFundsImportingNothing(

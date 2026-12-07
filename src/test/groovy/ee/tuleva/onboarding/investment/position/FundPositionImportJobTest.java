@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckFinding;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckNotifier;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckResult;
@@ -432,14 +433,20 @@ class FundPositionImportJobTest {
   }
 
   @Test
-  void importForProviderAndDate_tellsTheNotifierWhenItStartedReadingTheReport() {
+  void importForProviderAndDate_tellsTheNotifierWhenItStartedReadingTheReportNotWhenItWasRead() {
     LocalDate date = LocalDate.of(2026, 1, 5);
     var startedAt = Instant.parse("2026-01-06T07:10:00Z");
+    var clock = new SettableClock();
+    clock.fixAt(startedAt, ZoneOffset.UTC);
     var results = List.of(isinMatchFail(TUK75, date));
     given(reportService.getReport(SEB, POSITIONS, date))
-        .willReturn(Optional.of(createSebReport(date)));
+        .willAnswer(
+            reading -> {
+              clock.fixAt(startedAt.plusSeconds(5), ZoneOffset.UTC);
+              return Optional.of(createSebReport(date));
+            });
     given(healthCheckService.check(any(), anyList(), anyInt())).willReturn(results);
-    var jobStartedAtAFixedTime =
+    var jobWithAClockTheReportReadMovesOn =
         new FundPositionImportJob(
             sebParser,
             importService,
@@ -447,11 +454,11 @@ class FundPositionImportJobTest {
             fundPositionLedgerService,
             healthCheckService,
             healthCheckNotifier,
-            Clock.fixed(startedAt, ZoneOffset.UTC),
+            clock,
             eventPublisher,
             pipelineTracker);
 
-    jobStartedAtAFixedTime.importForProviderAndDate(SEB, date);
+    jobWithAClockTheReportReadMovesOn.importForProviderAndDate(SEB, date);
 
     verify(healthCheckNotifier).notify(SEB, date, results, Map.of(), startedAt);
   }

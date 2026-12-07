@@ -154,6 +154,29 @@ class PortfolioCostBasisIT {
   }
 
   @Test
+  void runForFundAndDate_carriesTheTotalCostForward_insteadOfRebuildingItFromTheRoundedAverage() {
+    seedBaseline();
+    seedBuyExecutionForIsin(
+        INSTRUMENT_ISIN_2,
+        new BigDecimal("30000000.0000"),
+        new BigDecimal("10.00000000"),
+        TRADE_DATE);
+    seedBuyExecutionForIsin(
+        INSTRUMENT_ISIN_2, new BigDecimal("1.0000"), new BigDecimal("11.00000000"), TRADE_DATE);
+
+    service.runForFundAndDate(TUK75, TRADE_DATE);
+    service.runForFundAndDate(TUK75, NEXT_DATE);
+
+    PortfolioCostBasis nextDayRow =
+        costBasisRepository
+            .findByFundIsinAndInstrumentIsinAndAsOfDate(FUND_ISIN, INSTRUMENT_ISIN_2, NEXT_DATE)
+            .orElseThrow();
+    assertThat(nextDayRow.getQuantity()).isEqualByComparingTo("30000001.0000");
+    assertThat(nextDayRow.getTotalCost()).isEqualByComparingTo("300000011.00");
+    assertThat(nextDayRow.getAvgUnitCost()).isEqualByComparingTo("10.00000003");
+  }
+
+  @Test
   void runForFundAndDate_rebuild_deletesRowForACorrectedAwayExecution() {
     seedBaseline(); // baseline holds INSTRUMENT_ISIN
     seedBuyExecutionForIsin(

@@ -3,15 +3,14 @@ package ee.tuleva.onboarding.investment.transaction.portfolio;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-@Slf4j
 @Component
 public class CostBasisCalculator {
 
@@ -26,10 +25,9 @@ public class CostBasisCalculator {
       String instrumentIsin,
       LocalDate asOfDate) {
     BigDecimal priorQty = prior.map(PriorPosition::quantity).orElse(BigDecimal.ZERO);
-    BigDecimal priorAvg = prior.map(PriorPosition::avgUnitCost).orElse(BigDecimal.ZERO);
 
     BigDecimal qty = priorQty;
-    BigDecimal totalCost = priorQty.multiply(priorAvg);
+    BigDecimal totalCost = prior.map(PriorPosition::totalCost).orElse(BigDecimal.ZERO);
 
     for (ExecutionEvent event : executions) {
       BigDecimal execQty =
@@ -43,27 +41,13 @@ public class CostBasisCalculator {
         totalCost = totalCost.add(execQty.multiply(execPrice));
         qty = qty.add(execQty);
       } else {
-        BigDecimal avgBefore =
-            qty.signum() == 0
-                ? BigDecimal.ZERO
-                : totalCost.divide(qty, AVG_UNIT_COST_SCALE, RoundingMode.HALF_UP);
         if (execQty.compareTo(qty) > 0) {
           throw new CostBasisOversellException(fundIsin, instrumentIsin, asOfDate, qty, execQty);
         }
-        totalCost = totalCost.subtract(avgBefore.multiply(execQty));
-        qty = qty.subtract(execQty);
+        BigDecimal remainingQty = qty.subtract(execQty);
+        totalCost = costOfTheUnitsKept(totalCost, qty, remainingQty);
+        qty = remainingQty;
       }
-    }
-
-    if (totalCost.signum() < 0) {
-      log.warn(
-          "Negative totalCost clamped to zero: fundIsin={}, instrumentIsin={}, asOfDate={},"
-              + " totalCost={}",
-          fundIsin,
-          instrumentIsin,
-          asOfDate,
-          totalCost);
-      totalCost = BigDecimal.ZERO;
     }
 
     BigDecimal avg =
@@ -83,6 +67,14 @@ public class CostBasisCalculator {
         .build();
   }
 
+  private static BigDecimal costOfTheUnitsKept(
+      BigDecimal totalCost, BigDecimal heldQty, BigDecimal remainingQty) {
+    if (remainingQty.signum() == 0) {
+      return BigDecimal.ZERO;
+    }
+    return totalCost.multiply(remainingQty).divide(heldQty, MathContext.DECIMAL128);
+  }
+
   private static BigDecimal requirePositive(
       @Nullable BigDecimal value,
       String field,
@@ -98,14 +90,14 @@ public class CostBasisCalculator {
     return value;
   }
 
-  public record PriorPosition(BigDecimal quantity, BigDecimal avgUnitCost) {
+  public record PriorPosition(BigDecimal quantity, BigDecimal totalCost) {
 
     public static PriorPosition from(PortfolioCostBasis row) {
-      return new PriorPosition(row.getQuantity(), row.getAvgUnitCost());
+      return new PriorPosition(row.getQuantity(), row.getTotalCost());
     }
 
     public static PriorPosition from(PortfolioBaselineEntry entry) {
-      return new PriorPosition(entry.getQuantity(), entry.getAvgUnitCost());
+      return new PriorPosition(entry.getQuantity(), entry.totalCost());
     }
   }
 

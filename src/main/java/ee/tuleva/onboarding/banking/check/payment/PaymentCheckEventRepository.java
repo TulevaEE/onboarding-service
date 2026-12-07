@@ -17,7 +17,7 @@ public interface PaymentCheckEventRepository extends CrudRepository<PaymentCheck
   List<PaymentCheckEvent> findBySeverityAndLastSeenAtGreaterThanEqualAndLastSeenAtLessThan(
       PaymentCheckSeverity severity, Instant from, Instant until);
 
-  List<PaymentCheckEvent> findByAlertFailedTrue();
+  List<PaymentCheckEvent> findByAlertFailedTrueOrderById();
 
   @Modifying
   @Transactional(propagation = REQUIRES_NEW)
@@ -26,6 +26,8 @@ public interface PaymentCheckEventRepository extends CrudRepository<PaymentCheck
 
   @Modifying
   @Transactional
-  @Query("UPDATE PaymentCheckEvent e SET e.alertFailed = false WHERE e.id = :id")
-  void markAlertDelivered(Long id);
+  @Query(
+      "UPDATE PaymentCheckEvent e SET e.alertFailed = false"
+          + " WHERE e.id = :id AND e.lastSeenAt = :lastSeenAt")
+  void markAlertDelivered(Long id, Instant lastSeenAt);
 }

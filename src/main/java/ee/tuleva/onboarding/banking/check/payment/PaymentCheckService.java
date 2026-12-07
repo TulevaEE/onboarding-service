@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +24,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class PaymentCheckService {
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+  private static final DateTimeFormatter RECORDED_AT =
+      DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(TALLINN);
 
   private final PaymentCheckEventRepository paymentCheckEventRepository;
   private final OperationsNotificationService notificationService;
@@ -98,7 +101,8 @@ public class PaymentCheckService {
       return;
     }
     try {
-      post(recorded.checkType(), recorded.severity(), recorded.detail());
+      notificationService.sendMessage(
+          message(recorded.checkType(), recorded.severity(), recorded.detail()), INVESTMENT);
     } catch (Exception e) {
       log.error("Failed to send payment check notification: checkType={}", recorded.checkType(), e);
       paymentCheckEventRepository.markAlertFailed(recorded.eventId());
@@ -106,12 +110,12 @@ public class PaymentCheckService {
   }
 
   public void resendUndeliveredAlerts() {
-    paymentCheckEventRepository.findByAlertFailedTrue().forEach(this::resend);
+    paymentCheckEventRepository.findByAlertFailedTrueOrderById().forEach(this::resend);
   }
 
   private void resend(PaymentCheckEvent event) {
     try {
-      post(event.getCheckType(), event.getSeverity(), event.getDetail());
+      notificationService.sendMessage(delayedMessage(event), INVESTMENT);
     } catch (Exception e) {
       log.error(
           "Failed to resend payment check notification: id={}, checkType={}",
@@ -120,16 +124,24 @@ public class PaymentCheckService {
           e);
       return;
     }
-    paymentCheckEventRepository.markAlertDelivered(requireNonNull(event.getId()));
+    paymentCheckEventRepository.markAlertDelivered(
+        requireNonNull(event.getId()), event.getLastSeenAt());
     log.info(
         "Resent payment check notification: id={}, checkType={}",
         event.getId(),
         event.getCheckType());
   }
 
-  private void post(PaymentCheckType checkType, PaymentCheckSeverity severity, String detail) {
-    notificationService.sendMessage(
-        "%s %s — %s".formatted(icon(severity), checkType, detail), INVESTMENT);
+  private static String delayedMessage(PaymentCheckEvent event) {
+    return "%s (delayed, recorded %s)"
+        .formatted(
+            message(event.getCheckType(), event.getSeverity(), event.getDetail()),
+            RECORDED_AT.format(event.getLastSeenAt()));
+  }
+
+  private static String message(
+      PaymentCheckType checkType, PaymentCheckSeverity severity, String detail) {
+    return "%s %s — %s".formatted(icon(severity), checkType, detail);
   }
 
   private static String icon(PaymentCheckSeverity severity) {

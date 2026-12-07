@@ -177,6 +177,33 @@ class PortfolioCostBasisIT {
   }
 
   @Test
+  void runForFundAndDate_repurchaseAfterASoldOutRowWithCostLeftByOlderCode_startsFromZeroCost() {
+    seedBaseline();
+    costBasisRepository.save(
+        PortfolioCostBasis.builder()
+            .fundIsin(FUND_ISIN)
+            .instrumentIsin(INSTRUMENT_ISIN_2)
+            .asOfDate(TRADE_DATE)
+            .quantity(new BigDecimal("0.0000"))
+            .avgUnitCost(new BigDecimal("0.00000000"))
+            .totalCost(new BigDecimal("0.10"))
+            .source("DERIVED")
+            .build());
+    seedBuyExecutionForIsin(
+        INSTRUMENT_ISIN_2, new BigDecimal("1.0000"), new BigDecimal("12.00000000"), NEXT_DATE);
+
+    service.runForFundAndDate(TUK75, NEXT_DATE);
+
+    PortfolioCostBasis repurchased =
+        costBasisRepository
+            .findByFundIsinAndInstrumentIsinAndAsOfDate(FUND_ISIN, INSTRUMENT_ISIN_2, NEXT_DATE)
+            .orElseThrow();
+    assertThat(repurchased.getQuantity()).isEqualByComparingTo("1.0000");
+    assertThat(repurchased.getTotalCost()).isEqualByComparingTo("12.00");
+    assertThat(repurchased.getAvgUnitCost()).isEqualByComparingTo("12.00000000");
+  }
+
+  @Test
   void runForFundAndDate_rebuild_deletesRowForACorrectedAwayExecution() {
     seedBaseline(); // baseline holds INSTRUMENT_ISIN
     seedBuyExecutionForIsin(

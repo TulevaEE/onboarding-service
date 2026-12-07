@@ -250,91 +250,112 @@ class CostBasisCalculatorSpec extends Specification {
         then:
         result.totalCost.compareTo(new BigDecimal("1000.00")) == 0
     }
+
     def "carry-over: no executions keeps the prior total instead of rebuilding it from the rounded average"() {
         given:
-        def prior = Optional.of(new PriorPosition(new BigDecimal("30000001"), new BigDecimal("300000011.00")))
+        def prior = Optional.of(new PriorPosition(30000001.0000, 300000011.00))
 
         when:
         def result = calculator.calculate(prior, [], FUND_ISIN, INSTRUMENT_ISIN, DATE)
 
         then:
-        result.totalCost.compareTo(new BigDecimal("300000011.00")) == 0
-        result.avgUnitCost.compareTo(new BigDecimal("10.00000003")) == 0
+        result == costBasis(30000001.0000, 10.00000003, 300000011.00, 0.0000)
     }
 
     def "BUY adds the bought cost to the prior total, not to quantity times the rounded average"() {
         given:
-        def prior = Optional.of(new PriorPosition(new BigDecimal("30000001"), new BigDecimal("300000011.00")))
-        def execs = [
-                new ExecutionEvent(TransactionType.BUY, new BigDecimal("1"), new BigDecimal("12.00"), BigDecimal.ZERO)
-        ]
+        def prior = Optional.of(new PriorPosition(30000001.0000, 300000011.00))
+        def execs = [new ExecutionEvent(TransactionType.BUY, 1.0000, 12.00, 0.00)]
 
         when:
         def result = calculator.calculate(prior, execs, FUND_ISIN, INSTRUMENT_ISIN, DATE)
 
         then:
-        result.quantity.compareTo(new BigDecimal("30000002")) == 0
-        result.totalCost.compareTo(new BigDecimal("300000023.00")) == 0
+        result == costBasis(30000002.0000, 10.00000010, 300000023.00, 1.0000)
     }
 
     def "SELL removes cost in proportion to the units sold, without the rounded average"() {
         given:
-        def prior = Optional.of(new PriorPosition(new BigDecimal("30000001"), new BigDecimal("300000011.00")))
-        def execs = [
-                new ExecutionEvent(TransactionType.SELL, new BigDecimal("10000000"), new BigDecimal("12.00"), BigDecimal.ZERO)
-        ]
+        def prior = Optional.of(new PriorPosition(30000001.0000, 300000011.00))
+        def execs = [new ExecutionEvent(TransactionType.SELL, 10000000.0000, 12.00, 0.00)]
 
         when:
         def result = calculator.calculate(prior, execs, FUND_ISIN, INSTRUMENT_ISIN, DATE)
 
         then:
-        result.quantity.compareTo(new BigDecimal("20000001")) == 0
-        result.totalCost.compareTo(new BigDecimal("200000010.67")) == 0
+        result == costBasis(20000001.0000, 10.00000003, 200000010.67, -10000000.0000)
     }
 
     def "SELL of every unit after a buy leaves no cost behind"() {
         given:
-        def prior = Optional.of(new PriorPosition(new BigDecimal("3"), new BigDecimal("10.00")))
+        def prior = Optional.of(new PriorPosition(3.0000, 10.00))
         def execs = [
-                new ExecutionEvent(TransactionType.BUY, new BigDecimal("1"), new BigDecimal("3.17"), BigDecimal.ZERO),
-                new ExecutionEvent(TransactionType.SELL, new BigDecimal("1"), new BigDecimal("4.00"), BigDecimal.ZERO),
-                new ExecutionEvent(TransactionType.SELL, new BigDecimal("3"), new BigDecimal("4.00"), BigDecimal.ZERO)
+                new ExecutionEvent(TransactionType.BUY, 1.0000, 3.17, 0.00),
+                new ExecutionEvent(TransactionType.SELL, 1.0000, 4.00, 0.00),
+                new ExecutionEvent(TransactionType.SELL, 3.0000, 4.00, 0.00)
         ]
 
         when:
         def result = calculator.calculate(prior, execs, FUND_ISIN, INSTRUMENT_ISIN, DATE)
 
         then:
-        result.quantity.compareTo(BigDecimal.ZERO) == 0
-        result.totalCost.compareTo(BigDecimal.ZERO) == 0
-        result.avgUnitCost.compareTo(BigDecimal.ZERO) == 0
+        result == costBasis(0.0000, 0.00000000, 0.00, -3.0000)
+    }
+
+    def "a sold-out prior row starts the next purchase at zero cost, even with cost left on it by older code"() {
+        given:
+        def prior = Optional.of(new PriorPosition(0.0000, 0.10))
+        def execs = [new ExecutionEvent(TransactionType.BUY, 1.0000, 12.00, 0.00)]
+
+        when:
+        def result = calculator.calculate(prior, execs, FUND_ISIN, INSTRUMENT_ISIN, DATE)
+
+        then:
+        result == costBasis(1.0000, 12.00000000, 12.00, 1.0000)
+    }
+
+    def "a negative prior total cost fails loudly instead of being carried forward"() {
+        given:
+        def prior = Optional.of(new PriorPosition(100.0000, -1000.00))
+
+        when:
+        calculator.calculate(prior, [], FUND_ISIN, INSTRUMENT_ISIN, DATE)
+
+        then:
+        thrown(IllegalStateException)
     }
 
     def "a baseline entry starts from its quantity times its average cost"() {
         given:
         def entry = PortfolioBaselineEntry.builder()
                 .instrumentIsin(INSTRUMENT_ISIN)
-                .quantity(new BigDecimal("67983559.1234"))
-                .avgUnitCost(new BigDecimal("5.00000123"))
+                .quantity(67983559.1234)
+                .avgUnitCost(5.00000123)
                 .build()
 
         expect:
-        PriorPosition.from(entry) == new PriorPosition(new BigDecimal("67983559.1234"), new BigDecimal("339917879.236777721782"))
+        PriorPosition.from(entry) == new PriorPosition(67983559.1234, 339917879.236777721782)
     }
 
     def "a stored cost-basis row carries its total cost forward"() {
         given:
-        def row = PortfolioCostBasis.builder()
+        def row = costBasis(30000001.0000, 10.00000003, 300000011.00, 0.0000)
+
+        expect:
+        PriorPosition.from(row) == new PriorPosition(30000001.0000, 300000011.00)
+    }
+
+    private static PortfolioCostBasis costBasis(
+            BigDecimal quantity, BigDecimal avgUnitCost, BigDecimal totalCost, BigDecimal deltaQuantity) {
+        PortfolioCostBasis.builder()
                 .fundIsin(FUND_ISIN)
                 .instrumentIsin(INSTRUMENT_ISIN)
                 .asOfDate(DATE)
-                .quantity(new BigDecimal("30000001.0000"))
-                .avgUnitCost(new BigDecimal("10.00000003"))
-                .totalCost(new BigDecimal("300000011.00"))
+                .quantity(quantity)
+                .avgUnitCost(avgUnitCost)
+                .totalCost(totalCost)
+                .deltaQuantity(deltaQuantity)
                 .source("DERIVED")
                 .build()
-
-        expect:
-        PriorPosition.from(row) == new PriorPosition(new BigDecimal("30000001.0000"), new BigDecimal("300000011.00"))
     }
 }

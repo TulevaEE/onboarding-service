@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.kid;
 
+import static ee.tuleva.onboarding.investment.position.AccountType.UNITS;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
@@ -13,13 +14,18 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.MathContext.DECIMAL64;
+import static java.math.RoundingMode.HALF_UP;
 import static java.time.ZoneOffset.UTC;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.MarketDataStackConfiguration;
 import ee.tuleva.onboarding.investment.SettableClock;
+import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
+import ee.tuleva.onboarding.investment.position.FundPosition;
+import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.OrderType;
@@ -55,6 +61,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @Import({
   MarketDataStackConfiguration.class,
   OrderFillsSlice.class,
+  PublicHolidays.class,
+  EstonianCalendar.class,
   FundNavQueryService.class,
   AverageNetAssets.class,
   ArrivalPrices.class,
@@ -75,14 +83,19 @@ class TransactionCostServiceIT {
   private static final String ETF_CLOSE_KEY = "IE000F60HVH9.XPAR";
   private static final String FUND_ISIN = "IE00BFG1TM61";
   private static final String FUND_NAV_KEY = "IE00BFG1TM61.BLACKROCK";
+  private static final LocalDate FIRST_PUBLISHED_NAV = LocalDate.of(2026, 3, 17);
+  private static final LocalDate END_OF_MARCH = LocalDate.of(2026, 3, 31);
+  private static final LocalDate LAST_DATA_DATE_OF_THE_TESTS = LocalDate.of(2027, 3, 31);
 
   @Autowired private TransactionCostService service;
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private NavReportRepository navReportRepository;
+  @Autowired private FundPositionRepository fundPositionRepository;
   @Autowired private JdbcClient jdbcClient;
   @Autowired private SettableClock clock;
+  @Autowired private PublicHolidays publicHolidays;
 
   @BeforeEach
   void theThirdOfDecember() {
@@ -155,10 +168,42 @@ class TransactionCostServiceIT {
                     new BigDecimal("26"),
                     BigDecimal.ZERO,
                     new BigDecimal("20026"),
-                    new BigDecimal("2000000")),
+                    new BigDecimal("3000000")),
                 sinceLaunch.annualisedTurnover(),
                 estimate));
     assertThat(stored.trades()).hasSize(4);
+  }
+
+  @Test
+  void theDaysBeforeTheFirstPublishedNavAverageInTheUnitsOutstandingTimesTheNavPerUnit() {
+    unitsOutstandingEveryWorkingDay(LAUNCH, FIRST_PUBLISHED_NAV.minusDays(1), "6000000", "1.00");
+    publishedNavEveryWorkingDay(FIRST_PUBLISHED_NAV, END_OF_MARCH, "10000000");
+    trade(ETF, BUY, MOC, FT, LocalDate.of(2026, 3, 2), "1000", "10.02", null, "0");
+    closeOf(LocalDate.of(2026, 3, 2), "10.00");
+
+    var stored = service.calculateAndStoreActual(TKF100, LAUNCH, END_OF_MARCH);
+
+    var thirtyWorkingDaysAtSixMillionAndElevenAtTen =
+        new BigDecimal("290000000").divide(new BigDecimal("41"), 8, HALF_UP);
+    assertThat(stored.period().averageNetAssets())
+        .isEqualByComparingTo(thirtyWorkingDaysAtSixMillionAndElevenAtTen);
+  }
+
+  @Test
+  void refusesAWorkingDayWithNeitherAPublishedNavNorUnitsTimesTheNavPerUnit() {
+    unitsOutstandingEveryWorkingDay(LAUNCH, FIRST_PUBLISHED_NAV.minusDays(1), "6000000", "1.00");
+    publishedNavEveryWorkingDay(FIRST_PUBLISHED_NAV, END_OF_MARCH, "10000000");
+    trade(ETF, BUY, MOC, FT, LocalDate.of(2026, 3, 2), "1000", "10.02", null, "0");
+    closeOf(LocalDate.of(2026, 3, 2), "10.00");
+    jdbcClient
+        .sql("DELETE FROM index_values WHERE key = :key AND date = :date")
+        .param("key", TKF100.getIsin())
+        .param("date", LocalDate.of(2026, 2, 16))
+        .update();
+
+    assertThatThrownBy(() -> service.calculateAndStoreActual(TKF100, LAUNCH, END_OF_MARCH))
+        .isInstanceOf(KidCalculationRefusedException.class);
+    assertThat(storedCalculations()).isZero();
   }
 
   @Test
@@ -201,7 +246,7 @@ class TransactionCostServiceIT {
   }
 
   @Test
-  void refusesAPeriodWithoutAPublishedNavToAverageTheNetAssetsOver() {
+  void refusesAPeriodWithoutNetAssetsOnItsWorkingDays() {
     trade(ETF, BUY, MOC, FT, LocalDate.of(2026, 3, 2), "1000", "10.02", null, "0");
     closeOf(LocalDate.of(2026, 3, 2), "10.00");
 
@@ -211,7 +256,7 @@ class TransactionCostServiceIT {
 
   @Test
   void refusesAPeriodWithoutTradesAndStoresNothing() {
-    publishedNav(LocalDate.of(2026, 3, 2), "1000000");
+    publishedNavEveryWorkingDay(LAUNCH, END_OF_NOVEMBER, "1000000");
 
     assertThatThrownBy(() -> service.calculateAndStoreActual(TKF100, LAUNCH, END_OF_NOVEMBER))
         .isInstanceOf(KidCalculationRefusedException.class);
@@ -354,9 +399,7 @@ class TransactionCostServiceIT {
   }
 
   private void tradesOfTheYear() {
-    publishedNav(LocalDate.of(2026, 3, 2), "1000000");
-    publishedNav(LocalDate.of(2026, 6, 1), "3000000");
-    publishedNav(LocalDate.of(2026, 10, 1), "5000000");
+    publishedNavEveryWorkingDay(LAUNCH, LAST_DATA_DATE_OF_THE_TESTS, "3000000");
 
     trade(ETF, BUY, MOC, FT, LocalDate.of(2026, 3, 2), "1000", "10.02", null, "0");
     closeOf(LocalDate.of(2026, 3, 2), "10.00");
@@ -480,18 +523,47 @@ class TransactionCostServiceIT {
         .update();
   }
 
-  private void publishedNav(LocalDate navDate, String netAssets) {
+  private void publishedNavEveryWorkingDay(LocalDate from, LocalDate to, String netAssets) {
     navReportRepository.saveAllAndFlush(
-        List.of(
-            NavReportRow.builder()
-                .navDate(navDate)
-                .fundCode(TKF100.getCode())
-                .accountType("UNITS")
-                .accountName("Synthetic units")
-                .marketValue(new BigDecimal(netAssets))
-                .calculationId(UUID.randomUUID())
-                .publishedAt(navDate.atTime(16, 0).toInstant(UTC))
-                .build()));
+        workingDays(from, to).stream().map(day -> publishedNavRow(day, netAssets)).toList());
+  }
+
+  private void unitsOutstandingEveryWorkingDay(
+      LocalDate from, LocalDate to, String units, String navPerUnit) {
+    workingDays(from, to)
+        .forEach(
+            day -> {
+              fundPositionRepository.save(
+                  FundPosition.builder()
+                      .navDate(day)
+                      .fund(TKF100)
+                      .accountType(UNITS)
+                      .accountName("Total outstanding units:")
+                      .accountId(TKF100.getIsin())
+                      .quantity(new BigDecimal(units))
+                      .build());
+              price(TKF100.getIsin(), "MANUAL", day, navPerUnit);
+            });
+  }
+
+  private List<LocalDate> workingDays(LocalDate from, LocalDate to) {
+    return from.datesUntil(to.plusDays(1)).filter(publicHolidays::isWorkingDay).toList();
+  }
+
+  private void publishedNav(LocalDate navDate, String netAssets) {
+    navReportRepository.saveAllAndFlush(List.of(publishedNavRow(navDate, netAssets)));
+  }
+
+  private static NavReportRow publishedNavRow(LocalDate navDate, String netAssets) {
+    return NavReportRow.builder()
+        .navDate(navDate)
+        .fundCode(TKF100.getCode())
+        .accountType("UNITS")
+        .accountName("Synthetic units")
+        .marketValue(new BigDecimal(netAssets))
+        .calculationId(UUID.randomUUID())
+        .publishedAt(navDate.atTime(16, 0).toInstant(UTC))
+        .build();
   }
 
   private long storedCalculations() {

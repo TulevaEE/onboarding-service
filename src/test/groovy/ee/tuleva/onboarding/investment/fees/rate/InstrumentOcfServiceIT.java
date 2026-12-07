@@ -841,6 +841,36 @@ class InstrumentOcfServiceIT {
   }
 
   @Test
+  void aUsdValueWithinHalfACentOfTheMinimumMeetsItSinceTheMinimumIsHeldInWholeCents() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "49999999.99636364", APRIL_30);
+    given(fundValueProvider.getLatestValue("EURUSD.ECB", APRIL_30))
+        .willReturn(Optional.of(ecbRate(APRIL_30, "1.1000")));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+  }
+
+  @Test
+  void aUsdValueACentShortOfTheMinimumStaysBelowIt() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "49999999.99", APRIL_30);
+    given(fundValueProvider.getLatestValue("EURUSD.ECB", APRIL_30))
+        .willReturn(Optional.of(ecbRate(APRIL_30, "1.1000")));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(PUBLISHED_OCF, PUBLISHED_OCF);
+  }
+
+  @Test
   void aUsdMinimumWithoutTheEcbRateOfTheOfficialNavsDateFallsBackAndSaysWhy() {
     twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
     valuedAt(APRIL_30, "50000000.00", APRIL_29);

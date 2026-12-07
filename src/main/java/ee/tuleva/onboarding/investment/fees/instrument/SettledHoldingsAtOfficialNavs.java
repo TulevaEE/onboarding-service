@@ -49,11 +49,19 @@ class SettledHoldingsAtOfficialNavs implements SettledHoldings {
   }
 
   private Optional<ValuedHoldings> valued(String isin, DayHoldings holdings, LocalDate day) {
-    var units =
+    var unitsOfEachFund =
         Arrays.stream(TulevaFund.values())
             .flatMap(fund -> holdings.of(fund, isin, SETTLED).stream())
             .map(Holding::units)
-            .reduce(ZERO, BigDecimal::add);
+            .toList();
+    if (unitsOfEachFund.stream().anyMatch(units -> units.signum() < 0)) {
+      log.warn(
+          "A fund's settled units are negative, the holdings cannot be valued: isin={}, day={}",
+          isin,
+          day);
+      return Optional.empty();
+    }
+    var units = unitsOfEachFund.stream().reduce(ZERO, BigDecimal::add);
     if (units.signum() == 0) {
       return Optional.of(NOTHING_HELD);
     }

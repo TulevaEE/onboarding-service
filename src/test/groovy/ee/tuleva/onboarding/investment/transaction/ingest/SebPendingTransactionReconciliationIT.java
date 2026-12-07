@@ -150,6 +150,68 @@ class SebPendingTransactionReconciliationIT {
   }
 
   @Test
+  void reconcile_givesTheNewExecutionThePricingDateOfItsRecordedSebConfirmationOnceAcrossReruns() {
+    LocalDate pricingDate = LocalDate.of(2026, 2, 11);
+    recordSebConfirmationOfTheTrade(pricingDate);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution execution = executionRepository.findAllByOrderId(order.getId()).getFirst();
+    assertThat(execution.getNavDate()).isEqualTo(pricingDate);
+    assertThat(
+            auditEventRepository.findByEventTypeAndDedupKey(
+                "SEB_FUND_CONFIRMATION_NAV_DATE_SET", "DLA0000000"))
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.getPayload())
+                    .containsEntry("executionId", String.valueOf(execution.getId()))
+                    .containsEntry("navDate", "2026-02-11"));
+  }
+
+  @Test
+  void aCorrectionsExecutionReplacedBySebsListing_getsThePricingDateOfItsRecordedSebConfirmation() {
+    LocalDate pricingDate = LocalDate.of(2026, 2, 11);
+    recordSebConfirmationOfTheTrade(pricingDate);
+    recordMissingExecutionByACorrection(null);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .satisfies(
+            execution -> {
+              assertThat(execution.getSource()).isEqualTo("SEB_OOTEL");
+              assertThat(execution.getNavDate()).isEqualTo(pricingDate);
+            });
+  }
+
+  private void recordSebConfirmationOfTheTrade(LocalDate pricingDate) {
+    confirmationRecorder.record(
+        new SebFundConfirmationUpload(
+            "seb-confirmations/DLA0000000-001.pdf",
+            Instant.parse("2026-02-11T16:00:00Z"),
+            new SebFundConfirmation(
+                TKF100,
+                "DLA0000000",
+                Instant.parse("2026-02-10T09:00:00Z"),
+                pricingDate,
+                LocalDate.of(2026, 2, 17),
+                "IE00BFG1TM61",
+                BUY,
+                new BigDecimal("2669.9"),
+                new BigDecimal("34.37656841"),
+                new BigDecimal("91782.00"),
+                new BigDecimal("0.00"),
+                new BigDecimal("91782.00"))));
+  }
+
+  @Test
   void
       aCorrectionsExecution_isReplacedBySebsListingOfTheTradeUnderAnotherReference_andCountedOnce() {
     recordMissingExecutionByACorrection("DLA9999999");
@@ -304,45 +366,6 @@ class SebPendingTransactionReconciliationIT {
             .build());
     baselineRepository.save(baseline);
     entityManager.flush();
-  }
-
-  @Test
-  void reconcile_givesTheNewExecutionThePricingDateOfItsRecordedSebConfirmationOnceAcrossReruns() {
-    LocalDate pricingDate = LocalDate.of(2026, 2, 11);
-    confirmationRecorder.record(
-        new SebFundConfirmationUpload(
-            "seb-confirmations/DLA0000000-001.pdf",
-            Instant.parse("2026-02-11T16:00:00Z"),
-            new SebFundConfirmation(
-                TKF100,
-                "DLA0000000",
-                Instant.parse("2026-02-10T09:00:00Z"),
-                pricingDate,
-                LocalDate.of(2026, 2, 17),
-                "IE00BFG1TM61",
-                BUY,
-                new BigDecimal("2669.9"),
-                new BigDecimal("34.37656841"),
-                new BigDecimal("91782.00"),
-                new BigDecimal("0.00"),
-                new BigDecimal("91782.00"))));
-
-    reconciliationService.reconcile(report, LOCK_HELD);
-    reconciliationService.reconcile(report, LOCK_HELD);
-    entityManager.flush();
-    entityManager.clear();
-
-    TransactionExecution execution = executionRepository.findAllByOrderId(order.getId()).getFirst();
-    assertThat(execution.getNavDate()).isEqualTo(pricingDate);
-    assertThat(
-            auditEventRepository.findByEventTypeAndDedupKey(
-                "SEB_FUND_CONFIRMATION_NAV_DATE_SET", "DLA0000000"))
-        .singleElement()
-        .satisfies(
-            event ->
-                assertThat(event.getPayload())
-                    .containsEntry("executionId", String.valueOf(execution.getId()))
-                    .containsEntry("navDate", "2026-02-11"));
   }
 
   @Test

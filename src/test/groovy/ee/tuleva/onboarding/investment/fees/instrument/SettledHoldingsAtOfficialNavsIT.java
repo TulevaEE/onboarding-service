@@ -90,7 +90,7 @@ class SettledHoldingsAtOfficialNavsIT {
   }
 
   @Test
-  void aFundsNegativeSettledUnitsLeaveTheValueUnknownRatherThanNettingAgainstAnotherFunds() {
+  void aFundsNegativeSettledUnitsCountAsItsNavUnitsRatherThanNettingAgainstAnotherFunds() {
     everyFundPublishesOn(FRIDAY, Map.of(TUK75, "100.000", TUV100, "500.000"));
     sebPositionOn(FRIDAY, ISIN, "100.000");
     given(openTradeSource.openTrades(FRIDAY))
@@ -111,7 +111,13 @@ class SettledHoldingsAtOfficialNavsIT {
                     List.of())));
     officialNavInEur(ISIN, FRIDAY, "11.87654321");
 
-    assertThat(settledHoldings.valuedOn(Set.of(ISIN), SUNDAY)).isEmpty();
+    var valued = settledHoldings.valuedOn(Set.of(ISIN), SUNDAY);
+
+    assertThat(valued)
+        .get()
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new ValuedHoldings(new BigDecimal("7125.925926"), FRIDAY));
   }
 
   @Test

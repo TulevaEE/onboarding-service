@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -134,6 +135,14 @@ class JobRerunIT {
   void cleanUp() {
     jdbcClient.sql("DELETE FROM investment_job_run").update();
     jdbcClient.sql("DELETE FROM investment_job_trigger").update();
+  }
+
+  @AfterAll
+  static void deleteTheLocksTheRerunsTook(@Autowired JdbcClient jdbcClient) {
+    jdbcClient
+        .sql("DELETE FROM shedlock WHERE name IN (:names)")
+        .param("names", List.of("LimitCheckJob", "KidCalculationJob", "ReportImportJob"))
+        .update();
   }
 
   @Test

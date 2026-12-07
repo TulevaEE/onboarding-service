@@ -204,6 +204,7 @@ class SentOrderEmailsIT {
     jdbcClient.sql("DELETE FROM investment_order_email").update();
     jdbcClient.sql("DELETE FROM investment_order_send_batch").update();
     jdbcClient.sql("DELETE FROM investment_order_send").update();
+    jdbcClient.sql("DELETE FROM event_log WHERE type = 'TRADE_ORDER_EMAIL_SEND_RESULT'").update();
     auditEventRepository.deleteAll();
     orderRepository.deleteAll();
     batchRepository.deleteAll();

@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.ocf;
 
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.UNDERLYING_FUND_ONGOING_CHARGES_CAP;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.MONTH_END_NAV_NOT_PUBLISHED;
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfHolding.WEIGHT_SCALE;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.ERROR;
@@ -12,7 +13,6 @@ import static java.util.stream.Collectors.joining;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Computed;
-import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Failed;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -38,45 +38,48 @@ class UnderlyingFeeCapCheck {
   private final OperationsNotificationService notificationService;
 
   void check(YearMonth month, List<OcfRunOutcome> outcomes) {
-    var findings = outcomes.stream().flatMap(this::findingsOf).toList();
-    if (findings.isEmpty()) {
-      return;
-    }
     try {
-      notificationService.sendMessage(message(month, findings), INVESTMENT, ERROR);
+      var findings =
+          outcomes.stream()
+              .filter(Computed.class::isInstance)
+              .map(Computed.class::cast)
+              .flatMap(this::findingsOf)
+              .toList();
+      if (!findings.isEmpty()) {
+        notificationService.sendMessage(message(month, findings), INVESTMENT, ERROR);
+      }
     } catch (Exception e) {
-      log.error("Failed to send the underlying fund fee cap alert: month={}", month, e);
+      log.error("Underlying fund fee cap check failed: month={}", month, e);
     }
-  }
-
-  private Stream<String> findingsOf(OcfRunOutcome outcome) {
-    return switch (outcome) {
-      case Failed failed -> Stream.of(notChecked(failed.fund(), "the OCF calculation failed"));
-      case Computed computed -> findingsOf(computed);
-    };
   }
 
   private Stream<String> findingsOf(Computed computed) {
     try {
       var heldCap = capOf(UNDERLYING_FUND_ONGOING_CHARGES_CAP, computed);
-      if (heldCap.isEmpty()) {
-        return Stream.of(notChecked(computed.fund(), "no cap for its underlying funds is stored"));
-      }
       var weightedCap = capOf(UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, computed);
       if (held(computed).findAny().isEmpty()) {
         return Stream.of(notChecked(computed.fund(), "no holdings were weighed for the month"));
       }
-      return Stream.concat(
-          heldAboveTheCap(computed, heldCap.get()), weightedAboveTheCap(computed, weightedCap))
+      return Stream.of(
+          heldCap
+              .map(cap -> heldAboveTheCap(computed, cap))
+              .orElseGet(
+                  () ->
+                      Stream.of(
+                          notChecked(
+                              computed.fund(), "no cap for its underlying funds is stored"))),
+          weightedAboveTheCap(computed, weightedCap),
+          checkedOnlyAgainstAnEarlierNav(computed))
+          .flatMap(lines -> lines)
           .toList()
           .stream();
     } catch (RuntimeException e) {
       log.error(
-          "Underlying fund fee caps could not be read: fund={}, month={}",
+          "Underlying fund fee cap check failed: fund={}, month={}",
           computed.fund().getCode(),
           computed.month(),
           e);
-      return Stream.of(notChecked(computed.fund(), "they could not be read; see the logs"));
+      return Stream.of(notChecked(computed.fund(), "the check failed; see the logs"));
     }
   }
 
@@ -117,6 +120,16 @@ class UnderlyingFeeCapCheck {
     return "%s %s: net ongoing charges above the %s%% prospectus cap"
         .formatted(
             fund.getCode(), holding, cap.movePointRight(2).stripTrailingZeros().toPlainString());
+  }
+
+  private static Stream<String> checkedOnlyAgainstAnEarlierNav(Computed computed) {
+    if (!computed.gaps().contains(MONTH_END_NAV_NOT_PUBLISHED)) {
+      return Stream.empty();
+    }
+    return Stream.of(
+        "%s: prospectus caps checked only against an earlier NAV's holdings; the month-end NAV is"
+                .formatted(computed.fund().getCode())
+            + " not published");
   }
 
   private static String notChecked(TulevaFund fund, String reason) {

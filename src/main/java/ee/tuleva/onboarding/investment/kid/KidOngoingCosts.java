@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.investment.kid.CostsOverTimeCalculator.ANNEX_
 import static ee.tuleva.onboarding.investment.kid.CostsOverTimeCalculator.ANNEX_VI_P88_PERCENT_TO_TWO_DECIMALS_AS_A_FRACTION_SCALE;
 import static ee.tuleva.onboarding.investment.kid.ScenarioPresentation.ANNEX_VI_P90_EXAMPLE_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.investment.kid.ScenarioPresentation.STORED_UNROUNDED_SCALE;
-import static java.math.MathContext.DECIMAL64;
 import static java.math.RoundingMode.HALF_UP;
 
 import ee.tuleva.onboarding.investment.fees.ocf.OcfForANewKid;
@@ -22,7 +21,7 @@ record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts
   }
 
   BigDecimal ongoingCharges() {
-    return ocf.managementAndOtherCosts().add(transactionCostFigure(), DECIMAL64);
+    return ocf.managementAndOtherCosts().add(transactionCostFigure());
   }
 
   CostComposition composition(KidCost firstYearAtZeroNetReturn) {

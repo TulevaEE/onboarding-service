@@ -73,7 +73,7 @@ class KidCostCompositionServiceIT {
     var composed = service.figures(TKF100, SEPTEMBER, VALID_FROM, figure.id());
 
     var composition = composed.composition();
-    assertThat(composition.ongoingCharges()).isEqualByComparingTo("0.004449076763485477");
+    assertThat(composition.ongoingCharges()).isEqualByComparingTo("0.00444907676348547717");
     assertThat(composed.figures())
         .isEqualTo(kidFiguresService.figures(TKF100, composition.ongoingCharges()));
     assertThat(composition.ocf())

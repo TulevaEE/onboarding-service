@@ -85,6 +85,45 @@ class KidOngoingCostsTest {
   }
 
   @Test
+  void transactionCostsJustBelowHalfAEuroPrintAsNothingRatherThanRoundingTwice() {
+    var costs = new KidOngoingCosts(OCF, figureFromActualCostsOnly("2986.65066746"));
+
+    var composition =
+        costs.composition(
+            costsOverTime.firstYearAtZeroNetReturn(costs.ongoingCharges().doubleValue()));
+
+    assertThat(composition.transactionCosts().unroundedCostEur())
+        .isEqualTo(new BigDecimal("0.50000000"));
+    assertThat(composition.transactionCosts().costEur()).isEqualTo(new BigDecimal("0"));
+    assertThat(composition.managementAndOtherCosts().costEur()).isEqualTo(new BigDecimal("45"));
+  }
+
+  @Test
+  void transactionCostsOfHalfAEuroPrintAsOneEuro() {
+    var costs = new KidOngoingCosts(OCF, figureFromActualCostsOnly("2986.65066747"));
+
+    var composition =
+        costs.composition(
+            costsOverTime.firstYearAtZeroNetReturn(costs.ongoingCharges().doubleValue()));
+
+    assertThat(composition.transactionCosts().costEur()).isEqualTo(new BigDecimal("1"));
+    assertThat(composition.managementAndOtherCosts().costEur()).isEqualTo(new BigDecimal("44"));
+  }
+
+  private static StoredTransactionCost figureFromActualCostsOnly(String implicitCosts) {
+    return new StoredTransactionCost(
+        9L,
+        TKF100,
+        period(LAUNCH, DATA_DATE, implicitCosts, "0", "0", "20000000"),
+        new KidTransactionCostFigure(
+            period(LAUNCH, FIRST_HALF_YEAR_ENDS, implicitCosts, "0", "0", "20000000"),
+            BigDecimal.ZERO,
+            BigDecimal.ZERO),
+        List.of(),
+        Instant.parse("2026-12-08T09:00:00Z"));
+  }
+
+  @Test
   void anActualPeriodIsNotAKidFigure() {
     var actualPeriod =
         new StoredTransactionCost(

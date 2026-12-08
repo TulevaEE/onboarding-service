@@ -22,7 +22,10 @@ import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
+import ee.tuleva.onboarding.investment.epis.PevaRavaLimitDates;
+import ee.tuleva.onboarding.investment.epis.PevaRavaPaymentLimit;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPhase;
+import ee.tuleva.onboarding.investment.epis.PevaRavaReportUploads;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatus;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatusService;
 import ee.tuleva.onboarding.investment.epis.R16FundStatus;
@@ -690,7 +693,21 @@ class TransactionRegistryControllerTest {
                         new BigDecimal("350.00"),
                         new BigDecimal("350.00"),
                         new BigDecimal("355000"),
-                        new BigDecimal("360000")))));
+                        new BigDecimal("360000"))),
+                new PevaRavaLimitDates(
+                    LocalDate.parse("2026-05-04"),
+                    LocalDate.parse("2026-04-21"),
+                    LocalDate.parse("2026-04-22"),
+                    LocalDate.parse("2026-04-30"),
+                    LocalDate.parse("2026-05-05"),
+                    LocalDate.parse("2026-04-15")),
+                new PevaRavaReportUploads(LocalDate.parse("2026-04-16"), null),
+                Map.of(
+                    TUK00,
+                    new PevaRavaPaymentLimit(
+                        new BigDecimal("150.00"),
+                        new BigDecimal("200.00"),
+                        new BigDecimal("355000")))));
 
     mockMvc
         .perform(
@@ -703,7 +720,13 @@ class TransactionRegistryControllerTest {
         .andExpect(jsonPath("$.tuk75.dActiveDate").value("2026-04-22"))
         .andExpect(jsonPath("$.tuk00.sellByDate").value("2026-04-23"))
         .andExpect(jsonPath("$.tuk00.dActive").value(true))
-        .andExpect(jsonPath("$.flows.TUK00.liquidityRequired").value(350.00));
+        .andExpect(jsonPath("$.flows.TUK00.liquidityRequired").value(350.00))
+        .andExpect(jsonPath("$.limitDates.noticeDay").value("2026-04-22"))
+        .andExpect(jsonPath("$.limitDates.deadline").value("2026-04-30"))
+        .andExpect(jsonPath("$.uploads.r17UploadedOn").value("2026-04-16"))
+        .andExpect(jsonPath("$.uploads.r21UploadedOn").doesNotExist())
+        .andExpect(jsonPath("$.paymentLimits.TUK00.executionDayOutflow").value(150.00))
+        .andExpect(jsonPath("$.paymentLimits.TUK00.limit").value(355000));
   }
 
   @Test

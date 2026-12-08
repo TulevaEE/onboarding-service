@@ -19,5 +19,16 @@ public interface PevaRavaCycleRepository extends JpaRepository<PevaRavaCycleEnti
       """)
   Optional<PevaRavaCycleReports> findReportsByExecDate(@Param("execDate") LocalDate execDate);
 
+  @Query(
+      """
+      SELECT new ee.tuleva.onboarding.investment.epis.PevaRavaReportUploads(
+          r17.reportDate, r21.reportDate)
+      FROM PevaRavaCycleEntity c
+      LEFT JOIN InvestmentReport r17 ON r17.id = c.r17ReportId
+      LEFT JOIN InvestmentReport r21 ON r21.id = c.r21ReportId
+      WHERE c.execDate = :execDate
+      """)
+  Optional<PevaRavaReportUploads> findUploadsByExecDate(@Param("execDate") LocalDate execDate);
+
   Optional<PevaRavaCycleEntity> findTopByExecDateGreaterThanEqualOrderByExecDateAsc(LocalDate date);
 }

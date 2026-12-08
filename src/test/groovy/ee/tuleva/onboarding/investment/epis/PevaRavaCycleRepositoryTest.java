@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.ACTIVE;
 import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.IGNORE;
 import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
+import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
@@ -77,6 +78,36 @@ class PevaRavaCycleRepositoryTest {
   }
 
   @Test
+  void findUploadsByExecDate_returnsTheDayEachLinkedReportWasUploaded() {
+    repository.save(
+        PevaRavaCycleEntity.builder()
+            .lockDate(LocalDate.of(2026, 3, 31))
+            .execDate(LocalDate.of(2026, 5, 4))
+            .phase(ACTIVE)
+            .build());
+    linkReport("r17_report_id", report(R17_PEVA, LocalDate.of(2026, 4, 16)));
+    linkReport("r21_report_id", report(R21_RAVA, LocalDate.of(2026, 4, 20)));
+
+    assertThat(repository.findUploadsByExecDate(LocalDate.of(2026, 5, 4)))
+        .contains(new PevaRavaReportUploads(LocalDate.of(2026, 4, 16), LocalDate.of(2026, 4, 20)));
+  }
+
+  @Test
+  void findUploadsByExecDate_leavesAReportNotYetLinkedEmptyAndAnUnknownCycleAbsent() {
+    repository.save(
+        PevaRavaCycleEntity.builder()
+            .lockDate(LocalDate.of(2026, 3, 31))
+            .execDate(LocalDate.of(2026, 5, 4))
+            .phase(ACTIVE)
+            .build());
+    linkReport("r17_report_id", report(R17_PEVA, LocalDate.of(2026, 4, 16)));
+
+    assertThat(repository.findUploadsByExecDate(LocalDate.of(2026, 5, 4)))
+        .contains(new PevaRavaReportUploads(LocalDate.of(2026, 4, 16), null));
+    assertThat(repository.findUploadsByExecDate(LocalDate.of(2026, 9, 1))).isEmpty();
+  }
+
+  @Test
   void findCurrentCycle_returnsEarliestCycleWithExecDateOnOrAfterGivenDate() {
     repository.save(
         PevaRavaCycleEntity.builder()
@@ -105,14 +136,25 @@ class PevaRavaCycleRepositoryTest {
   }
 
   private Long report(ReportType reportType) {
+    return report(reportType, LocalDate.of(2026, 4, 2));
+  }
+
+  private Long report(ReportType reportType, LocalDate uploadedOn) {
     return reportRepository
         .save(
             InvestmentReport.builder()
                 .provider(EPIS)
                 .reportType(reportType)
-                .reportDate(LocalDate.of(2026, 4, 2))
+                .reportDate(uploadedOn)
                 .createdAt(Instant.now())
                 .build())
         .getId();
+  }
+
+  private void linkReport(String column, Long reportId) {
+    entityManager
+        .createNativeQuery("UPDATE peva_rava_cycle SET " + column + " = :report")
+        .setParameter("report", reportId)
+        .executeUpdate();
   }
 }

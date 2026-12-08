@@ -9,8 +9,6 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VA
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -255,8 +253,9 @@ class FundValueIntegrityThresholdsIT {
     then(notificationService)
         .should()
         .sendMessage(
-            contains(tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT")),
-            eq(INVESTMENT));
+            SUSPICIOUS_PRICE_DATA
+                + tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT"),
+            INVESTMENT);
   }
 
   @Test

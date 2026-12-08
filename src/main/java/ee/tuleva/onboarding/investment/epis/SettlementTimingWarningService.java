@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -59,6 +60,41 @@ public class SettlementTimingWarningService {
         .orElse(List.of());
   }
 
+  public List<SettlementTimingWarning> warningsForOrders(
+      TulevaFund fund, Collection<String> fundSaleIsins, Collection<String> etfPurchaseIsins) {
+    var placedNow = clock.instant();
+    Optional<LocalDate> slowestSale =
+        fundSaleIsins.stream()
+            .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, FUND, isin))
+            .max(naturalOrder());
+    if (slowestSale.isEmpty()) {
+      return List.of();
+    }
+    LocalDate sellSettlementDate = slowestSale.get();
+    List<SettlementTimingWarning> warnings = new ArrayList<>();
+    executionDateInAnActiveCycle(fund, placedNow)
+        .filter(sellSettlementDate::isAfter)
+        .ifPresent(execDate -> warnings.add(deadlineMiss(fund, sellSettlementDate, execDate)));
+    etfPurchaseIsins.stream()
+        .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, ETF, isin))
+        .min(naturalOrder())
+        .filter(sellSettlementDate::isAfter)
+        .ifPresent(etfBuyDate -> warnings.add(rebalanceGap(fund, sellSettlementDate, etfBuyDate)));
+    return warnings;
+  }
+
+  private Optional<LocalDate> executionDateInAnActiveCycle(TulevaFund fund, Instant placedNow) {
+    if (!PEVA_RAVA_FUNDS.contains(fund)) {
+      return Optional.empty();
+    }
+    return periodService
+        .getCurrentPeriod(dateOf(placedNow))
+        .filter(period -> period.phase() != DONE)
+        .filter(period -> !dateOf(placedNow).isAfter(period.cycle().execDate()))
+        .filter(period -> period.timelineFor(fund).dActive())
+        .map(period -> period.cycle().execDate());
+  }
+
   private List<SettlementTimingWarning> warningsForFund(
       PevaRavaPeriod period, TulevaFund fund, Instant placedNow) {
     LocalDate execDate = period.cycle().execDate();
@@ -77,36 +113,44 @@ public class SettlementTimingWarningService {
       TulevaFund fund, Instant placedNow, LocalDate sellSettlementDate, LocalDate execDate) {
     List<SettlementTimingWarning> warnings = new ArrayList<>();
     if (sellSettlementDate.isAfter(execDate)) {
-      warnings.add(
-          new SettlementTimingWarning(
-              PEVA_DEADLINE_MISS,
-              fund,
-              sellSettlementDate,
-              execDate,
-              "FUND sell placed today settles after PEVA/RAVA execution: fund="
-                  + fund.getCode()
-                  + ", sellSettlementDate="
-                  + sellSettlementDate
-                  + ", execDate="
-                  + execDate));
+      warnings.add(deadlineMiss(fund, sellSettlementDate, execDate));
     }
     LocalDate etfBuySettlementDate =
         settlementDateCalculator.calculateSettlementDate(placedNow, ETF, fund.getIsin());
     if (sellSettlementDate.isAfter(etfBuySettlementDate)) {
-      warnings.add(
-          new SettlementTimingWarning(
-              REBALANCE_GAP,
-              fund,
-              sellSettlementDate,
-              etfBuySettlementDate,
-              "FUND sell settles after same-day ETF buy: fund="
-                  + fund.getCode()
-                  + ", sellSettlementDate="
-                  + sellSettlementDate
-                  + ", etfBuySettlementDate="
-                  + etfBuySettlementDate));
+      warnings.add(rebalanceGap(fund, sellSettlementDate, etfBuySettlementDate));
     }
     return warnings;
+  }
+
+  private static SettlementTimingWarning deadlineMiss(
+      TulevaFund fund, LocalDate sellSettlementDate, LocalDate execDate) {
+    return new SettlementTimingWarning(
+        PEVA_DEADLINE_MISS,
+        fund,
+        sellSettlementDate,
+        execDate,
+        "FUND sell placed today settles after PEVA/RAVA execution: fund="
+            + fund.getCode()
+            + ", sellSettlementDate="
+            + sellSettlementDate
+            + ", execDate="
+            + execDate);
+  }
+
+  private static SettlementTimingWarning rebalanceGap(
+      TulevaFund fund, LocalDate sellSettlementDate, LocalDate etfBuySettlementDate) {
+    return new SettlementTimingWarning(
+        REBALANCE_GAP,
+        fund,
+        sellSettlementDate,
+        etfBuySettlementDate,
+        "FUND sell settles after same-day ETF buy: fund="
+            + fund.getCode()
+            + ", sellSettlementDate="
+            + sellSettlementDate
+            + ", etfBuySettlementDate="
+            + etfBuySettlementDate);
   }
 
   private Optional<LocalDate> worstFundSellSettlementDate(TulevaFund fund, Instant placedNow) {

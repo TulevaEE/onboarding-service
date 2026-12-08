@@ -39,6 +39,7 @@ class BatchConfirmationsTest {
 
   @Mock private TransactionBatchRepository batchRepository;
   @Mock private TransactionAuditEventRepository auditEventRepository;
+  @Mock private PreTradeCheckGate preTradeCheckGate;
 
   @Spy
   private TwoConfirmationsRule rule =
@@ -95,6 +96,25 @@ class BatchConfirmationsTest {
     InOrder inOrder = inOrder(batchRepository, auditEventRepository);
     then(batchRepository).should(inOrder).lockAgainstConcurrentChange(batch);
     then(auditEventRepository).should(inOrder).countOrderEventsInBatch(10L, "ORDER_TYPE_CHANGED");
+  }
+
+  @Test
+  void giveFirst_onADraftWhosePreTradeChecksFoundAnError_isRefusedAndRecordsNothing() {
+    willThrow(new TransactionBatchRefusedException("C3 below reserve_hard"))
+        .given(preTradeCheckGate)
+        .requireConfirmable(batch);
+
+    assertThatThrownBy(() -> confirmations.giveFirst(batch, 3L, PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    then(batchRepository).shouldHaveNoInteractions();
+    then(auditEventRepository).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void requireConfirmable_asksThePreTradeCheckGate() {
+    confirmations.requireConfirmable(batch);
+
+    then(preTradeCheckGate).should().requireConfirmable(batch);
   }
 
   @Test

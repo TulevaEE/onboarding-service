@@ -54,6 +54,7 @@ class TransactionPreparationServiceTest {
   @Mock private SettlementTimingWarningService settlementTimingWarningService;
   @Mock private TradePrepInputGates inputGates;
   @Mock private CalculationInputReader calculationInputReader;
+  @Mock private PreTradeChecks preTradeChecks;
   @Mock private Clock clock;
 
   private TransactionPreparationService service;
@@ -73,6 +74,7 @@ class TransactionPreparationServiceTest {
             settlementTimingWarningService,
             inputGates,
             calculationInputReader,
+            preTradeChecks,
             clock);
     lenient()
         .when(calculationInputReader.read(any(), any(), any()))
@@ -80,6 +82,9 @@ class TransactionPreparationServiceTest {
     lenient()
         .when(inputGates.verify(any()))
         .thenReturn(new GateCheck(List.of(), noResolvedPrices(), List.of(), List.of(), List.of()));
+    lenient()
+        .when(preTradeChecks.onTheDraft(any()))
+        .thenReturn(new PreTradeCheckResult(List.of(), null, null));
   }
 
   private static BigDecimal netInvestable(FundTransactionInput input) {
@@ -2297,5 +2302,76 @@ class TransactionPreparationServiceTest {
                 assertThat(warning)
                     .containsEntry("type", "REBALANCE_NET_CASH_MISMATCH")
                     .containsEntry("message", "inputs do not reconcile"));
+  }
+
+  @Test
+  void processCommand_recordsTheDraftsPreTradeChecksInTheCalculationSnapshot() {
+    var command =
+        TransactionCommand.builder()
+            .id(41L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .build();
+    var calculationResult =
+        new FundCalculationResult(
+            TUK75, BUY, input, List.of(), netInvestable(input), null, List.of());
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(
+            invocation -> {
+              TransactionBatch batch = invocation.getArgument(0);
+              batch.setId(7L);
+              return batch;
+            });
+    var error =
+        PreTradeFinding.error(
+            PreTradeCheck.CASH_AFTER_TRADES,
+            PreTradeFindingKind.CASH_AFTER_TRADES,
+            null,
+            "Below reserve_hard: cash after the trades EUR 10.00");
+    given(preTradeChecks.onTheDraft(any()))
+        .willReturn(new PreTradeCheckResult(List.of(error), null, null));
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    Map.of(
+                            "errors",
+                            1,
+                            "warnings",
+                            0,
+                            "findings",
+                            List.of(
+                                Map.of(
+                                    "check",
+                                    "C3",
+                                    "kind",
+                                    "CASH_AFTER_TRADES",
+                                    "severity",
+                                    "ERROR",
+                                    "text",
+                                    "Below reserve_hard: cash after the trades EUR 10.00")))
+                        .equals(event.getPayload().get("preTradeChecks"))));
   }
 }

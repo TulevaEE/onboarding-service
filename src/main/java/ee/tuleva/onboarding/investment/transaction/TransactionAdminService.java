@@ -136,6 +136,7 @@ class TransactionAdminService {
                         reviewed.version()))
             .toList();
     SendRequestChecks.requireOneBatchPerFund(drafts.stream().map(ReviewedDraft::batch).toList());
+    drafts.forEach(draft -> batchConfirmations.requireConfirmable(draft.batch()));
     OrderSender sender = drafts.stream().map(allowedSender).toList().getFirst();
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",

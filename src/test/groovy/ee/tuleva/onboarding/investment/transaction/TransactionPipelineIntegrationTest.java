@@ -32,6 +32,7 @@ import static java.util.stream.Collectors.toMap;
 import static org.apache.poi.ss.usermodel.CellType.NUMERIC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
@@ -192,6 +193,30 @@ class TransactionPipelineIntegrationTest {
     assertThat(auditEvents)
         .extracting(TransactionAuditEvent::getEventType)
         .contains("CALCULATION_COMPLETED");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void processCommand_recordsTheDraftsPreTradeChecks_fromTheFundLimitAndTheParametersOnRecord() {
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    var snapshot =
+        auditEventRepository.findByBatchIdOrderByCreatedAt(result.batch().getId()).stream()
+            .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+            .findFirst()
+            .orElseThrow()
+            .getPayload();
+    var checks = (Map<String, Object>) snapshot.get("preTradeChecks");
+
+    assertThat(checks).containsKeys("distanceFromModel", "cashAfterTrades");
+    assertThat((List<Map<String, Object>>) checks.get("findings"))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"))
+        .containsExactly(
+            tuple("C1", "MODEL_DISTANCE", "PASS"), tuple("C3", "CASH_AFTER_TRADES", "PASS"));
   }
 
   @Test

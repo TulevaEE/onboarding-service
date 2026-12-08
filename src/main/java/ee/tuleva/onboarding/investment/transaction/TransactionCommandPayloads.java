@@ -76,6 +76,7 @@ final class TransactionCommandPayloads {
       CalculationInputs inputReports,
       FundCalculationResult result,
       CalculatedOrders calculated,
+      PreTradeCheckResult checks,
       List<Map<String, Object>> settlementWarnings) {
     List<TransactionOrder> orders = calculated.orders();
     Map<String, Object> payload = new LinkedHashMap<>();
@@ -136,6 +137,7 @@ final class TransactionCommandPayloads {
                     cash == null ? Stream.empty() : cash.warnings().stream())
                 .toList()));
     payload.put("modelDrift", TransactionAuditPayloads.serializeModelDrift(input, result));
+    payload.put(PreTradeCheckResult.PAYLOAD_KEY, checks.payload());
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("fund", command.getFund().name());
     summary.put("mode", command.getMode().name());

@@ -328,6 +328,28 @@ class FtConfirmationVerificationServiceTest {
   }
 
   @Test
+  void executedInFullWhileSebsLatestReportListsTheOrderElsewhere_returnsErrorNamingThatListing() {
+    TransactionOrder order =
+        givenOrderAndExecution(new BigDecimal("40434"), new BigDecimal("40434"));
+    given(listingsElsewhere.latestOf(order))
+        .willReturn(
+            Optional.of(
+                "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
+                    + " (Our ref DLA0000002)"));
+    givenReferencePrice(new BigDecimal("10.09"), TRADE_DATE);
+
+    FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
+
+    assertThat(result.quantityStatus()).isEqualTo(ERROR);
+    assertThat(result.details())
+        .containsEntry(
+            "sebListsElsewhere",
+            "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
+                + " (Our ref DLA0000002)")
+        .doesNotContainKeys("orderQuantityMismatch", "executedQuantityMismatch");
+  }
+
+  @Test
   void executionMissing_theDayAfterTheTrade_returnsPendingExecution() {
     givenOrderWithoutExecution(new BigDecimal("40434"));
     given(reconciliationRecorder.firstReportReconciledAsOfOrAfter(DAY_AFTER_TRADE_DATE))

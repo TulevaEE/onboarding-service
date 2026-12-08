@@ -45,19 +45,28 @@ class UnderlyingFeeCapCheckTest {
   @InjectMocks private UnderlyingFeeCapCheck check;
 
   @Test
-  void aFundWhoseOcfCalculationFailedIsReportedAsNotCheckedWithoutReadingItsCaps() {
+  void aFundWhoseOcfCalculationFailedIsLeftToTheOcfDigestWhichAlreadyReportsIt() {
     check.check(NOVEMBER, List.of(new Failed(TUK75, NOVEMBER, "no rate for XX0000000001")));
 
     then(parameters).shouldHaveNoInteractions();
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aWeightedAverageCapIsStillCheckedWhenTheCapForTheUnderlyingFundsIsMissing() {
+    givenCaps(TKF100, Optional.empty(), Optional.of(new BigDecimal("0.0015")));
+
+    check.check(NOVEMBER, List.of(holding(TKF100, "0.0020")));
+
     then(notificationService)
         .should()
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75: prospectus caps not checked, the OCF calculation failed
+              TKF100: prospectus caps not checked, no cap for its underlying funds is stored
+              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
-            INVESTMENT,
-            ERROR);
+            INVESTMENT, ERROR);
   }
 
   @Test
@@ -121,7 +130,7 @@ class UnderlyingFeeCapCheckTest {
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75: prospectus caps not checked, they could not be read; see the logs
+              TUK75: prospectus caps not checked, the check failed; see the logs
               TUK00 XX0000000001: net ongoing charges above the 0.25% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
@@ -139,6 +148,23 @@ class UnderlyingFeeCapCheckTest {
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
               TUK75 XX0000000001: net ongoing charges above the 0.125% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void holdingsFromAnEarlierNavAreCheckedAndTheMissingMonthEndNavIsNamed() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holdingWithoutTheMonthEndNav(TUK75, "0.0026")));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: net ongoing charges above the 0.25% prospectus cap
+              TUK75: prospectus caps checked only against an earlier NAV's holdings; the month-end NAV is not published
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -178,6 +204,17 @@ class UnderlyingFeeCapCheckTest {
                     new BigDecimal(netOcf),
                     AGREEMENT,
                     null))));
+  }
+
+  private static OcfRunOutcome holdingWithoutTheMonthEndNav(TulevaFund fund, String netOcf) {
+    var computed = (Computed) holding(fund, netOcf);
+    return new Computed(
+        computed.fund(),
+        computed.month(),
+        computed.snapshot(),
+        List.of(OcfGap.MONTH_END_NAV_NOT_PUBLISHED),
+        computed.holdings(),
+        computed.kid());
   }
 
   private static OcfRunOutcome holding(TulevaFund fund, List<OcfHolding> holdings) {

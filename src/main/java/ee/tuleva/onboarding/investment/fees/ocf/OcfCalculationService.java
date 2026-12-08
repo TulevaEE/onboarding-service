@@ -113,9 +113,9 @@ public class OcfCalculationService {
 
   public void calculateForAllFunds(YearMonth month) {
     var outcomes = computeAllFunds(month);
+    underlyingFeeCapCheck.check(month, outcomes);
     ocfNotifier.notifyRun(
         month, outcomes, instrumentOcfService.dailyRatesFor(month).ratesAppliedDuringTheMonth());
-    underlyingFeeCapCheck.check(month, outcomes);
   }
 
   public void backfillMonths(int monthsBack, Clock clock) {

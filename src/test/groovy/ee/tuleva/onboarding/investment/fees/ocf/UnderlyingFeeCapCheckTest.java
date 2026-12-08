@@ -5,12 +5,15 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.UNDERLY
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.ERROR;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
@@ -42,25 +45,63 @@ class UnderlyingFeeCapCheckTest {
   @InjectMocks private UnderlyingFeeCapCheck check;
 
   @Test
-  void aFundWhoseCalculationFailedIsLeftToTheOcfDigest() {
+  void aFundWhoseOcfCalculationFailedIsReportedAsNotCheckedWithoutReadingItsCaps() {
     check.check(NOVEMBER, List.of(new Failed(TUK75, NOVEMBER, "no rate for XX0000000001")));
 
     then(parameters).shouldHaveNoInteractions();
-    then(notificationService).shouldHaveNoInteractions();
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75: prospectus caps not checked, the OCF calculation failed
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT,
+            ERROR);
   }
 
   @Test
-  void aFundWithNoCapStoredIsNotChecked() {
+  void aFundWithCapsButNoWeighedHoldingsIsReportedAsNotChecked() {
+    givenCaps(TKF100, Optional.of(new BigDecimal("0.0035")), Optional.of(new BigDecimal("0.0015")));
+
+    check.check(NOVEMBER, List.of(holding(TKF100, List.of())));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TKF100: prospectus caps not checked, no holdings were weighed for the month
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT,
+            ERROR);
+  }
+
+  @Test
+  void aFundWithNoCapForItsUnderlyingFundsIsReportedAsNotChecked() {
     given(
             parameters.findLatestValueIfPresent(
                 UNDERLYING_FUND_ONGOING_CHARGES_CAP, TUK75, MONTH_END))
         .willReturn(Optional.empty());
-    given(
-            parameters.findLatestValueIfPresent(
-                UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, TUK75, MONTH_END))
-        .willReturn(Optional.empty());
 
     check.check(NOVEMBER, List.of(holding(TUK75, "0.0100")));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75: prospectus caps not checked, no cap for its underlying funds is stored
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT,
+            ERROR);
+  }
+
+  @Test
+  void aFundWithoutAWeightedAverageCapIsCheckedOnlyHoldingByHolding() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holding(TUK75, "0.0025")));
 
     then(notificationService).should(never()).sendMessage(any(), any(), any());
   }
@@ -71,14 +112,7 @@ class UnderlyingFeeCapCheckTest {
             parameters.findLatestValueIfPresent(
                 UNDERLYING_FUND_ONGOING_CHARGES_CAP, TUK75, MONTH_END))
         .willThrow(new IllegalStateException("database unavailable"));
-    given(
-            parameters.findLatestValueIfPresent(
-                UNDERLYING_FUND_ONGOING_CHARGES_CAP, TUK00, MONTH_END))
-        .willReturn(Optional.of(new BigDecimal("0.0025")));
-    given(
-            parameters.findLatestValueIfPresent(
-                UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, TUK00, MONTH_END))
-        .willReturn(Optional.empty());
+    givenCaps(TUK00, Optional.of(new BigDecimal("0.0025")), Optional.empty());
 
     check.check(NOVEMBER, List.of(holding(TUK75, "0.0010"), holding(TUK00, "0.0026")));
 
@@ -87,13 +121,66 @@ class UnderlyingFeeCapCheckTest {
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75: the prospectus caps could not be read, so the fund was not checked; see the logs
+              TUK75: prospectus caps not checked, they could not be read; see the logs
               TUK00 XX0000000001: net ongoing charges above the 0.25% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
 
+  @Test
+  void aCapWithMoreDecimalsIsPrintedAsStoredNotRounded() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.00125")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holding(TUK75, "0.00126")));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: net ongoing charges above the 0.125% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aSlackFailureDoesNotFailTheOcfRun() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+    willThrow(new IllegalStateException("Slack unavailable"))
+        .given(notificationService)
+        .sendMessage(any(), any(), any());
+
+    assertThatCode(() -> check.check(NOVEMBER, List.of(holding(TUK75, "0.0026"))))
+        .doesNotThrowAnyException();
+  }
+
+  private void givenCaps(
+      TulevaFund fund, Optional<BigDecimal> perFund, Optional<BigDecimal> weighted) {
+    given(parameters.findLatestValueIfPresent(UNDERLYING_FUND_ONGOING_CHARGES_CAP, fund, MONTH_END))
+        .willReturn(perFund);
+    given(
+            parameters.findLatestValueIfPresent(
+                UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, fund, MONTH_END))
+        .willReturn(weighted);
+  }
+
   private static OcfRunOutcome holding(TulevaFund fund, String netOcf) {
+    return holding(
+        fund,
+        List.of(
+            new OcfHolding(
+                BigDecimal.ONE,
+                new ApplicableRate(
+                    "XX0000000001",
+                    1L,
+                    1L,
+                    new BigDecimal("0.0030"),
+                    new BigDecimal(netOcf),
+                    AGREEMENT,
+                    null))));
+  }
+
+  private static OcfRunOutcome holding(TulevaFund fund, List<OcfHolding> holdings) {
     return new Computed(
         fund,
         NOVEMBER,
@@ -113,17 +200,7 @@ class UnderlyingFeeCapCheckTest {
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null)),
         List.of(),
-        List.of(
-            new OcfHolding(
-                BigDecimal.ONE,
-                new ApplicableRate(
-                    "XX0000000001",
-                    1L,
-                    1L,
-                    new BigDecimal("0.0030"),
-                    new BigDecimal(netOcf),
-                    AGREEMENT,
-                    null))),
+        holdings,
         new KidComparison(PublishedPrecision.forANewKid(), null, null, false));
   }
 }

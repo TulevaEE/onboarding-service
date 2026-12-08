@@ -12,7 +12,9 @@ import static java.util.stream.Collectors.joining;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Computed;
+import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Failed;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.List;
@@ -27,7 +29,6 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class UnderlyingFeeCapCheck {
 
-  private static final int CAP_DECIMAL_PLACES = 2;
   private static final String LINE_INDENT = "  ";
   private static final String WEIGHTED_AVERAGE = "weighted average of the underlying funds";
   private static final String SISEKORD_4_P_2_4_3_9_ACTION =
@@ -37,12 +38,7 @@ class UnderlyingFeeCapCheck {
   private final OperationsNotificationService notificationService;
 
   void check(YearMonth month, List<OcfRunOutcome> outcomes) {
-    var findings =
-        outcomes.stream()
-            .filter(Computed.class::isInstance)
-            .map(Computed.class::cast)
-            .flatMap(this::findingsOf)
-            .toList();
+    var findings = outcomes.stream().flatMap(this::findingsOf).toList();
     if (findings.isEmpty()) {
       return;
     }
@@ -53,9 +49,25 @@ class UnderlyingFeeCapCheck {
     }
   }
 
+  private Stream<String> findingsOf(OcfRunOutcome outcome) {
+    return switch (outcome) {
+      case Failed failed -> Stream.of(notChecked(failed.fund(), "the OCF calculation failed"));
+      case Computed computed -> findingsOf(computed);
+    };
+  }
+
   private Stream<String> findingsOf(Computed computed) {
     try {
-      return Stream.concat(heldAboveTheCap(computed), weightedAboveTheCap(computed))
+      var heldCap = capOf(UNDERLYING_FUND_ONGOING_CHARGES_CAP, computed);
+      if (heldCap.isEmpty()) {
+        return Stream.of(notChecked(computed.fund(), "no cap for its underlying funds is stored"));
+      }
+      var weightedCap = capOf(UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, computed);
+      if (held(computed).findAny().isEmpty()) {
+        return Stream.of(notChecked(computed.fund(), "no holdings were weighed for the month"));
+      }
+      return Stream.concat(
+          heldAboveTheCap(computed, heldCap.get()), weightedAboveTheCap(computed, weightedCap))
           .toList()
           .stream();
     } catch (RuntimeException e) {
@@ -64,30 +76,8 @@ class UnderlyingFeeCapCheck {
           computed.fund().getCode(),
           computed.month(),
           e);
-      return Stream.of(
-          "%s: the prospectus caps could not be read, so the fund was not checked; see the logs"
-              .formatted(computed.fund().getCode()));
+      return Stream.of(notChecked(computed.fund(), "they could not be read; see the logs"));
     }
-  }
-
-  private Stream<String> heldAboveTheCap(Computed computed) {
-    return capOf(UNDERLYING_FUND_ONGOING_CHARGES_CAP, computed).stream()
-        .flatMap(
-            cap ->
-                held(computed)
-                    .filter(holding -> holding.rate().netOcf().compareTo(cap) > 0)
-                    .map(holding -> holding.rate().isin())
-                    .distinct()
-                    .sorted()
-                    .map(isin -> aboveTheCap(computed, isin, cap)));
-  }
-
-  private Stream<String> weightedAboveTheCap(Computed computed) {
-    return capOf(UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP, computed).stream()
-        .filter(
-            cap ->
-                weightedNetOcf(computed).filter(average -> average.compareTo(cap) > 0).isPresent())
-        .map(cap -> aboveTheCap(computed, WEIGHTED_AVERAGE, cap));
   }
 
   private Optional<BigDecimal> capOf(InvestmentParameter cap, Computed computed) {
@@ -95,26 +85,42 @@ class UnderlyingFeeCapCheck {
         cap, computed.fund(), computed.month().atEndOfMonth());
   }
 
-  private static Optional<BigDecimal> weightedNetOcf(Computed computed) {
+  private static Stream<String> heldAboveTheCap(Computed computed, BigDecimal cap) {
+    return held(computed)
+        .filter(holding -> holding.rate().netOcf().compareTo(cap) > 0)
+        .map(holding -> holding.rate().isin())
+        .distinct()
+        .sorted()
+        .map(isin -> aboveTheCap(computed.fund(), isin, cap));
+  }
+
+  private static Stream<String> weightedAboveTheCap(
+      Computed computed, Optional<BigDecimal> weightedCap) {
+    return weightedCap.stream()
+        .filter(cap -> weightedNetOcf(computed).compareTo(cap) > 0)
+        .map(cap -> aboveTheCap(computed.fund(), WEIGHTED_AVERAGE, cap));
+  }
+
+  private static BigDecimal weightedNetOcf(Computed computed) {
     var totalWeight = held(computed).map(OcfHolding::weight).reduce(ZERO, BigDecimal::add);
-    if (totalWeight.signum() == 0) {
-      return Optional.empty();
-    }
-    return Optional.of(
-        held(computed)
-            .map(holding -> holding.weight().multiply(holding.rate().netOcf()))
-            .reduce(ZERO, BigDecimal::add)
-            .divide(totalWeight, WEIGHT_SCALE, HALF_UP));
+    return held(computed)
+        .map(holding -> holding.weight().multiply(holding.rate().netOcf()))
+        .reduce(ZERO, BigDecimal::add)
+        .divide(totalWeight, WEIGHT_SCALE, HALF_UP);
   }
 
   private static Stream<OcfHolding> held(Computed computed) {
     return computed.holdings().stream().filter(holding -> holding.weight().signum() > 0);
   }
 
-  private static String aboveTheCap(Computed computed, String holding, BigDecimal cap) {
+  private static String aboveTheCap(TulevaFund fund, String holding, BigDecimal cap) {
     return "%s %s: net ongoing charges above the %s%% prospectus cap"
         .formatted(
-            computed.fund().getCode(), holding, ComputedFundLine.percent(cap, CAP_DECIMAL_PLACES));
+            fund.getCode(), holding, cap.movePointRight(2).stripTrailingZeros().toPlainString());
+  }
+
+  private static String notChecked(TulevaFund fund, String reason) {
+    return "%s: prospectus caps not checked, %s".formatted(fund.getCode(), reason);
   }
 
   private static String message(YearMonth month, List<String> findings) {

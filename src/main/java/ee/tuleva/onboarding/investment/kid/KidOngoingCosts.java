@@ -26,9 +26,8 @@ record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts
   }
 
   CostComposition composition(KidCost firstYearAtZeroNetReturn) {
-    var transactionCostsEur = transactionCostsEur().setScale(STORED_UNROUNDED_SCALE, HALF_UP);
-    var printedTransactionCostsEur =
-        transactionCostsEur().setScale(ANNEX_VI_P78_WHOLE_EUROS_SCALE, HALF_UP);
+    var transactionCostsEur = transactionCostsEurAtScale(STORED_UNROUNDED_SCALE);
+    var printedTransactionCostsEur = transactionCostsEurAtScale(ANNEX_VI_P78_WHOLE_EUROS_SCALE);
     return new CostComposition(
         ocf,
         transactionCosts.id(),
@@ -48,10 +47,10 @@ record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts
             transactionCostsEur));
   }
 
-  private BigDecimal transactionCostsEur() {
+  private BigDecimal transactionCostsEurAtScale(int scale) {
     return ANNEX_VI_P90_EXAMPLE_INVESTMENT_EUR
         .multiply(transactionCostFigure())
-        .divide(BigDecimal.ONE.subtract(ongoingCharges()), DECIMAL64);
+        .divide(BigDecimal.ONE.subtract(ongoingCharges()), scale, HALF_UP);
   }
 
   private BigDecimal transactionCostFigure() {

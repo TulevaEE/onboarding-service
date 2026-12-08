@@ -72,6 +72,8 @@ import org.springframework.web.server.ResponseStatusException;
   OrderSends.class,
   OrderEmailSendingConfiguration.class,
   BatchConfirmations.class,
+  PreTradeCheckGate.class,
+  OrderDuplicates.class,
   TwoConfirmationsRule.class,
   AdminTokenAuthenticator.class,
   SentOrderEmailsIT.Settings.class

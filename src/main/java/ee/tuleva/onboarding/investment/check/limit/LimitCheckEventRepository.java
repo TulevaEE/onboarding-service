@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.check.limit;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -27,6 +28,10 @@ interface LimitCheckEventRepository extends JpaRepository<LimitCheckEvent, Long>
 
   List<LimitCheckEvent> findByFundAndCheckTypeAndCheckDateBetween(
       TulevaFund fund, CheckType checkType, LocalDate start, LocalDate end);
+
+  Optional<LimitCheckEvent>
+      findFirstByFundAndCheckTypeAndCheckDateLessThanEqualOrderByCheckDateDesc(
+          TulevaFund fund, CheckType checkType, LocalDate date);
 
   @Transactional
   void deleteByFundAndCheckDateAndCheckType(

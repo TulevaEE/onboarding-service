@@ -29,6 +29,7 @@ public class TransactionPreparationService {
   private final SettlementTimingWarningService settlementTimingWarningService;
   private final TradePrepInputGates inputGates;
   private final CalculationInputReader calculationInputReader;
+  private final PreTradeChecks preTradeChecks;
   private final Clock clock;
 
   @Transactional(isolation = REPEATABLE_READ)
@@ -44,8 +45,9 @@ public class TransactionPreparationService {
 
       GateCheck gates = inputGates.verify(command);
       input = gatherInput(command, gates.pricing());
+      FundTransactionInput modelInput = input;
       input =
-          VenueOverrides.appliedTo(input, command.getVenueOverrides())
+          VenueOverrides.appliedTo(modelInput, command.getVenueOverrides())
               .excluding(command.getExcludeIsins());
 
       CalculationInputs inputReports =
@@ -89,6 +91,8 @@ public class TransactionPreparationService {
                       inputReports,
                       result,
                       calculated,
+                      preTradeChecks.onTheDraft(
+                          new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
                       TransactionAuditPayloads.serializeSettlementWarnings(
                           settlementTimingWarningService.activeWarnings(command.getFund()))))
               .build());

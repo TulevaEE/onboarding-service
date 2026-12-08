@@ -16,4 +16,17 @@ record KidFigures(
     int recommendedHoldingPeriodYears,
     BigDecimal exampleInvestmentEur,
     List<KidScenario> scenarios,
-    List<KidCost> costs) {}
+    List<KidCost> costs) {
+
+  private static final int ANNEX_VI_P71A_FIRST_YEAR = 1;
+
+  KidCost firstYearCosts() {
+    return costs.stream()
+        .filter(cost -> cost.horizonYears() == ANNEX_VI_P71A_FIRST_YEAR)
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "KID figures without the first year's costs: fund=" + fund));
+  }
+}

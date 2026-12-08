@@ -26,11 +26,8 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -99,50 +96,23 @@ public class FundPositionImportJob {
   private boolean healthCheckFailed;
   private @Nullable String healthCheckFailureDetail;
 
-  record PositionImportRun(@Nullable String totals, @Nullable String crash) {
-    void reportTo(PipelineTracker tracker) {
-      if (crash != null) {
-        tracker.stepFailed(
-            POSITION_IMPORT, totals == null ? crash : crash + ", imported=" + totals);
-      } else if (totals == null) {
-        tracker.stepCompleted(POSITION_IMPORT);
-      } else {
-        tracker.stepCompleted(POSITION_IMPORT, totals);
-      }
-    }
-  }
-
   PositionImportRun runImport() {
     healthCheckFailed = false;
     healthCheckFailureDetail = null;
     LocalDate today = LocalDate.now(clock);
-    int[] totals = {0, 0};
-    List<LocalDate> crashedDates = new ArrayList<>();
-    Set<String> crashErrors = new LinkedHashSet<>();
+    var run = new PositionImportRun(SEB);
     IntStream.iterate(LOOKBACK_DAYS, i -> i >= 1, i -> i - 1)
         .mapToObj(today::minusDays)
         .forEach(
             date -> {
               try {
-                var result = importForProviderAndDate(SEB, date);
-                totals[0] += result.imported();
-                totals[1] += result.updated();
+                run.add(importForProviderAndDate(SEB, date));
               } catch (Exception e) {
                 log.error("Fund position import failed: provider={}, date={}", SEB, date, e);
-                crashedDates.add(date);
-                crashErrors.add(e.getClass().getSimpleName());
+                run.crashed(date, e);
               }
             });
-    var crash =
-        crashedDates.isEmpty()
-            ? null
-            : "Position import crashed, cause in the application log: provider=%s, dates=%s, error=%s"
-                .formatted(SEB, crashedDates, String.join(", ", crashErrors));
-    var imported =
-        totals[0] == 0 && totals[1] == 0
-            ? null
-            : "%d new, %d updated".formatted(totals[0], totals[1]);
-    return new PositionImportRun(imported, crash);
+    return run;
   }
 
   private Map<TulevaFund, Instant> earlierImportsOfFundsImportingNothing(
@@ -165,7 +135,7 @@ public class FundPositionImportJob {
     }
 
     var checkedAt = clock.instant();
-    Optional<InvestmentReport> report = reportService.getReport(provider, POSITIONS, date);
+    var report = reportService.getReport(provider, POSITIONS, date);
     if (report.isEmpty()) {
       log.info("No positions report in database: provider={}, date={}", provider, date);
       return ImportResult.none();

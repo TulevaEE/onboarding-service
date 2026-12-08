@@ -45,8 +45,8 @@ class MisbookedOrderRowAlertListener {
     return """
         🔴 SEB lists our order %s (%s %s %s %s) as %s %s %s%s – pending report %s, Our ref %s
         Cause: SEB booked our order on %s.
-        Action: ask SEB to correct the report; no execution is recorded until it names the order's \
-        own trade."""
+        Action: ask SEB to correct the report; SEB's row is not recorded as the order's \
+        execution."""
         .formatted(
             order.getId(),
             order.getFund().getCode(),
@@ -74,6 +74,9 @@ class MisbookedOrderRowAlertListener {
   }
 
   private static String shown(@Nullable Object value) {
+    if (value instanceof BigDecimal number) {
+      return number.stripTrailingZeros().toPlainString();
+    }
     return value == null ? "(missing)" : value.toString();
   }
 

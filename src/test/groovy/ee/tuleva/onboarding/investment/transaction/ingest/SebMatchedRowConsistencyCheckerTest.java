@@ -190,6 +190,28 @@ class SebMatchedRowConsistencyCheckerTest {
   }
 
   @Test
+  void rowWithoutAnIsinOnTheOtherSide_isAnIncompleteRowNotAMisbookingAndDoesNotAlert() {
+    SebPendingTransactionRow row = row("DLA0000002", null, SELL, "1500", TKF100_CLIENT_NAME);
+
+    boolean consistent = check(row, NEXT_DAY_REPORT);
+
+    assertThat(consistent).isFalse();
+    verify(auditRecorder).recordInconsistentMatchedRow(order(), row, NO_ISIN, NEXT_DAY_REPORT);
+    assertThat(alerts).isEmpty();
+  }
+
+  @Test
+  void rowWithoutAnIsinOnAnotherFundsAccount_isAnIncompleteRowNotAMisbookingAndDoesNotAlert() {
+    SebPendingTransactionRow row = row("DLA0000002", "", BUY, "1500", TUV100_CLIENT_NAME);
+
+    boolean consistent = check(row, NEXT_DAY_REPORT);
+
+    assertThat(consistent).isFalse();
+    verify(auditRecorder).recordInconsistentMatchedRow(order(), row, NO_ISIN, NEXT_DAY_REPORT);
+    assertThat(alerts).isEmpty();
+  }
+
+  @Test
   void rowWithOurRefButNoIsin_isRejectedAsMissingIsinWithoutAlert() {
     SebPendingTransactionRow row = row("DLA0000002", null, BUY, "1500", TKF100_CLIENT_NAME);
 

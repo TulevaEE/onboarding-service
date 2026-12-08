@@ -60,11 +60,12 @@ class PreTradeCheckGate {
 
   private void requireCalculatedOnTheCurrentOrderBook(TransactionBatch batch) {
     Instant calculatedAt = batch.getCreatedAt();
-    if (!calculatedAt
-        .atZone(TALLINN)
-        .toLocalDate()
-        .equals(LocalDate.now(clock.withZone(TALLINN)))) {
+    LocalDate today = LocalDate.now(clock.withZone(TALLINN));
+    if (!calculatedAt.atZone(TALLINN).toLocalDate().equals(today)) {
       throw recalculate(batch, "it was calculated on an earlier day");
+    }
+    if (!today.toString().equals(batch.getMetadata().get(TransactionBatch.AS_OF_DATE))) {
+      throw recalculate(batch, "it was calculated for another date than today");
     }
     if (orderRepository.existsByFundAndOrderTimestampGreaterThanEqual(batch.getFund(), calculatedAt)
         || auditEventRepository.countFundEventsSince(batch.getFund(), CANCELLATIONS, calculatedAt)

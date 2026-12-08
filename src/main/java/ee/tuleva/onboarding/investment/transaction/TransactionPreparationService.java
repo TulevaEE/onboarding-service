@@ -43,6 +43,7 @@ public class TransactionPreparationService {
           command.getFund(),
           command.getMode());
 
+      Instant calculationStartedAt = Instant.now(clock);
       GateCheck gates = inputGates.verify(command);
       input = gatherInput(command, gates.pricing());
       FundTransactionInput modelInput = input;
@@ -60,13 +61,15 @@ public class TransactionPreparationService {
               .fund(command.getFund())
               .status(BatchStatus.DRAFT)
               .createdBy(actorOf(command))
-              .createdAt(Instant.now(clock))
+              .createdAt(calculationStartedAt)
               .metadata(
                   Map.of(
                       "commandId",
                       command.getId(),
                       "mode",
                       command.getMode().name(),
+                      TransactionBatch.AS_OF_DATE,
+                      command.getAsOfDate().toString(),
                       CalculationInputs.KEY,
                       inputReports.payload()))
               .build();

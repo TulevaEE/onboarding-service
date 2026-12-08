@@ -33,7 +33,7 @@ class PositionImportRun {
 
   void reportTo(PipelineTracker tracker) {
     if (!crashedDates.isEmpty()) {
-      tracker.stepFailed(POSITION_IMPORT, crashed());
+      tracker.stepFailed(POSITION_IMPORT, crashDetail());
     } else if (importedNothing()) {
       tracker.stepCompleted(POSITION_IMPORT);
     } else {
@@ -41,7 +41,7 @@ class PositionImportRun {
     }
   }
 
-  private String crashed() {
+  private String crashDetail() {
     var crash =
         "Position import crashed, cause in the application log: provider=%s, dates=%s, error=%s"
             .formatted(provider, crashedDates, String.join(", ", crashErrors));

@@ -422,6 +422,21 @@ class FundPositionImportJobTest {
   }
 
   @Test
+  void completesThePositionImportStepWithTheTotalsWhenDaysImportWithoutACrash() {
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker).stepCompleted(POSITION_IMPORT, "3 new, 0 updated");
+    verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
+  }
+
+  @Test
   void completesThePositionImportStepWhenNoDayCrashes() {
     given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
 

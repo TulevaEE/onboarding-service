@@ -2374,4 +2374,45 @@ class TransactionPreparationServiceTest {
                                     "Below reserve_hard: cash after the trades EUR 10.00")))
                         .equals(event.getPayload().get("preTradeChecks"))));
   }
+
+  @Test
+  void processCommand_datesTheDraftFromBeforeItsInputsWereRead_andRecordsItsAsOfDate() {
+    var command =
+        TransactionCommand.builder()
+            .id(42L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .build();
+    var startedAt = Instant.parse("2026-01-15T08:00:00Z");
+    given(clock.instant()).willReturn(startedAt, Instant.parse("2026-01-15T08:00:05Z"));
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, BUY))
+        .willReturn(
+            new FundCalculationResult(
+                TUK75, BUY, input, List.of(), netInvestable(input), null, List.of()));
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.batch().getCreatedAt()).isEqualTo(startedAt);
+    assertThat(result.batch().getMetadata()).containsEntry("asOfDate", "2026-01-15");
+  }
 }

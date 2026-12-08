@@ -69,6 +69,8 @@ class TransactionBatchConfirmationIT {
   private static final String FUND_MANAGER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-11-18T09:00:00Z");
   private static final String ISIN = "IE000F60HVH9";
+  private static final Map<String, Object> CALCULATED_FOR_TODAY =
+      Map.of(TransactionBatch.AS_OF_DATE, "2026-11-18");
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");
 
@@ -409,6 +411,7 @@ class TransactionBatchConfirmationIT {
                 .fund(TUK75)
                 .createdBy(PORTFOLIO_MANAGER)
                 .createdAt(NOW)
+                .metadata(CALCULATED_FOR_TODAY)
                 .build());
     recordPreTradeChecks(topUp, List.of());
     orderRepository.save(order(topUp).orderQuantity(new BigDecimal("2000")).build());
@@ -428,6 +431,26 @@ class TransactionBatchConfirmationIT {
                     .fund(TUK75)
                     .createdBy(PORTFOLIO_MANAGER)
                     .createdAt(NOW.minus(java.time.Duration.ofDays(1)))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void aDraftCalculatedTodayForAnotherDate_mustBeRecalculatedBeforeItIsConfirmed() {
+    Long batchId =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW)
+                    .metadata(Map.of(TransactionBatch.AS_OF_DATE, "2026-11-17"))
                     .build(),
                 List.of())
             .getBatch()
@@ -761,6 +784,9 @@ class TransactionBatchConfirmationIT {
 
   private TransactionOrder draftOrderWithRecordedChecks(
       TransactionBatch unsaved, List<PreTradeFinding> findings) {
+    if (unsaved.getMetadata().isEmpty()) {
+      unsaved.setMetadata(CALCULATED_FOR_TODAY);
+    }
     TransactionBatch batch = batchRepository.save(unsaved);
     recordPreTradeChecks(batch, findings);
     return orderRepository.save(order(batch).build());
@@ -773,6 +799,7 @@ class TransactionBatchConfirmationIT {
                 .fund(TUK75)
                 .createdBy(PORTFOLIO_MANAGER)
                 .createdAt(NOW)
+                .metadata(CALCULATED_FOR_TODAY)
                 .build());
     recordPreTradeChecks(batch, List.of());
     return batch;

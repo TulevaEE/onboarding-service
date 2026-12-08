@@ -33,6 +33,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 @NoArgsConstructor
 public class TransactionBatch {
 
+  static final String AS_OF_DATE = "asOfDate";
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.analytics.transaction.unitowner;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
@@ -226,21 +227,19 @@ class UnitOwnerSynchronizerTest extends FixedClockConfig {
   class WhenEpisFails {
 
     @Test
-    @DisplayName("it logs an error and does not save")
-    void sync_logsErrorAndAborts() {
+    @DisplayName("it fails the sync and does not save")
+    void sync_failsAndAborts() {
       // given
       RuntimeException simulatedException = new RuntimeException("EPIS connection failed");
       when(episService.getUnitOwners()).thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(snapshotDate);
+      assertThatThrownBy(() -> synchronizer.sync(snapshotDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getUnitOwners();
       verify(repository, never()).saveAll(any());
       verifyNoMoreInteractions(episService, repository);
-      assertThat(result)
-          .isEqualTo(new SyncResult("unit owner snapshot", "SnapshotDate=" + snapshotDate, 0, 0));
     }
   }
 
@@ -251,15 +250,15 @@ class UnitOwnerSynchronizerTest extends FixedClockConfig {
         List.of(UnitOwnerFixture.dtoBuilder(UnitOwnerFixture.PERSON_ID_1).build());
 
     @Test
-    @DisplayName("it logs an error after attempting conversion")
-    void sync_logsErrorAfterConversion() {
+    @DisplayName("it fails the sync after attempting conversion")
+    void sync_failsAfterConversion() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database save failed");
       when(episService.getUnitOwners()).thenReturn(dtos);
       doThrow(simulatedException).when(repository).saveAll(anyList());
 
       // when
-      SyncResult result = synchronizer.sync(snapshotDate);
+      assertThatThrownBy(() -> synchronizer.sync(snapshotDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getUnitOwners();
@@ -269,8 +268,6 @@ class UnitOwnerSynchronizerTest extends FixedClockConfig {
       verifyNoMoreInteractions(episService);
       verify(repository).saveAll(anyList());
       verifyNoMoreInteractions(repository);
-      assertThat(result)
-          .isEqualTo(new SyncResult("unit owner snapshot", "SnapshotDate=" + snapshotDate, 0, 0));
     }
   }
 }

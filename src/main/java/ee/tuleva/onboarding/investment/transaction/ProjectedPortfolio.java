@@ -19,7 +19,8 @@ record ProjectedPortfolio(
     Map<String, BigDecimal> valuesAfter,
     BigDecimal cashBefore,
     BigDecimal cashAfter,
-    BigDecimal netAssets) {
+    BigDecimal netAssets,
+    BigDecimal grossAssets) {
 
   private static final int WEIGHT_SCALE = 10;
 
@@ -48,11 +49,20 @@ record ProjectedPortfolio(
     BigDecimal traded =
         orders.stream().map(ProjectedPortfolio::signed).reduce(ZERO, BigDecimal::add);
     return new ProjectedPortfolio(
-        Map.copyOf(before), Map.copyOf(after), cash, cash.subtract(traded), securities.add(cash));
+        Map.copyOf(before),
+        Map.copyOf(after),
+        cash,
+        cash.subtract(traded),
+        securities.add(cash),
+        input.grossPortfolioValue());
   }
 
   private static BigDecimal signed(TransactionOrder order) {
-    BigDecimal amount = Objects.requireNonNullElse(order.getOrderAmount(), ZERO);
+    BigDecimal amount = order.getOrderAmount();
+    if (amount == null) {
+      throw new IllegalStateException(
+          "Order without an amount cannot be projected: isin=" + order.getInstrumentIsin());
+    }
     return order.getTransactionType() == BUY ? amount : amount.negate();
   }
 
@@ -66,6 +76,14 @@ record ProjectedPortfolio(
 
   BigDecimal valueAfter(String isin) {
     return valuesAfter.getOrDefault(isin, ZERO);
+  }
+
+  BigDecimal shareOfAssetsBefore(String isin) {
+    return valuesBefore.getOrDefault(isin, ZERO).divide(grossAssets, WEIGHT_SCALE, HALF_UP);
+  }
+
+  BigDecimal shareOfAssetsAfter(String isin) {
+    return valuesAfter.getOrDefault(isin, ZERO).divide(grossAssets, WEIGHT_SCALE, HALF_UP);
   }
 
   BigDecimal cashWeightBefore() {

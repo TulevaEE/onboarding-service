@@ -48,7 +48,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "The trades take a position over its hard limit: IE00000000A1 10.00% → 16.00% of"
-                    + " the fund (soft 10.00%, hard 15.00%)"));
+                    + " the fund's assets (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -62,7 +62,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "A position stays over its hard limit, the trades do not raise it: IE00000000A1"
-                    + " 20.00% → 17.00% of the fund (soft 10.00%, hard 15.00%)"));
+                    + " 20.00% → 17.00% of the fund's assets (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -80,7 +80,22 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_B,
                 "A position is over its soft limit after the trades: IE00000000B2 5.00% → 6.00%"
-                    + " of the fund (soft 5.00%, hard 8.00%)"));
+                    + " of the fund's assets (soft 5.00%, hard 8.00%)"));
+  }
+
+  @Test
+  void positionsAreWeighedAgainstTheFundsAssets_likeTheEngineCapsThem_notAgainstNetAssets() {
+    var input =
+        holding(Map.of(FUND_A, "100000"), "900000").liabilities(new BigDecimal("100000")).build();
+    var orders = List.of(etf(BUY, FUND_A, "49000").build());
+
+    var findings =
+        ProjectedLimitsCheck.check(
+            ProjectedPortfolio.of(input, orders), orders, LIMITS_OF_A_AND_B, Optional.empty());
+
+    assertThat(findings)
+        .extracting(PreTradeFinding::severity)
+        .containsExactly(PreTradeSeverity.WARNING);
   }
 
   @Test

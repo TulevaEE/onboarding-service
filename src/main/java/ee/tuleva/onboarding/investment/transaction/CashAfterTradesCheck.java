@@ -44,7 +44,15 @@ final class CashAfterTradesCheck {
                 euros(reserveHard),
                 euros(reserveSoft),
                 maxFreeCash == null ? "" : ", max free cash " + euros(maxFreeCash));
-    return new Outcome(new CashAfterTrades(cash, level), finding(level, reading));
+    return new Outcome(
+        new CashAfterTrades(cash, level),
+        level == BELOW_RESERVE_HARD && cash.compareTo(portfolio.cashBefore()) >= 0
+            ? PreTradeFinding.warning(
+                CASH_AFTER_TRADES,
+                PreTradeFindingKind.CASH_AFTER_TRADES,
+                null,
+                "Stays below reserve_hard, the trades do not lower it: " + reading)
+            : finding(level, reading));
   }
 
   private static Level level(

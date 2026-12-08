@@ -50,7 +50,7 @@ class PreTradeChecks {
     Optional<CashAfterTradesCheck.Outcome> cash =
         attempted(CASH_AFTER_TRADES, () -> cashAfterTrades.check(draft, portfolio), findings);
     cash.ifPresent(outcome -> findings.add(outcome.finding()));
-    findings.addAll(guarded(SETTLEMENT_TIMING, () -> settlementTiming.check(draft)));
+    findings.addAll(guarded(SETTLEMENT_TIMING, () -> settlementTiming.check(draft.fund(), orders)));
     findings.addAll(
         guarded(
             ORDER_SIZE,
@@ -75,6 +75,8 @@ class PreTradeChecks {
   }
 
   static boolean checkedAgainBeforeConfirmation(PreTradeFinding finding) {
-    return finding.check() == DUPLICATES || finding.kind() == ETF_ORDER_TYPE;
+    return finding.check() == DUPLICATES
+        || finding.check() == SETTLEMENT_TIMING
+        || finding.kind() == ETF_ORDER_TYPE;
   }
 }

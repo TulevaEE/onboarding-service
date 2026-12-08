@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -22,10 +23,9 @@ class DraftSettlementTiming {
 
   private final SettlementTimingWarningService settlementTimingWarningService;
 
-  List<PreTradeFinding> check(PreTradeDraft draft) {
-    List<TransactionOrder> orders = draft.calculated().orders();
+  List<PreTradeFinding> check(TulevaFund fund, List<TransactionOrder> orders) {
     return settlementTimingWarningService
-        .warningsForOrders(draft.fund(), isinsOf(orders, FUND, SELL), isinsOf(orders, ETF, BUY))
+        .warningsForOrders(fund, isinsOf(orders, FUND, SELL), isinsOf(orders, ETF, BUY))
         .stream()
         .map(DraftSettlementTiming::finding)
         .toList();

@@ -166,6 +166,28 @@ class KidCostCompositionServiceIT {
   }
 
   @Test
+  void aKidDateInsideTheOcfMonthIsABadRequest() {
+    theManagementFeeOnTheKidDate();
+    ocfCalculatedFor(TKF100, COMPLETE_CHECKS);
+    var figure = transactionCostFigureOf(TKF100);
+
+    assertThatThrownBy(
+            () -> service.figures(TKF100, SEPTEMBER, SEPTEMBER.atEndOfMonth(), figure.id()))
+        .isInstanceOf(InvalidKidRequestException.class);
+  }
+
+  @Test
+  void ongoingChargesThatLookLikeAPercentStoredAsAFractionAreRefused() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    theManagementFeeOnTheKidDate();
+    ocfCalculatedFor(TKF100, COMPLETE_CHECKS, new BigDecimal("0.45000000"));
+    var figure = transactionCostFigureOf(TKF100);
+
+    assertThatThrownBy(() -> service.figures(TKF100, SEPTEMBER, VALID_FROM, figure.id()))
+        .isInstanceOf(KidCalculationRefusedException.class);
+  }
+
+  @Test
   void anUnknownTransactionCostIdIsRefused() {
     assertThatThrownBy(() -> service.figures(TKF100, SEPTEMBER, VALID_FROM, -1L))
         .isInstanceOf(InvalidKidRequestException.class);
@@ -183,6 +205,10 @@ class KidCostCompositionServiceIT {
   }
 
   private void ocfCalculatedFor(TulevaFund fund, String checks) {
+    ocfCalculatedFor(fund, checks, new BigDecimal("0.00450000"));
+  }
+
+  private void ocfCalculatedFor(TulevaFund fund, String checks, BigDecimal totalOcf) {
     ocfSnapshots.save(
         OcfSnapshot.computed(
             fund.getCode(),
@@ -193,7 +219,7 @@ class KidCostCompositionServiceIT {
             new BigDecimal("0.00240000"),
             RebateBasis.NET,
             new BigDecimal("0.00010000"),
-            new BigDecimal("0.00450000"),
+            totalOcf,
             COMPLETE_CHECKS.equals(checks),
             checks,
             new OcfAudit(

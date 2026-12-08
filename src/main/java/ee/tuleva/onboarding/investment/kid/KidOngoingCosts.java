@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.kid;
 
+import static ee.tuleva.onboarding.investment.kid.CostsOverTimeCalculator.ANNEX_VI_P78_WHOLE_EUROS_SCALE;
+import static ee.tuleva.onboarding.investment.kid.CostsOverTimeCalculator.ANNEX_VI_P88_PERCENT_TO_TWO_DECIMALS_AS_A_FRACTION_SCALE;
 import static ee.tuleva.onboarding.investment.kid.ScenarioPresentation.ANNEX_VI_P90_EXAMPLE_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.investment.kid.ScenarioPresentation.STORED_UNROUNDED_SCALE;
 import static java.math.MathContext.DECIMAL64;
@@ -10,9 +12,6 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts) {
-
-  private static final int ANNEX_VI_P88_PERCENT_TO_TWO_DECIMALS_AS_A_FRACTION_SCALE = 4;
-  private static final int ANNEX_VI_P78_WHOLE_EUROS_SCALE = 0;
 
   KidOngoingCosts {
     if (transactionCosts.kidFigure() == null) {
@@ -27,13 +26,9 @@ record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts
   }
 
   CostComposition composition(KidCost firstYearAtZeroNetReturn) {
-    var transactionCostsEur =
-        ANNEX_VI_P90_EXAMPLE_INVESTMENT_EUR
-            .multiply(transactionCostFigure())
-            .divide(BigDecimal.ONE.subtract(ongoingCharges()), DECIMAL64)
-            .setScale(STORED_UNROUNDED_SCALE, HALF_UP);
+    var transactionCostsEur = transactionCostsEur().setScale(STORED_UNROUNDED_SCALE, HALF_UP);
     var printedTransactionCostsEur =
-        transactionCostsEur.setScale(ANNEX_VI_P78_WHOLE_EUROS_SCALE, HALF_UP);
+        transactionCostsEur().setScale(ANNEX_VI_P78_WHOLE_EUROS_SCALE, HALF_UP);
     return new CostComposition(
         ocf,
         transactionCosts.id(),
@@ -48,13 +43,23 @@ record KidOngoingCosts(OcfForANewKid ocf, StoredTransactionCost transactionCosts
                 firstYearAtZeroNetReturn.unroundedTotalCostsEur(), transactionCostsEur)),
         new CostComposition.Row(
             transactionCostFigure(),
-            printed(transactionCostFigure()),
+            kidFigure().printedFigure(),
             printedTransactionCostsEur,
             transactionCostsEur));
   }
 
+  private BigDecimal transactionCostsEur() {
+    return ANNEX_VI_P90_EXAMPLE_INVESTMENT_EUR
+        .multiply(transactionCostFigure())
+        .divide(BigDecimal.ONE.subtract(ongoingCharges()), DECIMAL64);
+  }
+
   private BigDecimal transactionCostFigure() {
-    return Objects.requireNonNull(transactionCosts.kidFigure()).figure();
+    return kidFigure().figure();
+  }
+
+  private KidTransactionCostFigure kidFigure() {
+    return Objects.requireNonNull(transactionCosts.kidFigure());
   }
 
   private static BigDecimal annexVIP67TotalCostsLessTransactionCosts(

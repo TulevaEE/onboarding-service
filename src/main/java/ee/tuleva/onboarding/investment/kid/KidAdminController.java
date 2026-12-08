@@ -24,9 +24,6 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!staging")
 class KidAdminController {
 
-  private static final BigDecimal ONGOING_CHARGES_FROM_WHICH_A_PERCENT_WAS_TYPED_AS_A_FRACTION =
-      new BigDecimal("0.05");
-
   private final AdminTokenValidator tokenValidator;
   private final KidFiguresService kidFiguresService;
   private final KidCostCompositionService kidCostCompositionService;
@@ -39,9 +36,7 @@ class KidAdminController {
       @PathVariable TulevaFund fund,
       @RequestParam BigDecimal ongoingCharges) {
     tokenValidator.validateWithOpsAccess(token);
-    if (ongoingCharges.signum() < 0
-        || ongoingCharges.compareTo(ONGOING_CHARGES_FROM_WHICH_A_PERCENT_WAS_TYPED_AS_A_FRACTION)
-            >= 0) {
+    if (!OngoingChargesRange.isAYearlyFraction(ongoingCharges)) {
       throw new ResponseStatusException(
           BAD_REQUEST,
           "Ongoing charges must be a fraction per year below 0.05: ongoingCharges="

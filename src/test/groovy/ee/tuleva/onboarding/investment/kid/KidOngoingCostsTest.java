@@ -99,6 +99,19 @@ class KidOngoingCostsTest {
   }
 
   @Test
+  void transactionCostsASixteenthDigitBelowTwoAndAHalfEurosPrintAsTwo() {
+    var costs =
+        new KidOngoingCosts(OCF, figureFromActualCostsOnly("14930.26743294", "19999999.99972979"));
+
+    var composition =
+        costs.composition(
+            costsOverTime.firstYearAtZeroNetReturn(costs.ongoingCharges().doubleValue()));
+
+    assertThat(composition.transactionCosts().costEur()).isEqualTo(new BigDecimal("2"));
+    assertThat(composition.managementAndOtherCosts().costEur()).isEqualTo(new BigDecimal("45"));
+  }
+
+  @Test
   void transactionCostsOfHalfAEuroPrintAsOneEuro() {
     var costs = new KidOngoingCosts(OCF, figureFromActualCostsOnly("2986.65066747"));
 
@@ -111,12 +124,17 @@ class KidOngoingCostsTest {
   }
 
   private static StoredTransactionCost figureFromActualCostsOnly(String implicitCosts) {
+    return figureFromActualCostsOnly(implicitCosts, "20000000");
+  }
+
+  private static StoredTransactionCost figureFromActualCostsOnly(
+      String implicitCosts, String averageNetAssets) {
     return new StoredTransactionCost(
         9L,
         TKF100,
-        period(LAUNCH, DATA_DATE, implicitCosts, "0", "0", "20000000"),
+        period(LAUNCH, DATA_DATE, implicitCosts, "0", "0", averageNetAssets),
         new KidTransactionCostFigure(
-            period(LAUNCH, FIRST_HALF_YEAR_ENDS, implicitCosts, "0", "0", "20000000"),
+            period(LAUNCH, FIRST_HALF_YEAR_ENDS, implicitCosts, "0", "0", averageNetAssets),
             BigDecimal.ZERO,
             BigDecimal.ZERO),
         List.of(),

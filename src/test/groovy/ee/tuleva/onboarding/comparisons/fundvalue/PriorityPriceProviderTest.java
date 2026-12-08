@@ -386,22 +386,21 @@ class PriorityPriceProviderTest {
   }
 
   @Test
-  void resolve_euronextCloseLateForTheDate_usesThePreviousEuronextCloseNotTheEodhdLastTrade() {
+  void resolve_euronextCloseLateForTheDate_usesTheEodhdCloseForTheDate() {
     InstrumentReference instrument = givenKnown(EURONEXT_ETF);
     String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
     String eodhdTicker = instrument.getEodhdTicker();
-    FundValue previousEuronextClose =
-        new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null);
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
 
     given(fundValueProvider.getLatestValue(euronextKey, DATE))
-        .willReturn(Optional.of(previousEuronextClose));
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
         .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
+            Optional.of(
+                new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null)));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
 
     Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).contains(new SourcedPrice(EURONEXT, previousEuronextClose));
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
   }
 
   @Test
@@ -448,43 +447,42 @@ class PriorityPriceProviderTest {
   }
 
   @Test
-  void resolve_parisListingWithOnlyAnEodhdLastTrade_resolvesNoPrice() {
+  void resolve_parisListingPricedOnlyByEodhd_usesTheEodhdClose() {
     InstrumentReference instrument = givenKnown(EURONEXT_ETF);
     String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
     String eodhdTicker = instrument.getEodhdTicker();
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
 
     given(fundValueProvider.getLatestValue(euronextKey, DATE)).willReturn(Optional.empty());
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
-        .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
     given(fundValueProvider.getLatestValue(instrument.getYahooTicker(), DATE))
         .willReturn(Optional.empty());
 
     Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).isEmpty();
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
   }
 
   @Test
-  void resolve_parisListingWithAnotherCloseForTheDate_usesThatCloseNotTheEodhdLastTrade() {
+  void resolve_parisListingWithEodhdAndYahooClosesForTheDate_prefersEodhd() {
     InstrumentReference instrument = givenKnown(EURONEXT_ETF);
     String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
     String eodhdTicker = instrument.getEodhdTicker();
     String yahooTicker = instrument.getYahooTicker();
-    FundValue yahooClose = new FundValue(yahooTicker, DATE, new BigDecimal("47.95"), "YAHOO", null);
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
 
     given(fundValueProvider.getLatestValue(euronextKey, DATE))
         .willReturn(
             Optional.of(
                 new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null)));
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
         .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
-    given(fundValueProvider.getLatestValue(yahooTicker, DATE)).willReturn(Optional.of(yahooClose));
+            Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("47.95"), "YAHOO", null)));
 
     Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).contains(new SourcedPrice(YAHOO, yahooClose));
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
   }
 
   @Test

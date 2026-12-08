@@ -71,7 +71,7 @@ public class PriorityPriceProvider {
         .flatMap(
             instrument ->
                 latest(
-                    candidates(
+                    publishedPrices(
                         instrument,
                         storageKey -> fundValueProvider.getLatestValue(storageKey, date))));
   }
@@ -88,14 +88,8 @@ public class PriorityPriceProvider {
       @Nullable Instant updatedBefore,
       LocalDate earliestAllowed) {
     return latest(
-        candidates(instrument, storageKey -> fetchLatestValue(storageKey, date, updatedBefore))
+        publishedPrices(instrument, storageKey -> fetchLatestValue(storageKey, date, updatedBefore))
             .filter(price -> !price.fundValue().date().isBefore(earliestAllowed)));
-  }
-
-  private Stream<SourcedPrice> candidates(
-      InstrumentReference instrument, Function<String, Optional<FundValue>> latestValue) {
-    return publishedPrices(instrument, latestValue)
-        .filter(price -> !isEodhdLastTradeOfAParisListing(instrument, price.fundValue()));
   }
 
   private Stream<SourcedPrice> publishedPrices(
@@ -117,12 +111,6 @@ public class PriorityPriceProvider {
     return candidates.max(
         Comparator.comparing((SourcedPrice price) -> price.fundValue().date())
             .thenComparing(price -> SOURCES_BY_PRIORITY.indexOf(price.source()), reverseOrder()));
-  }
-
-  private static boolean isEodhdLastTradeOfAParisListing(
-      InstrumentReference instrument, FundValue fundValue) {
-    return instrument.getEuronextParisStorageKey().isPresent()
-        && instrument.getEodhdStorageKey().filter(fundValue.key()::equals).isPresent();
   }
 
   private Optional<FundValue> fetchLatestValue(

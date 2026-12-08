@@ -312,7 +312,7 @@ class InstrumentDataValidatorSpec extends Specification {
     findings.any { it.severity() == FAIL && it.message().contains("business days of prices") }
   }
 
-  def "does not count EODHD's last trade as a price day for a Paris-listed ETF, which is never priced at it"() {
+  def "counts an EODHD price day for a Paris-listed ETF, which the NAV prices at when Euronext has no close"() {
     given:
     def futureDate = LocalDate.of(2026, 6, 1)
     allocationRepository.findByFundAndEffectiveDate(TUK75, futureDate) >> [allocation(isin1, 1.0)]
@@ -328,7 +328,7 @@ class InstrumentDataValidatorSpec extends Specification {
     def findings = validator.validate(TUK75, futureDate)
 
     then:
-    findings.any { it.severity() == FAIL && it.message().contains("business days of prices") }
+    !findings.any { it.message().contains("business days of prices") }
   }
 
   def "no price history check when effective date is today or past"() {

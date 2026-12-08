@@ -236,7 +236,7 @@ public class InstrumentDataValidator {
   private boolean hasAnyPrice(InstrumentReference instrument, LocalDate date) {
     return hasPrice(instrument.getXetraStorageKey(), date)
         || hasPrice(instrument.getEuronextParisStorageKey(), date)
-        || hasPrice(instrument.getEodhdPricingStorageKey(), date)
+        || hasPrice(instrument.getEodhdStorageKey(), date)
         || hasPrice(Optional.ofNullable(instrument.getYahooTicker()), date);
   }
 

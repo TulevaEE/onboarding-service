@@ -47,6 +47,7 @@ public class MandateEmailService {
   private final SecondPillarPaymentRateService secondPillarPaymentRateService;
   private final AuthenticationHolder authenticationHolder;
   private final SecondPillarLetterScheduler secondPillarLetter;
+  private final SecondPillarContributionMergeVars contributionMergeVars;
 
   public void sendMandate(User user, Mandate mandate, NudgeDecision decision, Locale locale) {
     if (emailPersistenceService.hasEmailsForMandate(mandate.getIdOrThrow())) {
@@ -74,7 +75,7 @@ public class MandateEmailService {
         emailService.newMandrillMessage(
             user.getEmail(),
             templateName,
-            getMergeVars(user, mandate, decision, locale),
+            getMergeVars(user, mandate, emailType, decision, locale),
             decision.emailTags("mandate", "pillar_2"),
             getAttachments(user, mandate));
     emailService
@@ -91,7 +92,7 @@ public class MandateEmailService {
   }
 
   private Map<String, Object> getMergeVars(
-      User user, Mandate mandate, NudgeDecision decision, Locale locale) {
+      User user, Mandate mandate, EmailType emailType, NudgeDecision decision, Locale locale) {
     var mergeVars = new HashMap<String, Object>();
     mergeVars.putAll(getNameMergeVars(user));
 
@@ -145,8 +146,17 @@ public class MandateEmailService {
       mergeVars.put("sourceFundName", sourceFund.getName(locale));
     }
 
+    if (describesContributions(emailType)) {
+      mergeVars.putAll(contributionMergeVars.of(user));
+    }
+
     mergeVars.putAll(decision.mergeVars(locale));
     return mergeVars;
+  }
+
+  private static boolean describesContributions(EmailType emailType) {
+    return emailType == EmailType.SECOND_PILLAR_MANDATE
+        || emailType == EmailType.SECOND_PILLAR_PAYMENT_RATE;
   }
 
   private Map<String, Object> selectedFundMergeVars(User user, Mandate mandate, Locale locale) {

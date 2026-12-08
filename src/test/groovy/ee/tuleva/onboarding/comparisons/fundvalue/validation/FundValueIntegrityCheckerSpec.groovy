@@ -87,7 +87,9 @@ class FundValueIntegrityCheckerSpec extends Specification {
   }
 
   def setup() {
-    priorityPriceProvider.usablePriceSources(_, _) >> TWO_PRICING_SOURCES
+    priorityPriceProvider.usablePrices(_, _) >> { InstrumentReference instrument, LocalDate date ->
+      TWO_PRICING_SOURCES.collect { source -> new SourcedPrice(source, aFundValue(instrument.isin, date, 100.0)) }
+    }
   }
 
   FundValueIntegrityChecker checker = new FundValueIntegrityChecker(
@@ -779,7 +781,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     }, OperationsNotificationService.Channel.INVESTMENT)
   }
 
-  def "Slack alert names an instrument with no usable prices from any source as having none of the two it needs"() {
+  def "Slack alert names an instrument with no current prices from any source as having none of the two it needs"() {
     given:
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
         ISHARES_USA_ESG_SCREENED, [] as Set, [] as Set, [] as Set, [], [])
@@ -790,12 +792,12 @@ class FundValueIntegrityCheckerSpec extends Specification {
     then:
     1 * notificationService.sendMessage(
         "SUSPICIOUS PRICE DATA — verify instruments/sources before NAV calculation at 11:00\n" +
-            "  TOO FEW PRICE SOURCES: iShares MSCI USA Screened UCITS ETF IE00BFNM3G45 has usable" +
+            "  TOO FEW PRICE SOURCES: iShares MSCI USA Screened UCITS ETF IE00BFNM3G45 has current" +
             " prices from 0 of the 2 sources it needs (none): add a source to the instrument or repair its feed",
         OperationsNotificationService.Channel.INVESTMENT)
   }
 
-  def "buildSummary lists an instrument with usable prices from fewer than two sources"() {
+  def "buildSummary lists an instrument with current prices from fewer than two sources"() {
     given:
     LocalDate date = LocalDate.of(2026, 6, 10)
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
@@ -806,7 +808,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
 
     then:
     summary.contains("  TOO FEW PRICE SOURCES: iShares Developed World Screened Index Fund IE00BFG1TM61" +
-        " has usable prices from 1 of the 2 sources it needs (MORNINGSTAR): add a source to the instrument" +
+        " has current prices from 1 of the 2 sources it needs (MORNINGSTAR): add a source to the instrument" +
         " or repair its feed\n")
   }
 

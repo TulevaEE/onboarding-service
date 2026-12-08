@@ -60,7 +60,7 @@ public class FundValueIntegrityChecker {
       InstrumentReference instrument,
       Set<String> configuredSources,
       Set<String> sourcesWithData,
-      Set<PriceSource> usablePriceSources,
+      Set<PriceSource> currentPriceSources,
       List<StaleSource> staleSources,
       List<Discrepancy> crossProviderDiscrepancies) {
 
@@ -84,20 +84,20 @@ public class FundValueIntegrityChecker {
     }
 
     private boolean hasTooFewPriceSources() {
-      return usablePriceSources.size() < SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES;
+      return currentPriceSources.size() < SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES;
     }
 
     private String tooFewPriceSourcesLine() {
-      return ("  TOO FEW PRICE SOURCES: %s %s has usable prices from %d of the %d sources it needs"
+      return ("  TOO FEW PRICE SOURCES: %s %s has current prices from %d of the %d sources it needs"
               + " (%s): add a source to the instrument or repair its feed%n")
           .formatted(
               instrument.getDisplayName(),
               instrument.getIsin(),
-              usablePriceSources.size(),
+              currentPriceSources.size(),
               SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES,
-              usablePriceSources.isEmpty()
+              currentPriceSources.isEmpty()
                   ? "none"
-                  : usablePriceSources.stream()
+                  : currentPriceSources.stream()
                       .sorted()
                       .map(PriceSource::name)
                       .collect(joining(", ")));
@@ -140,7 +140,7 @@ public class FundValueIntegrityChecker {
                       .map(InstrumentSource::name)
                       .collect(toSet()),
                   sources.stream().map(values -> values.source().name()).collect(toSet()),
-                  priorityPriceProvider.usablePriceSources(instrument, endDate),
+                  currentPriceSources(instrument, endDate, maxSourceLagWorkingDays),
                   staleSources(instrument, endDate, maxSourceLagWorkingDays),
                   crossProviderDiscrepancies(instrument, sources, tolerances));
             })
@@ -238,6 +238,17 @@ public class FundValueIntegrityChecker {
             compared -> tolerances.discrepancy(instrument, date, anchor, compared, allSourceValues))
         .flatMap(Optional::stream)
         .toList();
+  }
+
+  private Set<PriceSource> currentPriceSources(
+      InstrumentReference instrument, LocalDate endDate, int maxSourceLagWorkingDays) {
+    return priorityPriceProvider.usablePrices(instrument, endDate).stream()
+        .filter(
+            price ->
+                publicHolidays.countWorkingDaysBehind(price.fundValue().date(), endDate)
+                    <= maxSourceLagWorkingDays)
+        .map(SourcedPrice::source)
+        .collect(toSet());
   }
 
   List<StaleSource> checkSourceFreshness(InstrumentReference instrument, LocalDate endDate) {

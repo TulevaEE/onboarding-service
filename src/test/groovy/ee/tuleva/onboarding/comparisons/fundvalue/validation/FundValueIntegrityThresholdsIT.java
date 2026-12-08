@@ -289,10 +289,40 @@ class FundValueIntegrityThresholdsIT {
             INVESTMENT);
   }
 
-  private static String tooFewPriceSources(String instrument, String usableSource) {
-    return ("  TOO FEW PRICE SOURCES: %s has usable prices from 1 of the 2 sources it needs (%s):"
+  @Test
+  void aSourceWhoseLastPriceIsPastTheStaleLimitNoLongerCountsAsAPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", LocalDate.parse("2026-11-05"), "100.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA
+                + tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT")
+                + "\n  STALE: Euronext ETF on Yahoo Yahoo last=2026-11-05 (4 working days behind)",
+            INVESTMENT);
+  }
+
+  @Test
+  void aSourceLastPricedThreeWorkingDaysAgoStillCountsAsAPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", LocalDate.parse("2026-11-06"), "100.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  private static String tooFewPriceSources(String instrument, String currentSource) {
+    return ("  TOO FEW PRICE SOURCES: %s has current prices from 1 of the 2 sources it needs (%s):"
             + " add a source to the instrument or repair its feed")
-        .formatted(instrument, usableSource);
+        .formatted(instrument, currentSource);
   }
 
   private void store(String key, LocalDate date, String value, String provider) {

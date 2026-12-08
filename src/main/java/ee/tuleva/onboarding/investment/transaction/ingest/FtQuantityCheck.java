@@ -51,12 +51,9 @@ class FtQuantityCheck {
 
     boolean executedQuantityOk =
         checkExecutedQuantity(confirmation, executedQuantity.get(), details);
-    if (!executedQuantityOk) {
-      listingsElsewhere
-          .latestOf(order)
-          .ifPresent(listing -> details.put("sebListsElsewhere", listing));
-    }
-    return orderQuantityOk && executedQuantityOk ? OK : ERROR;
+    Optional<String> listedElsewhere = listingsElsewhere.latestOf(order);
+    listedElsewhere.ifPresent(listing -> details.put("sebListsElsewhere", listing));
+    return orderQuantityOk && executedQuantityOk && listedElsewhere.isEmpty() ? OK : ERROR;
   }
 
   private static boolean checkOrderQuantity(

@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -22,6 +23,8 @@ import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -55,6 +58,7 @@ import org.springframework.web.server.ResponseStatusException;
   BatchConfirmations.class,
   PreTradeCheckGate.class,
   OrderDuplicates.class,
+  DraftSettlementTiming.class,
   TwoConfirmationsRule.class,
   AdminTokenAuthenticator.class,
   TransactionBatchConfirmationIT.NamedOperatorsConfig.class
@@ -77,6 +81,7 @@ class TransactionBatchConfirmationIT {
   @MockitoBean private TransactionPreparationService preparationService;
   @MockitoBean private TransactionBatchFinalizer batchFinalizer;
   @MockitoBean private DayFilesBuilder dayFilesBuilder;
+  @MockitoBean private SettlementTimingWarningService settlementTimingWarningService;
 
   @TestConfiguration
   static class NamedOperatorsConfig {
@@ -224,7 +229,11 @@ class TransactionBatchConfirmationIT {
   void aDraftWhoseRecordedChecksFoundAnError_canNeitherBeFirstConfirmedNorSent() {
     Long batchId =
         draftOrderWithRecordedChecks(
-                TransactionBatch.builder().fund(TUK75).createdBy(PORTFOLIO_MANAGER).build(),
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW)
+                    .build(),
                 List.of(
                     PreTradeFinding.error(
                         PreTradeCheck.CASH_AFTER_TRADES,
@@ -240,8 +249,9 @@ class TransactionBatchConfirmationIT {
         .isInstanceOf(TransactionBatchRefusedException.class);
     assertThatThrownBy(
             () ->
-                service.confirmAndSend(
-                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER))
+                service.sendConfirmedOnTheDashboard(
+                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                    theDashboardsSend()))
         .isInstanceOf(TransactionBatchRefusedException.class);
 
     assertThat(batchRepository.findById(batchId))
@@ -257,7 +267,11 @@ class TransactionBatchConfirmationIT {
   void aDraftWhoseRecordedChecksOnlyWarn_isConfirmedAndSent() {
     Long batchId =
         draftOrderWithRecordedChecks(
-                TransactionBatch.builder().fund(TUK75).createdBy(PORTFOLIO_MANAGER).build(),
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW)
+                    .build(),
                 List.of(
                     PreTradeFinding.warning(
                         PreTradeCheck.ORDER_SIZE,
@@ -275,6 +289,24 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void aFirstConfirmedDraftThatGainsAnErrorBeforeTheSend_isNotSent() {
+    Long batchId = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+    service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER);
+    draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
+
+    assertThatThrownBy(
+            () ->
+                service.confirmAndSend(
+                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(batchRepository.findById(batchId))
+        .get()
+        .extracting(TransactionBatch::getStatus)
+        .isEqualTo(DRAFT);
+    then(batchFinalizer).shouldHaveNoInteractions();
+  }
+
+  @Test
   void aDraftWithoutOrders_cannotBeConfirmed() {
     Long batchId = emptyDraftWithPassingChecks().getId();
 
@@ -284,8 +316,9 @@ class TransactionBatchConfirmationIT {
         .isInstanceOf(TransactionBatchRefusedException.class);
     assertThatThrownBy(
             () ->
-                service.confirmAndSend(
-                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER))
+                service.sendConfirmedOnTheDashboard(
+                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))),
+                    theDashboardsSend()))
         .isInstanceOf(TransactionBatchRefusedException.class);
     then(batchFinalizer).shouldHaveNoInteractions();
   }
@@ -294,7 +327,11 @@ class TransactionBatchConfirmationIT {
   void aDraftWithoutRecordedChecks_cannotBeConfirmedUntilItIsRecalculated() {
     TransactionBatch batch =
         batchRepository.save(
-            TransactionBatch.builder().fund(TUK75).createdBy(PORTFOLIO_MANAGER).build());
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .createdAt(NOW)
+                .build());
     orderRepository.save(order(batch).build());
 
     assertThatThrownBy(
@@ -368,7 +405,11 @@ class TransactionBatchConfirmationIT {
     service.discardBatch(repeat, PORTFOLIO_MANAGER);
     TransactionBatch topUp =
         batchRepository.save(
-            TransactionBatch.builder().fund(TUK75).createdBy(PORTFOLIO_MANAGER).build());
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .createdAt(NOW)
+                .build());
     recordPreTradeChecks(topUp, List.of());
     orderRepository.save(order(topUp).orderQuantity(new BigDecimal("2000")).build());
 
@@ -377,6 +418,124 @@ class TransactionBatchConfirmationIT {
     assertThat(
             auditEventRepository.findByBatchIdAndEventType(topUp.getId(), "BATCH_FIRST_CONFIRMED"))
         .hasSize(1);
+  }
+
+  @Test
+  void aDraftCalculatedOnAnEarlierDay_mustBeRecalculatedBeforeItIsConfirmed() {
+    Long batchId =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minus(java.time.Duration.ofDays(1)))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void aSaleOfTheFundCancelledAfterTheCalculation_requiresARecalculation() {
+    TransactionBatch sentBatch =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .status(BatchStatus.SENT)
+                .createdAt(NOW.minusSeconds(7200))
+                .build());
+    TransactionOrder sentSale =
+        orderRepository.save(
+            order(sentBatch)
+                .transactionType(TransactionType.SELL)
+                .orderStatus(OrderStatus.SENT)
+                .orderTimestamp(NOW.minusSeconds(7000))
+                .build());
+    Long batchId = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+
+    service.cancelOrder(sentSale.getId(), "sent by mistake", FUND_MANAGER);
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void anOrderOfTheFundSentAfterTheCalculation_requiresARecalculation_whileOneSentBeforeDoesNot() {
+    TransactionBatch otherBatch =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .status(BatchStatus.SENT)
+                .createdAt(NOW.minusSeconds(7200))
+                .build());
+    orderRepository.save(
+        order(otherBatch)
+            .instrumentIsin("IE00BFG1TM61")
+            .orderStatus(OrderStatus.SENT)
+            .orderTimestamp(NOW.minusSeconds(3600))
+            .build());
+    Long calculatedAfter = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER).getBatch().getId();
+    service.giveFirstConfirmation(
+        calculatedAfter, currentVersion(calculatedAfter), PORTFOLIO_MANAGER);
+
+    Long calculatedBefore =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUV100)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(5400))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    TransactionBatch tuv100Sent =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUV100)
+                .createdBy(PORTFOLIO_MANAGER)
+                .status(BatchStatus.SENT)
+                .createdAt(NOW.minusSeconds(7200))
+                .build());
+    orderRepository.save(
+        order(tuv100Sent)
+            .instrumentIsin("IE00BFG1TM61")
+            .orderStatus(OrderStatus.SENT)
+            .orderTimestamp(NOW.minusSeconds(3600))
+            .build());
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    calculatedBefore, currentVersion(calculatedBefore), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void anIndexFundSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
+    TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
+    Long batchId = sale.getBatch().getId();
+    given(settlementTimingWarningService.warningsForOrders(eq(TUK75), anyList(), anyList()))
+        .willReturn(
+            List.of(
+                new SettlementTimingWarning(
+                    SettlementTimingWarning.Type.PEVA_DEADLINE_MISS,
+                    TUK75,
+                    java.time.LocalDate.of(2026, 11, 23),
+                    java.time.LocalDate.of(2026, 11, 20),
+                    "logged")));
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   private static DashboardSend theDashboardsSend() {
@@ -596,7 +755,8 @@ class TransactionBatchConfirmationIT {
 
   private TransactionOrder draftOrderInABatchPreparedBy(String operator, TulevaFund fund) {
     return draftOrderWithRecordedChecks(
-        TransactionBatch.builder().fund(fund).createdBy(operator).build(), List.of());
+        TransactionBatch.builder().fund(fund).createdBy(operator).createdAt(NOW).build(),
+        List.of());
   }
 
   private TransactionOrder draftOrderWithRecordedChecks(
@@ -609,7 +769,11 @@ class TransactionBatchConfirmationIT {
   private TransactionBatch emptyDraftWithPassingChecks() {
     TransactionBatch batch =
         batchRepository.save(
-            TransactionBatch.builder().fund(TUK75).createdBy(PORTFOLIO_MANAGER).build());
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .createdAt(NOW)
+                .build());
     recordPreTradeChecks(batch, List.of());
     return batch;
   }

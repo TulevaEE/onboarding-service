@@ -72,8 +72,6 @@ import org.springframework.web.server.ResponseStatusException;
   OrderSends.class,
   OrderEmailSendingConfiguration.class,
   BatchConfirmations.class,
-  PreTradeCheckGate.class,
-  OrderDuplicates.class,
   TwoConfirmationsRule.class,
   AdminTokenAuthenticator.class,
   SentOrderEmailsIT.Settings.class
@@ -128,6 +126,7 @@ class SentOrderEmailsIT {
   @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private AtMostOnceEmailSender transport;
+  @MockitoBean private PreTradeCheckGate preTradeCheckGate;
   @MockitoBean private OperationsNotificationService notificationService;
 
   private Long batchId;

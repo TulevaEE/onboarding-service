@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.investment.transaction.PreTradeFixtures.holdi
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import java.math.BigDecimal;
@@ -43,6 +44,34 @@ class CashAfterTradesCheckTest {
                     PreTradeFindingKind.CASH_AFTER_TRADES,
                     null,
                     "Below reserve_hard: Cash after the trades EUR 40000.00" + RESERVES)));
+  }
+
+  @Test
+  void aSaleThatRaisesCashButLeavesItBelowReserveHard_isAWarning_notAnError() {
+    var input = holding(Map.of(FUND_A, "990000"), "10000").build();
+
+    var outcome =
+        CashAfterTradesCheck.check(
+            ProjectedPortfolio.of(input, List.of(etf(SELL, FUND_A, "20000").build())), LIMIT, BAND);
+
+    assertThat(outcome)
+        .isEqualTo(
+            new CashAfterTradesCheck.Outcome(
+                new CashAfterTrades(new BigDecimal("30000"), BELOW_RESERVE_HARD),
+                PreTradeFinding.warning(
+                    CASH_AFTER_TRADES,
+                    PreTradeFindingKind.CASH_AFTER_TRADES,
+                    null,
+                    "Stays below reserve_hard, the trades do not lower it: Cash after the trades"
+                        + " EUR 30000.00"
+                        + RESERVES)));
+  }
+
+  @Test
+  void anOrderWithoutAnAmount_cannotBeProjected() {
+    var order = etf(BUY, FUND_A, "1").orderAmount(null).build();
+
+    assertThatThrownBy(() -> portfolio(List.of(order))).isInstanceOf(IllegalStateException.class);
   }
 
   @Test

@@ -30,6 +30,8 @@ public interface TransactionOrderRepository extends JpaRepository<TransactionOrd
 
   List<TransactionOrder> findByFund(TulevaFund fund);
 
+  boolean existsByFundAndOrderTimestampGreaterThanEqual(TulevaFund fund, Instant since);
+
   List<TransactionOrder>
       findByFundAndOrderStatusInAndOrderTimestampGreaterThanEqualAndOrderTimestampLessThan(
           TulevaFund fund, Collection<OrderStatus> statuses, Instant from, Instant until);

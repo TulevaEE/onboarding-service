@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
@@ -32,6 +33,7 @@ class UnderlyingFeeCapCheckIT {
   private static final YearMonth NOVEMBER = YearMonth.of(2026, 11);
 
   @Autowired private UnderlyingFeeCapCheck check;
+  @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private OperationsNotificationService notificationService;
 
@@ -87,6 +89,51 @@ class UnderlyingFeeCapCheckIT {
                 hold("0.4", "XX0000000004", "0.0012"))));
 
     then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  @Test
+  void aWithdrawnCapForTheUnderlyingFundsIsReportedAsNotChecked() {
+    withdraw("UNDERLYING_FUND_ONGOING_CHARGES_CAP", "TUK75");
+
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75: prospectus caps not checked, no cap for its underlying funds is stored
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT,
+            ERROR);
+  }
+
+  @Test
+  void aWithdrawnWeightedAverageCapLeavesTheSupplementaryFundCheckedHoldingByHolding() {
+    withdraw("UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP", "TKF100");
+
+    check.check(
+        NOVEMBER,
+        List.of(
+            holding(
+                TKF100,
+                hold("0.5", "XX0000000003", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012"))));
+
+    then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  private void withdraw(String parameter, String fundCode) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_parameter (effective_date, parameter_name, fund_code, numeric_value)
+            VALUES (:effectiveDate, :name, :fundCode, NULL)
+            """)
+        .param("effectiveDate", NOVEMBER.atDay(1))
+        .param("name", parameter)
+        .param("fundCode", fundCode)
+        .update();
   }
 
   private static OcfHolding hold(String weight, String isin, String netOcf) {

@@ -405,6 +405,50 @@ class PriorityPriceProviderTest {
   }
 
   @Test
+  void usablePriceSources_ofAParisListing_leaveOutTheEodhdLastTradeAndAZeroYahooPrice() {
+    String euronextKey = EURONEXT_ETF.getEuronextParisStorageKey().orElseThrow();
+    String eodhdTicker = EURONEXT_ETF.getEodhdTicker();
+    String yahooTicker = EURONEXT_ETF.getYahooTicker();
+
+    given(fundValueProvider.getLatestValue(euronextKey, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(euronextKey, DATE, new BigDecimal("47.90"), "EURONEXT", null)));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
+        .willReturn(
+            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(Optional.of(new FundValue(yahooTicker, DATE, BigDecimal.ZERO, "YAHOO", null)));
+
+    assertThat(provider.usablePriceSources(EURONEXT_ETF, DATE)).containsExactly(EURONEXT);
+  }
+
+  @Test
+  void
+      usablePriceSources_leaveOutACloseOlderThan14DaysAndARowAnotherProviderStoredUnderAFeedsKey() {
+    String xetraKey = XETRA_ETF.getXetraStorageKey().orElseThrow();
+    String eodhdTicker = XETRA_ETF.getEodhdTicker();
+    String yahooTicker = XETRA_ETF.getYahooTicker();
+
+    given(fundValueProvider.getLatestValue(xetraKey, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(
+                    xetraKey, STALE_DATE, new BigDecimal("100.00"), "DEUTSCHE_BOERSE", null)));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(eodhdTicker, OLDER_DATE, new BigDecimal("100.00"), "EODHD", null)));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(
+                    yahooTicker, DATE, new BigDecimal("101.00"), "PENSIONIKESKUS", null)));
+
+    assertThat(provider.usablePriceSources(XETRA_ETF, DATE)).containsExactly(EODHD);
+  }
+
+  @Test
   void resolve_parisListingWithOnlyAnEodhdLastTrade_resolvesNoPrice() {
     InstrumentReference instrument = givenKnown(EURONEXT_ETF);
     String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();

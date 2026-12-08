@@ -60,7 +60,7 @@ public class FundValueIntegrityChecker {
       InstrumentReference instrument,
       Set<String> configuredSources,
       Set<String> sourcesWithData,
-      Set<PriceSource> pricingSourcesWithPrices,
+      Set<PriceSource> usablePriceSources,
       List<StaleSource> staleSources,
       List<Discrepancy> crossProviderDiscrepancies) {
 
@@ -84,19 +84,20 @@ public class FundValueIntegrityChecker {
     }
 
     private boolean hasTooFewPriceSources() {
-      return pricingSourcesWithPrices.size() < SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES;
+      return usablePriceSources.size() < SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES;
     }
 
     private String tooFewPriceSourcesLine() {
-      return "  TOO FEW PRICE SOURCES: %s %s has prices from %d of the %d sources it needs (%s)%n"
+      return ("  TOO FEW PRICE SOURCES: %s %s has usable prices from %d of the %d sources it needs"
+              + " (%s): add a source to the instrument or repair its feed%n")
           .formatted(
               instrument.getDisplayName(),
               instrument.getIsin(),
-              pricingSourcesWithPrices.size(),
+              usablePriceSources.size(),
               SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES,
-              pricingSourcesWithPrices.isEmpty()
+              usablePriceSources.isEmpty()
                   ? "none"
-                  : pricingSourcesWithPrices.stream()
+                  : usablePriceSources.stream()
                       .sorted()
                       .map(PriceSource::name)
                       .collect(joining(", ")));
@@ -139,11 +140,7 @@ public class FundValueIntegrityChecker {
                       .map(InstrumentSource::name)
                       .collect(toSet()),
                   sources.stream().map(values -> values.source().name()).collect(toSet()),
-                  sources.stream()
-                      .map(SourceValues::source)
-                      .filter(source -> source.pricesTheNavOf(instrument))
-                      .map(InstrumentSource::priceSource)
-                      .collect(toSet()),
+                  priorityPriceProvider.usablePriceSources(instrument, endDate),
                   staleSources(instrument, endDate, maxSourceLagWorkingDays),
                   crossProviderDiscrepancies(instrument, sources, tolerances));
             })

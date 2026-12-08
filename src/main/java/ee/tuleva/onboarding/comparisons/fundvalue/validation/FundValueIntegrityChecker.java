@@ -242,7 +242,7 @@ public class FundValueIntegrityChecker {
 
   private Set<PriceSource> currentPriceSources(
       InstrumentReference instrument, LocalDate endDate, int maxSourceLagWorkingDays) {
-    return priorityPriceProvider.usablePrices(instrument, endDate).stream()
+    return priorityPriceProvider.latestPublishedPrices(instrument, endDate).stream()
         .filter(
             price ->
                 publicHolidays.countWorkingDaysBehind(price.fundValue().date(), endDate)

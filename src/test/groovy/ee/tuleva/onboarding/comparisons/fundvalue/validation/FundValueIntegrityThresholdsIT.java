@@ -214,10 +214,20 @@ class FundValueIntegrityThresholdsIT {
   }
 
   @Test
-  void aParisEtfPricedOnlyByEuronextAndEodhdHasTooFewPriceSources() {
+  void anEodhdPriceTheNavNeverUsesStillCountsAsTheSecondSourceOfAParisEtf() {
     given(instrumentReferenceService.activeInstruments()).willReturn(List.of(EURONEXT_ETF));
     store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
     store("ZZPAR.PA.EODHD", PRICE_DATE, "100.00000", "EODHD");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aParisEtfPricedOnlyByEuronextHasTooFewPriceSources() {
+    given(instrumentReferenceService.activeInstruments()).willReturn(List.of(EURONEXT_ETF));
+    store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
 
     checker.runIntegrityCheck(PRICE_DATE);
 
@@ -233,7 +243,6 @@ class FundValueIntegrityThresholdsIT {
     given(instrumentReferenceService.activeInstruments())
         .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
     store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
-    store("ZZYAH.PA.EODHD", PRICE_DATE, "100.00000", "EODHD");
     store("ZZYAH.PA", PRICE_DATE, "100.00000", "YAHOO");
 
     checker.runIntegrityCheck(PRICE_DATE);

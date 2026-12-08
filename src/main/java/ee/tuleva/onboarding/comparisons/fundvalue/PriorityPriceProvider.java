@@ -76,9 +76,9 @@ public class PriorityPriceProvider {
                         storageKey -> fundValueProvider.getLatestValue(storageKey, date))));
   }
 
-  public List<SourcedPrice> usablePrices(InstrumentReference instrument, LocalDate date) {
-    return candidates(instrument, storageKey -> fundValueProvider.getLatestValue(storageKey, date))
-        .filter(price -> !price.fundValue().date().isBefore(date.minusDays(MAX_LOOKBACK_DAYS)))
+  public List<SourcedPrice> latestPublishedPrices(InstrumentReference instrument, LocalDate date) {
+    return publishedPrices(
+            instrument, storageKey -> fundValueProvider.getLatestValue(storageKey, date))
         .toList();
   }
 
@@ -94,6 +94,12 @@ public class PriorityPriceProvider {
 
   private Stream<SourcedPrice> candidates(
       InstrumentReference instrument, Function<String, Optional<FundValue>> latestValue) {
+    return publishedPrices(instrument, latestValue)
+        .filter(price -> !isEodhdLastTradeOfAParisListing(instrument, price.fundValue()));
+  }
+
+  private Stream<SourcedPrice> publishedPrices(
+      InstrumentReference instrument, Function<String, Optional<FundValue>> latestValue) {
     return PRICE_FEEDS.stream()
         .flatMap(
             feed ->
@@ -104,8 +110,7 @@ public class PriorityPriceProvider {
                     .filter(feed::published)
                     .map(fundValue -> new SourcedPrice(feed.source(), fundValue))
                     .stream())
-        .filter(price -> price.fundValue().value().compareTo(ZERO) != 0)
-        .filter(price -> !isEodhdLastTradeOfAParisListing(instrument, price.fundValue()));
+        .filter(price -> price.fundValue().value().compareTo(ZERO) != 0);
   }
 
   private Optional<SourcedPrice> latest(Stream<SourcedPrice> candidates) {

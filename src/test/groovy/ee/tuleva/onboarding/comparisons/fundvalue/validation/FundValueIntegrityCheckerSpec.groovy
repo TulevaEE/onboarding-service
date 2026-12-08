@@ -87,7 +87,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
   }
 
   def setup() {
-    priorityPriceProvider.usablePrices(_, _) >> { InstrumentReference instrument, LocalDate date ->
+    priorityPriceProvider.latestPublishedPrices(_, _) >> { InstrumentReference instrument, LocalDate date ->
       TWO_PRICING_SOURCES.collect { source -> new SourcedPrice(source, aFundValue(instrument.isin, date, 100.0)) }
     }
   }

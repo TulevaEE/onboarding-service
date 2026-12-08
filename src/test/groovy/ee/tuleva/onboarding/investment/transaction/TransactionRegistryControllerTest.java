@@ -730,6 +730,30 @@ class TransactionRegistryControllerTest {
   }
 
   @Test
+  void pevaRavaStatus_answersThePersonTheDashboardStated() throws Exception {
+    given(pevaRavaStatusService.status())
+        .willReturn(new PevaRavaStatus(PevaRavaPhase.IGNORE, null, null, null, Map.of()));
+
+    mockMvc
+        .perform(
+            get("/admin/transaction-registry/peva-rava/status")
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.phase").value("IGNORE"));
+  }
+
+  @Test
+  void pevaRavaStatus_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(get("/admin/transaction-registry/peva-rava/status"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(pevaRavaStatusService);
+  }
+
+  @Test
   void pevaRavaStatus_withInvalidToken_returnsUnauthorized() throws Exception {
     mockMvc
         .perform(

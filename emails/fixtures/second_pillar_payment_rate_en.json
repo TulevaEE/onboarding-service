@@ -129,6 +129,22 @@
       "FNAME": "Jaan",
       "paymentRateFulfillmentDate": "01.01.2027",
       "newPaymentRate": "2"
+    },
+    "no contributions, rate raised to 6%": {
+      "FNAME": "Mari",
+      "increased": true,
+      "maxPaymentRate": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "6",
+      "notContributing": true
+    },
+    "no contributions, may rejoin later": {
+      "FNAME": "Jaan",
+      "decreased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "notContributing": true,
+      "rejoinPossibleFrom": "01.11.2027"
     }
   }
 }

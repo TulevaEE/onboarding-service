@@ -7,11 +7,21 @@
       <mj-column>
         <mj-text>Tere,&nbsp;*|FNAME|*</mj-text>
         <mj-text>
-          *|IF:selectedTulevaFund|*Kogud nüüd oma II&nbsp;sambasse koos minu ja teiste Tuleva
-          kogujatega.*|ELSE:|*Sinu II&nbsp;samba avaldus on esitatud.*|END:IF|*
+          *|IF:notContributing|*Sinu II&nbsp;samba avaldus on esitatud.*|ELSEIF:selectedTulevaFund|*Kogud
+          nüüd oma II&nbsp;sambasse koos minu ja teiste Tuleva kogujatega.*|ELSE:|*Sinu
+          II&nbsp;samba avaldus on esitatud.*|END:IF|*
         </mj-text>
         <mj-raw>*|IF:hasFundSelection|*</mj-raw>
+        <mj-raw>*|IF:notContributing|*</mj-raw>
         <mj-raw>*|IF:hasFundTransfer|*</mj-raw>
+        <mj-text>Sinu osakute vahetus jõustub *|transferDate|*.</mj-text>
+        <mj-raw>*|END:IF|*</mj-raw>
+        <mj-text>
+          Sa ei tee praegu II&nbsp;sambasse sissemakseid. Kui need taas algavad, lähevad need
+          valitud fondi.*|IF:rejoinPossibleFrom|* II&nbsp;sambaga saad taasliituda alates
+          *|rejoinPossibleFrom|*.*|END:IF|*
+        </mj-text>
+        <mj-raw>*|ELSEIF:hasFundTransfer|*</mj-raw>
         <mj-text>
           Sinu maksed suunatakse valitud fondi alates järgmisest maksest ning osakute
           vahetus jõustub *|transferDate|*.

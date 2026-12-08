@@ -7,7 +7,10 @@
       <mj-column>
         <mj-text>Tere,&nbsp;*|FNAME|*</mj-text>
         <mj-text>
-          *|IF:increased|*Sinu II&nbsp;samba sissemakse suurus on muudetud. Alates
+          *|IF:notContributing|*Sa ei tee praegu II&nbsp;sambasse sissemakseid. Kui need taas
+          algavad, maksad <strong>*|newPaymentRate|*%</strong> oma brutopalgast alates
+          <strong>*|paymentRateFulfillmentDate|*</strong>.*|IF:rejoinPossibleFrom|* II&nbsp;sambaga saad taasliituda alates
+          *|rejoinPossibleFrom|*.*|END:IF|**|ELSEIF:increased|*Sinu II&nbsp;samba sissemakse suurus on muudetud. Alates
           <strong>*|paymentRateFulfillmentDate|*</strong> hakkad II&nbsp;sambasse maksma
           <strong>*|newPaymentRate|*%</strong> oma brutopalgast.*|IF:maxPaymentRate|* See
           tähendab, et kasutad II&nbsp;samba maksuvõitu täies mahus.*|ELSE:|* Nii paned iga

@@ -50,6 +50,7 @@ class MandateEmailServiceSpec extends Specification {
   SecondPillarPaymentRateService secondPillarPaymentRateService = Mock()
   AuthenticationHolder authenticationHolder = Mock()
   SecondPillarLetterScheduler secondPillarLetter = Mock()
+  SecondPillarContributionMergeVars contributionMergeVars = Mock()
   def now = Instant.parse("2021-09-01T10:06:01Z")
 
   MandateEmailService mandateEmailService = new MandateEmailService(emailService,
@@ -59,7 +60,69 @@ class MandateEmailServiceSpec extends Specification {
       mandateDeadlinesService,
       secondPillarPaymentRateService,
       authenticationHolder,
-      secondPillarLetter)
+      secondPillarLetter,
+      contributionMergeVars)
+
+  def setup() {
+    contributionMergeVars.of(_) >> [:]
+  }
+
+  def "tells a saver who pays no contributions that the fund selection waits for them to restart"() {
+    given:
+    def user = sampleUser().build()
+    def mandate = sampleMandate()
+    def message = new MandrillMessage()
+
+    mandateDeadlinesService.getDeadlines(mandate.createdDate) >> sampleDeadlines()
+    fundRepository.findByIsin(_) >> tuleva2ndPillarStockFund()
+
+    when:
+    mandateEmailService.sendMandate(user, mandate, NudgeDecision.of(NONE), Locale.ENGLISH)
+
+    then:
+    1 * contributionMergeVars.of(user) >> [notContributing: true, rejoinPossibleFrom: "01.04.2027"]
+    1 * emailService.newMandrillMessage(user.email, "second_pillar_mandate_en",
+        { it.notContributing == true && it.rejoinPossibleFrom == "01.04.2027" && it.transferDate == "03.05.2021" },
+        _, !null) >> message
+    1 * emailService.send(user, message, "second_pillar_mandate_en") >> Optional.empty()
+  }
+
+  def "tells a saver who pays no contributions that the new rate waits for them to restart"() {
+    given:
+    def user = sampleUser().build()
+    def mandate = sampleMandateWithPaymentRate()
+    def message = new MandrillMessage()
+    def authenticatedPerson = sampleAuthenticatedPersonAndMember().build()
+
+    authenticationHolder.getAuthenticatedPerson() >> authenticatedPerson
+    secondPillarPaymentRateService.getPaymentRates(authenticatedPerson) >> new PaymentRates(2, 6)
+    mandateDeadlinesService.getDeadlines() >> sampleDeadlines()
+
+    when:
+    mandateEmailService.sendMandate(user, mandate, NudgeDecision.of(NONE), Locale.ENGLISH)
+
+    then:
+    1 * contributionMergeVars.of(user) >> [notContributing: true]
+    1 * emailService.newMandrillMessage(user.email, "second_pillar_payment_rate_en",
+        { it.notContributing == true && it.newPaymentRate == 6 }, _, !null) >> message
+    1 * emailService.send(user, message, "second_pillar_payment_rate_en") >> Optional.empty()
+  }
+
+  def "does not look up contributions for a cancellation, whose email says nothing about them"() {
+    given:
+    def user = sampleUser().build()
+    def mandate = sampleRejoinCancellationMandate()
+
+    mandateDeadlinesService.getDeadlines(mandate.createdDate) >> sampleDeadlines()
+
+    when:
+    mandateEmailService.sendMandate(user, mandate, NudgeDecision.of(NONE), Locale.ENGLISH)
+
+    then:
+    0 * contributionMergeVars.of(_)
+    1 * emailService.newMandrillMessage(user.email, "second_pillar_rejoin_cancellation_en", _, _, !null) >> new MandrillMessage()
+    1 * emailService.send(user, _, "second_pillar_rejoin_cancellation_en") >> Optional.empty()
+  }
 
   def "Send second pillar mandate email"() {
     given:

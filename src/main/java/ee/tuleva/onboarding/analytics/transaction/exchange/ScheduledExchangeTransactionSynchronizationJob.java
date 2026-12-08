@@ -34,8 +34,15 @@ public class ScheduledExchangeTransactionSynchronizationJob {
     LocalDate yesterday = LocalDate.now(clock).minusDays(1);
     LocalDate startDate = mandateDeadlinesService.getPeriodStartDate(yesterday);
 
-    exchangeTransactionSynchronizer.sync(startDate, Optional.empty(), Optional.empty(), false);
-
-    log.info("Transactions exchange synchronization job completed");
+    try {
+      exchangeTransactionSynchronizer.sync(startDate, Optional.empty(), Optional.empty(), false);
+      log.info("Transactions exchange synchronization job completed");
+    } catch (Exception e) {
+      log.error(
+          "Exchange transaction synchronization job failed: startDate={}, error={}",
+          startDate,
+          e.getMessage(),
+          e);
+    }
   }
 }

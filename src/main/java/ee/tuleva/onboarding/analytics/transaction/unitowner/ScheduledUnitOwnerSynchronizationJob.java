@@ -40,8 +40,9 @@ public class ScheduledUnitOwnerSynchronizationJob {
       log.info("Unit owner snapshot synchronization completed: snapshotDate={}", snapshotDate);
     } catch (Exception e) {
       log.error(
-          "Unit owner snapshot synchronization failed, the first payment emails will not reach"
-              + " new unit owners until the next successful sync: snapshotDate={}, error={}",
+          "Unit owner snapshot synchronization failed, so first payment emails, guardian lookups"
+              + " and the minor guardian backfill wait for the next successful sync:"
+              + " snapshotDate={}, error={}",
           snapshotDate,
           e.getMessage(),
           e);

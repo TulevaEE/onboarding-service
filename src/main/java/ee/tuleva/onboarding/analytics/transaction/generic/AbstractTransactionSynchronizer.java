@@ -34,60 +34,48 @@ public abstract class AbstractTransactionSynchronizer<DTO, E> {
     String syncIdentifier = getSyncIdentifier(context);
     log.info("Starting {} transaction synchronization for {}", transactionType, syncIdentifier);
 
-    try {
-      List<DTO> dtos = fetchTransactions(context);
-      log.info("Retrieved {} {} transactions for {}", dtos.size(), transactionType, syncIdentifier);
+    List<DTO> dtos = fetchTransactions(context);
+    log.info("Retrieved {} {} transactions for {}", dtos.size(), transactionType, syncIdentifier);
 
-      if (dtos.isEmpty()) {
-        log.info(
-            "No {} transactions retrieved from EPIS for {}. Skipping delete and insert.",
-            transactionType,
-            syncIdentifier);
-        return new SyncResult(transactionType, syncIdentifier, 0, 0);
-      }
-
-      List<E> entitiesToInsert =
-          dtos.stream().map(dto -> convertToEntity(dto, context)).collect(toList());
-
-      Integer deletedCount =
-          transactionTemplate.execute(
-              status -> {
-                log.info(
-                    "Deleting existing {} transactions for {}", transactionType, syncIdentifier);
-                int deleted = deleteExistingTransactions(context);
-                log.info(
-                    "Deleted {} existing {} transactions for {}",
-                    deleted,
-                    transactionType,
-                    syncIdentifier);
-
-                saveEntities(entitiesToInsert);
-                log.info(
-                    "Successfully inserted {} new {} transactions for {}.",
-                    entitiesToInsert.size(),
-                    transactionType,
-                    syncIdentifier);
-                return deleted;
-              });
-
+    if (dtos.isEmpty()) {
       log.info(
-          "{} transaction synchronization completed for {}: {} deleted, {} inserted.",
+          "No {} transactions retrieved from EPIS for {}. Skipping delete and insert.",
           transactionType,
-          syncIdentifier,
-          deletedCount,
-          entitiesToInsert.size());
-
-      return new SyncResult(transactionType, syncIdentifier, deletedCount, entitiesToInsert.size());
-
-    } catch (Exception e) {
-      log.error(
-          "{} transaction synchronization failed for {}: {}",
-          transactionType,
-          syncIdentifier,
-          e.getMessage(),
-          e);
+          syncIdentifier);
       return new SyncResult(transactionType, syncIdentifier, 0, 0);
     }
+
+    List<E> entitiesToInsert =
+        dtos.stream().map(dto -> convertToEntity(dto, context)).collect(toList());
+
+    Integer deletedCount =
+        transactionTemplate.execute(
+            status -> {
+              log.info("Deleting existing {} transactions for {}", transactionType, syncIdentifier);
+              int deleted = deleteExistingTransactions(context);
+              log.info(
+                  "Deleted {} existing {} transactions for {}",
+                  deleted,
+                  transactionType,
+                  syncIdentifier);
+
+              saveEntities(entitiesToInsert);
+              log.info(
+                  "Successfully inserted {} new {} transactions for {}.",
+                  entitiesToInsert.size(),
+                  transactionType,
+                  syncIdentifier);
+              return deleted;
+            });
+
+    log.info(
+        "{} transaction synchronization completed for {}: {} deleted, {} inserted.",
+        transactionType,
+        syncIdentifier,
+        deletedCount,
+        entitiesToInsert.size());
+
+    return new SyncResult(transactionType, syncIdentifier, deletedCount, entitiesToInsert.size());
   }
 
   protected LocalDateTime now() {

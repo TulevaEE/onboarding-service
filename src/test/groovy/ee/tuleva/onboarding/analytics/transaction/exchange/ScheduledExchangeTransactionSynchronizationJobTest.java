@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.analytics.transaction.exchange;
 
 import static java.time.ZoneOffset.UTC;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
@@ -60,6 +61,18 @@ class ScheduledExchangeTransactionSynchronizationJobTest extends FixedClockConfi
     verify(exchangeTransactionSynchronizer)
         .sync(eq(expectedStartDate), eq(Optional.empty()), eq(Optional.empty()), eq(false));
     verifyNoMoreInteractions(exchangeTransactionSynchronizer, mandateDeadlinesService);
+  }
+
+  @Test
+  void run_completesWithTheFailureLogged_whenSynchronizationFails() {
+    when(clock.instant()).thenReturn(Instant.parse("2025-05-15T10:00:00Z"));
+    when(mandateDeadlinesService.getPeriodStartDate(LocalDate.of(2025, 5, 14)))
+        .thenReturn(LocalDate.of(2025, 4, 1));
+    doThrow(new RuntimeException("EPIS unavailable"))
+        .when(exchangeTransactionSynchronizer)
+        .sync(any(), any(), any(), anyBoolean());
+
+    assertThatCode(job::run).doesNotThrowAnyException();
   }
 
   @BeforeEach

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.analytics.transaction.fundbalance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
@@ -83,6 +84,25 @@ class FundBalanceSynchronizerTest extends FixedClockConfig {
         .thenReturn(Optional.of(balance));
 
     synchronizer.sync(syncDate);
+
+    verify(unitCountLedgerRecorder)
+        .recordUnitCount(TulevaFund.TUK75, syncDate, BigDecimal.valueOf(120));
+    verifyNoMoreInteractions(unitCountLedgerRecorder);
+  }
+
+  @Test
+  void sync_stillRecordsTheStoredUnitCounts_whenEpisFails() {
+    RuntimeException episUnavailable = new RuntimeException("EPIS connection failed");
+    when(episService.getFundBalances(syncDate)).thenThrow(episUnavailable);
+    FundBalance balance =
+        FundBalanceFixture.entityBuilder(testLocalDateTime)
+            .countUnits(BigDecimal.valueOf(100))
+            .countUnitsFm(BigDecimal.valueOf(20))
+            .build();
+    when(repository.findByIsinAndRequestDate(TulevaFund.TUK75.getIsin(), syncDate))
+        .thenReturn(Optional.of(balance));
+
+    assertThatThrownBy(() -> synchronizer.sync(syncDate)).isSameAs(episUnavailable);
 
     verify(unitCountLedgerRecorder)
         .recordUnitCount(TulevaFund.TUK75, syncDate, BigDecimal.valueOf(120));
@@ -182,20 +202,19 @@ class FundBalanceSynchronizerTest extends FixedClockConfig {
   class WhenEpisFails {
 
     @Test
-    @DisplayName("it logs an error and does not delete or save")
-    void sync_logsErrorAndAborts() {
+    @DisplayName("it fails the sync and does not delete or save")
+    void sync_failsAndAborts() {
       // given
       RuntimeException simulatedException = new RuntimeException("EPIS connection failed");
       when(episService.getFundBalances(syncDate)).thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(syncDate);
+      assertThatThrownBy(() -> synchronizer.sync(syncDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getFundBalances(syncDate);
       verify(repository, never()).deleteByRequestDate(any(LocalDate.class));
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("fund balance", "date=" + syncDate, 0, 0));
     }
   }
 
@@ -206,21 +225,20 @@ class FundBalanceSynchronizerTest extends FixedClockConfig {
         List.of(FundBalanceFixture.dtoBuilder().requestDate(syncDate).build());
 
     @Test
-    @DisplayName("it logs an error and does not save")
-    void sync_logsErrorAndAbortsSave() {
+    @DisplayName("it fails the sync and does not save")
+    void sync_failsAndAbortsSave() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database delete failed");
       when(episService.getFundBalances(syncDate)).thenReturn(dtos);
       when(repository.deleteByRequestDate(syncDate)).thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(syncDate);
+      assertThatThrownBy(() -> synchronizer.sync(syncDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getFundBalances(syncDate);
       verify(repository).deleteByRequestDate(syncDate);
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("fund balance", "date=" + syncDate, 0, 0));
     }
   }
 
@@ -231,8 +249,8 @@ class FundBalanceSynchronizerTest extends FixedClockConfig {
         List.of(FundBalanceFixture.dtoBuilder().requestDate(syncDate).build());
 
     @Test
-    @DisplayName("it logs an error after attempting delete and conversion")
-    void sync_logsErrorAfterDelete() {
+    @DisplayName("it fails the sync after attempting delete and conversion")
+    void sync_failsAfterDelete() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database save failed");
       when(episService.getFundBalances(syncDate)).thenReturn(dtos);
@@ -240,14 +258,13 @@ class FundBalanceSynchronizerTest extends FixedClockConfig {
       doThrow(simulatedException).when(repository).saveAll(anyList());
 
       // when
-      SyncResult result = synchronizer.sync(syncDate);
+      assertThatThrownBy(() -> synchronizer.sync(syncDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getFundBalances(syncDate);
       verify(repository).deleteByRequestDate(syncDate);
       verify(repository).saveAll(savedEntitiesCaptor.capture());
       assertThat(savedEntitiesCaptor.getValue()).hasSize(1);
-      assertThat(result).isEqualTo(new SyncResult("fund balance", "date=" + syncDate, 0, 0));
     }
   }
 }

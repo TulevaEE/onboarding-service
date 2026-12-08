@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.*;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK;
 import static java.math.BigDecimal.ZERO;
 import static java.util.Comparator.reverseOrder;
-import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
@@ -13,7 +12,6 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -78,11 +76,10 @@ public class PriorityPriceProvider {
                         storageKey -> fundValueProvider.getLatestValue(storageKey, date))));
   }
 
-  public Set<PriceSource> usablePriceSources(InstrumentReference instrument, LocalDate date) {
+  public List<SourcedPrice> usablePrices(InstrumentReference instrument, LocalDate date) {
     return candidates(instrument, storageKey -> fundValueProvider.getLatestValue(storageKey, date))
         .filter(price -> !price.fundValue().date().isBefore(date.minusDays(MAX_LOOKBACK_DAYS)))
-        .map(SourcedPrice::source)
-        .collect(toSet());
+        .toList();
   }
 
   private Optional<SourcedPrice> resolveForInstrument(

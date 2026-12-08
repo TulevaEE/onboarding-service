@@ -177,13 +177,13 @@ class PevaRavaFlowRecalcJobTest {
   }
 
   @Test
-  void executionDay_withAReportMissing_showsNoFiguresAndSaysWhy() {
+  void executionDay_withAReportMissing_warnsWithoutFiguresAndSaysWhy() {
     givenTheJanuaryCycle(ACTIVE, R21_MISSING);
 
     jobOn(EXECUTION).run();
 
     verify(notificationService)
-        .sendMessage(notice(R21_MISSING).executionDayMessage(), INVESTMENT, INFO);
+        .sendMessage(notice(R21_MISSING).executionDayMessage(), INVESTMENT, WARNING);
     verifyNoInteractions(flowService);
   }
 

@@ -1,0 +1,122 @@
+package ee.tuleva.onboarding.investment.fees.ocf;
+
+import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.ERROR;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.math.BigDecimal.ZERO;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
+
+import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
+import ee.tuleva.onboarding.investment.fees.ocf.OcfRunOutcome.Computed;
+import ee.tuleva.onboarding.investment.fees.rate.ApplicableRate;
+import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@DataJpaTest
+@Import({UnderlyingFeeCapCheck.class, InvestmentParameterRepository.class})
+class UnderlyingFeeCapCheckIT {
+
+  private static final YearMonth NOVEMBER = YearMonth.of(2026, 11);
+
+  @Autowired private UnderlyingFeeCapCheck check;
+
+  @MockitoBean private OperationsNotificationService notificationService;
+
+  @Test
+  void aPensionFundHoldingWithNetOngoingChargesAboveTheProspectusCapIsReported() {
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: net ongoing charges above the 0.25% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void netOngoingChargesExactlyAtTheProspectusCapAreWithinIt() {
+    check.check(NOVEMBER, List.of(holding(TUV100, hold("1.0", "XX0000000002", "0.0025"))));
+
+    then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  @Test
+  void aSupplementaryFundWhoseHoldingsAreEachWithinTheirCapButAboveTheWeightedCapIsReported() {
+    check.check(
+        NOVEMBER,
+        List.of(
+            holding(
+                TKF100,
+                hold("0.5", "XX0000000003", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aSupplementaryFundWithinBothItsCapsIsNotReported() {
+    check.check(
+        NOVEMBER,
+        List.of(
+            holding(
+                TKF100,
+                hold("0.5", "XX0000000003", "0.0015"),
+                hold("0.4", "XX0000000004", "0.0012"))));
+
+    then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  private static OcfHolding hold(String weight, String isin, String netOcf) {
+    return new OcfHolding(
+        new BigDecimal(weight),
+        new ApplicableRate(
+            isin, 1L, 1L, new BigDecimal("0.0030"), new BigDecimal(netOcf), AGREEMENT, null));
+  }
+
+  private static OcfRunOutcome holding(TulevaFund fund, OcfHolding... holdings) {
+    return new Computed(
+        fund,
+        NOVEMBER,
+        OcfSnapshot.computed(
+            fund.getCode(),
+            NOVEMBER.atDay(1),
+            ZERO,
+            ZERO,
+            ZERO,
+            ZERO,
+            RebateBasis.NET,
+            ZERO,
+            ZERO,
+            true,
+            null,
+            new OcfAudit(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null)),
+        List.of(),
+        List.of(holdings),
+        new KidComparison(PublishedPrecision.forANewKid(), null, null, false));
+  }
+}

@@ -99,6 +99,7 @@ class OcfCalculationServiceIT {
   @MockitoBean private DepotRateResolver depotRateResolver;
   @MockitoBean private InstrumentOcfService instrumentOcfService;
   @MockitoBean private OcfNotifier ocfNotifier;
+  @MockitoBean private UnderlyingFeeCapCheck underlyingFeeCapCheck;
 
   @Autowired private OcfCalculationService service;
   @Autowired private OcfPublicationService publicationService;

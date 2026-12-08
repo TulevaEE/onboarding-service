@@ -113,7 +113,7 @@ class PevaRavaFlowRecalcJob {
   private Optional<PevaRavaLimitPost> morningPost(PevaRavaLimitNotice notice, LocalDate today) {
     return switch (notice.dates().dayOf(today)) {
       case RAVA_PAYMENT_DAY -> Optional.of(info(notice.ravaPaymentDayMessage()));
-      case EXECUTION_DAY -> Optional.of(info(executionDayMessage(notice, today)));
+      case EXECUTION_DAY -> Optional.of(executionDayPost(notice, today));
       case NOTICE_DAY, DEADLINE_DAY -> Optional.of(limitsOrStaleReports(notice, today));
       case WARNING_DAY, AFTER_NOTICE_DAY -> staleReportsIfAny(notice);
       case NOTHING_DUE, SETTLED -> Optional.empty();
@@ -126,10 +126,10 @@ class PevaRavaFlowRecalcJob {
         : Optional.of(warning(notice.staleReportsMessage()));
   }
 
-  private String executionDayMessage(PevaRavaLimitNotice notice, LocalDate today) {
+  private PevaRavaLimitPost executionDayPost(PevaRavaLimitNotice notice, LocalDate today) {
     return notice.reportsAreFresh()
-        ? withLimits(today).executionDayMessage()
-        : notice.executionDayMessage();
+        ? info(withLimits(today).executionDayMessage())
+        : warning(notice.executionDayMessage());
   }
 
   private PevaRavaLimitPost limitsOrStaleReports(PevaRavaLimitNotice notice, LocalDate today) {

@@ -9,4 +9,7 @@ public record PevaRavaStatus(
     @Nullable PevaRavaCycle cycle,
     @Nullable FundCycleTimeline tuk75,
     @Nullable FundCycleTimeline tuk00,
-    Map<TulevaFund, PevaRavaFlows> flows) {}
+    Map<TulevaFund, PevaRavaFlows> flows,
+    @Nullable PevaRavaLimitDates limitDates,
+    @Nullable PevaRavaReportUploads uploads,
+    Map<TulevaFund, PevaRavaPaymentLimit> paymentLimits) {}

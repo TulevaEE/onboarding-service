@@ -15,21 +15,30 @@ public class PevaRavaStatusService {
 
   private final PevaRavaPeriodService periodService;
   private final PevaRavaFlowService flowService;
+  private final PevaRavaLimitNotices limitNotices;
   private final Clock clock;
 
   public PevaRavaStatus status() {
     LocalDate today = LocalDate.now(clock);
     return periodService
         .getCurrentPeriod(today)
-        .map(
-            period ->
-                new PevaRavaStatus(
-                    period.phase(),
-                    period.cycle(),
-                    period.tuk75(),
-                    period.tuk00(),
-                    flowService.calculateFlows(today)))
-        .orElseGet(() -> new PevaRavaStatus(IGNORE, null, null, null, Map.of()));
+        .map(period -> status(period, today))
+        .orElseGet(
+            () -> new PevaRavaStatus(IGNORE, null, null, null, Map.of(), null, null, Map.of()));
+  }
+
+  private PevaRavaStatus status(PevaRavaPeriod period, LocalDate today) {
+    Map<TulevaFund, PevaRavaFlows> flows = flowService.calculateFlows(today);
+    PevaRavaLimitNotice notice = limitNotices.forExecution(period.cycle().execDate());
+    return new PevaRavaStatus(
+        period.phase(),
+        period.cycle(),
+        period.tuk75(),
+        period.tuk00(),
+        flows,
+        notice.dates(),
+        notice.uploads(),
+        PevaRavaPaymentLimit.perFund(flows));
   }
 
   public Map<TulevaFund, PevaRavaFlows> recalculate() {

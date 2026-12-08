@@ -57,6 +57,16 @@ class SebListingsOfOrdersElsewhereTest {
   }
 
   @Test
+  void largeQuantityReadBackInExponentForm_isDescribedInFull() {
+    givenLatestReport(row(ORDER_UUID, "DLA2", "IE000O58J820", "1.0E7", "Buy", TKF100_CLIENT));
+
+    assertThat(listings().latestOf(order()))
+        .contains(
+            "SEB's pending report of 2026-12-04 lists it as BUY IE000O58J820 10000000"
+                + " (Our ref DLA2)");
+  }
+
+  @Test
   void latestReportListsTheOrderOnAnotherFundsAccount_namesTheAccountAndTheMissingRef() {
     givenLatestReport(
         row(ORDER_UUID, "", "IE000F60HVH9", "1500", "Buy", "Tuleva III Samba Pensionifond"));

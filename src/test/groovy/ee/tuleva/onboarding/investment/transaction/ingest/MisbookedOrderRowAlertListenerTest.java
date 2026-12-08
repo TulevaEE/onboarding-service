@@ -48,8 +48,8 @@ class MisbookedOrderRowAlertListenerTest {
             🔴 SEB lists our order 702 (TKF100 BUY IE000F60HVH9 1500) as BUY IE000O58J820 1500 \
             – pending report 2026-12-03, Our ref not given yet
             Cause: SEB booked our order on another instrument or side.
-            Action: ask SEB to correct the report; no execution is recorded until it names the \
-            order's own trade.""",
+            Action: ask SEB to correct the report; SEB's row is not recorded as the order's \
+            execution.""",
             INVESTMENT);
   }
 
@@ -70,8 +70,8 @@ class MisbookedOrderRowAlertListenerTest {
             IE000F60HVH9 13000 for Tuleva III Samba Pensionifond – pending report 2026-12-03, \
             Our ref DLA0000002
             Cause: SEB booked our order on another fund's account.
-            Action: ask SEB to correct the report; no execution is recorded until it names the \
-            order's own trade.""",
+            Action: ask SEB to correct the report; SEB's row is not recorded as the order's \
+            execution.""",
             INVESTMENT);
   }
 
@@ -106,8 +106,29 @@ class MisbookedOrderRowAlertListenerTest {
             (missing) (missing) (missing) for (missing) – pending report 2026-12-03, Our ref not \
             given yet
             Cause: SEB booked our order on another fund's account.
-            Action: ask SEB to correct the report; no execution is recorded until it names the \
-            order's own trade.""",
+            Action: ask SEB to correct the report; SEB's row is not recorded as the order's \
+            execution.""",
+            INVESTMENT);
+  }
+
+  @Test
+  void largeQuantityOnSebsRow_isShownInFullNotInExponentForm() {
+    listener()
+        .onMisbookedOrderRow(
+            new MisbookedOrderRowEvent(
+                order(new BigDecimal("10000000"), null),
+                row(null, "IE000O58J820", "1.0E+7", "Tuleva Täiendav Kogumisfond"),
+                "ISIN_SIDE_MISMATCH",
+                REPORT_DATE));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🔴 SEB lists our order 702 (TKF100 BUY IE000F60HVH9 10000000) as BUY IE000O58J820 \
+            10000000 – pending report 2026-12-03, Our ref not given yet
+            Cause: SEB booked our order on another instrument or side.
+            Action: ask SEB to correct the report; SEB's row is not recorded as the order's \
+            execution.""",
             INVESTMENT);
   }
 

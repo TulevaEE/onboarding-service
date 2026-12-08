@@ -22,34 +22,46 @@ record MatchedRowInconsistency(String reason, Evidence evidence) {
 
   static Optional<MatchedRowInconsistency> of(
       TransactionOrder order, SebPendingTransactionRow row, @Nullable TulevaFund rowFund) {
-    if (namesAnotherInstrumentOrSide(order, row)) {
-      return Optional.of(new MatchedRowInconsistency(REASON_ISIN_SIDE_MISMATCH, ANOTHER_BOOKING));
+    String isin = row.isin();
+    if (isin == null || isin.isBlank()) {
+      return incomplete(row.ourRef() == null ? REASON_MISSING_OUR_REF : REASON_MISSING_ISIN);
     }
-    if (rowFund != null && rowFund != order.getFund()) {
-      return Optional.of(new MatchedRowInconsistency(REASON_FUND_MISMATCH, ANOTHER_BOOKING));
-    }
-    if (row.ourRef() == null) {
-      return Optional.of(new MatchedRowInconsistency(REASON_MISSING_OUR_REF, INCOMPLETE_ROW));
-    }
-    if (row.isin() == null || row.isin().isBlank()) {
-      return Optional.of(new MatchedRowInconsistency(REASON_MISSING_ISIN, INCOMPLETE_ROW));
-    }
-    if (row.side() == null) {
-      return Optional.of(new MatchedRowInconsistency(REASON_MISSING_SIDE, INCOMPLETE_ROW));
-    }
-    return Optional.empty();
+    return anotherBooking(order, row, isin, rowFund).or(() -> missingField(row));
   }
 
   boolean isAnotherBooking() {
     return evidence == ANOTHER_BOOKING;
   }
 
-  private static boolean namesAnotherInstrumentOrSide(
-      TransactionOrder order, SebPendingTransactionRow row) {
-    String isin = row.isin();
-    boolean anotherIsin =
-        isin != null && !isin.isBlank() && !isin.equals(order.getInstrumentIsin());
-    boolean anotherSide = row.side() != null && row.side() != order.getTransactionType();
-    return anotherIsin || anotherSide;
+  private static Optional<MatchedRowInconsistency> anotherBooking(
+      TransactionOrder order,
+      SebPendingTransactionRow row,
+      String isin,
+      @Nullable TulevaFund rowFund) {
+    if (!isin.equals(order.getInstrumentIsin()) || namesAnotherSide(order, row)) {
+      return Optional.of(new MatchedRowInconsistency(REASON_ISIN_SIDE_MISMATCH, ANOTHER_BOOKING));
+    }
+    if (rowFund != null && rowFund != order.getFund()) {
+      return Optional.of(new MatchedRowInconsistency(REASON_FUND_MISMATCH, ANOTHER_BOOKING));
+    }
+    return Optional.empty();
+  }
+
+  private static Optional<MatchedRowInconsistency> missingField(SebPendingTransactionRow row) {
+    if (row.ourRef() == null) {
+      return incomplete(REASON_MISSING_OUR_REF);
+    }
+    if (row.side() == null) {
+      return incomplete(REASON_MISSING_SIDE);
+    }
+    return Optional.empty();
+  }
+
+  private static Optional<MatchedRowInconsistency> incomplete(String reason) {
+    return Optional.of(new MatchedRowInconsistency(reason, INCOMPLETE_ROW));
+  }
+
+  private static boolean namesAnotherSide(TransactionOrder order, SebPendingTransactionRow row) {
+    return row.side() != null && row.side() != order.getTransactionType();
   }
 }

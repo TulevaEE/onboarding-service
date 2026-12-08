@@ -50,7 +50,7 @@ class KidOngoingCostsTest {
                 OCF,
                 7L,
                 DATA_DATE,
-                new BigDecimal("0.004460000000000000"),
+                new BigDecimal("0.0044600000000000000"),
                 new CostComposition.Row(
                     new BigDecimal("0.00440000"),
                     new BigDecimal("0.0044"),
@@ -109,6 +109,30 @@ class KidOngoingCostsTest {
 
     assertThat(composition.transactionCosts().costEur()).isEqualTo(new BigDecimal("2"));
     assertThat(composition.managementAndOtherCosts().costEur()).isEqualTo(new BigDecimal("45"));
+  }
+
+  @Test
+  void theCostRateKeepsEveryDigitOfItsTwoRowsSoTheEuroRowsRoundOnTheExactRate() {
+    var ocf =
+        new OcfForANewKid(
+            42L,
+            YearMonth.of(2026, 11),
+            2,
+            LocalDate.of(2027, 1, 12),
+            new BigDecimal("0.00225035"),
+            new BigDecimal("0.00010000"));
+    var costs =
+        new KidOngoingCosts(ocf, figureFromActualCostsOnly("2993.39927989", "19999999.99902453"));
+
+    var composition =
+        costs.composition(
+            costsOverTime.firstYearAtZeroNetReturn(costs.ongoingCharges().doubleValue()));
+
+    assertThat(costs.ongoingCharges())
+        .isEqualTo(
+            ocf.managementAndOtherCosts().add(costs.transactionCosts().kidFigure().figure()));
+    assertThat(composition.transactionCosts().costEur()).isEqualTo(new BigDecimal("0"));
+    assertThat(composition.managementAndOtherCosts().costEur()).isEqualTo(new BigDecimal("22"));
   }
 
   @Test

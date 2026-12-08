@@ -27,6 +27,8 @@ public class UserConversionService {
   private final Clock estonianClock;
   private final PendingMandateApplications pendingMandateApplications;
   private final ThirdPillarRecurringPayments thirdPillarRecurringPayments;
+  private final SecondPillarRestarts secondPillarRestarts;
+  private final ThirdPillarFirstAcquisitions thirdPillarFirstAcquisitions;
 
   private final WeightedAverageFeeCalculator weightedAverageFeeCalculator =
       new WeightedAverageFeeCalculator();
@@ -34,7 +36,7 @@ public class UserConversionService {
   public ConversionResponse getConversion(Person person) {
     List<ConversionHolding> holdings = conversionHoldings.forPerson(person);
     CashFlowTotals cashFlowTotals =
-        new CashFlowTotals(conversionCashFlows.forPerson(person), estonianClock);
+        new CashFlowTotals(conversionCashFlows.forPerson(person), restarts(person), estonianClock);
 
     var pendingExchanges =
         Stream.concat(getPendingExchanges(2, person), getPendingExchanges(3, person)).toList();
@@ -77,6 +79,16 @@ public class UserConversionService {
                         filter(holdings, 3).toList(), getPendingExchanges(3, person).toList()))
                 .build())
         .build();
+  }
+
+  private List<PillarRestart> restarts(Person person) {
+    return Stream.concat(
+            secondPillarRestarts
+                .afterFullWithdrawal(person)
+                .map(at -> new PillarRestart(2, at))
+                .stream(),
+            thirdPillarFirstAcquisitions.of(person).map(at -> new PillarRestart(3, at)).stream())
+        .toList();
   }
 
   private static boolean isSelectionComplete(List<ConversionHolding> holdings, int pillar) {

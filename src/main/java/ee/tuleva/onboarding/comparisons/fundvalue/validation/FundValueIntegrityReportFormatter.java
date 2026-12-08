@@ -40,6 +40,7 @@ class FundValueIntegrityReportFormatter {
 
     summary.append(buildLatestDaySummary(endDate, results));
     summary.append(buildStaleSourcesSummary(results));
+    summary.append(InstrumentCheckResult.tooFewPriceSourcesLines(results));
     summary.append("\n");
     summary.append(buildCrossProviderSummaryTable(endDate, results, lastPriceByInstrument));
 
@@ -349,6 +350,7 @@ class FundValueIntegrityReportFormatter {
     StringBuilder sb =
         new StringBuilder(
             "SUSPICIOUS PRICE DATA — verify instruments/sources before NAV calculation at 11:00\n");
+    sb.append(InstrumentCheckResult.tooFewPriceSourcesLines(results));
     results.stream()
         .flatMap(result -> result.staleSources().stream())
         .forEach(

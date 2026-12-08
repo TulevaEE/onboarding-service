@@ -197,9 +197,12 @@ public class TransactionRegistryController {
   }
 
   @GetMapping("/transaction-registry/peva-rava/status")
-  public PevaRavaStatus pevaRavaStatus(@RequestHeader("X-Admin-Token") String token) {
+  public PevaRavaStatus pevaRavaStatus(
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token) {
 
-    authenticator.resolveActor(token);
+    authenticator.resolveOperator(statedOperator, token);
 
     return pevaRavaStatusService.status();
   }

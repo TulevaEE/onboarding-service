@@ -61,9 +61,7 @@ record PevaRavaLimitNotice(
             + "Laadi värske %s. Limiidid peavad olema seatud hiljemalt %s.")
         .formatted(
             DATE.format(dates.executionDate()),
-            stale.stream()
-                .map(report -> report + " " + uploadState(uploadedOn(report)))
-                .collect(joining(", ")),
+            staleReportStates(),
             DAY.format(dates.reportsFreshFrom()),
             String.join(" ja ", stale),
             DAY.format(dates.deadline()));
@@ -108,9 +106,20 @@ record PevaRavaLimitNotice(
                         .map(limit -> fund.getCode() + " " + euros(limit.limit()) + " €")
                         .stream())
             .collect(joining(", "));
-    return figures.isEmpty()
-        ? "Kontrolli, et makselimiidid on seatud."
-        : "Kontrolli, et makselimiidid on seatud: " + figures + ".";
+    if (!figures.isEmpty()) {
+      return "Kontrolli, et makselimiidid on vähemalt: " + figures + ".";
+    }
+    if (!reportsAreFresh()) {
+      return "Kontrolli, et makselimiidid on seatud. Limiite siin pole: %s (vaja %s või hiljem)."
+          .formatted(staleReportStates(), DAY.format(dates.reportsFreshFrom()));
+    }
+    return "Kontrolli, et makselimiidid on seatud.";
+  }
+
+  private String staleReportStates() {
+    return staleReports().stream()
+        .map(report -> report + " " + uploadState(uploadedOn(report)))
+        .collect(joining(", "));
   }
 
   private List<String> staleReports() {

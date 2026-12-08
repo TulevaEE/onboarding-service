@@ -116,19 +116,21 @@ class PevaRavaLimitNoticeTest {
         .isEqualTo(
             "💶 Täna on täitmispäev: PIK ja vahetuse neto makstakse kohe, kui maksenõue tuleb"
                 + " (12–16). RAVA maksenõue tuleb 16–24, makse 05.01.\n"
-                + "Kontrolli, et makselimiidid on seatud: TUK75 6 400 000 €, TUK00 1 200 000 €.");
+                + "Kontrolli, et makselimiidid on vähemalt: TUK75 6 400 000 €, TUK00 1 200 000 €.");
   }
 
   @Test
-  void executionDayMessage_withoutReportsStillSaysToCheckTheLimits() {
+  void executionDayMessage_withMissingOrOldReportsSaysWhyItShowsNoFigures() {
     PevaRavaLimitNotice notice =
-        new PevaRavaLimitNotice(JANUARY_2027, new PevaRavaReportUploads(null, null), Map.of());
+        new PevaRavaLimitNotice(
+            JANUARY_2027, new PevaRavaReportUploads(LocalDate.of(2026, 12, 10), null), Map.of());
 
     assertThat(notice.executionDayMessage())
         .isEqualTo(
             "💶 Täna on täitmispäev: PIK ja vahetuse neto makstakse kohe, kui maksenõue tuleb"
                 + " (12–16). RAVA maksenõue tuleb 16–24, makse 05.01.\n"
-                + "Kontrolli, et makselimiidid on seatud.");
+                + "Kontrolli, et makselimiidid on seatud. Limiite siin pole: R17 laaditud 10.12,"
+                + " R21 puudub (vaja 15.12 või hiljem).");
   }
 
   @Test

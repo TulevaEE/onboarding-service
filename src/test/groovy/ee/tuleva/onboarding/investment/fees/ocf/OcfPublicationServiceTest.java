@@ -38,6 +38,8 @@ class OcfPublicationServiceTest {
   private static final BigDecimal FEE_IN_THE_CALCULATION = new BigDecimal("0.00200000");
   private static final BigDecimal FEE_ON_THE_PUBLICATION_DATE = new BigDecimal("0.00190000");
   private static final BigDecimal PUBLISHED_OCF = new BigDecimal("0.00450000");
+  private static final BigDecimal TRANSACTION_COSTS_IN_THE_CALCULATION =
+      new BigDecimal("0.00010000");
   private static final String COMPLETE_CHECKS = "{\"gaps\":[]}";
   private static final String INCOMPLETE_CHECKS = "{\"gaps\":[\"MONTH_END_NAV_NOT_PUBLISHED\"]}";
   private static final KidFigure KID_BEFORE =
@@ -224,6 +226,72 @@ class OcfPublicationServiceTest {
                 null,
                 null,
                 false));
+  }
+
+  @Test
+  void aNewKidTakesThePublishedFigureAndTheTransactionCostsInsideIt() {
+    var snapshot = withTransactionCosts(snapshot(TKF100, COMPLETE_CHECKS, null));
+    given(ocfSnapshotRepository.findByFundAndMonth("TKF100", OCTOBER.atDay(1)))
+        .willReturn(Optional.of(snapshot));
+    givenTheFeeOnThePublicationDate(TKF100);
+
+    var ocf = service.forANewKid(TKF100, OCTOBER, NOVEMBER_1);
+
+    assertThat(ocf)
+        .isEqualTo(
+            new OcfForANewKid(
+                42L, OCTOBER, 2, NOVEMBER_1, PUBLISHED_OCF, TRANSACTION_COSTS_IN_THE_CALCULATION));
+    assertThat(ocf.managementAndOtherCosts()).isEqualByComparingTo("0.00440000");
+  }
+
+  @Test
+  void aNewKidTakesAnIncompleteCalculationTheFundManagerExcepted() {
+    var snapshot = withTransactionCosts(snapshot(TKF100, INCOMPLETE_CHECKS, null));
+    given(ocfSnapshotRepository.findByFundAndMonth("TKF100", OCTOBER.atDay(1)))
+        .willReturn(Optional.of(snapshot));
+    givenTheFeeOnThePublicationDate(TKF100);
+    given(exceptionRepository.findForTheCurrentCalculation(snapshot))
+        .willReturn(Optional.of(EXCEPTION));
+
+    assertThat(service.forANewKid(TKF100, OCTOBER, NOVEMBER_1).publishedOcf())
+        .isEqualTo(PUBLISHED_OCF);
+  }
+
+  @Test
+  void aNewKidRefusesAnIncompleteCalculationWithoutTheFundManagersException() {
+    given(ocfSnapshotRepository.findByFundAndMonth("TKF100", OCTOBER.atDay(1)))
+        .willReturn(Optional.of(withTransactionCosts(snapshot(TKF100, INCOMPLETE_CHECKS, null))));
+
+    assertThatThrownBy(() -> service.forANewKid(TKF100, OCTOBER, NOVEMBER_1))
+        .isInstanceOf(OcfPublicationRefusedException.class);
+  }
+
+  @Test
+  void aNewKidRefusesADateInsideTheCalculatedMonth() {
+    assertThatThrownBy(() -> service.forANewKid(TKF100, OCTOBER, OCTOBER.atEndOfMonth()))
+        .isInstanceOf(OcfPublicationRefusedException.class);
+  }
+
+  private static OcfSnapshot withTransactionCosts(OcfSnapshot snapshot) {
+    return new OcfSnapshot(
+        snapshot.id(),
+        snapshot.fundCode(),
+        snapshot.snapshotMonth(),
+        snapshot.version(),
+        snapshot.methodology(),
+        snapshot.managementFeeRate(),
+        snapshot.depotFeeRate(),
+        snapshot.underlyingFundCost(),
+        snapshot.underlyingFundCostGross(),
+        snapshot.underlyingFundCostNet(),
+        snapshot.rebateBasis(),
+        TRANSACTION_COSTS_IN_THE_CALCULATION,
+        snapshot.totalOcf(),
+        snapshot.complete(),
+        snapshot.checks(),
+        snapshot.publishedAt(),
+        snapshot.publishedIn(),
+        snapshot.audit());
   }
 
   @Test

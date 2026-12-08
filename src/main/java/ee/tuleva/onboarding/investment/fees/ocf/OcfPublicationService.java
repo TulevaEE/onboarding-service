@@ -90,6 +90,19 @@ public class OcfPublicationService {
     return recorded;
   }
 
+  public OcfForANewKid forANewKid(TulevaFund fund, YearMonth month, LocalDate validFrom) {
+    refuseUnlessAfterTheMonth(fund, month, validFrom);
+    var snapshot = calculationVersions.latest(fund, month);
+    refuseUnlessCompleteOrExcepted(snapshot);
+    return new OcfForANewKid(
+        snapshot.storedId(),
+        month,
+        snapshot.version(),
+        validFrom,
+        publishedOcf(snapshot, managementFeeOn(fund, validFrom)),
+        snapshot.transactionCostRate());
+  }
+
   public Optional<KidFigure> figureInForceOn(TulevaFund fund, LocalDate date) {
     return publicationRepository.findInForceOn(fund.getCode(), date);
   }
@@ -139,6 +152,21 @@ public class OcfPublicationService {
       throw request.refusal(
           NOT_PUBLISHED + "the publisher must be someone other than who decided the exception");
     }
+  }
+
+  private void refuseUnlessCompleteOrExcepted(OcfSnapshot snapshot) {
+    if (snapshot.complete()
+        || exceptionRepository.findForTheCurrentCalculation(snapshot).isPresent()) {
+      return;
+    }
+    throw new OcfPublicationRefusedException(
+        "The OCF calculation is incomplete and the fund manager has not decided an exception for"
+            + " it: fund=%s, month=%s, version=%d, checks=%s"
+                .formatted(
+                    snapshot.fundCode(),
+                    YearMonth.from(snapshot.snapshotMonth()),
+                    snapshot.version(),
+                    snapshot.checks()));
   }
 
   private static <T> T unlessRecordedMeanwhile(

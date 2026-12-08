@@ -62,6 +62,8 @@ class FundValueIntegrityCheckerSpec extends Specification {
       .eodhdListed(false)
       .build()
 
+  static final Set<PriceSource> TWO_PRICING_SOURCES = [PriceSource.BLACKROCK, PriceSource.MORNINGSTAR] as Set
+
   static final List<InstrumentReference> INSTRUMENTS = [
       ISHARES_DEVELOPED_WORLD_ESG_SCREENED,
       ISHARES_USA_ESG_SCREENED,
@@ -734,7 +736,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def staleSource = new IntegrityCheckResult.StaleSource(
         "World ETF", "EODHD", "IWDA.XETRA", LocalDate.of(2026, 2, 9), 3L)
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [staleSource], [])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [staleSource], [])
 
     when:
     checker.notifyIfCritical([result])
@@ -757,7 +759,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
             new IntegrityCheckResult.SourceValue("Yahoo", 99.50),
         ])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [discrepancy])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [discrepancy])
 
     when:
     checker.notifyIfCritical([result])
@@ -773,10 +775,40 @@ class FundValueIntegrityCheckerSpec extends Specification {
     }, OperationsNotificationService.Channel.INVESTMENT)
   }
 
+  def "Slack alert names an instrument with no prices from any source as having none of the two it needs"() {
+    given:
+    def result = new FundValueIntegrityChecker.InstrumentCheckResult(
+        ISHARES_USA_ESG_SCREENED, [] as Set, [] as Set, [] as Set, [], [])
+
+    when:
+    checker.notifyIfCritical([result])
+
+    then:
+    1 * notificationService.sendMessage(
+        "SUSPICIOUS PRICE DATA — verify instruments/sources before NAV calculation at 11:00\n" +
+            "  TOO FEW PRICE SOURCES: iShares MSCI USA Screened UCITS ETF IE00BFNM3G45 has prices" +
+            " from 0 of the 2 sources it needs (none)",
+        OperationsNotificationService.Channel.INVESTMENT)
+  }
+
+  def "buildSummary lists an instrument with prices from fewer than two sources"() {
+    given:
+    LocalDate date = LocalDate.of(2026, 6, 10)
+    def result = new FundValueIntegrityChecker.InstrumentCheckResult(
+        ISHARES_DEVELOPED_WORLD_ESG_SCREENED, [] as Set, [] as Set, [PriceSource.MORNINGSTAR] as Set, [], [])
+
+    when:
+    String summary = checker.buildSummary(date, date, [result])
+
+    then:
+    summary.contains("  TOO FEW PRICE SOURCES: iShares Developed World Screened Index Fund IE00BFG1TM61" +
+        " has prices from 1 of the 2 sources it needs (MORNINGSTAR)\n")
+  }
+
   def "does not send a Slack alert when there are no critical issues"() {
     given:
     def clean = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [])
 
     when:
     checker.notifyIfCritical([clean])
@@ -791,7 +823,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def infoIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", date, 100.00000, 90.00000, 10.00000, 10.0000, Severity.INFO, "EODHD vs Yahoo", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [infoIssue])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [infoIssue])
 
     when:
     String summary = checker.buildSummary(date, date, [result])
@@ -805,7 +837,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     given:
     LocalDate date = LocalDate.of(2026, 6, 10)
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [])
 
     when:
     String summary = checker.buildSummary(date, date, [result])
@@ -823,7 +855,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def infoIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", date, 100.00000, 90.00000, 10.00000, 10.0000, Severity.INFO, "EODHD vs Yahoo", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [criticalIssue, infoIssue])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [criticalIssue, infoIssue])
 
     when:
     String summary = checker.buildSummary(date, date, [result])
@@ -840,7 +872,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def criticalIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", date, 100.00000, 90.00000, 10.00000, 10.0000, Severity.CRITICAL, "EODHD vs BlackRock", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [criticalIssue])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [criticalIssue])
 
     when:
     String summary = checker.buildSummary(date, date, [result])
@@ -856,7 +888,7 @@ class FundValueIntegrityCheckerSpec extends Specification {
     def infoIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", date, 100.00000, 90.00000, 10.00000, 10.0000, Severity.INFO, "EODHD vs Yahoo", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENTS[0], [] as Set, [] as Set, [], [infoIssue])
+        INSTRUMENTS[0], [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [infoIssue])
 
     when:
     checker.notifyIfCritical([result])

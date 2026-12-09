@@ -85,8 +85,7 @@ class SebPendingTransactionReconciliationServiceTest {
         new SebExecutionUpserter(
             mapper, executionRepository, orderRepository, auditRecorder, navDateWriter);
     SebMatchedRowConsistencyChecker consistencyChecker =
-        new SebMatchedRowConsistencyChecker(
-            resolver, auditRecorder, auditEventRepository, reportService, clock);
+        new SebMatchedRowConsistencyChecker(resolver, auditRecorder, reportService);
     SebMatchedRowProcessor matchedRowProcessor =
         new SebMatchedRowProcessor(
             consistencyChecker,

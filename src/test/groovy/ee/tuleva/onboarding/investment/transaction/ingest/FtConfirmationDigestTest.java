@@ -84,7 +84,7 @@ class FtConfirmationDigestTest {
   void executionMissingBecauseSebListsTheOrderElsewhere_isSentWithThatListingAndItsNextStep() {
     String listing =
         "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
-            + " (Our ref DLA0000002, ISIN_SIDE_MISMATCH)";
+            + " (Our ref DLA0000002)";
     digest(true)
         .publish(
             List.of(

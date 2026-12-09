@@ -289,7 +289,7 @@ class FtConfirmationVerificationServiceTest {
         .willReturn(
             Optional.of(
                 "SEB's pending report of 2026-06-08 lists it as BUY IE000O58J820 40434"
-                    + " (Our ref not given yet, ISIN_SIDE_MISMATCH)"));
+                    + " (Our ref not given yet)"));
     givenReferencePrice(new BigDecimal("10.09"), TRADE_DATE);
 
     FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
@@ -299,7 +299,7 @@ class FtConfirmationVerificationServiceTest {
         .containsEntry(
             "sebListsElsewhere",
             "SEB's pending report of 2026-06-08 lists it as BUY IE000O58J820 40434"
-                + " (Our ref not given yet, ISIN_SIDE_MISMATCH)")
+                + " (Our ref not given yet)")
         .doesNotContainKeys("awaitingSebReportAsOf", "sebReportAsOf");
   }
 

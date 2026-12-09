@@ -37,14 +37,8 @@ class ReconciliationAuditRecorderTest {
 
   private static final MatchedRowInconsistency ANOTHER_INSTRUMENT =
       new MatchedRowInconsistency("ISIN_SIDE_MISMATCH", ANOTHER_BOOKING);
-  private static final MatchedRowInconsistency ANOTHER_FUND =
-      new MatchedRowInconsistency("FUND_MISMATCH", ANOTHER_BOOKING);
   private static final MatchedRowInconsistency NO_OUR_REF =
       new MatchedRowInconsistency("MISSING_OUR_REF", INCOMPLETE_ROW);
-  private static final MatchedRowInconsistency NO_ISIN =
-      new MatchedRowInconsistency("MISSING_ISIN", INCOMPLETE_ROW);
-  private static final MatchedRowInconsistency NO_SIDE =
-      new MatchedRowInconsistency("MISSING_SIDE", INCOMPLETE_ROW);
 
   private static final LocalDate REPORT_DATE = LocalDate.of(2026, 5, 13);
   private static final UUID CLIENT_REF = UUID.fromString("bd83f551-8c79-4193-b92b-18e1dfd0bd29");
@@ -242,6 +236,37 @@ class ReconciliationAuditRecorderTest {
     newRecorder()
         .recordInconsistentMatchedRow(sampleOrder(), sampleRow(), ANOTHER_INSTRUMENT, REPORT_DATE);
 
+    verify(auditEventRepository, never()).save(any());
+  }
+
+  @Test
+  void recordFirstMisbookingAlert_ofAnOrderNotAlertedBefore_savesTheMarkKeyedByTheOrder() {
+    boolean first =
+        newRecorder().recordFirstMisbookingAlert(sampleOrder(), "ISIN_SIDE_MISMATCH", REPORT_DATE);
+
+    assertThat(first).isTrue();
+    verify(auditEventRepository)
+        .save(
+            TransactionAuditEvent.builder()
+                .orderId(123L)
+                .eventType("MISBOOKED_ORDER_ALERTED")
+                .actor("system")
+                .dedupKey("123")
+                .payload(Map.of("reason", "ISIN_SIDE_MISMATCH", "reportDate", "2026-05-13"))
+                .createdAt(NOW)
+                .build());
+  }
+
+  @Test
+  void recordFirstMisbookingAlert_ofAnOrderAlreadyAlerted_savesNothingAndIsNotTheFirst() {
+    given(auditEventRepository.findByEventTypeAndDedupKey("MISBOOKED_ORDER_ALERTED", "123"))
+        .willReturn(
+            List.of(TransactionAuditEvent.builder().eventType("MISBOOKED_ORDER_ALERTED").build()));
+
+    boolean first =
+        newRecorder().recordFirstMisbookingAlert(sampleOrder(), "FUND_MISMATCH", REPORT_DATE);
+
+    assertThat(first).isFalse();
     verify(auditEventRepository, never()).save(any());
   }
 

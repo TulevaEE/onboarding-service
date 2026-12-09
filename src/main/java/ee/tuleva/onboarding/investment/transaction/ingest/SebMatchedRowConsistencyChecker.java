@@ -2,17 +2,12 @@ package ee.tuleva.onboarding.investment.transaction.ingest;
 
 import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.MISBOOKED_ORDER_ALERTED;
 import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationMode.LIVE;
 
 import ee.tuleva.onboarding.investment.report.InvestmentReportService;
-import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
-import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.time.Clock;
 import java.time.LocalDate;
-import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,13 +19,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class SebMatchedRowConsistencyChecker {
 
-  private static final String SYSTEM_ACTOR = "system";
-
   private final SebClientNameToFundResolver fundResolver;
   private final ReconciliationAuditRecorder auditRecorder;
-  private final TransactionAuditEventRepository auditEventRepository;
   private final InvestmentReportService reportService;
-  private final Clock clock;
 
   boolean isConsistent(
       TransactionOrder order,
@@ -49,7 +40,7 @@ class SebMatchedRowConsistencyChecker {
     if (found.isAnotherBooking()
         && run.mode() == LIVE
         && isSebsLatestReport(reportDate)
-        && markedAsTheOrdersFirstAlert(order, found, reportDate)) {
+        && auditRecorder.recordFirstMisbookingAlert(order, found.reason(), reportDate)) {
       run.raise(new MisbookedOrderRowEvent(order, row, found.reason(), reportDate));
     }
     return false;
@@ -60,27 +51,6 @@ class SebMatchedRowConsistencyChecker {
         .getLatestReport(SEB, PENDING_TRANSACTIONS)
         .map(latest -> !reportDate.isBefore(latest.getReportDate()))
         .orElse(true);
-  }
-
-  private boolean markedAsTheOrdersFirstAlert(
-      TransactionOrder order, MatchedRowInconsistency found, LocalDate reportDate) {
-    String dedupKey = String.valueOf(order.getId());
-    if (!auditEventRepository
-        .findByEventTypeAndDedupKey(MISBOOKED_ORDER_ALERTED, dedupKey)
-        .isEmpty()) {
-      return false;
-    }
-    auditEventRepository.save(
-        TransactionAuditEvent.builder()
-            .orderId(order.getId())
-            .batch(order.getBatch())
-            .eventType(MISBOOKED_ORDER_ALERTED)
-            .actor(SYSTEM_ACTOR)
-            .dedupKey(dedupKey)
-            .payload(Map.of("reason", found.reason(), "reportDate", reportDate.toString()))
-            .createdAt(clock.instant())
-            .build());
-    return true;
   }
 
   private static void logRejected(

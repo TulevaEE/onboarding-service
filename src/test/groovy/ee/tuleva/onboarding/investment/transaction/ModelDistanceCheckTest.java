@@ -112,7 +112,7 @@ class ModelDistanceCheckTest {
                 Set.of(FUND_C),
                 List.of(FUND_B),
                 new BigDecimal("0.05"),
-                "12 days to the sisekord 4 p 2.6.1 deadline 2026-12-20"));
+                "12 days to the rebalancing deadline 2026-12-20"));
 
     assertThat(outcome.findings())
         .containsExactly(
@@ -123,8 +123,8 @@ class ModelDistanceCheckTest {
                 "Distance from model grows 5.00 → 15.00 pp: liquidity sale; cut at a hard limit:"
                     + " IE00000000A1; left out: IE00000000C3; no units the fund may sell:"
                     + " IE00000000B2. outside the 5.00 pp tolerance after the trades:"
-                    + " IE00000000B2 25.00% (model 40.00%). 12 days to the sisekord 4 p 2.6.1"
-                    + " deadline 2026-12-20"));
+                    + " IE00000000B2 25.00% (model 40.00%). 12 days to the rebalancing deadline"
+                    + " 2026-12-20"));
   }
 
   @Test

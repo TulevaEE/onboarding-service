@@ -185,8 +185,8 @@ class PreTradeChecksTest {
                 MODEL_DISTANCE,
                 null,
                 "Distance from model grows 8.00 → 9.00 pp: outside the 5.00 pp tolerance after"
-                    + " the trades: IE00000000B2 29.00% (model 40.00%). 27 days to the sisekord 4"
-                    + " p 2.6.1 deadline 2027-01-04 for the model of 2026-10-01"));
+                    + " the trades: IE00000000B2 29.00% (model 40.00%). 27 days to the rebalancing"
+                    + " deadline 2027-01-04 for the model of 2026-10-01"));
   }
 
   @Test

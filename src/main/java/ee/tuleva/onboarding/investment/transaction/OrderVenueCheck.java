@@ -40,9 +40,8 @@ final class OrderVenueCheck {
                     VENUE_AND_ORDER_TYPE,
                     ETF_ORDER_TYPE,
                     order.getInstrumentIsin(),
-                    "%s %s goes out as RISK, not MOC or closing NAV (sisekord 4 p 2.10.2):"
-                            .formatted(order.getTransactionType(), order.getInstrumentIsin())
-                        + " say why in the order email"))
+                    "%s %s goes out as RISK, not MOC or closing NAV: say why in the order email"
+                        .formatted(order.getTransactionType(), order.getInstrumentIsin())))
         .toList();
   }
 
@@ -66,29 +65,16 @@ final class OrderVenueCheck {
     if (venue == modelVenue) {
       return Optional.empty();
     }
-    if (venue == venuesAfterOverrides.get(isin)) {
-      return Optional.of(
-          PreTradeFinding.warning(
-              VENUE_AND_ORDER_TYPE,
-              VENUE,
-              isin,
-              "ETF %s goes to %s by the run's venue override, the model names %s"
-                  .formatted(isin, venue, named(modelVenue))));
-    }
-    if (venue == SEB) {
-      return Optional.of(
-          PreTradeFinding.warning(
-              VENUE_AND_ORDER_TYPE,
-              VENUE,
-              isin,
-              "ETF %s goes through SEB, the model names %s".formatted(isin, named(modelVenue))));
-    }
     return Optional.of(
-        PreTradeFinding.error(
+        PreTradeFinding.warning(
             VENUE_AND_ORDER_TYPE,
             VENUE,
             isin,
-            "ETF %s goes to %s, the model names %s".formatted(isin, venue, named(modelVenue))));
+            venue == venuesAfterOverrides.get(isin)
+                ? "ETF %s goes to %s by the run's venue override, the model names %s"
+                    .formatted(isin, venue, named(modelVenue))
+                : "ETF %s goes through %s, the model names %s"
+                    .formatted(isin, venue, named(modelVenue))));
   }
 
   private static String named(@Nullable OrderVenue venue) {

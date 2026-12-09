@@ -37,6 +37,7 @@ import ee.tuleva.onboarding.nudge.PensionRegistrySnapshot;
 import ee.tuleva.onboarding.user.User;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -159,7 +160,8 @@ class MandateBatchEmailServiceTest {
     var user = sampleUser().build();
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(false, true, true, true, true, TUK75, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(false, true, true, true, true, TUK75, 2, 2, null)));
 
     sendEstonianRejoin(sampleRejoinMandate());
 
@@ -171,7 +173,8 @@ class MandateBatchEmailServiceTest {
     var user = sampleUser().build();
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(false, true, true, true, true, TUK00, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(false, true, true, true, true, TUK00, 2, 2, null)));
 
     sendEstonianRejoin(sampleRejoinMandate());
 
@@ -183,7 +186,8 @@ class MandateBatchEmailServiceTest {
     var user = sampleUser().build();
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(false, true, true, true, true, null, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(false, true, true, true, true, null, 2, 2, null)));
 
     sendEstonianRejoin(sampleRejoinMandate());
 
@@ -246,11 +250,198 @@ class MandateBatchEmailServiceTest {
     shouldSendEstonianRejoin(nothingChanged());
   }
 
+  @Test
+  void
+      rejoinFiledInDecemberRaisingTheRateSaysContributionsRestartAtTheOldRateUntilTheNewOneAppliesInJanuary() {
+    givenRegistryPaymentRate(2);
+
+    sendRejoinOn("2026-12-01T08:00:00Z", Locale.of("et"), sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRateChange",
+                true,
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "01.01.2028",
+                "paymentRateBeforeChange",
+                2)));
+  }
+
+  @Test
+  void rejoinFiledInMarchRaisingTheRateSaysInEnglishTheOldRateAppliesUntilJanuary() {
+    givenRegistryPaymentRate(4);
+
+    sendRejoinOn("2027-03-15T08:00:00Z", Locale.ENGLISH, sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_en",
+        "September 1, 2027",
+        "March 31, 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRateChange",
+                true,
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "January 1, 2028",
+                "paymentRateBeforeChange",
+                4)));
+  }
+
+  @Test
+  void
+      rejoinFiledInMarchWhileAnEarlierRateChangeAwaitsTheSameJanuarySaysTheCurrentRateAppliesUntilThen() {
+    givenRegistryPaymentRateWithPendingChange(2, 4, LocalDate.of(2028, 1, 1));
+
+    sendRejoinOn("2027-03-15T08:00:00Z", Locale.ENGLISH, sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_en",
+        "September 1, 2027",
+        "March 31, 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRateChange",
+                true,
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "January 1, 2028",
+                "paymentRateBeforeChange",
+                2)));
+  }
+
+  @Test
+  void rejoinFiledInDecemberAfterARateChangeFiledByNovemberSaysThatRateAppliesUntilTheNewOne() {
+    givenRegistryPaymentRateWithPendingChange(2, 4, LocalDate.of(2027, 1, 1));
+
+    sendRejoinOn("2026-12-01T08:00:00Z", Locale.of("et"), sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRateChange",
+                true,
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "01.01.2028",
+                "paymentRateBeforeChange",
+                4)));
+  }
+
+  @Test
+  void rejoinRaisingTheRateWithNoRateOnFileSaysTheDefaultRateAppliesUntilJanuary() {
+    givenRegistryPaymentRate(null);
+
+    sendRejoinOn("2026-12-01T08:00:00Z", Locale.of("et"), sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRateChange",
+                true,
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "01.01.2028",
+                "paymentRateBeforeChange",
+                2)));
+  }
+
+  @Test
+  void
+      rejoinFiledInMayRaisingTheRateNamesNoOldRateSinceContributionsRestartTheDayTheNewOneApplies() {
+    givenRegistryPaymentRate(2);
+
+    sendRejoinOn("2027-05-10T08:00:00Z", Locale.of("et"), sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0jaanuar 2028",
+        "31.\u00A0juuli 2027",
+        with(nothingChanged(), Map.of("paymentRateChange", true, "paymentRate", 6)));
+  }
+
+  @Test
+  void rejoinFiledInDecemberWithTheRateAlreadyOnFileNamesNoOldRate() {
+    givenRegistryPaymentRate(6);
+
+    sendRejoinOn("2026-12-01T08:00:00Z", Locale.of("et"), sampleMandateWithPaymentRate());
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(nothingChanged(), Map.of("paymentRateChange", true, "paymentRate", 6)));
+  }
+
+  private void sendRejoinOn(String createdDate, Locale locale, Mandate... alongside) {
+    var rejoin = sampleRejoinMandate();
+    rejoin.setCreatedDate(Instant.parse(createdDate));
+    var mandates = new ArrayList<Mandate>(List.of(rejoin));
+    mandates.addAll(List.of(alongside));
+    mandateBatchEmailService.sendMandateBatch(
+        sampleUser().build(), aSignedBatch(mandates.toArray(Mandate[]::new)), locale);
+  }
+
+  private void shouldSendRejoin(
+      String templateName,
+      String contributionStartDate,
+      String cancellationDeadline,
+      Map<String, Object> rejoinChoices) {
+    var user = sampleUser().build();
+    then(emailService)
+        .should()
+        .newMandrillMessage(
+            eq(user.getEmail()),
+            eq(templateName),
+            eq(rejoinMergeVars(user, contributionStartDate, cancellationDeadline, rejoinChoices)),
+            eq(List.of("mandate_batch")),
+            any());
+  }
+
   private void givenRegistryPaymentRate(Integer paymentRate) {
     given(pensionRegistry.snapshotFor(sampleUser().build().getPersonalCode()))
         .willReturn(
             Optional.of(
-                new PensionRegistrySnapshot(false, false, true, true, true, null, paymentRate)));
+                new PensionRegistrySnapshot(
+                    false, false, true, true, true, null, paymentRate, paymentRate, null)));
+  }
+
+  private void givenRegistryPaymentRateWithPendingChange(
+      int currentRate, int pendingRate, LocalDate pendingRateFrom) {
+    given(pensionRegistry.snapshotFor(sampleUser().build().getPersonalCode()))
+        .willReturn(
+            Optional.of(
+                new PensionRegistrySnapshot(
+                    false,
+                    false,
+                    true,
+                    true,
+                    true,
+                    null,
+                    pendingRate,
+                    currentRate,
+                    pendingRateFrom)));
   }
 
   private void sendEstonianRejoin(Mandate rejoin, Mandate... alongside) {

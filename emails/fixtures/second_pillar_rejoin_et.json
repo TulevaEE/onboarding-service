@@ -47,6 +47,16 @@
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaBondFund": true
+    },
+    "aktsiafond-6-alates-jaanuarist": {
+      "FNAME": "Mari",
+      "contributionStartDate": "1. september 2027",
+      "cancellationDeadline": "31. märts 2027",
+      "selectedTulevaStockFund": true,
+      "paymentRate": 6,
+      "paymentRateChange": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "paymentRateBeforeChange": 2
     }
   }
 }

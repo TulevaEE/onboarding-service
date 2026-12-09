@@ -78,7 +78,8 @@ class OfflineNudgeInputsTest {
   void readsThePensionFactsFromTheRegistrySnapshotAndLeavesEpisOnlyFactsUnknown() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(true, true, false, true, true, null, 2, 2, null)));
     given(recurringStatus.thirdPillar(user.getPersonalCode())).willReturn(false);
 
     NudgeInputs inputs = offlineInputs.assemble(OfflineSaver.of(user), MEMBERSHIP);
@@ -115,7 +116,8 @@ class OfflineNudgeInputsTest {
   void aRegistryOnlyPersonIsNeverAMemberAndIsAgedFromThePersonalCode() {
     given(pensionRegistry.snapshotFor(any()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(true, false, false, true, true, null, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(true, false, false, true, true, null, 2, 2, null)));
     given(recurringStatus.thirdPillar(any())).willReturn(true);
 
     NudgeInputs adult =
@@ -156,7 +158,8 @@ class OfflineNudgeInputsTest {
   void aLeaverIsMarkedFromTheRegistry() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(false, false, true, false, false, null, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(false, false, true, false, false, null, 2, 2, null)));
 
     NudgeInputs inputs = offlineInputs.assemble(OfflineSaver.of(user), MEMBERSHIP);
 
@@ -168,7 +171,8 @@ class OfflineNudgeInputsTest {
   void theOfflineInputsCarryTheSameSeasonSoDecemberSuppressionReachesScheduledEmails() {
     given(pensionRegistry.snapshotFor(user.getPersonalCode()))
         .willReturn(
-            Optional.of(new PensionRegistrySnapshot(true, true, false, true, true, null, 2)));
+            Optional.of(
+                new PensionRegistrySnapshot(true, true, false, true, true, null, 2, 2, null)));
 
     assertThat(
             offlineInputsOn("2026-11-10")

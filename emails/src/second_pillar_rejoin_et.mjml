@@ -42,7 +42,8 @@
         <mj-raw>*|END:IF|*</mj-raw>
         <mj-text>
           *|IF:paymentRateChange|*Valisid II&nbsp;samba <strong>sissemaksete suuruseks *|paymentRate|*%</strong> oma
-          brutopalgast.*|ELSE:|*Sinu II&nbsp;samba <strong>sissemaksete suurus on *|paymentRate|*%</strong> brutopalgast.*|END:IF|*
+          brutopalgast.*|IF:paymentRateFulfillmentDate|* See kehtib alates *|paymentRateFulfillmentDate|*,
+          kuni selle ajani maksad senist *|paymentRateBeforeChange|*%.*|END:IF|**|ELSE:|*Sinu II&nbsp;samba <strong>sissemaksete suurus on *|paymentRate|*%</strong> brutopalgast.*|END:IF|*
           Oma sissemakse suurust saad muuta igal aastal novembri lõpuni.
         </mj-text>
         <mj-text>

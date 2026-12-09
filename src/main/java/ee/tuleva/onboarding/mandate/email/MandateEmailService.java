@@ -27,6 +27,7 @@ import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Stream;
@@ -115,12 +116,14 @@ public class MandateEmailService {
       mergeVars.put("increased", paymentRates.hasPendingRaise());
       mergeVars.put("maxPaymentRate", isMaxPaymentRate(paymentRates.getPending().orElseThrow()));
 
+      LocalDate paymentRateFulfillmentDate =
+          mandateDeadlinesService.getDeadlines().getPaymentRateFulfillmentDate();
       mergeVars.put(
-          "paymentRateFulfillmentDate",
-          mandateDeadlinesService
-              .getDeadlines()
-              .getPaymentRateFulfillmentDate()
-              .format(dateTimeFormatter));
+          "paymentRateFulfillmentDate", paymentRateFulfillmentDate.format(dateTimeFormatter));
+      mergeVars.putAll(
+          paymentRates.hasPendingRaise() || paymentRates.hasPendingDecrease()
+              ? contributionMergeVars.of(user, paymentRateFulfillmentDate)
+              : contributionMergeVars.of(user));
     } else {
       MandateDeadlines deadlines =
           mandateDeadlinesService.getDeadlines(
@@ -146,17 +149,12 @@ public class MandateEmailService {
       mergeVars.put("sourceFundName", sourceFund.getName(locale));
     }
 
-    if (describesContributions(emailType)) {
+    if (emailType == EmailType.SECOND_PILLAR_MANDATE) {
       mergeVars.putAll(contributionMergeVars.of(user));
     }
 
     mergeVars.putAll(decision.mergeVars(locale));
     return mergeVars;
-  }
-
-  private static boolean describesContributions(EmailType emailType) {
-    return emailType == EmailType.SECOND_PILLAR_MANDATE
-        || emailType == EmailType.SECOND_PILLAR_PAYMENT_RATE;
   }
 
   private Map<String, Object> selectedFundMergeVars(User user, Mandate mandate, Locale locale) {

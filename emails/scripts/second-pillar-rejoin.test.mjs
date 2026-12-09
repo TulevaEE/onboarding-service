@@ -36,11 +36,15 @@ const languages = {
       'jai-tuleva-aktsiafondi': 'keptStock',
       'jai-tuleva-volakirjafondi': 'keptBond',
       'jai-vanasse-fondi-2': 'keptOther',
+      'aktsiafond-6-alates-jaanuarist': 'stock',
     },
     rate: {
       chosen: 'Valisid II&nbsp;samba sissemaksete suuruseks 6% oma brutopalgast.',
       onFile: 'Sinu II&nbsp;samba sissemaksete suurus on 2% brutopalgast.',
       choiceWord: 'Valisid',
+      newRateFrom: '01.01.2028',
+      untilNewRate: 'See kehtib alates 01.01.2028, kuni selle ajani maksad senist 2%.',
+      untilWord: 'kuni selle ajani',
     },
   },
   en: {
@@ -72,11 +76,15 @@ const languages = {
       'kept-tuleva-stock-fund': 'keptStock',
       'kept-tuleva-bond-fund': 'keptBond',
       'kept-old-fund-2': 'keptOther',
+      'stock-fund-6-from-january': 'stock',
     },
     rate: {
       chosen: 'You chose a contribution rate of 6% of your gross salary.',
       onFile: 'Your second pillar contribution rate is 2% of your gross salary.',
       choiceWord: 'You chose',
+      newRateFrom: 'January 1, 2028',
+      untilNewRate: 'It applies from January 1, 2028; until then you pay 2%, as before.',
+      untilWord: 'until then',
     },
   },
 };
@@ -128,6 +136,20 @@ for (const [language, copy] of Object.entries(languages)) {
       assert.ok(chosen.includes(copy.rate.chosen), `missing: ${copy.rate.chosen}`);
       assert.ok(onFile.includes(copy.rate.onFile), `missing: ${copy.rate.onFile}`);
       assert.ok(!onFile.includes(copy.rate.choiceWord));
+    });
+
+    test(`${name}: says the old rate applies until January only when contributions restart before the chosen rate does`, () => {
+      const rendered = (vars) => text(renderMergeLanguage(html, vars));
+      const restartsFirst = rendered({
+        paymentRateChange: true,
+        paymentRate: 6,
+        paymentRateFulfillmentDate: copy.rate.newRateFrom,
+        paymentRateBeforeChange: 2,
+      });
+      const restartsWithIt = rendered({ paymentRateChange: true, paymentRate: 6 });
+      assert.ok(restartsFirst.includes(copy.rate.chosen), `missing: ${copy.rate.chosen}`);
+      assert.ok(restartsFirst.includes(copy.rate.untilNewRate), `missing: ${copy.rate.untilNewRate}`);
+      assert.ok(!restartsWithIt.includes(copy.rate.untilWord));
     });
   }
 

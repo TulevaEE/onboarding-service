@@ -11,7 +11,6 @@ import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationA
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.util.Optional;
-import org.jspecify.annotations.Nullable;
 
 record MatchedRowInconsistency(String reason, Evidence evidence) {
 
@@ -21,7 +20,7 @@ record MatchedRowInconsistency(String reason, Evidence evidence) {
   }
 
   static Optional<MatchedRowInconsistency> of(
-      TransactionOrder order, SebPendingTransactionRow row, @Nullable TulevaFund rowFund) {
+      TransactionOrder order, SebPendingTransactionRow row, Optional<TulevaFund> rowFund) {
     String isin = row.isin();
     if (isin == null || isin.isBlank()) {
       return incomplete(row.ourRef() == null ? REASON_MISSING_OUR_REF : REASON_MISSING_ISIN);
@@ -37,11 +36,11 @@ record MatchedRowInconsistency(String reason, Evidence evidence) {
       TransactionOrder order,
       SebPendingTransactionRow row,
       String isin,
-      @Nullable TulevaFund rowFund) {
+      Optional<TulevaFund> rowFund) {
     if (!isin.equals(order.getInstrumentIsin()) || namesAnotherSide(order, row)) {
       return Optional.of(new MatchedRowInconsistency(REASON_ISIN_SIDE_MISMATCH, ANOTHER_BOOKING));
     }
-    if (rowFund != null && rowFund != order.getFund()) {
+    if (rowFund.filter(fund -> fund != order.getFund()).isPresent()) {
       return Optional.of(new MatchedRowInconsistency(REASON_FUND_MISMATCH, ANOTHER_BOOKING));
     }
     return Optional.empty();

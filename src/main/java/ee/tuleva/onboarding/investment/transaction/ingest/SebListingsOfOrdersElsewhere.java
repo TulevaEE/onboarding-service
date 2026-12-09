@@ -37,8 +37,7 @@ class SebListingsOfOrdersElsewhere {
 
   private Optional<MatchedRowInconsistency> anotherBookingOf(
       TransactionOrder order, SebPendingTransactionRow row) {
-    return MatchedRowInconsistency.of(
-            order, row, fundResolver.resolve(row.clientName()).orElse(null))
+    return MatchedRowInconsistency.of(order, row, fundResolver.resolve(row.clientName()))
         .filter(MatchedRowInconsistency::isAnotherBooking);
   }
 

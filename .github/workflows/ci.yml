@@ -19,8 +19,28 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    name: plan
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore the test class timings of the latest run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-timings.tsv
+          key: test-timings-${{ github.run_id }}
+          restore-keys: test-timings-
+      - name: Start from no timings when none were recorded yet
+        run: touch test-timings.tsv
+      - name: Hand the same timings to every shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings
+          path: test-timings.tsv
+
   test:
     name: test (${{ matrix.shard }})
+    needs: plan
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -65,8 +85,11 @@ jobs:
           -c "ALTER SYSTEM SET synchronous_commit = off"
           -c "ALTER SYSTEM SET full_page_writes = off"
           -c "SELECT pg_reload_conf()"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-timings
       - name: Test
-        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }}
+        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |
@@ -91,6 +114,13 @@ jobs:
             build/jacoco/*.exec
             build/test-results/test/*.xml
             build/metrics
+      - name: Upload the main classes the coverage was recorded against
+        if: strategy.job-index == 0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: main-classes
+          path: build/classes/java/main
+          if-no-files-found: error
       - name: Upload build reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -157,8 +187,28 @@ jobs:
           pattern: shard-*
           merge-multiple: true
           path: build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-classes
+          path: build/classes/java/main
       - name: Check coverage across all shards
-        run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test --stacktrace --build-cache
+        run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x compileJava -x compileGroovy --stacktrace --build-cache
+      - name: Record how long each test class took, for the next run's shard plan
+        shell: python3 {0}
+        run: |
+          import collections, glob, xml.etree.ElementTree as ET
+          seconds = collections.Counter()
+          for result in glob.glob("build/test-results/test/*.xml"):
+              suite = ET.parse(result).getroot()
+              seconds[suite.get("name").split("$")[0].replace(".", "/")] += float(suite.get("time", 0))
+          with open("test-timings.tsv", "w") as timings:
+              for test_class, total in sorted(seconds.items()):
+                  timings.write(f"{test_class}\t{total:.3f}\n")
+      - name: Save the test class timings
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-timings.tsv
+          key: test-timings-${{ github.run_id }}
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

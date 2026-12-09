@@ -270,16 +270,20 @@ tasks {
         val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
         val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
         if (testShards != null && testShard != null) {
+            val recordedTestSeconds =
+                providers
+                    .gradleProperty("testTimings")
+                    .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
+                    .orElse("")
+                    .get()
+            val shardOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
             exclude { element ->
-                !element.isDirectory &&
-                    Math.floorMod(
-                        element.path
-                            .substringBefore('$')
-                            .removeSuffix(".class")
-                            .hashCode(),
-                        testShards,
-                    ) !=
-                    testShard
+                if (element.isDirectory) {
+                    false
+                } else {
+                    val testClass = element.path.substringBefore('$').removeSuffix(".class")
+                    (shardOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testShards)) != testShard
+                }
             }
         }
 
@@ -621,4 +625,21 @@ tasks.withType<Test> {
     maxHeapSize = "2g"
     // A test JVM gets ~4x slower per Spring context after ~300 test classes as contexts accumulate; recycle it
     forkEvery = 250
+}
+
+fun balanceTestClassesAcrossShards(
+    recordedTestSeconds: String,
+    shards: Int,
+): Map<String, Int> {
+    val shardSeconds = DoubleArray(shards)
+    return recordedTestSeconds
+        .lineSequence()
+        .filter { it.isNotBlank() }
+        .map { line -> line.split('\t').let { (testClass, seconds) -> testClass to seconds.toDouble() } }
+        .sortedWith(compareByDescending<Pair<String, Double>> { it.second }.thenBy { it.first })
+        .associate { (testClass, seconds) ->
+            val shard = shardSeconds.indices.minBy { shardSeconds[it] }
+            shardSeconds[shard] += seconds
+            testClass to shard
+        }
 }

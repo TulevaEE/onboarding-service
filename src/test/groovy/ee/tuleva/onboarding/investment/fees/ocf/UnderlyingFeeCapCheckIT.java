@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.ocf;
 
+import static ee.tuleva.onboarding.investment.fees.ocf.RebateBasis.NET;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.ERROR;
@@ -31,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class UnderlyingFeeCapCheckIT {
 
   private static final YearMonth NOVEMBER = YearMonth.of(2026, 11);
+  private static final YearMonth APRIL_BEFORE_THE_JUNE_PROSPECTUS = YearMonth.of(2026, 4);
 
   @Autowired private UnderlyingFeeCapCheck check;
   @Autowired private JdbcClient jdbcClient;
@@ -123,6 +125,27 @@ class UnderlyingFeeCapCheckIT {
     then(notificationService).should(never()).sendMessage(any(), any(), any());
   }
 
+  @Test
+  void aSupplementaryFundIsCheckedAgainstTheCapsOfTheProspectusItLaunchedWith() {
+    check.check(
+        APRIL_BEFORE_THE_JUNE_PROSPECTUS,
+        List.of(
+            holding(
+                TKF100,
+                APRIL_BEFORE_THE_JUNE_PROSPECTUS,
+                hold("0.5", "XX0000000003", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-04
+              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
   private void withdraw(String parameter, String fundCode) {
     jdbcClient
         .sql(
@@ -144,17 +167,21 @@ class UnderlyingFeeCapCheckIT {
   }
 
   private static OcfRunOutcome holding(TulevaFund fund, OcfHolding... holdings) {
+    return holding(fund, NOVEMBER, holdings);
+  }
+
+  private static OcfRunOutcome holding(TulevaFund fund, YearMonth month, OcfHolding... holdings) {
     return new Computed(
         fund,
-        NOVEMBER,
+        month,
         OcfSnapshot.computed(
             fund.getCode(),
-            NOVEMBER.atDay(1),
+            month.atDay(1),
             ZERO,
             ZERO,
             ZERO,
             ZERO,
-            RebateBasis.NET,
+            NET,
             ZERO,
             ZERO,
             true,

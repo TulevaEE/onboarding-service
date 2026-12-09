@@ -51,13 +51,11 @@ class DraftSettlementTiming {
         ? PreTradeFinding.error(
             SETTLEMENT_TIMING,
             PreTradeFindingKind.PEVA_DEADLINE_MISS,
-            null,
             "Sales settle on %s, after the PEVA/RAVA execution on %s"
                 .formatted(warning.sellSettlementDate(), warning.deadlineDate()))
         : PreTradeFinding.warning(
             SETTLEMENT_TIMING,
             REBALANCE_GAP,
-            null,
             "Index-fund sales settle on %s, after the ETF purchases on %s"
                 .formatted(warning.sellSettlementDate(), warning.deadlineDate()));
   }

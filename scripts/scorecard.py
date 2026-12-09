@@ -9,6 +9,7 @@ Inputs (produced by ./gradlew test pmdMain, plus optional pitest):
   build/metrics/modulith.json           ModuleMetricsTest emitter
   build/metrics/cohesion.json           CohesionMetricsTest emitter (LCOM4)
   build/metrics/db-leftovers/*.jsonl    DatabaseLeftoverListener, one line per database test class
+  build/metrics/state-leftovers/*.jsonl GlobalStateLeftoverListener, one line per test class
   build/reports/pmd/main.xml            PMD complexity/cohesion ruleset
   build/reports/jacoco/test/jacocoTestReport.xml
   build/reports/pitest/mutations.xml    optional, full runs only
@@ -49,6 +50,7 @@ LOWER_IS_BETTER = [
     "unmarkedPackages",
     "springBootTests",
     "testClassesLeavingRows",
+    "testClassesLeakingState",
     "top15ClassLines",
     "overMockedTestShare",
     "interactionVerifyingTestShare",
@@ -251,6 +253,21 @@ def database_leftover_metrics():
     return {"testClassesLeavingRows": len({finding["testClass"] for finding in findings})}
 
 
+def state_leftover_metrics():
+    findings = [
+        json.loads(line)
+        for report in sorted((ROOT / "build" / "metrics" / "state-leftovers").glob("*.jsonl"))
+        for line in report.open(encoding="utf-8", newline="\n")
+    ]
+    if not findings:
+        raise SystemExit("No state leftover reports found, run ./gradlew test first")
+    print(f"State leftovers: testClassesChecked={len(findings)}")
+    leaking = [finding for finding in findings if finding["leaks"]]
+    for finding in leaking:
+        print(f"State left behind by {finding['testClass']}: {', '.join(finding['leaks'])}")
+    return {"testClassesLeakingState": len({finding["testClass"] for finding in leaking})}
+
+
 def previous_scorecard():
     result = subprocess.run(
         ["git", "-C", str(ROOT), "show", "HEAD:metrics/scorecard.json"],
@@ -331,6 +348,7 @@ def main():
         compiler_warning_metrics,
         cohesion_metrics,
         database_leftover_metrics,
+        state_leftover_metrics,
         test_quality_metrics,
     ]:
         current.update(collect())

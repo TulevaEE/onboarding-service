@@ -7,18 +7,16 @@ import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public enum SuggestedMode {
-  SELL_FAST(TransactionMode.SELL_FAST, "Sell (fast)"),
-  REBALANCE(TransactionMode.REBALANCE, "Rebalance"),
-  SELL(TransactionMode.SELL, "Sell"),
-  BUY(TransactionMode.BUY, "Buy"),
-  NO_TRADES(null, "no trades");
+  SELL_FAST(TransactionMode.SELL_FAST),
+  REBALANCE(TransactionMode.REBALANCE),
+  SELL(TransactionMode.SELL),
+  BUY(TransactionMode.BUY),
+  NO_TRADES(null);
 
   private final @Nullable TransactionMode mode;
-  private final String label;
 
-  SuggestedMode(@Nullable TransactionMode mode, String label) {
+  SuggestedMode(@Nullable TransactionMode mode) {
     this.mode = mode;
-    this.label = label;
   }
 
   public Optional<TransactionMode> mode() {
@@ -26,7 +24,7 @@ public enum SuggestedMode {
   }
 
   public String label() {
-    return label;
+    return mode().map(SuggestedMode::labelOf).orElse("no trades");
   }
 
   public static SuggestedMode of(TransactionMode mode) {
@@ -34,5 +32,14 @@ public enum SuggestedMode {
         .filter(suggested -> suggested.mode == mode)
         .findFirst()
         .orElseThrow();
+  }
+
+  private static String labelOf(TransactionMode mode) {
+    return switch (mode) {
+      case SELL_FAST -> "Sell (fast)";
+      case REBALANCE -> "Rebalance";
+      case SELL -> "Sell";
+      case BUY -> "Buy";
+    };
   }
 }

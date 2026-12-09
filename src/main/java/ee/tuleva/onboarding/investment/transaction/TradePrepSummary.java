@@ -41,10 +41,6 @@ record TradePrepSummary(
       Optional<List<PreTradeFinding>> findings)
       implements FundReport {
 
-    boolean showsDistance() {
-      return !orders.isEmpty() && distance != null;
-    }
-
     Stream<String> findingsOf(PreTradeSeverity severity) {
       return findings.orElse(List.of()).stream()
           .filter(finding -> finding.is(severity))
@@ -65,7 +61,7 @@ record TradePrepSummary(
   String text() {
     int firstDistance =
         IntStream.range(0, funds.size())
-            .filter(index -> funds.get(index) instanceof Drafted drafted && drafted.showsDistance())
+            .filter(index -> funds.get(index) instanceof Drafted drafted && showsDistance(drafted))
             .findFirst()
             .orElse(-1);
     return Stream.of(
@@ -106,6 +102,10 @@ record TradePrepSummary(
       parts.add(distancePrefix + distance.describe());
     }
     return String.join(" · ", parts);
+  }
+
+  private static boolean showsDistance(Drafted drafted) {
+    return !drafted.orders().isEmpty() && drafted.distance() != null;
   }
 
   private static String modeLabel(Drafted drafted) {

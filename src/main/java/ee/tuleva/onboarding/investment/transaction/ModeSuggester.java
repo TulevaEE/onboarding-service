@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
+import static ee.tuleva.onboarding.investment.transaction.TransactionAuditPayloads.putIfPresent;
+import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindow;
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindows;
@@ -9,21 +11,85 @@ import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 @NullMarked
 class ModeSuggester {
+
+  record ModeChoice(@Nullable ModeSuggestion suggestion, @Nullable TransactionMode mode) {
+
+    boolean needsNoTrades() {
+      return mode == null;
+    }
+
+    TransactionMode modeToCalculate() {
+      return requireNonNull(mode);
+    }
+
+    Map<String, Object> payload() {
+      return suggestion == null ? Map.of() : suggestion.payload();
+    }
+
+    Map<String, Object> noTradesPayload(TransactionCommand command, FundTransactionInput input) {
+      ModeSuggestion noTrades = requireNonNull(suggestion);
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put(
+          "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
+      putIfPresent(payload, "cashComment", command.getCashComment());
+      payload.put(ModeSuggestion.PAYLOAD_KEY, noTrades.payload());
+      payload.put(
+          "summary",
+          Map.of(
+              "fund", command.getFund().name(),
+              "suggestedMode", noTrades.mode().name(),
+              "tradeCount", 0,
+              "noTradeReason", noTrades.reason()));
+      return payload;
+    }
+
+    CommandOutcome noTrades() {
+      if (!needsNoTrades()) {
+        throw new IllegalStateException("A mode was chosen, trades are calculated: mode=" + mode);
+      }
+      return new CommandOutcome.NoTrades(requireNonNull(suggestion));
+    }
+  }
 
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final BigDecimal SHORTFALL_THE_ENGINE_SELLS_FOR = new BigDecimal("-0.01");
 
   private final RebalanceWindows rebalanceWindows;
   private final SettlementTimingWarningService settlementTimingWarningService;
+
+  ModeChoice choose(TransactionCommand command, FundTransactionInput input) {
+    TransactionMode chosen = command.getMode();
+    try {
+      ModeSuggestion suggestion = suggest(input, command.getAsOfDate());
+      command.setSuggestedMode(suggestion.mode());
+      return new ModeChoice(
+          suggestion, chosen == null ? suggestion.mode().mode().orElse(null) : chosen);
+    } catch (RuntimeException e) {
+      if (chosen == null) {
+        throw e;
+      }
+      log.warn(
+          "Mode suggestion failed, calculating the chosen mode: id={}, mode={}",
+          command.getId(),
+          chosen,
+          e);
+      return new ModeChoice(null, chosen);
+    }
+  }
 
   ModeSuggestion suggest(FundTransactionInput input, LocalDate asOfDate) {
     BigDecimal freeCash = input.freeCash();

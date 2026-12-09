@@ -2526,6 +2526,37 @@ class TransactionPipelineIntegrationTest {
         .doesNotThrowAnyException();
   }
 
+  @Test
+  void
+      anEtfDroppedFromAModelWhoseEtfsAllTradeOnFt_goesToFt_withAC6WarningNamingThatVenue_andTheDraftPassesTheGate() {
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
+                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .update();
+    dropFromTheModel(CANADA_ETF);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .filteredOn(finding -> "C6".equals(finding.get("check")))
+        .extracting(
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"),
+            finding -> finding.get("text"))
+        .containsExactly(
+            tuple(
+                "VENUE",
+                "WARNING",
+                CANADA_ETF,
+                "ETF LU0476289540 goes to FT, the one venue the model's ETFs trade on, the model"
+                    + " names no venue for it"));
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .doesNotThrowAnyException();
+  }
+
   private void dropFromTheModel(String isin) {
     jdbcClient
         .sql(

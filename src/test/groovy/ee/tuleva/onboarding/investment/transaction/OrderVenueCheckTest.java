@@ -49,16 +49,17 @@ class OrderVenueCheckTest {
   }
 
   @Test
-  void anEtfWithoutAModelVenueOrAnOverride_goesThroughSeb_withAWarning() {
-    var orders = List.of(etf(BUY, FUND_C, "5000").orderVenue(SEB).build());
+  void anEtfWithoutAModelVenueOrAnOverride_goesToTheVenueTheModelsEtfsShare_withAWarningNamingIt() {
+    var orders = List.of(etf(BUY, FUND_C, "5000").orderVenue(FT).build());
 
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
+    assertThat(OrderVenueCheck.venues(orders, Map.of(FUND_A, FT), Map.of()))
         .containsExactly(
             PreTradeFinding.warning(
                 VENUE_AND_ORDER_TYPE,
                 VENUE,
                 FUND_C,
-                "ETF IE00000000C3 goes through SEB, the model names no venue"));
+                "ETF IE00000000C3 goes to FT, the one venue the model's ETFs trade on, the model"
+                    + " names no venue for it"));
   }
 
   @Test

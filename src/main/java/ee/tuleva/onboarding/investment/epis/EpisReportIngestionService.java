@@ -162,8 +162,7 @@ public class EpisReportIngestionService {
   private EpisReportPeriod processR16(InvestmentReport report, String csv) {
     Map<String, R16ParsedFlow> parsed = r16ReportParser.parse(csv);
     if (parsed.isEmpty()) {
-      throw new IllegalArgumentException(
-          "R16 report contains no recognized fund rows: reportId=" + report.getId());
+      throw new IllegalArgumentException("R16 report contains no recognized fund rows");
     }
     YearMonth paymentMonth = parsed.values().iterator().next().paymentMonth();
 

@@ -91,7 +91,7 @@ jobs:
         with:
           name: test-timings
       - name: Test
-        run: ./gradlew testJvm0 testJvm1 ${{ strategy.job-index == 0 && 'springContextGroups' || '' }} --stacktrace --build-cache -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
+        run: ./gradlew testShard ${{ strategy.job-index == 0 && 'springContextGroups' || '' }} --stacktrace --build-cache --profile -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=3 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |
@@ -118,6 +118,7 @@ jobs:
             build/jacoco/*.exec
             build/test-results/*/*.xml
             build/metrics
+            build/reports/profile
       - name: Upload the main classes the coverage was recorded against
         if: strategy.job-index == 0
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

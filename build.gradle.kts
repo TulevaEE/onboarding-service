@@ -319,26 +319,31 @@ tasks {
                 .orElse("")
                 .get()
         val testJvmOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testJvms)
-        repeat(testJvmsPerShard) { jvmOfShard ->
-            val testJvm = testShard * testJvmsPerShard + jvmOfShard
-            register<Test>("testJvm$jvmOfShard") {
-                description = "Runs the test classes the shard plan gives test JVM $testJvm of $testJvms"
-                testClassesDirs =
-                    sourceSets.test
-                        .get()
-                        .output.classesDirs
-                classpath = sourceSets.test.get().runtimeClasspath
-                maxParallelForks = 1
-                outputs.cacheIf { false }
-                exclude { element ->
-                    if (element.isDirectory) {
-                        false
-                    } else {
-                        val testClass = element.path.substringBefore('$').removeSuffix(".class")
-                        (testJvmOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testJvms)) != testJvm
+        val testJvmTasks =
+            List(testJvmsPerShard) { jvmOfShard ->
+                val testJvm = testShard * testJvmsPerShard + jvmOfShard
+                register<Test>("testJvm$jvmOfShard") {
+                    description = "Runs the test classes the shard plan gives test JVM $testJvm of $testJvms"
+                    testClassesDirs =
+                        sourceSets.test
+                            .get()
+                            .output.classesDirs
+                    classpath = sourceSets.test.get().runtimeClasspath
+                    maxParallelForks = 1
+                    outputs.cacheIf { false }
+                    exclude { element ->
+                        if (element.isDirectory) {
+                            false
+                        } else {
+                            val testClass = element.path.substringBefore('$').removeSuffix(".class")
+                            (testJvmOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testJvms)) != testJvm
+                        }
                     }
                 }
             }
+        register("testShard") {
+            description = "Runs this shard's test JVMs side by side"
+            dependsOn(testJvmTasks)
         }
     }
 

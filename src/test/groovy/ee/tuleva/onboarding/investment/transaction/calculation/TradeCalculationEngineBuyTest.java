@@ -178,9 +178,13 @@ class TradeCalculationEngineBuyTest {
 
     var tradeA =
         result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
-    assertThat(tradeA.tradeAmount()).isEqualByComparingTo(new BigDecimal("19900.00"));
-    assertThat(tradeA.projectedWeight()).isLessThanOrEqualTo(new BigDecimal("0.60"));
-    assertThat(tradeA.limitStatus()).isEqualTo(HARD_LIMIT_CAPPED);
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation(
+                "IE00A",
+                new BigDecimal("19900.00"),
+                new BigDecimal("0.599900"),
+                HARD_LIMIT_CAPPED));
 
     BigDecimal totalInvested =
         result.trades().stream().map(TradeCalculation::tradeAmount).reduce(ZERO, BigDecimal::add);

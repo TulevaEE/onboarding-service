@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.OrderRouter.venueOf;
 import static java.math.BigDecimal.ZERO;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
@@ -89,7 +90,7 @@ public class TransactionOrderFactory {
               .orderAmount(orderAmount)
               .orderQuantity(quantity)
               .comment(orderQuantity.stalePriceComment())
-              .orderVenue(orderRouter.venueOf(input, isin, instrumentType))
+              .orderVenue(venueOf(input, isin, instrumentType))
               .createdAt(createdAt)
               .build());
     }

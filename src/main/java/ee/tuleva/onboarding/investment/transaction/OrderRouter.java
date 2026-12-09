@@ -36,7 +36,8 @@ class OrderRouter {
                         .formatted(input.fund().name(), isin)));
   }
 
-  OrderVenue venueOf(FundTransactionInput input, String isin, InstrumentType instrumentType) {
+  static OrderVenue venueOf(
+      FundTransactionInput input, String isin, InstrumentType instrumentType) {
     if (instrumentType == FUND) {
       return indexFundVenue(input, isin);
     }

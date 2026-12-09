@@ -75,7 +75,7 @@ class ReconciliationAuditRecorder {
     if (alreadyRecordedForDedupKey(UNMATCHED_SEB_TRANSACTION, dedupKey)) {
       return;
     }
-    save(UNMATCHED_SEB_TRANSACTION, null, rowPayload(row, reportDate), dedupKey);
+    save(UNMATCHED_SEB_TRANSACTION, null, row.auditPayload(reportDate), dedupKey);
   }
 
   void recordInconsistentMatchedRow(
@@ -83,11 +83,16 @@ class ReconciliationAuditRecorder {
       SebPendingTransactionRow row,
       MatchedRowInconsistency inconsistency,
       LocalDate reportDate) {
-    String dedupKey = inconsistentMatchedRowDedupKey(order, reportDate, inconsistency.reason());
+    String dedupKey =
+        String.join(
+            "|",
+            reportDate.toString(),
+            Objects.toString(order.getId(), ""),
+            inconsistency.reason());
     if (alreadyRecordedForDedupKey(INCONSISTENT_MATCHED_ROW, dedupKey)) {
       return;
     }
-    Map<String, Object> payload = rowPayload(row, reportDate);
+    Map<String, Object> payload = row.auditPayload(reportDate);
     payload.put("reason", inconsistency.reason());
     payload.put("evidence", inconsistency.evidence().name());
     save(INCONSISTENT_MATCHED_ROW, order, payload, dedupKey);
@@ -114,7 +119,7 @@ class ReconciliationAuditRecorder {
     if (alreadyRecordedForReportDate(order.getId(), QUANTITY_AMOUNT_MISMATCH, reportDate)) {
       return;
     }
-    Map<String, Object> payload = rowPayload(mismatch.row(), reportDate);
+    Map<String, Object> payload = mismatch.row().auditPayload(reportDate);
     payload.put("kind", mismatch.kind().name());
     putIfNotNull(payload, "expected", mismatch.expected());
     putIfNotNull(payload, "actual", mismatch.actual());
@@ -179,7 +184,7 @@ class ReconciliationAuditRecorder {
     if (alreadyRecordedForReportDate(order.getId(), SETTLEMENT_REAPPEARED, reportDate)) {
       return;
     }
-    Map<String, Object> payload = rowPayload(row, reportDate);
+    Map<String, Object> payload = row.auditPayload(reportDate);
     payload.put("settlementReportDate", settlement.getReportDate().toString());
     save(SETTLEMENT_REAPPEARED, order, payload);
   }
@@ -248,40 +253,11 @@ class ReconciliationAuditRecorder {
     return String.valueOf(order.getId());
   }
 
-  private static String inconsistentMatchedRowDedupKey(
-      TransactionOrder order, LocalDate reportDate, String reason) {
-    return String.join("|", reportDate.toString(), Objects.toString(order.getId(), ""), reason);
-  }
-
-  private static Map<String, Object> rowPayload(
-      SebPendingTransactionRow row, LocalDate reportDate) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("reportDate", reportDate.toString());
-    putIfNotNull(payload, "clientRef", row.clientRef() == null ? null : row.clientRef().toString());
-    putIfNotNull(payload, "ourRef", row.ourRef());
-    putIfNotNull(payload, "isin", row.isin());
-    putIfNotNull(payload, "quantity", row.quantity());
-    putIfNotNull(payload, "price", row.price());
-    putIfNotNull(payload, "settlementAmount", row.settlementAmount());
-    putIfNotNull(payload, "brokerFee", row.brokerFee());
-    putIfNotNull(payload, "total", row.total());
-    putIfNotNull(payload, "side", row.side() == null ? null : row.side().name());
-    putIfNotNull(payload, "tradeDate", row.tradeDate() == null ? null : row.tradeDate().toString());
-    putIfNotNull(
-        payload,
-        "settlementDate",
-        row.settlementDate() == null ? null : row.settlementDate().toString());
-    putIfNotNull(payload, "clientName", row.clientName());
-    putIfNotNull(payload, "account", row.account());
-    putIfNotNull(payload, "instrumentName", row.instrumentName());
-    return payload;
-  }
-
   private static Map<String, Object> rowPayload(
       SebPendingTransactionRow row,
       LocalDate reportDate,
       @Nullable BigDecimal sebReportedQuantity) {
-    Map<String, Object> payload = rowPayload(row, reportDate);
+    Map<String, Object> payload = row.auditPayload(reportDate);
     if (sebReportedQuantity != null) {
       payload.put("sebReportedQuantity", sebReportedQuantity);
       payload.put("quantitySubstitutionReason", REASON_SEB_REPORTED_PRECISION);

@@ -110,6 +110,29 @@ class Tuk00ModelInstrumentTypeIT {
         .containsExactly(new TypeAndVenue(null, null));
   }
 
+  @Test
+  void aNamedTuk00RowThatAlreadyHasATypeOrAVenueKeepsWhatItHas() {
+    givenModelRow("TUK00", FIRST_MODEL_VERSION, EURO_CREDIT_BOND_INDEX_FUND, "0.5");
+    givenModelRow("TUK00", FIRST_MODEL_VERSION, EURO_GOVERNMENT_BOND_INDEX_FUND, "0.5");
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET instrument_type = 'ETF'"
+                + " WHERE isin = :isin")
+        .param("isin", EURO_CREDIT_BOND_INDEX_FUND)
+        .update();
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
+                + " WHERE isin = :isin")
+        .param("isin", EURO_GOVERNMENT_BOND_INDEX_FUND)
+        .update();
+
+    runTheMigration();
+
+    assertThat(typeAndVenueOf("TUK00", FIRST_MODEL_VERSION))
+        .containsExactlyInAnyOrder(new TypeAndVenue("ETF", null), new TypeAndVenue(null, "FT"));
+  }
+
   private List<TransactionOrder> buyEveryModelInstrument(TransactionParameters parameters) {
     var input =
         FundTransactionInput.builder()

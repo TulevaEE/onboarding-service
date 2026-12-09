@@ -240,11 +240,12 @@ class ReconciliationAuditRecorderTest {
   }
 
   @Test
-  void recordFirstMisbookingAlert_ofAnOrderNotAlertedBefore_savesTheMarkKeyedByTheOrder() {
-    boolean first =
-        newRecorder().recordFirstMisbookingAlert(sampleOrder(), "ISIN_SIDE_MISMATCH", REPORT_DATE);
+  void recordMisbookingAlerted_savesTheMarkKeyedByTheOrder() {
+    newRecorder()
+        .recordMisbookingAlerted(
+            new MisbookedOrderRowEvent(
+                sampleOrder(), sampleRow(), "ISIN_SIDE_MISMATCH", REPORT_DATE));
 
-    assertThat(first).isTrue();
     verify(auditEventRepository)
         .save(
             TransactionAuditEvent.builder()
@@ -258,16 +259,17 @@ class ReconciliationAuditRecorderTest {
   }
 
   @Test
-  void recordFirstMisbookingAlert_ofAnOrderAlreadyAlerted_savesNothingAndIsNotTheFirst() {
+  void misbookingAlerted_ofAnOrderNeverMarked_isFalse() {
+    assertThat(newRecorder().misbookingAlerted(sampleOrder())).isFalse();
+  }
+
+  @Test
+  void misbookingAlerted_ofAnOrderMarkedAfterAnEarlierPost_isTrue() {
     given(auditEventRepository.findByEventTypeAndDedupKey("MISBOOKED_ORDER_ALERTED", "123"))
         .willReturn(
             List.of(TransactionAuditEvent.builder().eventType("MISBOOKED_ORDER_ALERTED").build()));
 
-    boolean first =
-        newRecorder().recordFirstMisbookingAlert(sampleOrder(), "FUND_MISMATCH", REPORT_DATE);
-
-    assertThat(first).isFalse();
-    verify(auditEventRepository, never()).save(any());
+    assertThat(newRecorder().misbookingAlerted(sampleOrder())).isTrue();
   }
 
   @Test

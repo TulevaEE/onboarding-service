@@ -40,7 +40,7 @@ class SebMatchedRowConsistencyChecker {
     if (found.isAnotherBooking()
         && run.mode() == LIVE
         && isSebsLatestReport(reportDate)
-        && auditRecorder.recordFirstMisbookingAlert(order, found.reason(), reportDate)) {
+        && !auditRecorder.misbookingAlerted(order)) {
       run.raise(new MisbookedOrderRowEvent(order, row, found.reason(), reportDate));
     }
     return false;

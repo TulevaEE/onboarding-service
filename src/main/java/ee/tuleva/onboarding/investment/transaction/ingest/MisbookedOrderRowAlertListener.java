@@ -19,9 +19,19 @@ import org.springframework.transaction.event.TransactionalEventListener;
 class MisbookedOrderRowAlertListener {
 
   private final OperationsNotificationService notificationService;
+  private final ReconciliationAuditRecorder auditRecorder;
 
   @TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)
   public void onMisbookedOrderRow(MisbookedOrderRowEvent event) {
+    if (auditRecorder.misbookingAlerted(event.order())) {
+      return;
+    }
+    if (posted(event)) {
+      markAlerted(event);
+    }
+  }
+
+  private boolean posted(MisbookedOrderRowEvent event) {
     try {
       notificationService.sendMessage(message(event), INVESTMENT);
       log.info(
@@ -29,11 +39,27 @@ class MisbookedOrderRowAlertListener {
           event.order().getId(),
           event.reason(),
           event.reportDate());
+      return true;
     } catch (RuntimeException e) {
       log.error(
-          "Failed to send misbooked SEB row alert: orderId={}, reason={}, reportDate={}",
+          "Failed to send misbooked SEB row alert, the next reconcile raises it again:"
+              + " orderId={}, reason={}, reportDate={}",
           event.order().getId(),
           event.reason(),
+          event.reportDate(),
+          e);
+      return false;
+    }
+  }
+
+  private void markAlerted(MisbookedOrderRowEvent event) {
+    try {
+      auditRecorder.recordMisbookingAlerted(event);
+    } catch (RuntimeException e) {
+      log.error(
+          "Misbooked SEB row alert sent but not recorded, it may repeat: orderId={},"
+              + " reportDate={}",
+          event.order().getId(),
           event.reportDate(),
           e);
     }

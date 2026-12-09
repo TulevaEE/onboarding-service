@@ -40,22 +40,21 @@ class NavReportPositionProvider {
         .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
-  Optional<BigDecimal> getCalculatedAum(TulevaFund fund, LocalDate navDate) {
+  Optional<BigDecimal> getGrossAssetValue(TulevaFund fund, LocalDate navDate) {
     return jdbcClient
         .sql(
             """
-            SELECT market_value
-            FROM nav_report
-            WHERE fund_code = :fundCode
-              AND nav_date = :navDate
-              AND account_type = 'UNITS'
-              AND account_name = 'Total outstanding units:'
-              AND calculation_id = (
-                SELECT calculation_id FROM nav_report
-                WHERE fund_code = :fundCode AND nav_date = :navDate
-                  AND published_at IS NOT NULL
-                ORDER BY id DESC LIMIT 1)
-            """)
+                SELECT SUM(market_value)
+                FROM nav_report
+                WHERE fund_code = :fundCode
+                  AND nav_date = :navDate
+                  AND account_type IN ('SECURITY', 'CASH', 'RECEIVABLES')
+                  AND calculation_id = (
+                    SELECT calculation_id FROM nav_report
+                    WHERE fund_code = :fundCode AND nav_date = :navDate
+                      AND published_at IS NOT NULL
+                    ORDER BY id DESC LIMIT 1)
+                """)
         .param("fundCode", fund.getCode())
         .param("navDate", navDate)
         .query(BigDecimal.class)

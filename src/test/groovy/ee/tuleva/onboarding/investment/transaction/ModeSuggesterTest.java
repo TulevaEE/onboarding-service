@@ -27,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataRetrievalFailureException;
 
 @ExtendWith(MockitoExtension.class)
 class ModeSuggesterTest {
@@ -288,6 +290,17 @@ class ModeSuggesterTest {
     assertThat(suggester.choose(command, inputWithFreeCash("80000")))
         .isEqualTo(new ModeSuggester.ModeChoice(null, TransactionMode.BUY));
     assertThat(command.getSuggestedMode()).isNull();
+  }
+
+  @Test
+  void
+      choose_withAChosenMode_failsWhenTheDatabaseFails_sinceTheTransactionCannotCalculateAnyMore() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willThrow(new DataRetrievalFailureException("Connection lost"));
+
+    assertThatThrownBy(
+            () -> suggester.choose(command(TransactionMode.BUY), inputWithFreeCash("80000")))
+        .isInstanceOf(DataAccessException.class);
   }
 
   @Test

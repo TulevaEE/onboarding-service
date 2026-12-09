@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -82,7 +83,7 @@ class ModeSuggester {
       return new ModeChoice(
           suggestion, chosen == null ? suggestion.mode().mode().orElse(null) : chosen);
     } catch (RuntimeException e) {
-      if (chosen == null) {
+      if (chosen == null || e instanceof DataAccessException) {
         throw e;
       }
       log.warn(

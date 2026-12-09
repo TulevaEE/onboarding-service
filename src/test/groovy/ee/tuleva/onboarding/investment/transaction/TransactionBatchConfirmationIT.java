@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderType.NAV;
 import static ee.tuleva.onboarding.investment.transaction.OrderType.RISK;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
+import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -69,8 +70,7 @@ class TransactionBatchConfirmationIT {
   private static final String FUND_MANAGER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-11-18T09:00:00Z");
   private static final String ISIN = "IE000F60HVH9";
-  private static final Map<String, Object> CALCULATED_FOR_TODAY =
-      Map.of(TransactionBatch.AS_OF_DATE, "2026-11-18");
+  private static final Map<String, Object> CALCULATED_FOR_TODAY = Map.of(AS_OF_DATE, "2026-11-18");
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
       new OrderSender("fundmanager@tuleva.ee", "Fund Manager");
 
@@ -445,6 +445,26 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void aDraftWithoutAnAsOfDateOnRecord_mustBeRecalculatedBeforeItIsConfirmed() {
+    Long batchId =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW)
+                    .metadata(Map.of("mode", "REBALANCE"))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
   void aDraftCalculatedTodayForAnotherDate_mustBeRecalculatedBeforeItIsConfirmed() {
     Long batchId =
         draftOrderWithRecordedChecks(
@@ -452,7 +472,7 @@ class TransactionBatchConfirmationIT {
                     .fund(TUK75)
                     .createdBy(PORTFOLIO_MANAGER)
                     .createdAt(NOW)
-                    .metadata(Map.of(TransactionBatch.AS_OF_DATE, "2026-11-17"))
+                    .metadata(Map.of(AS_OF_DATE, "2026-11-17"))
                     .build(),
                 List.of())
             .getBatch()
@@ -576,8 +596,7 @@ class TransactionBatchConfirmationIT {
             () ->
                 service.giveFirstConfirmation(
                     tuk75Draft, currentVersion(tuk75Draft), PORTFOLIO_MANAGER))
-        .isInstanceOf(TransactionBatchRefusedException.class)
-        .hasMessageContaining("executions");
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   @Test

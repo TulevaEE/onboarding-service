@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.DUPLICAT
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.SETTLEMENT_TIMING;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.VENUE_AND_ORDER_TYPE;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeSeverity.ERROR;
+import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -65,7 +66,11 @@ class PreTradeCheckGate {
     if (!batch.getCreatedAt().atZone(TALLINN).toLocalDate().equals(today)) {
       throw recalculate(batch, "it was calculated on an earlier day");
     }
-    if (!today.toString().equals(batch.getMetadata().get(TransactionBatch.AS_OF_DATE))) {
+    Object asOfDate = batch.getMetadata().get(AS_OF_DATE);
+    if (asOfDate == null) {
+      throw recalculate(batch, "it has no as-of date on record");
+    }
+    if (!today.toString().equals(asOfDate)) {
       throw recalculate(batch, "it was calculated for another date than today");
     }
   }

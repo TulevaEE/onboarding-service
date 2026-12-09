@@ -67,6 +67,10 @@ class ModeSuggester {
       return payload;
     }
 
+    @Nullable Map<String, Object> suggestionPayload() {
+      return suggestion == null ? null : suggestion.payload();
+    }
+
     CommandOutcome noTrades() {
       if (!needsNoTrades()) {
         throw new IllegalStateException("A mode was chosen, trades are calculated: mode=" + mode);
@@ -75,7 +79,6 @@ class ModeSuggester {
     }
   }
 
-  private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final BigDecimal SHORTFALL_THE_ENGINE_SELLS_FOR = new BigDecimal("-0.01");
 
@@ -188,7 +191,7 @@ class ModeSuggester {
 
   private Optional<SettlementTimingWarning> slowSaleMissesThePayout(
       FundTransactionInput input, LocalDate asOfDate) {
-    if (!asOfDate.equals(LocalDate.now(clock.withZone(TALLINN)))) {
+    if (!asOfDate.equals(LocalDate.now(clock.withZone(ZoneId.of(TIMEZONE))))) {
       return Optional.empty();
     }
     return settlementTimingWarningService.activeWarnings(input.fund()).stream()

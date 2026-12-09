@@ -103,7 +103,7 @@ public class TransactionPreparationService {
                           new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
                       TransactionAuditPayloads.serializeSettlementWarnings(
                           settlementTimingWarningService.activeWarnings(command.getFund())),
-                      choice.suggestion()))
+                      choice.suggestionPayload()))
               .build());
 
       command.setMode(choice.modeToCalculate());
@@ -125,6 +125,13 @@ public class TransactionPreparationService {
       markFailed(command, input, batch, e);
       return outcome;
     }
+  }
+
+  void recordFailedRun(TransactionCommand command, RuntimeException e) {
+    command.setStatus(CommandStatus.FAILED);
+    command.setErrorMessage(e.getMessage());
+    command.setProcessedAt(Instant.now(clock));
+    commandRepository.save(command);
   }
 
   private CommandOutcome noTrades(

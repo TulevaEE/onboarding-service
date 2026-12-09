@@ -4,8 +4,6 @@ import static ee.tuleva.onboarding.investment.JobRunSchedule.*;
 
 import ee.tuleva.onboarding.investment.event.RunTransactionCommandRequested;
 import ee.tuleva.onboarding.investment.transaction.TradePrepSummaryNotifier.PreparedFund;
-import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +26,6 @@ public class TransactionCommandJob {
   private final TradePrepInputGateNotifier inputGateNotifier;
   private final TradePrepSummaryNotifier summaryNotifier;
   private final ApplicationEventPublisher eventPublisher;
-  private final Clock clock;
 
   @Scheduled(cron = TRANSACTION_COMMAND, zone = TIMEZONE)
   @SchedulerLock(name = "TransactionCommandJob", lockAtMostFor = "5m", lockAtLeastFor = "30s")
@@ -64,11 +61,11 @@ public class TransactionCommandJob {
     TransactionCommand.BeforeTheRun before = command.beforeTheRun();
     try {
       prepared.add(new PreparedFund(command, preparationService.processCommand(command)));
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       log.error("Unexpected error processing command: id={}", command.getId(), e);
       prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
-      command.failWithoutTheRolledBackRun(before, e.getMessage(), Instant.now(clock));
-      commandRepository.save(command);
+      command.undoTheRun(before);
+      preparationService.recordFailedRun(command, e);
     }
   }
 }

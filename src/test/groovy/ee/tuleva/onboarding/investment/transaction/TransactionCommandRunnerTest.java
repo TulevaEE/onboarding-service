@@ -25,10 +25,8 @@ import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,7 +44,6 @@ import org.springframework.web.server.ResponseStatusException;
 class TransactionCommandRunnerTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.parse("2026-06-10");
-  private static final Instant FAILED_AT = Instant.parse("2026-06-10T09:30:00Z");
   private static final Actor ADMIN = new TokenOperator("admin");
   private static final Actor OPERATOR_9 = new TokenOperator("operator-9");
   private static final Actor THE_DASHBOARDS_STATED_PERSON =
@@ -70,8 +67,7 @@ class TransactionCommandRunnerTest {
             preparationService,
             inputGateNotifier,
             summaryNotifier,
-            entityManager,
-            Clock.fixed(FAILED_AT, ZoneOffset.UTC));
+            entityManager);
   }
 
   private static TransactionBatch batch(Long id, BatchStatus status) {
@@ -296,23 +292,9 @@ class TransactionCommandRunnerTest {
 
   @Test
   void
-      createAndProcess_aCommandWhoseCommitFails_endsFailedWithItsReason_withoutTheRolledBackRun_andTheErrorReachesTheCaller() {
-    List<List<Object>> savedStates = new ArrayList<>();
-    willAnswer(
-            invocation -> {
-              TransactionCommand saved = invocation.getArgument(0);
-              savedStates.add(
-                  Arrays.asList(
-                      saved.getStatus(),
-                      saved.getMode(),
-                      saved.getSuggestedMode(),
-                      saved.getBatchId(),
-                      saved.getErrorMessage(),
-                      saved.getProcessedAt()));
-              return saved;
-            })
-        .given(commandRepository)
-        .save(any());
+      createAndProcess_aCommandWhoseCommitFails_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun_andTheErrorReachesTheCaller() {
+    var commitFailed = new IllegalStateException("Commit failed");
+    List<List<Object>> recordedStates = new ArrayList<>();
     given(preparationService.processCommand(any()))
         .willAnswer(
             invocation -> {
@@ -320,9 +302,20 @@ class TransactionCommandRunnerTest {
               command.setSuggestedMode(SuggestedMode.BUY);
               command.setMode(TransactionMode.BUY);
               command.setBatchId(10L);
-              command.setStatus(CALCULATED);
-              throw new IllegalStateException("Commit failed");
+              throw commitFailed;
             });
+    willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              return recordedStates.add(
+                  Arrays.asList(
+                      command.getFund(),
+                      command.getMode(),
+                      command.getSuggestedMode(),
+                      command.getBatchId()));
+            })
+        .given(preparationService)
+        .recordFailedRun(any(), eq(commitFailed));
 
     assertThatThrownBy(
             () ->
@@ -330,12 +323,9 @@ class TransactionCommandRunnerTest {
                     new CreateTransactionCommandRequest(
                         TUK75, null, AS_OF_DATE, null, null, null, null, null, null, null, null),
                     ADMIN))
-        .isInstanceOf(IllegalStateException.class);
+        .isSameAs(commitFailed);
 
-    assertThat(savedStates)
-        .containsExactly(
-            Arrays.asList(PROCESSING, null, null, null, null, null),
-            Arrays.asList(FAILED, null, null, null, "Commit failed", FAILED_AT));
+    assertThat(recordedStates).containsExactly(Arrays.asList(TUK75, null, null, null));
   }
 
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {

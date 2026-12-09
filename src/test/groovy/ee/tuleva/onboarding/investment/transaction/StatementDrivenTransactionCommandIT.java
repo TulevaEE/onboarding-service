@@ -16,6 +16,7 @@ import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,11 @@ class StatementDrivenTransactionCommandIT {
     AdminTokenProperties adminTokenProperties() {
       return new AdminTokenProperties(
           "shared-token", "ops-token", Map.of("operator-7", "operator-7-token"));
+    }
+
+    @Bean
+    Clock clock() {
+      return Clock.systemUTC();
     }
   }
 

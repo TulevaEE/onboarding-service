@@ -25,15 +25,19 @@ import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
@@ -42,6 +46,7 @@ import org.springframework.web.server.ResponseStatusException;
 class TransactionCommandRunnerTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.parse("2026-06-10");
+  private static final Instant FAILED_AT = Instant.parse("2026-06-10T09:30:00Z");
   private static final Actor ADMIN = new TokenOperator("admin");
   private static final Actor OPERATOR_9 = new TokenOperator("operator-9");
   private static final Actor THE_DASHBOARDS_STATED_PERSON =
@@ -54,7 +59,20 @@ class TransactionCommandRunnerTest {
   @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private EntityManager entityManager;
 
-  @InjectMocks private TransactionCommandRunner runner;
+  private TransactionCommandRunner runner;
+
+  @BeforeEach
+  void setUp() {
+    runner =
+        new TransactionCommandRunner(
+            commandRepository,
+            auditEventRepository,
+            preparationService,
+            inputGateNotifier,
+            summaryNotifier,
+            entityManager,
+            Clock.fixed(FAILED_AT, ZoneOffset.UTC));
+  }
 
   private static TransactionBatch batch(Long id, BatchStatus status) {
     return TransactionBatch.builder()
@@ -274,6 +292,50 @@ class TransactionCommandRunnerTest {
                             .toList()
                             .equals(List.of(drafted, new CommandOutcome.Failed()))),
             eq(ADMIN));
+  }
+
+  @Test
+  void
+      createAndProcess_aCommandWhoseCommitFails_endsFailedWithItsReason_withoutTheRolledBackRun_andTheErrorReachesTheCaller() {
+    List<List<Object>> savedStates = new ArrayList<>();
+    willAnswer(
+            invocation -> {
+              TransactionCommand saved = invocation.getArgument(0);
+              savedStates.add(
+                  Arrays.asList(
+                      saved.getStatus(),
+                      saved.getMode(),
+                      saved.getSuggestedMode(),
+                      saved.getBatchId(),
+                      saved.getErrorMessage(),
+                      saved.getProcessedAt()));
+              return saved;
+            })
+        .given(commandRepository)
+        .save(any());
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              command.setSuggestedMode(SuggestedMode.BUY);
+              command.setMode(TransactionMode.BUY);
+              command.setBatchId(10L);
+              command.setStatus(CALCULATED);
+              throw new IllegalStateException("Commit failed");
+            });
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcess(
+                    new CreateTransactionCommandRequest(
+                        TUK75, null, AS_OF_DATE, null, null, null, null, null, null, null, null),
+                    ADMIN))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(savedStates)
+        .containsExactly(
+            Arrays.asList(PROCESSING, null, null, null, null, null),
+            Arrays.asList(FAILED, null, null, null, "Commit failed", FAILED_AT));
   }
 
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {

@@ -33,17 +33,24 @@ class TaxHeadroomCalculator {
             expectedIncome.multiply(UNEMPLOYMENT_INSURANCE_AND_SECOND_PILLAR_SHARE));
     BigDecimal limit = limitFor(income, deductions);
     BigDecimal remaining = limit.subtract(paid).max(ZERO);
-    BigDecimal monthlyPayment =
-        remaining
-            .divide(BigDecimal.valueOf(Math.max(monthsLeft, 1)), 2, DOWN)
-            .min(limit.divide(MONTHS_IN_YEAR, 2, DOWN));
+    int monthlyPayment =
+        wholeEuros(
+            remaining
+                .divide(BigDecimal.valueOf(Math.max(monthsLeft, 1)), 2, DOWN)
+                .min(limit.divide(MONTHS_IN_YEAR, 2, DOWN)));
     return new HeadroomFigures(
         wholeEuros(limit),
         limitCertainty(knownIncome, knownDeductions),
         wholeEuros(remaining),
         wholeEuros(remaining.multiply(INCOME_TAX_RATE)),
-        wholeEuros(monthlyPayment),
-        monthsLeft >= MONTHS_LEFT_FOR_A_RECURRING_PAYMENT ? RECURRING : SINGLE);
+        monthlyPayment,
+        paymentSuggestion(monthsLeft, monthlyPayment));
+  }
+
+  private static PaymentSuggestion paymentSuggestion(int monthsLeft, int monthlyPayment) {
+    return monthsLeft >= MONTHS_LEFT_FOR_A_RECURRING_PAYMENT && monthlyPayment > 0
+        ? RECURRING
+        : SINGLE;
   }
 
   private static LimitCertainty limitCertainty(BigDecimal knownIncome, BigDecimal knownDeductions) {

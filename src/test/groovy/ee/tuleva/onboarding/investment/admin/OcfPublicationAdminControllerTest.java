@@ -347,7 +347,8 @@ class OcfPublicationAdminControllerTest {
   }
 
   @Test
-  void aTransactionCostIdThatIsNotTheFundsKidFigureIsABadRequestThatSaysWhy() throws Exception {
+  void aTransactionCostIdThatIsNotTheFundsKidFigureIsABadRequestThatSaysWhyInPlainText()
+      throws Exception {
     given(ocfPublicationService.publish(any(OcfPublicationRequest.class)))
         .willThrow(InvalidOcfPublicationRequestException.class);
 
@@ -356,6 +357,7 @@ class OcfPublicationAdminControllerTest {
             post("/admin/ocf-publications")
                 .with(csrf())
                 .header("X-Admin-Token", "ops-token")
+                .accept(APPLICATION_JSON)
                 .contentType(APPLICATION_JSON)
                 .content(PUBLISH_BODY))
         .andExpect(status().isBadRequest())

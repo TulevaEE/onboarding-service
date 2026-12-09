@@ -267,9 +267,35 @@ tasks {
 
         inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
 
+        val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
+        val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
+        if (testShards != null && testShard != null) {
+            exclude { element ->
+                !element.isDirectory &&
+                    Math.floorMod(
+                        element.path
+                            .substringBefore('$')
+                            .removeSuffix(".class")
+                            .hashCode(),
+                        testShards,
+                    ) !=
+                    testShard
+            }
+        }
+
         val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
         outputs.dir(databaseLeftovers)
         doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
+
+        val shardCoverage = layout.buildDirectory.dir("jacoco")
+        doFirst {
+            shardCoverage
+                .get()
+                .asFile
+                .listFiles { file ->
+                    file.name.matches(Regex("test-\\d+\\.exec"))
+                }?.forEach { it.delete() }
+        }
 
         // Enable parallel test execution for faster builds
         // CI fork count is set via -DmaxParallelForks in .circleci/config.yml
@@ -289,6 +315,7 @@ tasks {
 
     jacocoTestReport {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("*.exec"))
         reports {
             xml.required.set(true)
             html.required.set(true)
@@ -316,6 +343,7 @@ tasks {
 
     jacocoTestCoverageVerification {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("*.exec"))
         violationRules {
             rule {
                 element = "PACKAGE"

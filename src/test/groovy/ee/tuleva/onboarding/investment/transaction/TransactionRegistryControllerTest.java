@@ -732,7 +732,9 @@ class TransactionRegistryControllerTest {
   @Test
   void pevaRavaStatus_answersThePersonTheDashboardStated() throws Exception {
     given(pevaRavaStatusService.status())
-        .willReturn(new PevaRavaStatus(PevaRavaPhase.IGNORE, null, null, null, Map.of()));
+        .willReturn(
+            new PevaRavaStatus(
+                PevaRavaPhase.IGNORE, null, null, null, Map.of(), null, null, Map.of()));
 
     mockMvc
         .perform(

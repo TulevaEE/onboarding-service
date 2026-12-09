@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
+import static ee.tuleva.onboarding.investment.transaction.ModelDistanceCheck.percent;
 import static ee.tuleva.onboarding.investment.transaction.TransactionAuditPayloads.putIfPresent;
 import static java.util.Objects.requireNonNull;
 
@@ -12,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -92,32 +94,53 @@ class ModeSuggester {
   }
 
   ModeSuggestion suggest(FundTransactionInput input, LocalDate asOfDate) {
+    Optional<String> hardLimitBreaches = hardLimitBreaches(input);
+    return moreUrgentThanAHardLimitBreach(input, asOfDate)
+        .map(suggestion -> hardLimitBreaches.map(suggestion::alongside).orElse(suggestion))
+        .or(
+            () ->
+                hardLimitBreaches.map(
+                    breaches -> new ModeSuggestion(SuggestedMode.REBALANCE, breaches)))
+        .orElseGet(() -> byTheCashToInvest(input));
+  }
+
+  private Optional<ModeSuggestion> moreUrgentThanAHardLimitBreach(
+      FundTransactionInput input, LocalDate asOfDate) {
     BigDecimal freeCash = input.freeCash();
     boolean belowZero = freeCash.compareTo(SHORTFALL_THE_ENGINE_SELLS_FOR) < 0;
     if (belowZero) {
       Optional<SettlementTimingWarning> deadlineMiss = slowSaleMissesThePayout(input);
       if (deadlineMiss.isPresent()) {
-        return new ModeSuggestion(
-            SuggestedMode.SELL_FAST,
-            "Free cash %s is below zero, and an index fund sale placed today settles on %s,"
-                    .formatted(EuroText.of(freeCash), date(deadlineMiss.get().sellSettlementDate()))
-                + " after the PEVA/RAVA execution on "
-                + date(deadlineMiss.get().deadlineDate()));
+        return Optional.of(
+            new ModeSuggestion(
+                SuggestedMode.SELL_FAST,
+                "Free cash %s is below zero, and an index fund sale placed today settles on %s,"
+                        .formatted(
+                            EuroText.of(freeCash), date(deadlineMiss.get().sellSettlementDate()))
+                    + " after the PEVA/RAVA execution on "
+                    + date(deadlineMiss.get().deadlineDate())));
       }
     }
     Optional<RebalanceWindow> rebalance = openRebalanceWithoutOrders(input, asOfDate);
     if (rebalance.isPresent()) {
-      return new ModeSuggestion(
-          SuggestedMode.REBALANCE,
-          "The model portfolio of %s is not rebalanced yet and no Rebalance orders were sent:"
-                  .formatted(date(rebalance.get().modelEffectiveDate()))
-              + " deadline "
-              + date(rebalance.get().deadline()));
+      return Optional.of(
+          new ModeSuggestion(
+              SuggestedMode.REBALANCE,
+              "The model portfolio of %s is not rebalanced yet and no Rebalance orders were sent:"
+                      .formatted(date(rebalance.get().modelEffectiveDate()))
+                  + " deadline "
+                  + date(rebalance.get().deadline())));
     }
     if (belowZero) {
-      return new ModeSuggestion(
-          SuggestedMode.SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash)));
+      return Optional.of(
+          new ModeSuggestion(
+              SuggestedMode.SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
     }
+    return Optional.empty();
+  }
+
+  private static ModeSuggestion byTheCashToInvest(FundTransactionInput input) {
+    BigDecimal freeCash = input.freeCash();
     BigDecimal minimum = input.minTransactionThreshold();
     if (freeCash.compareTo(minimum) >= 0) {
       return new ModeSuggestion(
@@ -129,6 +152,29 @@ class ModeSuggester {
         SuggestedMode.NO_TRADES,
         "Free cash %s is below the minimum transaction %s"
             .formatted(EuroText.of(freeCash), EuroText.of(minimum)));
+  }
+
+  private static Optional<String> hardLimitBreaches(FundTransactionInput input) {
+    if (input.grossPortfolioValue().signum() <= 0) {
+      return Optional.empty();
+    }
+    ProjectedPortfolio held = ProjectedPortfolio.of(input, List.of());
+    List<String> breaches =
+        input.positionLimits().entrySet().stream()
+            .sorted(Map.Entry.comparingByKey())
+            .filter(
+                limit ->
+                    held.shareOfAssetsBefore(limit.getKey()).compareTo(limit.getValue().hardLimit())
+                        > 0)
+            .map(
+                limit ->
+                    "%s is over its hard limit: %s of the fund's assets, hard limit %s"
+                        .formatted(
+                            limit.getKey(),
+                            percent(held.shareOfAssetsBefore(limit.getKey())),
+                            percent(limit.getValue().hardLimit())))
+            .toList();
+    return breaches.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", breaches));
   }
 
   private Optional<SettlementTimingWarning> slowSaleMissesThePayout(FundTransactionInput input) {

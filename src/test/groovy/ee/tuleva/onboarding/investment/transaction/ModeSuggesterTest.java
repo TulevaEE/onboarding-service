@@ -34,6 +34,7 @@ class ModeSuggesterTest {
   private static final LocalDate TRADE_DATE = LocalDate.of(2026, 12, 9);
   private static final LocalDate MODEL_DATE = LocalDate.of(2026, 11, 2);
   private static final LocalDate EXECUTION_DATE = LocalDate.of(2026, 12, 10);
+  private static final String WORLD = "IE00BFG1TM61";
 
   @Mock private RebalanceWindows rebalanceWindows;
   @Mock private SettlementTimingWarningService settlementTimingWarningService;
@@ -169,6 +170,83 @@ class ModeSuggesterTest {
   }
 
   @Test
+  void aPositionOverItsHardLimit_suggestsRebalanceOverBuy() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("80000", "125000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's assets, hard limit"
+                    + " 12.00%"));
+  }
+
+  @Test
+  void aPositionOverItsHardLimit_suggestsRebalanceEvenWithoutCashToInvest() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("10", "125000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
+  }
+
+  @Test
+  void aPositionAtExactlyItsHardLimit_isNoBreach_soTheCashDecides() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("80000", "120000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void aCashShortfall_suggestsSellBeforeAHardLimitBreach_andNamesTheBreachAlongside() {
+    given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("-1", "125000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.SELL,
+                "Free cash EUR -1.00 is below zero; IE00BFG1TM61 is over its hard limit: 12.50%"
+                    + " of the fund's assets, hard limit 12.00%"));
+  }
+
+  @Test
+  void aSellFast_namesAHardLimitBreachAlongside() {
+    given(settlementTimingWarningService.activeWarnings(TUK75))
+        .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("-1", "125000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.SELL_FAST,
+                "Free cash EUR -1.00 is below zero, and an index fund sale placed today settles on"
+                    + " 14.12.2026, after the PEVA/RAVA execution on 10.12.2026; IE00BFG1TM61 is"
+                    + " over its hard limit: 12.50% of the fund's assets, hard limit 12.00%"));
+  }
+
+  @Test
+  void anOpenRebalance_namesAHardLimitBreachAlongside() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(window(null, List.of())));
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("80000", "125000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
+                    + " were sent: deadline 02.02.2027; IE00BFG1TM61 is over its hard limit:"
+                    + " 12.50% of the fund's assets, hard limit 12.00%"));
+  }
+
+  @Test
+  void aFundWithNoAssetsYet_hasNoHardLimitBreach() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputOfAFundWorth(ZERO, "80000", "0"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
   void choose_withoutAChosenMode_takesTheSuggestedModeAndRecordsIt() {
     var command = command(null);
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
@@ -253,6 +331,28 @@ class ModeSuggesterTest {
   private static SettlementTimingWarning warning(SettlementTimingWarning.Type type) {
     return new SettlementTimingWarning(
         type, TUK75, LocalDate.of(2026, 12, 14), EXECUTION_DATE, "settles late");
+  }
+
+  private static FundTransactionInput inputWithWorldHeldAt(String freeCash, String worldValue) {
+    return inputOfAFundWorth(new BigDecimal("1000000"), freeCash, worldValue);
+  }
+
+  private static FundTransactionInput inputOfAFundWorth(
+      BigDecimal grossValue, String freeCash, String worldValue) {
+    return FundTransactionInput.builder()
+        .fund(TUK75)
+        .positions(List.of(new PositionSnapshot(WORLD, new BigDecimal(worldValue))))
+        .modelWeights(List.of(new ModelWeight(WORLD, new BigDecimal("0.10"))))
+        .grossPortfolioValue(grossValue)
+        .cashBuffer(ZERO)
+        .liabilities(ZERO)
+        .freeCash(new BigDecimal(freeCash))
+        .minTransactionThreshold(new BigDecimal("50000"))
+        .positionLimits(
+            Map.of(
+                WORLD, new PositionLimitSnapshot(new BigDecimal("0.10"), new BigDecimal("0.12"))))
+        .fastSellIsins(Set.of())
+        .build();
   }
 
   private static FundTransactionInput inputWithFreeCash(String freeCash) {

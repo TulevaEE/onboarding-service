@@ -655,6 +655,9 @@ tasks.withType<Test> {
     }
     useJUnitPlatform()
     shouldRunAfter(tasks.spotlessCheck)
+    extensions.configure<JacocoTaskExtension> {
+        includes = listOf("ee.tuleva.*", "db.migration.*")
+    }
     inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
     jvmArgs(
         "-XX:+UseParallelGC",

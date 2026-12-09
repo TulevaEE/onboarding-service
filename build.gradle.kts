@@ -484,13 +484,16 @@ tasks {
 
         val bindingsFile = file("$projectDir/src/main/resources/jaxb-bindings.xjb")
 
-        inputs.dir(iso20022Dir)
-        inputs.dir(ariregisterDir)
-        inputs.file(bindingsFile)
+        inputs.files(configurations["xjc"]).withNormalizer(ClasspathNormalizer::class.java)
+        inputs.dir(iso20022Dir).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(ariregisterDir).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.file(bindingsFile).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(iso20022OutputDir)
         outputs.dir(ariregisterOutputDir)
+        outputs.cacheIf { true }
 
         doLast {
+            iso20022OutputDir.deleteRecursively()
             iso20022OutputDir.mkdirs()
             iso20022Schemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -499,6 +502,7 @@ tasks {
                         "-cp",
                         xjcClasspath,
                         "com.sun.tools.xjc.XJCFacade",
+                        "-no-header",
                         "-extension",
                         "-d",
                         iso20022OutputDir.absolutePath,
@@ -511,6 +515,7 @@ tasks {
                 }
             }
 
+            ariregisterOutputDir.deleteRecursively()
             ariregisterOutputDir.mkdirs()
             ariregisterSchemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -520,6 +525,7 @@ tasks {
                         "-cp",
                         xjcClasspath,
                         "com.sun.tools.xjc.XJCFacade",
+                        "-no-header",
                         "-nv",
                         "-extension",
                         "-d",

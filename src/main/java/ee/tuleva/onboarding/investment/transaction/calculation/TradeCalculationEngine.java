@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_NOT_ACHIEVED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
 import static ee.tuleva.onboarding.investment.transaction.calculation.HeadroomRedistribution.hardLimitHeadroom;
+import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.MIN_MEANINGFUL_AMOUNT;
 import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.SCALE;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
@@ -198,18 +199,25 @@ public class TradeCalculationEngine {
     var limits = input.positionLimits().get(position.isin());
 
     if (limits != null) {
+      BigDecimal headroom = requireNonNull(hardLimitHeadroom(input, position));
+      if (projectedWeight.compareTo(limits.hardLimit()) > 0 && tradeAmount.compareTo(ZERO) > 0) {
+        tradeAmount = headroom.setScale(SCALE, HALF_UP);
+        projectedWeight = projectedWeight(input, position, tradeAmount);
+      }
       if (projectedWeight.compareTo(limits.hardLimit()) > 0) {
-        if (tradeAmount.compareTo(ZERO) > 0) {
-          tradeAmount = requireNonNull(hardLimitHeadroom(input, position)).setScale(SCALE, HALF_UP);
-          projectedWeight = projectedWeight(input, position, tradeAmount);
-        }
         limitStatus = LimitStatus.HARD_LIMIT_EXCEEDED;
+      } else if (usesTheWholeHeadroom(tradeAmount, headroom)) {
+        limitStatus = LimitStatus.HARD_LIMIT_CAPPED;
       } else if (projectedWeight.compareTo(limits.softLimit()) > 0) {
         limitStatus = LimitStatus.SOFT_LIMIT_EXCEEDED;
       }
     }
 
     return new TradeCalculation(position.isin(), tradeAmount, projectedWeight, limitStatus);
+  }
+
+  private static boolean usesTheWholeHeadroom(BigDecimal buy, BigDecimal headroom) {
+    return buy.compareTo(ZERO) > 0 && buy.add(MIN_MEANINGFUL_AMOUNT).compareTo(headroom) >= 0;
   }
 
   private static BigDecimal projectedWeight(

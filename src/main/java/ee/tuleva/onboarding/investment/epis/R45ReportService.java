@@ -7,7 +7,6 @@ import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
-import ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction;
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R45ParseResult;
 import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
@@ -61,7 +60,7 @@ public class R45ReportService {
     }
     Long uploadId = upload.getId();
     String csv = upload.getContent();
-    LocalDate reportDate = requiredDataDate(upload);
+    LocalDate reportDate = upload.requiredDataDate();
     R45ParseResult parsed = r45ReportParser.parse(csv, reportDate, fallbackNavsByIsin(reportDate));
     Set<String> incompleteFundCodes =
         Stream.concat(
@@ -189,29 +188,11 @@ public class R45ReportService {
       return Optional.empty();
     }
     try {
-      return Optional.of(rows.stream().map(row -> rowOf((Map<?, ?>) row)).toList());
+      return Optional.of(rows.stream().map(row -> R45Row.fromStored((Map<?, ?>) row)).toList());
     } catch (RuntimeException e) {
       log.warn("Stored R45 rows cannot be read: summaryId={}", summary.getId(), e);
       return Optional.empty();
     }
-  }
-
-  private static R45Row rowOf(Map<?, ?> row) {
-    Object settlementDate = row.get("settlementDate");
-    return new R45Row(
-        Direction.valueOf(String.valueOf(row.get("direction"))),
-        new BigDecimal(String.valueOf(row.get("valueEur"))),
-        settlementDate == null ? null : LocalDate.parse(String.valueOf(settlementDate)));
-  }
-
-  private static Map<String, Object> storedRow(R45Row row) {
-    Map<String, Object> map = new LinkedHashMap<>();
-    map.put("direction", row.direction().name());
-    map.put("valueEur", row.valueEur().toPlainString());
-    if (row.settlementDate() != null) {
-      map.put("settlementDate", row.settlementDate().toString());
-    }
-    return map;
   }
 
   private EpisReportSummary toSummary(
@@ -242,7 +223,7 @@ public class R45ReportService {
                     .map(LocalDate::toString)
                     .toList(),
                 ROWS,
-                rows.stream().map(R45ReportService::storedRow).toList()))
+                rows.stream().map(R45Row::stored).toList()))
         .build();
   }
 
@@ -303,14 +284,6 @@ public class R45ReportService {
                     .findLatestNav(fund, asOfDate)
                     .ifPresent(nav -> navs.put(fund.getIsin(), nav)));
     return navs;
-  }
-
-  private static LocalDate requiredDataDate(EpisReportUpload upload) {
-    LocalDate dataDate = upload.getDataDate();
-    if (dataDate == null) {
-      throw new IllegalStateException("R45 upload without a data date: uploadId=" + upload.getId());
-    }
-    return dataDate;
   }
 
   private static String trimmedUpperCase(@Nullable String value) {

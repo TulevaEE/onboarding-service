@@ -7,7 +7,6 @@ import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationE
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,8 +73,7 @@ public class TransactionPreparationService {
               draft, result, command.getAsOfDate(), Instant.now(clock), gates.pricing());
       batchRepository.save(draft);
       batch = draft;
-      List<TransactionOrder> orders = calculated.orders();
-      orderRepository.saveAll(orders);
+      orderRepository.saveAll(calculated.orders());
 
       auditEventRepository.save(
           TransactionAuditEvent.builder()
@@ -104,9 +102,9 @@ public class TransactionPreparationService {
           "Command processed: id={}, batchId={}, orderCount={}",
           command.getId(),
           batch.getId(),
-          orders.size());
+          calculated.orders().size());
 
-      return new ProcessCommandResult(batch, orders);
+      return new ProcessCommandResult(batch, calculated.orders());
 
     } catch (RuntimeException e) {
       CommandOutcome outcome = loggedOutcomeOf(command, e);

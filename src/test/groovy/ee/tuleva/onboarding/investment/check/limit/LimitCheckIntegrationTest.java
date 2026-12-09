@@ -10,8 +10,10 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
+import ee.tuleva.onboarding.investment.check.limit.LimitCheckRun.UnfilledGap;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
@@ -374,6 +376,43 @@ class LimitCheckIntegrationTest {
               assertThat(failure.getPartialRun().fundsNotChecked()).containsExactly(TUK75);
             });
     assertThat(limitCheckEventRepository.findByFundAndCheckDate(TUK75, NAV_DATE)).isEmpty();
+  }
+
+  @Test
+  void aDayLeftUncheckedForWantOfAPublishedNavStaysAGapUntilTheGapFillChecksItOncePublished() {
+    insertPositionLimit("TUK75", INDEX_FUND, "Index fund", 29.65, 30.0);
+    insertFundPosition("TUK75", NAV_DATE, "SECURITY", INDEX_FUND, 2_990_000);
+    insertFundPosition("TUK75", NAV_DATE, "CASH", "CASH_ACCOUNT", 60_000);
+    var heldForReview = UUID.randomUUID();
+    insertNavReportRow(heldForReview, null, "SECURITY", INDEX_FUND, 2_990_000);
+    insertNavReportRow(heldForReview, null, "CASH", null, 7_010_000);
+    var lookback = LimitCheckJob.GAP_LOOKBACK_DAYS;
+
+    var whileHeld = limitCheckService.fillGaps(limitCheckService.gapDates(lookback), lookback);
+
+    assertThat(whileHeld.unfilledGaps())
+        .extracting(UnfilledGap::fund, UnfilledGap::checkDate)
+        .containsExactly(tuple(TUK75, NAV_DATE));
+    assertThat(limitCheckService.gapDates(lookback)).containsEntry(TUK75, List.of(NAV_DATE));
+
+    publish(heldForReview);
+    var oncePublished = limitCheckService.fillGaps(limitCheckService.gapDates(lookback), lookback);
+    entityManager.flush();
+
+    assertThat(oncePublished.unfilledGaps()).isEmpty();
+    assertThat(oncePublished.results())
+        .singleElement()
+        .extracting(LimitCheckResult::fund, LimitCheckResult::checkDate)
+        .containsExactly(TUK75, NAV_DATE);
+    assertThat(limitCheckService.gapDates(lookback)).doesNotContainKey(TUK75);
+  }
+
+  private void publish(UUID calculationId) {
+    jdbcClient
+        .sql("UPDATE nav_report SET published_at = :publishedAt WHERE calculation_id = :id")
+        .param("publishedAt", Timestamp.from(PUBLISHED_AT))
+        .param("id", calculationId)
+        .update();
   }
 
   private PositionBreach positionBreach(String isin) {

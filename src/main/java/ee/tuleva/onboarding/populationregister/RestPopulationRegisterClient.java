@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.populationregister;
 
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.CUSTODY;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY;
+import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY_WITH_EMAIL;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import java.time.Clock;
@@ -58,10 +59,10 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
   public PopulationRegisterResult<PopulationRegisterPerson> fetchPerson(
       String requesterPersonalCode, String personalCode, Duration maxAge) {
     return query(
-        PersonQueryRequest.forIdentity(personalCode),
+        PersonQueryRequest.forIdentityWithEmail(personalCode),
         requesterPersonalCode,
         personalCode,
-        IDENTITY,
+        IDENTITY_WITH_EMAIL,
         maxAge,
         PersonMapper::toPerson);
   }

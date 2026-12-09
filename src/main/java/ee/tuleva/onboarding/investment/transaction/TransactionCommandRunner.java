@@ -84,10 +84,20 @@ class TransactionCommandRunner {
         command.getFund(),
         command.getMode(),
         command.getAsOfDate());
-    CommandOutcome outcome = preparationService.processCommand(command);
+    CommandOutcome outcome = processedOrSummarisedAsFailed(command, prepared);
     prepared.add(new PreparedFund(command, outcome));
     return TransactionCommandResponse.from(
         command, outcome.orders(), outcome.gateFailures(), snapshotOf(command));
+  }
+
+  private CommandOutcome processedOrSummarisedAsFailed(
+      TransactionCommand command, List<PreparedFund> prepared) {
+    try {
+      return preparationService.processCommand(command);
+    } catch (RuntimeException e) {
+      prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
+      throw e;
+    }
   }
 
   private void forgetEntitiesAnEarlierCommandOfThisRequestLoaded() {

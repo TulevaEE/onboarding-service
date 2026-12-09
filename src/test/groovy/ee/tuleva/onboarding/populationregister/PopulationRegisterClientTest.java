@@ -210,6 +210,23 @@ class PopulationRegisterClientTest {
   }
 
   @Test
+  void fetchSelfLooksThePersonUpOnTheirOwnBehalfAndStoresTheResponse() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(header("X-Road-UserId", PERSONAL_CODE))
+        .andExpect(jsonPath("$.isikukoodid[0]").value(PERSONAL_CODE))
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    PopulationRegisterResult<PopulationRegisterPerson> result =
+        client.fetchSelf(PERSONAL_CODE, MAX_AGE);
+
+    assertThat(result.data().citizenship()).isEqualTo("EE");
+    verify(store)
+        .save(eq(PERSONAL_CODE), eq(IDENTITY), eq(result.messageId()), eq(rawPersonResponse()));
+    server.verify();
+  }
+
+  @Test
   void storesTheRawResponseUnderTheSameMessageIdItSentToTheRegister() {
     var sentMessageId = new AtomicReference<String>();
     server

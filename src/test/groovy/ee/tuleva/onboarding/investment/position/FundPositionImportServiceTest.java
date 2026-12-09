@@ -135,12 +135,13 @@ class FundPositionImportServiceTest {
     incoming.setReportDate(LocalDate.of(2026, 1, 7));
     FundPosition existing = withQuantity(incoming, "500");
     existing.setReportDate(LocalDate.of(2026, 1, 6));
-    when(repository.findByNavDateAndFundAndAccountTypeAndAccountName(
-            incoming.getNavDate(),
-            incoming.getFund(),
-            incoming.getAccountType(),
-            incoming.getAccountName()))
-        .thenReturn(Optional.of(existing));
+    given(
+            repository.findByNavDateAndFundAndAccountTypeAndAccountName(
+                incoming.getNavDate(),
+                incoming.getFund(),
+                incoming.getAccountType(),
+                incoming.getAccountName()))
+        .willReturn(Optional.of(existing));
 
     service.upsertPositions(List.of(incoming));
 

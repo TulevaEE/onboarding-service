@@ -687,7 +687,7 @@ fun balanceTestClassesAcrossShards(
     return recorded
         .groupBy { it.springContextGroup }
         .values
-        .flatMap { group -> if (group.sumOf { it.seconds } > secondsOfOneShard) group.map(::listOf) else listOf(group) }
+        .flatMap { group -> splitIntoShares(group, secondsOfOneShard) }
         .sortedWith(
             compareByDescending<List<RecordedTestClass>> { group ->
                 group.sumOf { it.seconds }
@@ -697,6 +697,18 @@ fun balanceTestClassesAcrossShards(
             shardSeconds[shard] += group.sumOf { it.seconds }
             group.map { it.testClass to shard }
         }.toMap()
+}
+
+fun splitIntoShares(group: List<RecordedTestClass>, secondsOfOneShard: Double): List<List<RecordedTestClass>> {
+    val shares = Math.ceil(group.sumOf { it.seconds } / secondsOfOneShard).toInt().coerceAtLeast(1)
+    val shareSeconds = DoubleArray(shares)
+    val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
+    group.sortedWith(compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }).forEach { testClass ->
+        val share = shareSeconds.indices.minBy { shareSeconds[it] }
+        shareSeconds[share] += testClass.seconds
+        classesOfShare[share] += testClass
+    }
+    return classesOfShare.filter { it.isNotEmpty() }
 }
 
 data class RecordedTestClass(

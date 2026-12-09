@@ -180,28 +180,28 @@ class BatchConfirmationsTest {
   }
 
   @Test
-  void lockForOrderTypeChange_movesTheBatchVersionUnderALock() {
-    confirmations.lockForOrderTypeChange(batch);
+  void lockForDraftChange_movesTheBatchVersionUnderALock() {
+    confirmations.lockForDraftChange(batch);
 
     then(batchRepository).should().lockAgainstConcurrentConfirmation(batch);
   }
 
   @Test
-  void lockForOrderTypeChange_batchChangedSinceItWasLoaded_throwsConflict() {
+  void lockForDraftChange_batchChangedSinceItWasLoaded_throwsConflict() {
     willThrow(new ObjectOptimisticLockingFailureException(TransactionBatch.class, 10L))
         .given(batchRepository)
         .lockAgainstConcurrentConfirmation(batch);
 
-    assertRefused(() -> confirmations.lockForOrderTypeChange(batch), CONFLICT);
+    assertRefused(() -> confirmations.lockForDraftChange(batch), CONFLICT);
   }
 
   @Test
-  void lockForOrderTypeChange_lockNotAcquired_throwsConflict() {
+  void lockForDraftChange_lockNotAcquired_throwsConflict() {
     willThrow(new CannotAcquireLockException("lock timeout"))
         .given(batchRepository)
         .lockAgainstConcurrentConfirmation(batch);
 
-    assertRefused(() -> confirmations.lockForOrderTypeChange(batch), CONFLICT);
+    assertRefused(() -> confirmations.lockForDraftChange(batch), CONFLICT);
   }
 
   private void givenFirstConfirmations(TransactionAuditEvent... firstConfirmations) {

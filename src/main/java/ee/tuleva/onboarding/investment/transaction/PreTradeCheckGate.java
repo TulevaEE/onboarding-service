@@ -13,12 +13,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 @NullMarked
@@ -31,11 +34,12 @@ class PreTradeCheckGate {
   private final TransactionOrderRepository orderRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TransactionExecutionRepository executionRepository;
+  private final TransactionCommandRepository commandRepository;
   private final OrderDuplicates orderDuplicates;
   private final DraftSettlementTiming settlementTiming;
   private final Clock clock;
 
-  void requireConfirmable(TransactionBatch batch) {
+  List<PreTradeFinding> requireConfirmable(TransactionBatch batch) {
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
     if (orders.isEmpty()) {
       throw new TransactionBatchRefusedException(
@@ -43,22 +47,58 @@ class PreTradeCheckGate {
     }
     requireCalculatedForToday(batch);
     requireNoOrderBookChangeSinceTheCalculation(batch);
-    List<PreTradeFinding> errors =
-        Stream.concat(
-                recordedFor(batch).stream()
-                    .filter(Predicate.not(PreTradeChecks::checkedAgainBeforeConfirmation)),
-                checkedAgain(batch, orders))
-            .filter(finding -> finding.is(ERROR))
+    List<TechnicalBreach> marked = technicalBreachesOf(batch);
+    List<PreTradeFinding> errors = errorsOf(batch, orders);
+    requireNoneLeftUnmarked(batch, errors, marked);
+    return errors.stream()
+        .flatMap(error -> letThroughAsTechnical(batch, error, marked).stream())
+        .toList();
+  }
+
+  private List<PreTradeFinding> errorsOf(TransactionBatch batch, List<TransactionOrder> orders) {
+    return Stream.concat(
+            recordedFor(batch).stream()
+                .filter(Predicate.not(PreTradeChecks::checkedAgainBeforeConfirmation)),
+            checkedAgain(batch, orders))
+        .filter(finding -> finding.is(ERROR))
+        .toList();
+  }
+
+  private static void requireNoneLeftUnmarked(
+      TransactionBatch batch, List<PreTradeFinding> errors, List<TechnicalBreach> marked) {
+    List<PreTradeFinding> blocking =
+        errors.stream()
+            .filter(error -> TechnicalBreach.warningFor(marked, error).isEmpty())
             .toList();
-    if (!errors.isEmpty()) {
+    if (!blocking.isEmpty()) {
       throw new TransactionBatchRefusedException(
           "A pre-trade check found an error, the batch cannot be confirmed: batchId=%s, errors=%s"
               .formatted(
                   batch.getId(),
-                  errors.stream()
+                  blocking.stream()
                       .map(error -> error.check().code() + " " + error.text())
                       .toList()));
     }
+  }
+
+  private static Optional<PreTradeFinding> letThroughAsTechnical(
+      TransactionBatch batch, PreTradeFinding error, List<TechnicalBreach> marked) {
+    Optional<PreTradeFinding> warning = TechnicalBreach.warningFor(marked, error);
+    warning.ifPresent(
+        technical ->
+            log.info(
+                "Pre-trade gate let a technical breach through: batchId={}, check={}, isin={}",
+                batch.getId(),
+                technical.check().code(),
+                technical.isin()));
+    return warning;
+  }
+
+  private List<TechnicalBreach> technicalBreachesOf(TransactionBatch batch) {
+    return commandRepository
+        .findByBatchId(batch.getId())
+        .map(TransactionCommand::getTechnicalBreaches)
+        .orElse(List.of());
   }
 
   private void requireCalculatedForToday(TransactionBatch batch) {
@@ -103,7 +143,7 @@ class PreTradeCheckGate {
         .flatMap(List::stream);
   }
 
-  private List<PreTradeFinding> recordedFor(TransactionBatch batch) {
+  List<PreTradeFinding> recordedFor(TransactionBatch batch) {
     try {
       return PreTradeCheckResult.recordedIn(
               TransactionAuditEvent.calculationSnapshotIn(

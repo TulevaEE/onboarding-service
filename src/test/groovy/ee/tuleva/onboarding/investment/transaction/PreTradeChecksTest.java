@@ -130,7 +130,9 @@ class PreTradeChecksTest {
                 .build(),
             etf(BUY, FUND_B, "50000").orderQuantity(new BigDecimal("1000")).build());
     givenAFundLimitWithReserveSoft("50000");
-    given(settlementTimingWarningService.warningsForOrders(TUK75, List.of(FUND_A), List.of(FUND_B)))
+    given(
+            settlementTimingWarningService.warningsForOrders(
+                TUK75, List.of(FUND_A), List.of(), List.of(FUND_B)))
         .willReturn(
             List.of(
                 warning(PEVA_DEADLINE_MISS, LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 11)),
@@ -145,7 +147,7 @@ class PreTradeChecksTest {
                 SETTLEMENT_TIMING,
                 PreTradeFindingKind.PEVA_DEADLINE_MISS,
                 null,
-                "Index-fund sales settle on 2026-12-14, after the PEVA/RAVA execution on 2026-12-11"),
+                "Sales settle on 2026-12-14, after the PEVA/RAVA execution on 2026-12-11"),
             PreTradeFinding.warning(
                 SETTLEMENT_TIMING,
                 PreTradeFindingKind.REBALANCE_GAP,

@@ -25,7 +25,11 @@ class DraftSettlementTiming {
 
   List<PreTradeFinding> check(TulevaFund fund, List<TransactionOrder> orders) {
     return settlementTimingWarningService
-        .warningsForOrders(fund, isinsOf(orders, FUND, SELL), isinsOf(orders, ETF, BUY))
+        .warningsForOrders(
+            fund,
+            isinsOf(orders, FUND, SELL),
+            isinsOf(orders, ETF, SELL),
+            isinsOf(orders, ETF, BUY))
         .stream()
         .map(DraftSettlementTiming::finding)
         .toList();
@@ -48,7 +52,7 @@ class DraftSettlementTiming {
             SETTLEMENT_TIMING,
             PreTradeFindingKind.PEVA_DEADLINE_MISS,
             null,
-            "Index-fund sales settle on %s, after the PEVA/RAVA execution on %s"
+            "Sales settle on %s, after the PEVA/RAVA execution on %s"
                 .formatted(warning.sellSettlementDate(), warning.deadlineDate()))
         : PreTradeFinding.warning(
             SETTLEMENT_TIMING,

@@ -54,6 +54,7 @@ jobs:
       TERM: dumb
       SPRING_PROFILES_ACTIVE: ci,test
       GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: one-gradle-home-for-every-shard
     steps:
       - name: Start Postgres for the throwaway test databases, without durability, while the build gets ready
         run: >-
@@ -188,7 +189,7 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-read-only: true
+          cache-read-only: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: shard-*

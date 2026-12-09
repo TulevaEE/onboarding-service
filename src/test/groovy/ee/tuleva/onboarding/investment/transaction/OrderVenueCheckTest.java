@@ -32,14 +32,14 @@ class OrderVenueCheckTest {
             etf(BUY, FUND_B, "5000").orderVenue(SEB).build(),
             etf(BUY, FUND_C, "5000").instrumentType(FUND).orderVenue(SEB).build());
 
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES)).isEmpty();
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of())).isEmpty();
   }
 
   @Test
   void anEtfRoutedThroughSebInsteadOfTheModelsVenue_isAWarning() {
     var orders = List.of(etf(BUY, FUND_A, "5000").orderVenue(SEB).build());
 
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES))
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
         .containsExactly(
             PreTradeFinding.warning(
                 VENUE_AND_ORDER_TYPE,
@@ -55,7 +55,7 @@ class OrderVenueCheckTest {
             etf(BUY, FUND_B, "5000").orderVenue(FT).build(),
             etf(BUY, FUND_C, "5000").instrumentType(FUND).orderVenue(FT).build());
 
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES))
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
         .containsExactly(
             PreTradeFinding.error(
                 VENUE_AND_ORDER_TYPE,
@@ -67,6 +67,57 @@ class OrderVenueCheckTest {
                 VENUE,
                 FUND_C,
                 "Index fund IE00000000C3 goes to FT, index funds go through SEB"));
+  }
+
+  @Test
+  void anEtfTheRunsVenueOverrideSendsAwayFromTheModelsVenue_isAWarningNamingTheOverride() {
+    var orders =
+        List.of(
+            etf(BUY, FUND_B, "5000").orderVenue(FT).build(),
+            etf(BUY, FUND_A, "5000").orderVenue(SEB).build(),
+            etf(BUY, FUND_C, "5000").orderVenue(FT).build());
+
+    assertThat(
+            OrderVenueCheck.venues(
+                orders, MODEL_VENUES, Map.of(FUND_B, FT, FUND_A, SEB, FUND_C, FT)))
+        .containsExactly(
+            PreTradeFinding.warning(
+                VENUE_AND_ORDER_TYPE,
+                VENUE,
+                FUND_A,
+                "ETF IE00000000A1 goes to SEB by the run's venue override, the model names FT"),
+            PreTradeFinding.warning(
+                VENUE_AND_ORDER_TYPE,
+                VENUE,
+                FUND_B,
+                "ETF IE00000000B2 goes to FT by the run's venue override, the model names SEB"),
+            PreTradeFinding.warning(
+                VENUE_AND_ORDER_TYPE,
+                VENUE,
+                FUND_C,
+                "ETF IE00000000C3 goes to FT by the run's venue override, the model names no"
+                    + " venue"));
+  }
+
+  @Test
+  void anEtfOverriddenToTheModelsOwnVenue_passes() {
+    var orders = List.of(etf(BUY, FUND_A, "5000").orderVenue(FT).build());
+
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of(FUND_A, FT))).isEmpty();
+  }
+
+  @Test
+  void anEtfAtAVenueNeitherTheModelNorTheOverrideNames_staysAnError() {
+    var orders = List.of(etf(BUY, FUND_B, "5000").orderVenue(FT).build());
+
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of(FUND_B, SEB)))
+        .containsExactly(
+            PreTradeFinding.error(
+                VENUE_AND_ORDER_TYPE,
+                VENUE,
+                FUND_B,
+                "ETF IE00000000B2 goes to FT, the model names SEB and the run's venue override"
+                    + " SEB"));
   }
 
   @Test

@@ -2285,6 +2285,48 @@ class TransactionPipelineIntegrationTest {
   }
 
   @Test
+  void
+      aVenueOverrideSendingAnEtfTheModelRoutesThroughSebToFt_isAWarningNamingTheOverride_andTheDraftPassesTheGate() {
+    var response =
+        commandRunner.createAndProcess(
+            new CreateTransactionCommandRequest(
+                TKF100,
+                REBALANCE,
+                TEST_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new VenueOverride("IE00BMDBMY19", FT))),
+            OPERATOR);
+    entityManager.flush();
+    var draft = batchRepository.findById(response.batchId()).orElseThrow();
+
+    assertThat(response.orders())
+        .filteredOn(order -> order.instrumentIsin().equals("IE00BMDBMY19"))
+        .singleElement()
+        .extracting(TransactionOrderResponse::orderVenue)
+        .isEqualTo(FT);
+    assertThat(recordedPreTradeFindings(draft))
+        .filteredOn(finding -> "C6".equals(finding.get("check")))
+        .extracting(
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"),
+            finding -> finding.get("text"))
+        .containsExactly(
+            tuple(
+                "VENUE",
+                "WARNING",
+                "IE00BMDBMY19",
+                "ETF IE00BMDBMY19 goes to FT by the run's venue override, the model names SEB"));
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(draft)).doesNotThrowAnyException();
+  }
+
+  @Test
   void aVenueOverrideForAnIndexFundFailsTheCommandAndIsRecordedInTheFailure() {
     var response =
         commandRunner.createAndProcess(

@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static jakarta.persistence.EnumType.STRING;
+import static java.util.stream.Collectors.toMap;
 import static org.hibernate.type.SqlTypes.JSON;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -131,6 +132,10 @@ public class TransactionCommand {
     return confirmedPriceDeviations.stream()
         .sorted(Comparator.comparing(PriceDeviationConfirmation::isin))
         .toList();
+  }
+
+  Map<String, OrderVenue> overriddenVenues() {
+    return venueOverrides.stream().collect(toMap(VenueOverride::isin, VenueOverride::venue));
   }
 
   List<VenueOverride> sortedVenueOverrides() {

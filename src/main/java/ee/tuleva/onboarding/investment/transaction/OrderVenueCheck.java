@@ -23,10 +23,10 @@ final class OrderVenueCheck {
   static List<PreTradeFinding> venues(
       List<TransactionOrder> orders,
       Map<String, OrderVenue> modelVenues,
-      Map<String, OrderVenue> overriddenVenues) {
+      Map<String, OrderVenue> venuesAfterOverrides) {
     return orders.stream()
         .sorted(Comparator.comparing(TransactionOrder::getInstrumentIsin))
-        .flatMap(order -> venue(order, modelVenues, overriddenVenues).stream())
+        .flatMap(order -> venue(order, modelVenues, venuesAfterOverrides).stream())
         .toList();
   }
 
@@ -49,7 +49,7 @@ final class OrderVenueCheck {
   private static Optional<PreTradeFinding> venue(
       TransactionOrder order,
       Map<String, OrderVenue> modelVenues,
-      Map<String, OrderVenue> overriddenVenues) {
+      Map<String, OrderVenue> venuesAfterOverrides) {
     String isin = order.getInstrumentIsin();
     OrderVenue venue = order.getOrderVenue();
     if (order.getInstrumentType() == FUND) {
@@ -63,25 +63,17 @@ final class OrderVenueCheck {
                   "Index fund %s goes to %s, index funds go through SEB".formatted(isin, venue)));
     }
     OrderVenue modelVenue = modelVenues.get(isin);
-    OrderVenue overriddenVenue = overriddenVenues.get(isin);
     if (venue == modelVenue) {
       return Optional.empty();
     }
-    if (overriddenVenue != null) {
+    if (venue == venuesAfterOverrides.get(isin)) {
       return Optional.of(
-          venue == overriddenVenue
-              ? PreTradeFinding.warning(
-                  VENUE_AND_ORDER_TYPE,
-                  VENUE,
-                  isin,
-                  "ETF %s goes to %s by the run's venue override, the model names %s"
-                      .formatted(isin, venue, named(modelVenue)))
-              : PreTradeFinding.error(
-                  VENUE_AND_ORDER_TYPE,
-                  VENUE,
-                  isin,
-                  "ETF %s goes to %s, the model names %s and the run's venue override %s"
-                      .formatted(isin, venue, named(modelVenue), overriddenVenue)));
+          PreTradeFinding.warning(
+              VENUE_AND_ORDER_TYPE,
+              VENUE,
+              isin,
+              "ETF %s goes to %s by the run's venue override, the model names %s"
+                  .formatted(isin, venue, named(modelVenue))));
     }
     if (venue == SEB) {
       return Optional.of(

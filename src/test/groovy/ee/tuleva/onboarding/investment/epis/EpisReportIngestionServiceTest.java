@@ -278,6 +278,22 @@ class EpisReportIngestionServiceTest {
   }
 
   @Test
+  void anUploadOnADayWhoseReportStillHoldsAFileFromBeforeUploadsWereKeptClearsThatCopy() {
+    reportRepository.save(
+        InvestmentReport.builder()
+            .provider(EPIS)
+            .reportType(R45)
+            .reportDate(TODAY)
+            .rawData(List.of(Map.of("csv", "an earlier R45")))
+            .createdAt(UPLOAD_TIME)
+            .build());
+
+    EpisReportIngestionResult result = service.ingestReport(R45, R45_CSV, OPERATOR);
+
+    assertThat(reportRepository.findById(result.reportId()).orElseThrow().getRawData()).isEmpty();
+  }
+
+  @Test
   void rejectsUnsupportedReportType() {
     assertThatThrownBy(() -> service.ingestReport(POSITIONS, "csv", OPERATOR))
         .isInstanceOf(IllegalArgumentException.class);

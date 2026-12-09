@@ -1,6 +1,9 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static org.springframework.http.HttpStatus.FORBIDDEN;
+
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @RestController
@@ -35,6 +39,7 @@ public class TechnicalBreachController {
       @Valid @RequestBody MarkTechnicalBreachRequest request) {
 
     var actor = authenticator.resolveOperator(statedOperator, token);
+    requireANamedPerson(actor);
 
     log.info(
         "Admin marked a breach as technical: batchId={}, kind={}, isin={}, actor={}",
@@ -44,5 +49,14 @@ public class TechnicalBreachController {
         actor.loggedAs());
 
     return technicalBreachMarks.mark(id, request, actor.recordedAs());
+  }
+
+  private void requireANamedPerson(Actor actor) {
+    if (actor instanceof TokenOperator operator
+        && !authenticator.isNamedOperator(operator.name())) {
+      throw new ResponseStatusException(
+          FORBIDDEN,
+          "Only a named operator can mark a breach as technical: actor=" + operator.name());
+    }
   }
 }

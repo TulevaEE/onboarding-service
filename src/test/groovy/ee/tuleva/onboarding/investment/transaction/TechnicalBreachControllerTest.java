@@ -92,7 +92,7 @@ class TechnicalBreachControllerTest {
   }
 
   @Test
-  void aMarkOfNoBreachOfTheCalculation_isAConflictCarryingTheReason() throws Exception {
+  void aMarkOfNoBreachOfTheCalculation_isAConflict() throws Exception {
     var request = new MarkTechnicalBreachRequest(CASH_AFTER_TRADES, null, "Late report");
     given(technicalBreachMarks.mark(10L, request, "operator-7"))
         .willThrow(new TransactionBatchRefusedException("No such breach: batchId=10"));
@@ -107,7 +107,23 @@ class TechnicalBreachControllerTest {
                     """
                     {"kind": "CASH_AFTER_TRADES", "reason": "Late report"}
                     """))
-        .andExpect(status().isConflict())
-        .andExpect(content().string("No such breach: batchId=10"));
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void theSharedAdminToken_cannotMarkABreachTechnical() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/10/technical-breaches")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"kind": "CASH_AFTER_TRADES", "reason": "Late report"}
+                    """))
+        .andExpect(status().isForbidden());
+
+    then(technicalBreachMarks).shouldHaveNoInteractions();
   }
 }

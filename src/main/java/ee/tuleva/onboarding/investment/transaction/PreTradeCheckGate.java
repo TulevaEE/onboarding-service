@@ -29,6 +29,7 @@ class PreTradeCheckGate {
 
   private final TransactionOrderRepository orderRepository;
   private final TransactionAuditEventRepository auditEventRepository;
+  private final TransactionExecutionRepository executionRepository;
   private final OrderDuplicates orderDuplicates;
   private final DraftSettlementTiming settlementTiming;
   private final Clock clock;
@@ -39,7 +40,8 @@ class PreTradeCheckGate {
       throw new TransactionBatchRefusedException(
           "The batch has no orders, there is nothing to confirm or send: batchId=" + batch.getId());
     }
-    requireCalculatedOnTheCurrentOrderBook(batch);
+    requireCalculatedForToday(batch);
+    requireNoOrderBookChangeSinceTheCalculation(batch);
     List<PreTradeFinding> errors =
         Stream.concat(
                 recordedFor(batch).stream()
@@ -58,19 +60,25 @@ class PreTradeCheckGate {
     }
   }
 
-  private void requireCalculatedOnTheCurrentOrderBook(TransactionBatch batch) {
-    Instant calculatedAt = batch.getCreatedAt();
+  private void requireCalculatedForToday(TransactionBatch batch) {
     LocalDate today = LocalDate.now(clock.withZone(TALLINN));
-    if (!calculatedAt.atZone(TALLINN).toLocalDate().equals(today)) {
+    if (!batch.getCreatedAt().atZone(TALLINN).toLocalDate().equals(today)) {
       throw recalculate(batch, "it was calculated on an earlier day");
     }
     if (!today.toString().equals(batch.getMetadata().get(TransactionBatch.AS_OF_DATE))) {
       throw recalculate(batch, "it was calculated for another date than today");
     }
+  }
+
+  private void requireNoOrderBookChangeSinceTheCalculation(TransactionBatch batch) {
+    Instant calculatedAt = batch.getCreatedAt();
     if (orderRepository.existsByFundAndOrderTimestampGreaterThanEqual(batch.getFund(), calculatedAt)
         || auditEventRepository.countFundEventsSince(batch.getFund(), CANCELLATIONS, calculatedAt)
             > 0) {
       throw recalculate(batch, "orders of the fund were sent or cancelled after it was calculated");
+    }
+    if (executionRepository.existsForFundUpdatedSince(batch.getFund(), calculatedAt)) {
+      throw recalculate(batch, "executions of the fund were booked after it was calculated");
     }
   }
 

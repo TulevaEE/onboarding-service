@@ -78,6 +78,7 @@ class TransactionBatchConfirmationIT {
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
+  @Autowired private TransactionExecutionRepository executionRepository;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private TransactionPreparationService preparationService;
@@ -111,6 +112,7 @@ class TransactionBatchConfirmationIT {
   @AfterEach
   void cleanUp() {
     auditEventRepository.deleteAll();
+    executionRepository.deleteAll();
     orderRepository.deleteAll();
     batchRepository.deleteAll();
   }
@@ -542,6 +544,43 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void
+      anExecutionOfAnEarlierOrderBookedAfterTheCalculation_requiresARecalculation_whileOneBookedBeforeDoesNot() {
+    TransactionOrder earlierTuk75Purchase = sentPurchaseOfTheMorning(TUK75);
+    TransactionOrder earlierTuv100Purchase = sentPurchaseOfTheMorning(TUV100);
+    executionRepository.save(executionOf(earlierTuv100Purchase, NOW.minusSeconds(1800)));
+    Long tuv100Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUV100)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    Long tuk75Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    executionRepository.save(executionOf(earlierTuk75Purchase, NOW.minusSeconds(300)));
+
+    service.giveFirstConfirmation(tuv100Draft, currentVersion(tuv100Draft), PORTFOLIO_MANAGER);
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    tuk75Draft, currentVersion(tuk75Draft), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class)
+        .hasMessageContaining("executions");
+  }
+
+  @Test
   void aSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
     TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
     Long batchId = sale.getBatch().getId();
@@ -756,6 +795,34 @@ class TransactionBatchConfirmationIT {
                         .toList()
                         .equals(List.of(batchId))),
             eq(FUND_MANAGERS_OWN_ADDRESS));
+  }
+
+  private TransactionOrder sentPurchaseOfTheMorning(TulevaFund fund) {
+    TransactionBatch sent =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(fund)
+                .createdBy(PORTFOLIO_MANAGER)
+                .status(BatchStatus.SENT)
+                .createdAt(NOW.minusSeconds(7200))
+                .build());
+    return orderRepository.save(
+        order(sent)
+            .instrumentIsin("IE00BFG1TM61")
+            .orderStatus(OrderStatus.SENT)
+            .orderTimestamp(NOW.minusSeconds(7000))
+            .build());
+  }
+
+  private static TransactionExecution executionOf(TransactionOrder order, Instant bookedAt) {
+    return TransactionExecution.builder()
+        .orderId(order.getId())
+        .executedQuantity(new BigDecimal("100"))
+        .totalConsideration(new BigDecimal("12000.00"))
+        .source("SEB_OOTEL")
+        .createdAt(bookedAt)
+        .updatedAt(bookedAt)
+        .build();
   }
 
   private Long currentVersion(Long batchId) {

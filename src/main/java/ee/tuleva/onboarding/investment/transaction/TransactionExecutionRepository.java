@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -9,6 +10,14 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface TransactionExecutionRepository extends JpaRepository<TransactionExecution, Long> {
+
+  @Query(
+      """
+      SELECT COUNT(e) > 0 FROM TransactionExecution e
+      WHERE e.updatedAt >= :since
+        AND e.orderId IN (SELECT o.id FROM TransactionOrder o WHERE o.fund = :fund)
+      """)
+  boolean existsForFundUpdatedSince(TulevaFund fund, Instant since);
 
   List<TransactionExecution> findAllByOrderId(Long orderId);
 

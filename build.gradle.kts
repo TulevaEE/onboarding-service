@@ -277,17 +277,7 @@ tasks {
                     .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
                     .orElse("")
                     .get()
-            val plannedShards =
-                providers
-                    .gradleProperty("testShardPlan")
-                    .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
-                    .orNull
-            val shardOfTestClass =
-                plannedShards
-                    ?.lineSequence()
-                    ?.filter { it.isNotBlank() }
-                    ?.associate { line -> line.split('\t').let { (testClass, shard) -> testClass to shard.toInt() } }
-                    ?: balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
+            val shardOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
             exclude { element ->
                 if (element.isDirectory) {
                     false
@@ -305,6 +295,10 @@ tasks {
         val stateLeftovers = layout.buildDirectory.dir("metrics/state-leftovers")
         outputs.dir(stateLeftovers)
         doFirst { stateLeftovers.get().asFile.deleteRecursively() }
+
+        val springContextSharing = layout.buildDirectory.dir("metrics/test-contexts")
+        outputs.dir(springContextSharing)
+        doFirst { springContextSharing.get().asFile.deleteRecursively() }
 
         val shardCoverage = layout.buildDirectory.dir("jacoco")
         doFirst {
@@ -650,15 +644,32 @@ fun balanceTestClassesAcrossShards(
     recordedTestSeconds: String,
     shards: Int,
 ): Map<String, Int> {
+    val recorded =
+        recordedTestSeconds
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .map { line ->
+                line.split('\t').let { RecordedTestClass(it[0], it[1].toDouble(), it.getOrElse(2) { _ -> it[0] }) }
+            }.toList()
+    val secondsOfOneShard = recorded.sumOf { it.seconds } / shards
     val shardSeconds = DoubleArray(shards)
-    return recordedTestSeconds
-        .lineSequence()
-        .filter { it.isNotBlank() }
-        .map { line -> line.split('\t').let { (testClass, seconds) -> testClass to seconds.toDouble() } }
-        .sortedWith(compareByDescending<Pair<String, Double>> { it.second }.thenBy { it.first })
-        .associate { (testClass, seconds) ->
+    return recorded
+        .groupBy { it.springContextGroup }
+        .values
+        .flatMap { group -> if (group.sumOf { it.seconds } > secondsOfOneShard) group.map(::listOf) else listOf(group) }
+        .sortedWith(
+            compareByDescending<List<RecordedTestClass>> { group ->
+                group.sumOf { it.seconds }
+            }.thenBy { it.first().testClass },
+        ).flatMap { group ->
             val shard = shardSeconds.indices.minBy { shardSeconds[it] }
-            shardSeconds[shard] += seconds
-            testClass to shard
-        }
+            shardSeconds[shard] += group.sumOf { it.seconds }
+            group.map { it.testClass to shard }
+        }.toMap()
 }
+
+data class RecordedTestClass(
+    val testClass: String,
+    val seconds: Double,
+    val springContextGroup: String,
+)

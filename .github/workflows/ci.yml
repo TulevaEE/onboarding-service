@@ -91,12 +91,12 @@ jobs:
         with:
           name: test-timings
       - name: Test
-        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv -PtestShardPlan=test-shard-plan.tsv
-      - name: Name the shard's coverage and leftover reports after the shard
+        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv
+      - name: Name the shard's coverage, leftover and Spring context reports after the shard
         if: always()
         run: |
           [ -f build/jacoco/test.exec ] && mv build/jacoco/test.exec build/jacoco/test-${{ matrix.shard }}.exec
-          for report in build/metrics/db-leftovers/*.jsonl build/metrics/state-leftovers/*.jsonl; do
+          for report in build/metrics/db-leftovers/*.jsonl build/metrics/state-leftovers/*.jsonl build/metrics/test-contexts/*.jsonl; do
             [ -f "$report" ] && mv "$report" "${report%.jsonl}-shard-${{ matrix.shard }}.jsonl"
           done
           true
@@ -204,23 +204,8 @@ jobs:
         with:
           name: test-timings
           path: planned-timings
-      - name: Record how long each test class took, averaged with earlier runs, for the next run's shard plan
-        shell: python3 {0}
-        run: |
-          import collections, glob, pathlib, xml.etree.ElementTree as ET
-          seconds = collections.Counter()
-          for result in glob.glob("build/test-results/test/*.xml"):
-              suite = ET.parse(result).getroot()
-              seconds[suite.get("name").split("$")[0].replace(".", "/")] += float(suite.get("time", 0))
-          planned = dict(
-              line.split("\t")
-              for line in pathlib.Path("planned-timings/test-timings.tsv").read_text().splitlines()
-              if line
-          )
-          with open("test-timings.tsv", "w") as timings:
-              for test_class, total in sorted(seconds.items()):
-                  averaged = (total + float(planned[test_class])) / 2 if test_class in planned else total
-                  timings.write(f"{test_class}\t{averaged:.3f}\n")
+      - name: Record how long each test class took and which classes shared a Spring context, for the next run's shard plan
+        run: python3 scripts/record-test-timings.py
       - name: Save the test class timings
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

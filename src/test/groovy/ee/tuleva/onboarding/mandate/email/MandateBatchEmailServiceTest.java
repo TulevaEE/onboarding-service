@@ -83,8 +83,7 @@ class MandateBatchEmailServiceTest {
   }
 
   @Test
-  void
-      rejoinDatedByTheEndOfThirtiethNovemberTellsInEstonianItCanBeCancelledThatDayAndContributionsStartInMay() {
+  void rejoinDatedByTheEndOfThirtiethNovemberTellsInEstonianContributionsStartInMay() {
     var rejoin = sampleRejoinMandate();
     rejoin.setCreatedDate(Instant.parse("2026-11-30T21:59:59Z"));
     var mandateBatch = aSignedBatch(rejoin);
@@ -97,16 +96,13 @@ class MandateBatchEmailServiceTest {
         .newMandrillMessage(
             eq(user.getEmail()),
             eq("second_pillar_rejoin_et"),
-            eq(
-                rejoinMergeVars(
-                    user, "1.\u00A0mai 2027", "30.\u00A0november 2026", nothingChanged())),
+            eq(rejoinMergeVars(user, "1.\u00A0mai 2027", nothingChanged())),
             eq(List.of("mandate_batch")),
             any());
   }
 
   @Test
-  void
-      rejoinDatedOnFirstDecemberTellsInEnglishItCanBeCancelledUntilMarchAndContributionsStartInSeptember() {
+  void rejoinDatedOnFirstDecemberTellsInEnglishContributionsStartInSeptember() {
     var rejoin = sampleRejoinMandate();
     rejoin.setCreatedDate(Instant.parse("2026-11-30T22:00:30Z"));
     var mandateBatch = aSignedBatch(rejoin);
@@ -119,7 +115,7 @@ class MandateBatchEmailServiceTest {
         .newMandrillMessage(
             eq(user.getEmail()),
             eq("second_pillar_rejoin_en"),
-            eq(rejoinMergeVars(user, "September 1, 2027", "March 31, 2027", nothingChanged())),
+            eq(rejoinMergeVars(user, "September 1, 2027", nothingChanged())),
             eq(List.of("mandate_batch")),
             any());
   }
@@ -260,7 +256,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -283,7 +278,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_en",
         "September 1, 2027",
-        "March 31, 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -307,7 +301,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_en",
         "September 1, 2027",
-        "March 31, 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -330,7 +323,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -354,7 +346,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -375,7 +366,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_en",
         "September 1, 2027",
-        "March 31, 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -396,7 +386,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(nothingChanged(), Map.of("paymentRate", 6)));
   }
 
@@ -409,7 +398,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(
             nothingChanged(),
             Map.of(
@@ -433,7 +421,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0jaanuar 2028",
-        "31.\u00A0juuli 2027",
         with(nothingChanged(), Map.of("paymentRateChange", true, "paymentRate", 6)));
   }
 
@@ -446,7 +433,6 @@ class MandateBatchEmailServiceTest {
     shouldSendRejoin(
         "second_pillar_rejoin_et",
         "1.\u00A0september 2027",
-        "31.\u00A0märts 2027",
         with(nothingChanged(), Map.of("paymentRateChange", true, "paymentRate", 6)));
   }
 
@@ -460,17 +446,14 @@ class MandateBatchEmailServiceTest {
   }
 
   private void shouldSendRejoin(
-      String templateName,
-      String contributionStartDate,
-      String cancellationDeadline,
-      Map<String, Object> rejoinChoices) {
+      String templateName, String contributionStartDate, Map<String, Object> rejoinChoices) {
     var user = sampleUser().build();
     then(emailService)
         .should()
         .newMandrillMessage(
             eq(user.getEmail()),
             eq(templateName),
-            eq(rejoinMergeVars(user, contributionStartDate, cancellationDeadline, rejoinChoices)),
+            eq(rejoinMergeVars(user, contributionStartDate, rejoinChoices)),
             eq(List.of("mandate_batch")),
             any());
   }
@@ -515,7 +498,7 @@ class MandateBatchEmailServiceTest {
         .newMandrillMessage(
             eq(user.getEmail()),
             eq("second_pillar_rejoin_et"),
-            eq(rejoinMergeVars(user, "1.\u00A0mai 2027", "30.\u00A0november 2026", rejoinChoices)),
+            eq(rejoinMergeVars(user, "1.\u00A0mai 2027", rejoinChoices)),
             eq(List.of("mandate_batch")),
             any());
   }
@@ -556,10 +539,7 @@ class MandateBatchEmailServiceTest {
   }
 
   private static Map<String, Object> rejoinMergeVars(
-      User user,
-      String contributionStartDate,
-      String cancellationDeadline,
-      Map<String, Object> rejoinChoices) {
+      User user, String contributionStartDate, Map<String, Object> rejoinChoices) {
     var mergeVars =
         new HashMap<String, Object>(
             Map.ofEntries(
@@ -569,8 +549,7 @@ class MandateBatchEmailServiceTest {
                 Map.entry("fundPensionThirdPillar", false),
                 Map.entry("partialWithdrawalSecondPillar", false),
                 Map.entry("partialWithdrawalThirdPillar", false),
-                Map.entry("contributionStartDate", contributionStartDate),
-                Map.entry("cancellationDeadline", cancellationDeadline)));
+                Map.entry("contributionStartDate", contributionStartDate)));
     mergeVars.putAll(rejoinChoices);
     return mergeVars;
   }

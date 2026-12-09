@@ -59,8 +59,7 @@
         </mj-text>
         <mj-text>
           If you change your mind, you can cancel the application in
-          <a href="https://pension.tuleva.ee/account">your Tuleva account</a>. The last day to do
-          so is *|cancellationDeadline|*.
+          <a href="https://pension.tuleva.ee/account">your Tuleva account</a>.
         </mj-text>
       </mj-column>
     </mj-section>

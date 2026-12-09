@@ -18,6 +18,8 @@ const copy = {
     paidOut: 'Pärast pensioniealist väljamakset sa II&nbsp;sambasse enam sissemakseid ei tee.',
     fundSelectionFromRestart: (restart) => `Alates ${restart} lähevad sinu sissemaksed valitud fondi.`,
     rejoinFrom: (date) => `II&nbsp;sambaga saad taasliituda alates ${date}.`,
+    changeRateYearly: 'Oma sissemakse suurust saad muuta igal aastal novembri lõpuni.',
+    takesEffectAutomatically: 'Muudatus jõustub automaatselt.',
     nextPayment: 'alates järgmisest maksest',
     savingWithTuleva: 'Kogud nüüd oma II&nbsp;sambasse',
     applicationFiled: 'Sinu II&nbsp;samba avaldus on esitatud.',
@@ -33,6 +35,8 @@ const copy = {
     paidOut: 'After a retirement-age payout, you no longer pay II&nbsp;pillar contributions.',
     fundSelectionFromRestart: (restart) => `From ${restart}, your contributions will go to the selected fund.`,
     rejoinFrom: (date) => `You can rejoin the II&nbsp;pillar from ${date}.`,
+    changeRateYearly: 'You can change your contribution rate every year until the end of November.',
+    takesEffectAutomatically: 'The change takes effect automatically.',
     nextPayment: 'starting from the next payment',
     savingWithTuleva: 'You are now saving in your second pillar',
     applicationFiled: 'Your second pillar application has been submitted.',
@@ -45,8 +49,14 @@ const text = (html) => html.replace(/<\/?strong>/g, '').replace(/<[^>]+>/g, ' ')
 const load = (name) => {
   const html = readFileSync(join(root, 'dist', `${name}.html`), 'utf8');
   const variants = Object.entries(JSON.parse(readFileSync(join(root, 'fixtures', `${name}.json`), 'utf8')).variants);
-  return { variants, rendered: (vars) => text(renderMergeLanguage(html, vars)) };
+  return {
+    variants,
+    rendered: (vars) => text(renderMergeLanguage(html, vars)),
+    markup: (vars) => renderMergeLanguage(html, vars),
+  };
 };
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const rejoinsAhead = (vars) => Boolean(vars.notContributing && vars.rejoinPossibleFrom);
 const leaverCase = (vars) =>
@@ -151,6 +161,26 @@ for (const [language, says] of Object.entries(copy)) {
     }
   });
 
+  test(`second_pillar_payment_rate_${language}: tells everyone who can still pay contributions that the rate can change every year until the end of November, and a saver after a payout nothing about changing it`, () => {
+    for (const [variant, vars] of paymentRate.variants) {
+      assert.equal(
+        paymentRate.rendered(vars).includes(says.changeRateYearly),
+        leaverCase(vars) !== 'paidOut',
+        `variant "${variant}"`,
+      );
+    }
+  });
+
+  test(`second_pillar_payment_rate_${language}: tells a saver whose rejoin is pending that the change takes effect automatically`, () => {
+    for (const [variant, vars] of paymentRate.variants) {
+      assert.equal(
+        paymentRate.rendered(vars).includes(says.takesEffectAutomatically),
+        ['restartsBeforeNewRate', 'restartsWithNewRate'].includes(leaverCase(vars)),
+        `variant "${variant}"`,
+      );
+    }
+  });
+
   for (const template of [mandate, paymentRate]) {
     test(`${template === mandate ? 'second_pillar_mandate' : 'second_pillar_payment_rate'}_${language}: names the day a saver may rejoin only when it is still ahead`, () => {
       const filed = template === mandate ? template.variants.filter(([, vars]) => vars.hasFundSelection) : template.variants;
@@ -158,6 +188,15 @@ for (const [language, says] of Object.entries(copy)) {
       for (const [variant, vars] of filed) {
         const rendered = template.rendered(vars);
         assert.equal(rendered.includes(says.rejoinFrom(vars.rejoinPossibleFrom)), rejoinsAhead(vars), `variant "${variant}"`);
+      }
+    });
+
+    test(`${template === mandate ? 'second_pillar_mandate' : 'second_pillar_payment_rate'}_${language}: puts the day a saver may rejoin on a line of its own`, () => {
+      const ahead = template.variants.filter(([, vars]) => rejoinsAhead(vars));
+      assert.ok(ahead.length > 0);
+      for (const [variant, vars] of ahead) {
+        const lineBreakBefore = new RegExp(`<br\\s*/?>\\s*${escapeRegExp(says.rejoinFrom(vars.rejoinPossibleFrom))}`);
+        assert.match(template.markup(vars).replace(/\s+/g, ' '), lineBreakBefore, `variant "${variant}"`);
       }
     });
   }

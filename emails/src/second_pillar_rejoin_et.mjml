@@ -57,8 +57,7 @@
         </mj-text>
         <mj-text>
           Kui mõtled ümber, saad avalduse
-          <a href="https://pension.tuleva.ee/account">oma Tuleva kontol</a> tühistada. Viimane
-          päev selleks on *|cancellationDeadline|*.
+          <a href="https://pension.tuleva.ee/account">oma Tuleva kontol</a> tühistada.
         </mj-text>
       </mj-column>
     </mj-section>

@@ -22,7 +22,7 @@
         <mj-raw>*|ELSE:|*</mj-raw>
         <mj-text>
           Sa ei tee praegu II&nbsp;sambasse sissemakseid. Kui need taas algavad, lähevad need
-          valitud fondi.*|IF:rejoinPossibleFrom|* II&nbsp;sambaga saad taasliituda alates
+          valitud fondi.*|IF:rejoinPossibleFrom|*<br />II&nbsp;sambaga saad taasliituda alates
           *|rejoinPossibleFrom|*.*|END:IF|*
         </mj-text>
         <mj-raw>*|END:IF|*</mj-raw>

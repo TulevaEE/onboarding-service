@@ -8,7 +8,6 @@ import java.time.LocalDate;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -25,7 +24,7 @@ class SebMatchedRowConsistencyChecker {
       SebPendingTransactionRow row,
       LocalDate reportDate,
       ReconciliationRun run) {
-    TulevaFund rowFund = fundResolver.resolve(row.clientName()).orElse(null);
+    Optional<TulevaFund> rowFund = fundResolver.resolve(row.clientName());
     Optional<MatchedRowInconsistency> inconsistency =
         MatchedRowInconsistency.of(order, row, rowFund);
     if (inconsistency.isEmpty()) {
@@ -46,7 +45,7 @@ class SebMatchedRowConsistencyChecker {
   private static void logRejected(
       TransactionOrder order,
       SebPendingTransactionRow row,
-      @Nullable TulevaFund rowFund,
+      Optional<TulevaFund> rowFund,
       MatchedRowInconsistency found,
       LocalDate reportDate) {
     log.error(
@@ -56,7 +55,7 @@ class SebMatchedRowConsistencyChecker {
         found.reason(),
         order.getId(),
         order.getFund(),
-        rowFund,
+        rowFund.orElse(null),
         row.clientName(),
         order.getInstrumentIsin(),
         row.isin(),

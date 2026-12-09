@@ -55,8 +55,7 @@ class UnmatchedPendingTransactionFinder {
 
   private Optional<String> inconsistencyReason(
       TransactionOrder order, SebPendingTransactionRow row) {
-    return MatchedRowInconsistency.of(
-            order, row, fundResolver.resolve(row.clientName()).orElse(null))
+    return MatchedRowInconsistency.of(order, row, fundResolver.resolve(row.clientName()))
         .map(MatchedRowInconsistency::reason);
   }
 

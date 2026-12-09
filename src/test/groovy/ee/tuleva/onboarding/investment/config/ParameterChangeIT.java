@@ -265,6 +265,25 @@ class ParameterChangeIT {
   }
 
   @Test
+  void aParameterFromASisekordIsNotChangedByItsProposerApprovingItUnderAnotherSpelling()
+      throws Exception {
+    change(
+            "versions",
+            """
+            {"parameter": "ESCALATION_THRESHOLD_DAYS", "effectiveDate": "2026-12-07",
+             "value": 5, "evidence": {"proposalId": "proposal-7", "reason": "Fewer false alarms",
+              "changeSource": {"type": "DECISION", "reference": "Investment committee"},
+              "proposal": {"email": "Proposer@Tuleva.ee", "name": "Proposer",
+                           "at": "2026-12-04T20:00:00Z"},
+              "approvals": [{"email": "%s", "name": "Proposer", "at": "2026-12-04T21:00:00Z"}]}}"""
+                .formatted(PROPOSER),
+            PROPOSER_STATEMENT)
+        .andExpect(status().isForbidden());
+
+    assertThat(changes()).isEmpty();
+  }
+
+  @Test
   void aParameterOfUnknownSourceIsNotChangedByItsProposerAlone() throws Exception {
     versionProposedAlone("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-8", PROPOSER_STATEMENT)
         .andExpect(status().isForbidden());

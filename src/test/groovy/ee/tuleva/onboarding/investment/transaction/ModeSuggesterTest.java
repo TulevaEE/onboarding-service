@@ -276,6 +276,32 @@ class ModeSuggesterTest {
   }
 
   @Test
+  void
+      aFundWhoseOverdraftCancelsItsPortfolioValue_isStillCheckedForHardLimitBreaches_onItsGrossAssetValue() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of(new PositionSnapshot(WORLD, new BigDecimal("100000"))))
+            .modelWeights(List.of(new ModelWeight(WORLD, new BigDecimal("0.10"))))
+            .grossPortfolioValue(ZERO)
+            .appliedCash(new BigDecimal("-100000"))
+            .receivables(new BigDecimal("900000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("50000"))
+            .positionLimits(
+                Map.of(
+                    WORLD,
+                    new PositionLimitSnapshot(new BigDecimal("0.05"), new BigDecimal("0.08"))))
+            .fastSellIsins(Set.of())
+            .build();
+
+    assertThat(suggester.suggest(input, TRADE_DATE).mode()).isEqualTo(SuggestedMode.REBALANCE);
+  }
+
+  @Test
   void choose_withoutAChosenMode_takesTheSuggestedModeAndRecordsIt() {
     var command = command(null);
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());

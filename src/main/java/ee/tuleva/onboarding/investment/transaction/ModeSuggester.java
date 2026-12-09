@@ -161,7 +161,7 @@ class ModeSuggester {
   }
 
   private static Optional<String> hardLimitBreaches(FundTransactionInput input) {
-    if (input.grossPortfolioValue().signum() <= 0) {
+    if (input.grossAssetValue().signum() <= 0) {
       return Optional.empty();
     }
     ProjectedPortfolio held = ProjectedPortfolio.of(input, List.of());

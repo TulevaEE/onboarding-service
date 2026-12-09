@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -161,7 +162,9 @@ class Tuk00ModelInstrumentTypeIT {
             TUK00, TransactionMode.BUY, input, trades, BigDecimal.ZERO, null, List.of());
     var batch = TransactionBatch.builder().fund(TUK00).createdBy("system").build();
     var orders =
-        new TransactionOrderFactory(mock(PositionPriceResolver.class))
+        new TransactionOrderFactory(
+                mock(PositionPriceResolver.class),
+                new OrderRouter(mock(InstrumentReferenceService.class)))
             .createOrders(batch, result, TRADE_DAY, CREATED_AT, noResolvedPrices())
             .orders();
     assertThat(orders).extracting(TransactionOrder::getTransactionType).containsOnly(BUY);

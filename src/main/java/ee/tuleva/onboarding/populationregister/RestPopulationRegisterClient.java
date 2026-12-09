@@ -67,6 +67,18 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
   }
 
   @Override
+  public PopulationRegisterResult<PopulationRegisterPerson> fetchSelf(
+      String personalCode, Duration maxAge) {
+    return query(
+        PersonQueryRequest.forIdentity(personalCode),
+        personalCode,
+        personalCode,
+        IDENTITY,
+        maxAge,
+        PersonMapper::toPerson);
+  }
+
+  @Override
   public PopulationRegisterResult<PopulationRegisterPerson> fetchPersonFresh(
       String requesterPersonalCode, String personalCode) {
     return queryFresh(

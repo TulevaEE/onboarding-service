@@ -27,6 +27,13 @@ class MockPopulationRegisterClientTest {
   }
 
   @Test
+  void ownLookupServesTheSameFixture() {
+    assertThat(client.fetchSelf("38888888888", Duration.ZERO).data().personalCode())
+        .isEqualTo(
+            client.fetchPerson("38888888888", "38888888888", Duration.ZERO).data().personalCode());
+  }
+
+  @Test
   void servesCustodyRightsFromTheBundledFixture() {
     assertThat(client.fetchCustodyRights("38888888888", Duration.ZERO).data()).isNotEmpty();
     assertThat(client.fetchCustodyRightsFresh("38888888888", "38888888888").data()).isNotEmpty();

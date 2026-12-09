@@ -305,6 +305,18 @@ class CustodyVerificationServiceTest {
     verify(populationRegisterClient, never()).fetchCustodyRights(any(), any(Duration.class));
   }
 
+  @Test
+  void fetchGuardianCitizenship_looksTheGuardianUpOnTheirOwnBehalf() {
+    given(populationRegisterClient.fetchSelf(PARENT, MAX_AGE))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                new PopulationRegisterPerson(
+                    PARENT, "JAAN", "TAMM", LocalDate.of(1988, 12, 12), ALIVE, "EE", List.of("EE")),
+                CUSTODY_MESSAGE_ID));
+
+    assertThat(service.fetchGuardianCitizenship(PARENT, MAX_AGE)).isEqualTo("EE");
+  }
+
   private void givenCustodyRights(CustodyRight... rights) {
     given(populationRegisterClient.fetchCustodyRights(PARENT, MAX_AGE))
         .willReturn(new PopulationRegisterResult<>(List.of(rights), CUSTODY_MESSAGE_ID));

@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.math.BigDecimal.ZERO;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,7 +131,7 @@ class SettledHoldingsAtOfficialNavsIT {
         .get()
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-        .isEqualTo(new ValuedHoldings(BigDecimal.ZERO, null));
+        .isEqualTo(new ValuedHoldings(ZERO, null));
     then(officialNavs).shouldHaveNoInteractions();
   }
 

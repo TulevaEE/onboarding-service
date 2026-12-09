@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.investment.fees.rate.RebateKind.NONE;
 import static ee.tuleva.onboarding.investment.fees.rate.RebateKind.TIERED_VOLUME;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.math.BigDecimal.ZERO;
 import static java.time.ZoneOffset.UTC;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -649,7 +650,7 @@ class InstrumentOcfServiceIT {
                 RESOLVED,
                 rateId,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO,
+                ZERO,
                 AGREEMENT));
     assertThat(accrualRates.isinsWithoutAProviderAgreementOn(APRIL_29)).isEmpty();
   }
@@ -669,7 +670,7 @@ class InstrumentOcfServiceIT {
                 PROVISIONAL,
                 null,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO,
+                ZERO,
                 AGREEMENT));
     assertThat(storedRates()).isZero();
   }
@@ -798,6 +799,26 @@ class InstrumentOcfServiceIT {
   }
 
   @Test
+  void belowTheProvidersMinimumAnEtfKeepsTheFeeItsAgreementInvoicesSeparately() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    jdbcClient
+        .sql(
+            "UPDATE investment_instrument_fee SET invoiced_fee_rate = 0.00010000 WHERE isin = :isin")
+        .param("isin", ISIN)
+        .update();
+    valuedAt(APRIL_30, "49999999.99", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::isin, InstrumentRate::netOcf, InstrumentRate::rateBasis)
+        .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
+        .containsExactly(
+            tuple(ISIN, new BigDecimal("0.0008"), AGREEMENT),
+            tuple(SECOND_ISIN, PUBLISHED_OCF, AGREEMENT));
+  }
+
+  @Test
   void atTheProvidersMinimumEachEtfUnderItsAgreementGetsItsOwnRebate() {
     twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
     valuedAt(APRIL_30, "50000000.00", APRIL_30);
@@ -902,7 +923,7 @@ class InstrumentOcfServiceIT {
   void nothingHeldIsBelowAUsdMinimumWithoutNeedingAnExchangeRate() {
     twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
     given(settledHoldings.valuedOn(Set.of(ISIN, SECOND_ISIN), APRIL_30))
-        .willReturn(Optional.of(new ValuedHoldings(BigDecimal.ZERO, null)));
+        .willReturn(Optional.of(new ValuedHoldings(ZERO, null)));
 
     var rates = service.resolve(APRIL);
 
@@ -966,9 +987,7 @@ class InstrumentOcfServiceIT {
     assertThat(accrualRates.on(APRIL_29))
         .extracting(AccrualRate::isin, AccrualRate::status, AccrualRate::rebateRate)
         .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
-        .containsExactly(
-            tuple(ISIN, PROVISIONAL, BigDecimal.ZERO),
-            tuple(SECOND_ISIN, PROVISIONAL, BigDecimal.ZERO));
+        .containsExactly(tuple(ISIN, PROVISIONAL, ZERO), tuple(SECOND_ISIN, PROVISIONAL, ZERO));
   }
 
   @Test

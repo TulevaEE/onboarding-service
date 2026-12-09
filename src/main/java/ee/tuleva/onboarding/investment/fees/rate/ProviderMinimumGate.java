@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.fees.rate;
 
+import static ee.tuleva.onboarding.investment.fees.rate.RebateKind.NONE;
 import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.toSet;
 
@@ -30,7 +31,7 @@ class ProviderMinimumGate {
 
   ProviderGate on(InstrumentFeeAgreement agreement, LocalDate day) {
     var providerAgreementId = agreement.providerAgreementId();
-    if (providerAgreementId == null || agreement.rebateKind() == RebateKind.NONE) {
+    if (providerAgreementId == null || agreement.rebateKind() == NONE) {
       return new NoProviderMinimum();
     }
     return minimums

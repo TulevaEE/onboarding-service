@@ -5,6 +5,9 @@ import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_P
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDate;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.PaymentMonth;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.TiedToCycle;
 import ee.tuleva.onboarding.investment.epis.parser.R16ParsedFlow;
 import ee.tuleva.onboarding.investment.epis.parser.R16ReportParser;
 import ee.tuleva.onboarding.investment.epis.parser.R17ReportParser;
@@ -52,35 +55,33 @@ public class EpisReportIngestionService {
   public EpisReportIngestionResult ingestReport(
       ReportType reportType, String csv, String uploadedBy) {
     LocalDate today = LocalDate.now(clock);
-    InvestmentReport report =
-        saveRawReport(
-            reportType,
-            csv,
-            today,
-            new ReportLoad(
-                LoadSource.upload(uploadedBy), clock.instant(), dataDate(reportType, csv)));
+    ReportLoad load =
+        new ReportLoad(LoadSource.upload(uploadedBy), clock.instant(), dataDate(reportType, csv));
+    InvestmentReport report = saveRawReport(reportType, csv, today, load);
 
-    switch (reportType) {
-      case R45 -> r45ReportService.processAndStore(report.getId());
-      case R17_PEVA -> processR17(report, csv, today);
-      case R21_RAVA -> processR21(report, csv, today);
-      case R16_FORECASTED_PAYMENTS -> processR16(report, csv);
-      default ->
-          throw new IllegalArgumentException(
-              "Unsupported EPIS report type: reportType=" + reportType);
-    }
+    EpisReportPeriod period =
+        switch (reportType) {
+          case R45 -> processR45(report, load);
+          case R17_PEVA -> processR17(report, csv, today, load);
+          case R21_RAVA -> processR21(report, csv, today);
+          case R16_FORECASTED_PAYMENTS -> processR16(report, csv);
+          default ->
+              throw new IllegalArgumentException(
+                  "Unsupported EPIS report type: reportType=" + reportType);
+        };
 
     Map<TulevaFund, Map<String, Object>> fundSummaries = storedSummaries(report.getId());
     eventPublisher.publishEvent(
         new EpisReportProcessed(report.getId(), reportType, report.getReportDate()));
     log.info(
-        "EPIS report ingested: reportId={}, reportType={}, reportDate={}, funds={}",
+        "EPIS report ingested: reportId={}, reportType={}, reportDate={}, period={}, funds={}",
         report.getId(),
         reportType,
         report.getReportDate(),
+        period,
         fundSummaries.keySet());
     return new EpisReportIngestionResult(
-        report.getId(), reportType, report.getReportDate(), fundSummaries);
+        report.getId(), reportType, report.getReportDate(), period, fundSummaries);
   }
 
   private @Nullable LocalDate dataDate(ReportType reportType, String csv) {
@@ -110,7 +111,22 @@ public class EpisReportIngestionService {
     return reportRepository.save(report);
   }
 
-  private void processR17(InvestmentReport report, String csv, LocalDate today) {
+  private EpisReportPeriod processR45(InvestmentReport report, ReportLoad load) {
+    r45ReportService.processAndStore(report.getId());
+    return dataDateOf(load);
+  }
+
+  private static DataDate dataDateOf(ReportLoad load) {
+    LocalDate dataDate = load.dataDate();
+    if (dataDate == null) {
+      throw new IllegalStateException(
+          "EPIS report processed without a data date: loadedAt=" + load.loadedAt());
+    }
+    return new DataDate(dataDate);
+  }
+
+  private EpisReportPeriod processR17(
+      InvestmentReport report, String csv, LocalDate today, ReportLoad load) {
     PevaRavaPeriod period = activePeriod(today);
     PevaRavaCycle cycle = period.cycle();
     Map<String, R17Result> parsed = r17ReportParser.parse(csv, cycle.lockDate(), cycle.execDate());
@@ -125,9 +141,10 @@ public class EpisReportIngestionService {
           data.put("switchingNetUnits", result.switchingNetUnits());
         });
     linkCycle(period, entity -> entity.setR17ReportId(report.getId()));
+    return dataDateOf(load);
   }
 
-  private void processR21(InvestmentReport report, String csv, LocalDate today) {
+  private EpisReportPeriod processR21(InvestmentReport report, String csv, LocalDate today) {
     PevaRavaPeriod period = activePeriod(today);
     Map<String, R21Result> parsed =
         r21ReportParser.parse(csv, YearMonth.from(period.cycle().execDate()));
@@ -139,9 +156,10 @@ public class EpisReportIngestionService {
         parsed,
         (data, result) -> data.put("ravaUnits", result.ravaUnits()));
     linkCycle(period, entity -> entity.setR21ReportId(report.getId()));
+    return new TiedToCycle(period.cycle());
   }
 
-  private void processR16(InvestmentReport report, String csv) {
+  private EpisReportPeriod processR16(InvestmentReport report, String csv) {
     Map<String, R16ParsedFlow> parsed = r16ReportParser.parse(csv);
     if (parsed.isEmpty()) {
       throw new IllegalArgumentException(
@@ -159,6 +177,7 @@ public class EpisReportIngestionService {
           data.put("uhekordsedUnits", flow.uhekordsedUnits());
           data.put("paymentMonth", flow.paymentMonth().toString());
         });
+    return new PaymentMonth(paymentMonth);
   }
 
   private <T> void replaceSummaries(

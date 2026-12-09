@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
@@ -51,10 +52,8 @@ class TransactionPayloadsGrossAssetValueTest {
   void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheGrossAssetValue() {
     var trades =
         List.of(
-            new TradeCalculation(
-                "IE00A", new BigDecimal("-55000"), new BigDecimal("0.450000"), LimitStatus.OK),
-            new TradeCalculation(
-                "IE00B", new BigDecimal("55000"), new BigDecimal("0.450000"), LimitStatus.OK));
+            new TradeCalculation("IE00A", new BigDecimal("-55000"), new BigDecimal("0.450000"), OK),
+            new TradeCalculation("IE00B", new BigDecimal("55000"), new BigDecimal("0.450000"), OK));
     var result =
         new FundCalculationResult(
             TUK75, REBALANCE, INPUT, trades, new BigDecimal("990000"), null, List.of());

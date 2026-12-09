@@ -100,14 +100,14 @@ class EpisReportIngestionServiceTest {
     InvestmentReport report = reportRepository.findById(result.reportId()).orElseThrow();
     assertThat(report.getProvider()).isEqualTo(EPIS);
     EpisReportUpload upload = uploadRepository.findById(result.uploadId()).orElseThrow();
-    assertThat(upload.getContent()).isEqualTo(R17_CSV);
+    assertThat(upload.contentOf(R17_PEVA)).isEqualTo(R17_CSV);
     assertThat(upload.getInvestmentReportId()).isEqualTo(result.reportId());
 
     PevaRavaCycleEntity cycle =
         cycleRepository.findByExecDate(LocalDate.of(2026, 9, 1)).orElseThrow();
     assertThat(cycle.getLockDate()).isEqualTo(LocalDate.of(2026, 7, 31));
     assertThat(cycle.getPhase()).isEqualTo(PevaRavaPhase.TUK00_ACTIVE);
-    assertThat(upload.getPevaRavaCycleId()).isEqualTo(cycle.getId());
+    assertThat(upload).extracting("pevaRavaCycleId").isEqualTo(cycle.getId());
 
     assertThat(events.stream(EpisReportProcessed.class))
         .containsExactly(new EpisReportProcessed(result.reportId(), R17_PEVA, TODAY));
@@ -348,7 +348,7 @@ class EpisReportIngestionServiceTest {
           .isInstanceOf(IllegalArgumentException.class);
 
       assertThat(uploadRepository.findAll())
-          .extracting(EpisReportUpload::getContent)
+          .extracting(upload -> upload.contentOf(R45))
           .containsExactly(stored);
       assertThat(summaryRepository.findAll())
           .extracting(summary -> new BigDecimal(String.valueOf(summary.getData().get("inflowEur"))))

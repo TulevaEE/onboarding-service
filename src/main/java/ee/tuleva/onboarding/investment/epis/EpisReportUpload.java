@@ -57,4 +57,12 @@ public class EpisReportUpload {
   public @Nullable YearMonth getPaymentMonth() {
     return paymentMonthStart == null ? null : YearMonth.from(paymentMonthStart);
   }
+
+  LocalDate requiredDataDate() {
+    if (dataDate == null) {
+      throw new IllegalStateException(
+          "Upload without a data date: uploadId=" + id + ", reportType=" + reportType);
+    }
+    return dataDate;
+  }
 }

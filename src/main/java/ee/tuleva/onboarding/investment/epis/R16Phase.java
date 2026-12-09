@@ -4,5 +4,12 @@ public enum R16Phase {
   IGNORE,
   VISIBLE,
   ACTIVE,
-  BUFFERED
+  BUFFERED;
+
+  public boolean countsOutflow() {
+    return switch (this) {
+      case ACTIVE, BUFFERED -> true;
+      case IGNORE, VISIBLE -> false;
+    };
+  }
 }

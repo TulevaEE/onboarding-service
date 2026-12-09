@@ -277,7 +277,17 @@ tasks {
                     .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
                     .orElse("")
                     .get()
-            val shardOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
+            val plannedShards =
+                providers
+                    .gradleProperty("testShardPlan")
+                    .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
+                    .orNull
+            val shardOfTestClass =
+                plannedShards
+                    ?.lineSequence()
+                    ?.filter { it.isNotBlank() }
+                    ?.associate { line -> line.split('\t').let { (testClass, shard) -> testClass to shard.toInt() } }
+                    ?: balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
             exclude { element ->
                 if (element.isDirectory) {
                     false

@@ -17,7 +17,6 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
@@ -144,8 +143,9 @@ class TechnicalBreachMarkIT {
     marks.mark(batch.getId(), positionLimitOf(ALSO_BREACHED, LATE_PRICE), PREPARER);
 
     assertThat(gate.requireConfirmable(reloaded(batch)))
-        .extracting(PreTradeFinding::isin)
-        .containsExactly(BREACHED, ALSO_BREACHED);
+        .containsExactly(
+            markedWarningOf(hardLimitBreachOf(BREACHED), PREPARER, LATE_PRICE),
+            markedWarningOf(hardLimitBreachOf(ALSO_BREACHED), PREPARER, LATE_PRICE));
   }
 
   @Test
@@ -169,8 +169,9 @@ class TechnicalBreachMarkIT {
     marks.mark(marked.getId(), cashOf("Redemptions paid out before the cash report"), PREPARER);
 
     assertThat(gate.requireConfirmable(reloaded(marked)))
-        .extracting(PreTradeFinding::check, PreTradeFinding::severity)
-        .containsExactly(tuple(CASH_AFTER_TRADES, WARNING));
+        .containsExactly(
+            markedWarningOf(
+                cashBelowReserveHard(), PREPARER, "Redemptions paid out before the cash report"));
     assertThatThrownBy(() -> gate.requireConfirmable(reloaded(otherFund)))
         .isInstanceOf(TransactionBatchRefusedException.class);
   }
@@ -299,6 +300,16 @@ class TechnicalBreachMarkIT {
 
   private static String overIt() {
     return "A position stays over its hard limit after the trades: " + BREACHED + " 21%";
+  }
+
+  private static PreTradeFinding markedWarningOf(
+      PreTradeFinding error, String markedBy, String reason) {
+    return new PreTradeFinding(
+        error.check(),
+        error.kind(),
+        WARNING,
+        error.isin(),
+        "Marked as a technical breach by %s: %s. %s".formatted(markedBy, reason, error.text()));
   }
 
   private static PreTradeFinding hardLimitBreachOf(String isin) {

@@ -1,8 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
-import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepOverridesFixture.noOverrides;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -21,6 +19,9 @@ import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummaryRepository;
+import ee.tuleva.onboarding.investment.epis.EpisReportUpload;
+import ee.tuleva.onboarding.investment.epis.EpisReportUploadRepository;
+import ee.tuleva.onboarding.investment.epis.EpisUploadFixture;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPeriodService;
 import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
 import ee.tuleva.onboarding.investment.epis.R16Phase;
@@ -31,7 +32,6 @@ import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.ledger.RegistrarCashFlowRepository;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -41,8 +41,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -105,20 +105,26 @@ class TradePrepSnapshotIT {
   @Autowired FundPositionRepository fundPositionRepository;
   @Autowired InvestmentReportRepository reportRepository;
   @Autowired EpisReportSummaryRepository summaryRepository;
+  @Autowired EpisReportUploadRepository uploadRepository;
   @Autowired PlatformTransactionManager transactionManager;
 
   private @Nullable Long positionId;
-  private @Nullable Long reportId;
+  private final List<EpisReportUpload> uploads = new ArrayList<>();
 
   @AfterEach
   void removeTheCommittedRows() {
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
             status -> {
-              if (reportId != null) {
-                summaryRepository.deleteByReportId(reportId);
-                reportRepository.deleteById(reportId);
-              }
+              uploads.forEach(
+                  upload -> {
+                    summaryRepository.deleteAll(summaryRepository.findByUploadId(upload.getId()));
+                    uploadRepository.deleteById(upload.getId());
+                  });
+              uploads.stream()
+                  .map(EpisReportUpload::getInvestmentReportId)
+                  .distinct()
+                  .forEach(reportRepository::deleteById);
               if (positionId != null) {
                 fundPositionRepository.deleteById(positionId);
               }
@@ -134,8 +140,8 @@ class TradePrepSnapshotIT {
     committed(
         () -> {
           positionId = position(TUV100, LocalDate.of(2026, 11, 17));
-          reportId = storedR45("RED;EE3600001707;0.90000;0;300.00;19.11.2026");
-          r45ReportService.processAndStore(reportId);
+          r45ReportService.processAndStore(
+              storedR45("RED;EE3600001707;0.90000;0;300.00;19.11.2026"));
         });
     TransactionTemplate tradePrep = new TransactionTemplate(transactionManager);
     tradePrep.setIsolationLevel(ISOLATION_REPEATABLE_READ);
@@ -167,10 +173,7 @@ class TradePrepSnapshotIT {
     upload.setPropagationBehavior(PROPAGATION_REQUIRES_NEW);
     upload.executeWithoutResult(
         status -> {
-          InvestmentReport report = reportRepository.findById(reportId).orElseThrow();
-          report.setRawData(List.of(Map.of("csv", csv(row))));
-          reportRepository.save(report);
-          r45ReportService.processAndStore(reportId);
+          r45ReportService.processAndStore(storedR45(row));
         });
   }
 
@@ -194,17 +197,11 @@ class TradePrepSnapshotIT {
         .getId();
   }
 
-  private Long storedR45(String row) {
-    return reportRepository
-        .save(
-            InvestmentReport.builder()
-                .provider(EPIS)
-                .reportType(R45)
-                .reportDate(TRADE_DATE)
-                .rawData(List.of(Map.of("csv", csv(row))))
-                .createdAt(Instant.now())
-                .build())
-        .getId();
+  private EpisReportUpload storedR45(String row) {
+    EpisReportUpload upload =
+        new EpisUploadFixture(reportRepository, uploadRepository).r45(TRADE_DATE, csv(row));
+    uploads.add(upload);
+    return upload;
   }
 
   private static String csv(String row) {

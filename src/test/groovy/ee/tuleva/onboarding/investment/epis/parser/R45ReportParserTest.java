@@ -24,14 +24,27 @@ class R45ReportParserTest {
   private final R45ReportParser parser = new R45ReportParser(new EpisCsvParser());
 
   @Test
-  void readsTheTehtudDateTheReportWasMadeOn() {
+  void readsTheTehtudDateOfAReportMadeToday() {
     String csv =
         """
         Tehtud: 11.06.2026;;;;;
         Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
         """;
 
-    assertThat(parser.tehtudDate(csv)).isEqualTo(LocalDate.of(2026, 6, 11));
+    assertThat(parser.tehtudDateOn(csv, LocalDate.of(2026, 6, 11)))
+        .isEqualTo(LocalDate.of(2026, 6, 11));
+  }
+
+  @Test
+  void refusesTheTehtudDateOfAReportMadeOnAnotherDay() {
+    String csv =
+        """
+        Tehtud: 10.06.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        """;
+
+    assertThatThrownBy(() -> parser.tehtudDateOn(csv, LocalDate.of(2026, 6, 11)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

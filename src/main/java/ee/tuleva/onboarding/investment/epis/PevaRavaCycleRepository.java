@@ -13,7 +13,12 @@ public interface PevaRavaCycleRepository extends JpaRepository<PevaRavaCycleEnti
   @Query(
       """
       SELECT new ee.tuleva.onboarding.investment.epis.PevaRavaCycleReports(
-          c.r17ReportId, c.r21ReportId)
+          (SELECT MAX(u.id) FROM EpisReportUpload u
+           WHERE u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA),
+          (SELECT MAX(u.id) FROM EpisReportUpload u
+           WHERE u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA))
       FROM PevaRavaCycleEntity c
       WHERE c.execDate = :execDate
       """)
@@ -22,10 +27,15 @@ public interface PevaRavaCycleRepository extends JpaRepository<PevaRavaCycleEnti
   @Query(
       """
       SELECT new ee.tuleva.onboarding.investment.epis.PevaRavaReportUploads(
-          r17.reportDate, r21.reportDate)
+          (SELECT MAX(r.reportDate) FROM EpisReportUpload u, InvestmentReport r
+           WHERE r.id = u.investmentReportId
+             AND u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA),
+          (SELECT MAX(r.reportDate) FROM EpisReportUpload u, InvestmentReport r
+           WHERE r.id = u.investmentReportId
+             AND u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA))
       FROM PevaRavaCycleEntity c
-      LEFT JOIN InvestmentReport r17 ON r17.id = c.r17ReportId
-      LEFT JOIN InvestmentReport r21 ON r21.id = c.r21ReportId
       WHERE c.execDate = :execDate
       """)
   Optional<PevaRavaReportUploads> findUploadsByExecDate(@Param("execDate") LocalDate execDate);

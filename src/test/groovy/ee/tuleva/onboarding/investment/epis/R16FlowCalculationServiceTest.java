@@ -22,12 +22,15 @@ class R16FlowCalculationServiceTest {
   private static final LocalDate AS_OF_DATE = LocalDate.of(2026, 6, 11);
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 6, 10);
 
+  private final EpisReportUploadRepository uploadRepository =
+      mock(EpisReportUploadRepository.class);
   private final EpisReportSummaryRepository summaryRepository =
       mock(EpisReportSummaryRepository.class);
   private final FundNavQueryService fundNavQueryService = mock(FundNavQueryService.class);
 
   private final R16FlowCalculationService service =
       new R16FlowCalculationService(
+          uploadRepository,
           summaryRepository,
           new OwnFundNavProvider(fundNavQueryService),
           new EstonianCalendar(new PublicHolidays()));
@@ -80,12 +83,14 @@ class R16FlowCalculationServiceTest {
   @Test
   void thisMonthsFlowsComeFromThePaymentMonthOfTheDateNotFromTheNewestR16() {
     given(
-            summaryRepository.findTopByReportTypeAndReportDateAndFundOrderByIdDesc(
-                R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 6, 1), TUK75))
+            uploadRepository.findTopByReportTypeAndPaymentMonthStartOrderByIdDesc(
+                R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 6, 1)))
+        .willReturn(Optional.of(r16Upload()));
+    given(summaryRepository.findByUploadIdAndFund(1L, TUK75))
         .willReturn(
             Optional.of(
                 EpisReportSummary.builder()
-                    .reportId(1L)
+                    .uploadId(1L)
                     .reportType(R16_FORECASTED_PAYMENTS)
                     .reportDate(LocalDate.of(2026, 6, 1))
                     .fund(TUK75)
@@ -149,18 +154,30 @@ class R16FlowCalculationServiceTest {
 
   private void givenR16Summary(Map<String, Object> data) {
     given(
-            summaryRepository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(
-                R16_FORECASTED_PAYMENTS, TUK75))
+            uploadRepository
+                .findTopByReportTypeAndPaymentMonthStartIsNotNullOrderByPaymentMonthStartDescIdDesc(
+                    R16_FORECASTED_PAYMENTS))
+        .willReturn(Optional.of(r16Upload()));
+    given(summaryRepository.findByUploadIdAndFund(1L, TUK75))
         .willReturn(
             Optional.of(
                 EpisReportSummary.builder()
-                    .reportId(1L)
+                    .uploadId(1L)
                     .reportType(R16_FORECASTED_PAYMENTS)
                     .reportDate(AS_OF_DATE)
                     .fund(TUK75)
                     .fundIsin(TUK75.getIsin())
                     .data(data)
                     .build()));
+  }
+
+  private static EpisReportUpload r16Upload() {
+    return EpisReportUpload.builder()
+        .id(1L)
+        .reportType(R16_FORECASTED_PAYMENTS)
+        .content("R16")
+        .paymentMonthStart(LocalDate.of(2026, 6, 1))
+        .build();
   }
 
   private void givenNav(String nav) {

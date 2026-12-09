@@ -32,8 +32,8 @@ class PevaRavaFlowServiceTest {
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 8, 13);
   private static final LocalDate LOCK_DATE = LocalDate.of(2026, 7, 31);
   private static final LocalDate EXEC_DATE = LocalDate.of(2026, 9, 1);
-  private static final long R17_REPORT_ID = 17L;
-  private static final long R21_REPORT_ID = 21L;
+  private static final long R17_UPLOAD_ID = 17L;
+  private static final long R21_UPLOAD_ID = 21L;
 
   private final EpisReportSummaryRepository summaryRepository =
       mock(EpisReportSummaryRepository.class);
@@ -56,7 +56,7 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void calculatesFlowsFromUnitsAndLatestNav() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
     givenSummaries(TUK75, Map.of("pikUnits", 10000, "switchingNetUnits", -5000), 20000);
     givenNav(TUK75, "0.80");
     givenParameters(TUK75, "500000");
@@ -80,7 +80,7 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void switchingSurplusReducesLiquidityButNotBelowPik() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
     givenSummaries(TUK00, Map.of("pikUnits", 1000, "switchingNetUnits", 3000), 2000);
     givenNav(TUK00, "0.70");
     givenParameters(TUK00, "200000");
@@ -103,13 +103,13 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void missingR21IsTreatedAsZeroRava() {
-    givenActiveCycle(R17_REPORT_ID, null);
-    given(summaryRepository.findByReportIdAndFund(R17_REPORT_ID, TUK75))
+    givenActiveCycle(R17_UPLOAD_ID, null);
+    given(summaryRepository.findByUploadIdAndFund(R17_UPLOAD_ID, TUK75))
         .willReturn(
             Optional.of(
                 summary(
                     R17_PEVA,
-                    R17_REPORT_ID,
+                    R17_UPLOAD_ID,
                     TUK75,
                     Map.of("pikUnits", 10000, "switchingNetUnits", -5000))));
     givenNav(TUK75, "0.80");
@@ -133,18 +133,18 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void usesActiveCycleR21NotNewerCrossCycleSummary() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
-    given(summaryRepository.findByReportIdAndFund(R17_REPORT_ID, TUK75))
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
+    given(summaryRepository.findByUploadIdAndFund(R17_UPLOAD_ID, TUK75))
         .willReturn(
             Optional.of(
                 summary(
                     R17_PEVA,
-                    R17_REPORT_ID,
+                    R17_UPLOAD_ID,
                     TUK75,
                     Map.of("pikUnits", 10000, "switchingNetUnits", -5000))));
-    given(summaryRepository.findByReportIdAndFund(R21_REPORT_ID, TUK75))
+    given(summaryRepository.findByUploadIdAndFund(R21_UPLOAD_ID, TUK75))
         .willReturn(
-            Optional.of(summary(R21_RAVA, R21_REPORT_ID, TUK75, Map.of("ravaUnits", 20000))));
+            Optional.of(summary(R21_RAVA, R21_UPLOAD_ID, TUK75, Map.of("ravaUnits", 20000))));
     givenNav(TUK75, "0.80");
     givenParameters(TUK75, "500000");
 
@@ -169,7 +169,7 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void throwsWhenNavMissing() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
     givenSummaries(TUK75, Map.of("pikUnits", 10000, "switchingNetUnits", 0), 0);
 
     assertThatThrownBy(service::calculateFlows).isInstanceOf(IllegalStateException.class);
@@ -177,7 +177,7 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void throwsWhenNavOutOfReasonableRange() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
     givenSummaries(TUK75, Map.of("pikUnits", 10000, "switchingNetUnits", 0), 0);
     givenNav(TUK75, "12.00");
 
@@ -186,27 +186,27 @@ class PevaRavaFlowServiceTest {
 
   @Test
   void throwsWhenEurAmountsAreImplausiblyLarge() {
-    givenActiveCycle(R17_REPORT_ID, R21_REPORT_ID);
+    givenActiveCycle(R17_UPLOAD_ID, R21_UPLOAD_ID);
     givenSummaries(TUK75, Map.of("pikUnits", 900000000, "switchingNetUnits", 0), 0);
     givenNav(TUK75, "0.80");
 
     assertThatThrownBy(service::calculateFlows).isInstanceOf(IllegalStateException.class);
   }
 
-  private void givenActiveCycle(Long r17ReportId, Long r21ReportId) {
+  private void givenActiveCycle(Long r17UploadId, Long r21UploadId) {
     PevaRavaCycle cycle = new PevaRavaCycle(LOCK_DATE, EXEC_DATE);
     given(periodService.getCurrentPeriod(AS_OF_DATE))
         .willReturn(Optional.of(new PevaRavaPeriod(PevaRavaPhase.ACTIVE, cycle, null, null)));
     given(cycleRepository.findReportsByExecDate(EXEC_DATE))
-        .willReturn(Optional.of(new PevaRavaCycleReports(r17ReportId, r21ReportId)));
+        .willReturn(Optional.of(new PevaRavaCycleReports(r17UploadId, r21UploadId)));
   }
 
   private void givenSummaries(TulevaFund fund, Map<String, Object> r17Data, int ravaUnits) {
-    given(summaryRepository.findByReportIdAndFund(R17_REPORT_ID, fund))
-        .willReturn(Optional.of(summary(R17_PEVA, R17_REPORT_ID, fund, r17Data)));
-    given(summaryRepository.findByReportIdAndFund(R21_REPORT_ID, fund))
+    given(summaryRepository.findByUploadIdAndFund(R17_UPLOAD_ID, fund))
+        .willReturn(Optional.of(summary(R17_PEVA, R17_UPLOAD_ID, fund, r17Data)));
+    given(summaryRepository.findByUploadIdAndFund(R21_UPLOAD_ID, fund))
         .willReturn(
-            Optional.of(summary(R21_RAVA, R21_REPORT_ID, fund, Map.of("ravaUnits", ravaUnits))));
+            Optional.of(summary(R21_RAVA, R21_UPLOAD_ID, fund, Map.of("ravaUnits", ravaUnits))));
   }
 
   private void givenNav(TulevaFund fund, String nav) {
@@ -228,9 +228,9 @@ class PevaRavaFlowServiceTest {
   }
 
   private EpisReportSummary summary(
-      ReportType reportType, Long reportId, TulevaFund fund, Map<String, Object> data) {
+      ReportType reportType, Long uploadId, TulevaFund fund, Map<String, Object> data) {
     return EpisReportSummary.builder()
-        .reportId(reportId)
+        .uploadId(uploadId)
         .reportType(reportType)
         .reportDate(AS_OF_DATE)
         .fund(fund)

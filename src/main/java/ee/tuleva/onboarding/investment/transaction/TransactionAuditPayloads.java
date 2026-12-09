@@ -32,7 +32,7 @@ class TransactionAuditPayloads {
   static Map<String, Object> serializeModelDrift(
       FundTransactionInput input, FundCalculationResult result) {
     Map<String, BigDecimal> targetWeights =
-        targetWeights(input.modelWeights(), input.grossPortfolioValue(), result.netInvestable());
+        targetWeights(input.modelWeights(), input.grossAssetValue(), result.netInvestable());
     Map<String, BigDecimal> weightsAfter = new LinkedHashMap<>();
     result.trades().forEach(trade -> weightsAfter.put(trade.isin(), trade.projectedWeight()));
 
@@ -41,7 +41,7 @@ class TransactionAuditPayloads {
     BigDecimal totalAfter = ZERO;
     for (PositionSnapshot position : input.positions()) {
       BigDecimal target = targetWeights.getOrDefault(position.isin(), ZERO);
-      BigDecimal before = currentWeight(position, input.grossPortfolioValue());
+      BigDecimal before = currentWeight(position, input.grossAssetValue());
       BigDecimal after = weightsAfter.get(position.isin());
       Map<String, Object> map = new LinkedHashMap<>();
       putIfPresent(map, "isin", position.isin());
@@ -62,8 +62,7 @@ class TransactionAuditPayloads {
     }
     input
         .excludedPositions()
-        .forEach(
-            position -> positions.add(excludedPosition(position, input.grossPortfolioValue())));
+        .forEach(position -> positions.add(excludedPosition(position, input.grossAssetValue())));
 
     Map<String, Object> drift = new LinkedHashMap<>();
     putIfPresent(drift, "totalAbsoluteDriftBefore", plain(totalBefore));
@@ -73,8 +72,8 @@ class TransactionAuditPayloads {
   }
 
   private static Map<String, Object> excludedPosition(
-      PositionSnapshot position, BigDecimal grossPortfolioValue) {
-    BigDecimal weight = currentWeight(position, grossPortfolioValue);
+      PositionSnapshot position, BigDecimal grossAssetValue) {
+    BigDecimal weight = currentWeight(position, grossAssetValue);
     Map<String, Object> map = new LinkedHashMap<>();
     putIfPresent(map, "isin", position.isin());
     map.put("excluded", true);
@@ -84,8 +83,8 @@ class TransactionAuditPayloads {
   }
 
   private static Map<String, BigDecimal> targetWeights(
-      List<ModelWeight> modelWeights, BigDecimal grossPortfolioValue, BigDecimal netInvestable) {
-    if (grossPortfolioValue.signum() == 0) {
+      List<ModelWeight> modelWeights, BigDecimal grossAssetValue, BigDecimal netInvestable) {
+    if (grossAssetValue.signum() == 0) {
       return Map.of();
     }
     BigDecimal totalWeight =
@@ -100,7 +99,7 @@ class TransactionAuditPayloads {
                     .weight()
                     .divide(normalizer, 10, RoundingMode.HALF_UP)
                     .multiply(netInvestable)
-                    .divide(grossPortfolioValue, 6, RoundingMode.HALF_UP)));
+                    .divide(grossAssetValue, 6, RoundingMode.HALF_UP)));
     return map;
   }
 
@@ -185,12 +184,11 @@ class TransactionAuditPayloads {
   }
 
   @Nullable
-  private static BigDecimal currentWeight(
-      PositionSnapshot position, BigDecimal grossPortfolioValue) {
-    if (grossPortfolioValue.signum() == 0 || position.marketValue() == null) {
+  private static BigDecimal currentWeight(PositionSnapshot position, BigDecimal grossAssetValue) {
+    if (grossAssetValue.signum() == 0 || position.marketValue() == null) {
       return null;
     }
-    return position.marketValue().divide(grossPortfolioValue, 6, RoundingMode.HALF_UP);
+    return position.marketValue().divide(grossAssetValue, 6, RoundingMode.HALF_UP);
   }
 
   static void putIfPresent(Map<String, Object> map, String key, @Nullable Object value) {

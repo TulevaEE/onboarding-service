@@ -94,6 +94,10 @@ public record FundTransactionInput(
         .toList();
   }
 
+  public BigDecimal grossAssetValue() {
+    return grossPortfolioValue.add(receivables);
+  }
+
   public BigDecimal excludedMarketValue() {
     return excludedPositions.stream()
         .map(PositionSnapshot::marketValue)

@@ -54,7 +54,7 @@ record ProjectedPortfolio(
         cash,
         cash.subtract(traded),
         securities.add(cash),
-        input.grossPortfolioValue());
+        input.grossAssetValue());
   }
 
   private static BigDecimal signed(TransactionOrder order) {

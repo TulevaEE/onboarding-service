@@ -23,6 +23,14 @@ class LatestPendingReport {
   private final InvestmentReportService reportService;
   private final SebPendingTransactionExtractor extractor;
 
+  boolean isLatest(LocalDate reportDate) {
+    return reportService
+        .getLatestReport(SEB, PENDING_TRANSACTIONS)
+        .map(InvestmentReport::getReportDate)
+        .map(latest -> !reportDate.isBefore(latest))
+        .orElse(true);
+  }
+
   Optional<PendingListing> listing() {
     return reportService.getLatestReport(SEB, PENDING_TRANSACTIONS).flatMap(this::listingOf);
   }

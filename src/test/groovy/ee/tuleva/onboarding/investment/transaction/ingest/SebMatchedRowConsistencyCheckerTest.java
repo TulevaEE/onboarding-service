@@ -70,7 +70,9 @@ class SebMatchedRowConsistencyCheckerTest {
   private boolean check(
       SebPendingTransactionRow row, LocalDate reportDate, ReconciliationMode mode) {
     return new SebMatchedRowConsistencyChecker(
-            new SebClientNameToFundResolver(), auditRecorder, reportService)
+            new SebClientNameToFundResolver(),
+            auditRecorder,
+            new LatestPendingReport(reportService, new SebPendingTransactionExtractor()))
         .isConsistent(
             order(),
             row,

@@ -1,10 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
-import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationMode.LIVE;
 
-import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
@@ -21,7 +18,7 @@ class SebMatchedRowConsistencyChecker {
 
   private final SebClientNameToFundResolver fundResolver;
   private final ReconciliationAuditRecorder auditRecorder;
-  private final InvestmentReportService reportService;
+  private final LatestPendingReport latestPendingReport;
 
   boolean isConsistent(
       TransactionOrder order,
@@ -39,18 +36,11 @@ class SebMatchedRowConsistencyChecker {
     auditRecorder.recordInconsistentMatchedRow(order, row, found, reportDate);
     if (found.isAnotherBooking()
         && run.mode() == LIVE
-        && isSebsLatestReport(reportDate)
+        && latestPendingReport.isLatest(reportDate)
         && !auditRecorder.misbookingAlerted(order)) {
       run.raise(new MisbookedOrderRowEvent(order, row, found.reason(), reportDate));
     }
     return false;
-  }
-
-  private boolean isSebsLatestReport(LocalDate reportDate) {
-    return reportService
-        .getLatestReport(SEB, PENDING_TRANSACTIONS)
-        .map(latest -> !reportDate.isBefore(latest.getReportDate()))
-        .orElse(true);
   }
 
   private static void logRejected(

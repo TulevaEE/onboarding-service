@@ -1,11 +1,9 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.investment.transaction.SettlementSource.PENDING_REPORT_ABSENCE;
 
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
-import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.report.SebReportAsOfDate;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
@@ -50,7 +48,7 @@ public class SebPendingTransactionReconciliationService {
   private final ReconciliationAuditRecorder auditRecorder;
   private final TransactionSettlementRepository settlementRepository;
   private final TransactionSettlementService settlementService;
-  private final InvestmentReportService reportService;
+  private final LatestPendingReport latestPendingReport;
   private final SebPendingRowReconciler rowReconciler;
 
   @Value("${transaction-registry.settlement-check.scan-lookback-days:60}")
@@ -158,7 +156,7 @@ public class SebPendingTransactionReconciliationService {
           "Skipping settlement detection, report had malformed rows: reportDate={}", reportDate);
       return SettlementCheck.SKIPPED_MALFORMED_ROWS;
     }
-    if (run.mode() == ReconciliationMode.LIVE && !isLatestReport(reportDate)) {
+    if (run.mode() == ReconciliationMode.LIVE && !latestPendingReport.isLatest(reportDate)) {
       log.info("Skipping settlement detection on non-latest report: reportDate={}", reportDate);
       return SettlementCheck.SKIPPED_NOT_LATEST_REPORT;
     }
@@ -258,14 +256,6 @@ public class SebPendingTransactionReconciliationService {
     Map<String, Object> before = ReconciliationAuditRecorder.settlementSnapshot(settlement);
     settlementService.redate(settlement, reportDate);
     auditRecorder.recordSettlementRedated(order, reportDate, before, settlement);
-  }
-
-  private boolean isLatestReport(LocalDate reportDate) {
-    return reportService
-        .getLatestReport(SEB, PENDING_TRANSACTIONS)
-        .map(InvestmentReport::getReportDate)
-        .map(latest -> !reportDate.isBefore(latest))
-        .orElse(true);
   }
 
   private boolean executedBefore(

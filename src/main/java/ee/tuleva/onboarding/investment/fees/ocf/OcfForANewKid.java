@@ -13,6 +13,16 @@ public record OcfForANewKid(
     BigDecimal publishedOcf,
     BigDecimal transactionCostRate) {
 
+  public static OcfForANewKid inForce(KidFigure kid, OcfSnapshot calculation) {
+    return new OcfForANewKid(
+        calculation.storedId(),
+        YearMonth.from(calculation.snapshotMonth()),
+        calculation.version(),
+        kid.validFrom(),
+        kid.publishedOcf(),
+        calculation.transactionCostRate());
+  }
+
   @JsonProperty
   public BigDecimal managementAndOtherCosts() {
     return publishedOcf.subtract(transactionCostRate);

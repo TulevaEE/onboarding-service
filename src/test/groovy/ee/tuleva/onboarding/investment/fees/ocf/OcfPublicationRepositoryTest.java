@@ -387,7 +387,8 @@ class OcfPublicationRepositoryTest {
         null,
         null,
         publishedIn,
-        "portfolio-manager");
+        "portfolio-manager",
+        null);
   }
 
   private static OcfPublication given(
@@ -437,7 +438,8 @@ class OcfPublicationRepositoryTest {
                     rs.getObject("ex_post_period_start", LocalDate.class),
                     rs.getObject("ex_post_period_end", LocalDate.class),
                     rs.getString("published_in"),
-                    rs.getString("published_by")))
+                    rs.getString("published_by"),
+                    rs.getObject("kid_transaction_cost_id", Long.class)))
         .list();
   }
 }

@@ -37,6 +37,8 @@ public class OcfPublicationService {
   public OcfPublicationPreview publish(OcfPublicationRequest request) {
     var fund = request.fund();
     refuseUnlessAfterTheMonth(fund, request.month(), request.validFrom());
+    request.refuseUnlessTheFundsKidTransactionCostFigure(
+        publicationRepository::isAKidTransactionCostFigureOf);
     var snapshot = calculationVersions.unchanged(request);
     var fee = managementFeeOn(fund, request.validFrom());
     var publishedOcf = publishedOcf(snapshot, fee);
@@ -69,6 +71,7 @@ public class OcfPublicationService {
 
   public KidFigure publishGiven(OcfGivenPublicationRequest request) {
     request.refuseUnlessThePeriodFitsTheBasis();
+    request.refuseATransactionCostFigure();
     var alreadyRecorded = kidAlreadyRecorded(request.validFrom(), request.publishedIn());
     if (publicationRepository.isRecorded(
         request.fund().getCode(), request.validFrom(), request.publishedIn())) {

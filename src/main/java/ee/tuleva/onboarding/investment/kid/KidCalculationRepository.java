@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.kid;
 
+import static ee.tuleva.onboarding.investment.kid.KidFigures.ANNEX_VI_P71A_FIRST_YEAR;
 import static ee.tuleva.onboarding.investment.kid.TransactionCostSource.PUBLISHED_OCF;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
@@ -22,12 +23,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 @RequiredArgsConstructor
 class KidCalculationRepository {
 
   private static final String REFUSAL_REASON_SEPARATOR = "\n";
+  private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final String IS_THE_MONTHS_LATEST_VERSION =
       """
       NOT EXISTS (
@@ -139,7 +142,9 @@ class KidCalculationRepository {
     var figures = calculation.figures();
     if (figures != null) {
       figures.scenarios().forEach(scenario -> insertScenario(calculationId, scenario));
-      figures.costs().forEach(cost -> insertCost(calculationId, cost));
+      figures
+          .costs()
+          .forEach(cost -> insertCost(calculationId, cost, compositionOf(calculation, cost)));
     }
     return calculationId;
   }
@@ -156,12 +161,12 @@ class KidCalculationRepository {
               (fund_code, calculation_month, version, complete, refusal_reasons, series_segments,
                last_price_date, ocf_publication_id, ocf_valid_from, ocf_snapshot_id,
                ocf_snapshot_month, ongoing_charges, ocf_rate_source, transaction_cost_source,
-               calculated_at)
+               kid_transaction_cost_id, calculated_at)
             VALUES
               (:fundCode, :month, :version, :complete, :refusalReasons, :seriesSegments,
                :lastPriceDate, :ocfPublicationId, :ocfValidFrom, :ocfSnapshotId,
                :ocfSnapshotMonth, :ongoingCharges, :ocfRateSource, :transactionCostSource,
-               :calculatedAt)
+               :kidTransactionCostId, :calculatedAt)
             """)
         .param("fundCode", calculation.fund().getCode())
         .param("month", calculation.month().atDay(1))
@@ -177,7 +182,10 @@ class KidCalculationRepository {
         .param("ocfSnapshotMonth", valueOf(calculatedFrom, from -> from.month().atDay(1)))
         .param("ongoingCharges", valueOf(ocf, OcfBasis::ongoingCharges))
         .param("ocfRateSource", valueOf(ocf, basis -> basis.rateSource().name()))
-        .param("transactionCostSource", PUBLISHED_OCF.name())
+        .param(
+            "transactionCostSource",
+            (ocf == null ? PUBLISHED_OCF : ocf.transactionCostSource()).name())
+        .param("kidTransactionCostId", ocf == null ? null : ocf.kidTransactionCostId())
         .param("calculatedAt", Timestamp.from(calculatedAt))
         .update(keyHolder, "id");
     return requireNonNull(keyHolder.getKey(), "KID calculation insert returned no id").longValue();
@@ -223,7 +231,15 @@ class KidCalculationRepository {
         .update();
   }
 
-  private void insertCost(long calculationId, KidCost cost) {
+  private static @Nullable String compositionOf(KidCalculation calculation, KidCost cost) {
+    var composition = calculation.composition();
+    if (composition == null || cost.horizonYears() != ANNEX_VI_P71A_FIRST_YEAR) {
+      return null;
+    }
+    return JSON.writeValueAsString(composition);
+  }
+
+  private void insertCost(long calculationId, KidCost cost, @Nullable String composition) {
     jdbcClient
         .sql(
             """
@@ -231,12 +247,14 @@ class KidCalculationRepository {
               (calculation_id, horizon_years, unrounded_total_costs_eur, printed_total_costs_eur,
                unrounded_annual_cost_impact, printed_annual_cost_impact,
                unrounded_return_per_year_before_costs, printed_return_per_year_before_costs,
-               unrounded_return_per_year_after_costs, printed_return_per_year_after_costs)
+               unrounded_return_per_year_after_costs, printed_return_per_year_after_costs,
+               cost_composition)
             VALUES
               (:calculationId, :horizonYears, :unroundedTotalCostsEur, :printedTotalCostsEur,
                :unroundedAnnualCostImpact, :printedAnnualCostImpact,
                :unroundedReturnPerYearBeforeCosts, :printedReturnPerYearBeforeCosts,
-               :unroundedReturnPerYearAfterCosts, :printedReturnPerYearAfterCosts)
+               :unroundedReturnPerYearAfterCosts, :printedReturnPerYearAfterCosts,
+               jsonb(CAST(:costComposition AS varchar)))
             """)
         .param("calculationId", calculationId)
         .param("horizonYears", cost.horizonYears())
@@ -248,6 +266,7 @@ class KidCalculationRepository {
         .param("printedReturnPerYearBeforeCosts", cost.returnPerYearBeforeCosts())
         .param("unroundedReturnPerYearAfterCosts", cost.unroundedReturnPerYearAfterCosts())
         .param("printedReturnPerYearAfterCosts", cost.returnPerYearAfterCosts())
+        .param("costComposition", composition)
         .update();
   }
 
@@ -290,6 +309,8 @@ class KidCalculationRepository {
         snapshotId == null
             ? null
             : new OcfBasis.CalculatedFrom(
-                snapshotId, YearMonth.from(rs.getObject("ocf_snapshot_month", LocalDate.class))));
+                snapshotId,
+                YearMonth.from(rs.getObject("ocf_snapshot_month", LocalDate.class)),
+                rs.getObject("kid_transaction_cost_id", Long.class)));
   }
 }

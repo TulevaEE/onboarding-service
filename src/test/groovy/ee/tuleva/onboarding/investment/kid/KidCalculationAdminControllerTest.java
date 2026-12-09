@@ -62,7 +62,7 @@ class KidCalculationAdminControllerTest {
                     3,
                     LocalDate.of(2026, 1, 12),
                     new BigDecimal("0.00500000"),
-                    new OcfBasis.CalculatedFrom(11, YearMonth.of(2025, 12))),
+                    new OcfBasis.CalculatedFrom(11, YearMonth.of(2025, 12), null)),
                 PUBLISHED_OCF,
                 Instant.parse("2026-12-01T08:30:00Z")));
 
@@ -90,7 +90,7 @@ class KidCalculationAdminControllerTest {
                         "publicationId": 3,
                         "validFrom": "2026-01-12",
                         "ongoingCharges": 0.00500000,
-                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12"},
+                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12", "kidTransactionCostId": null},
                         "rateSource": "CALCULATION_UNROUNDED"
                       },
                       "transactionCostSource": "PUBLISHED_OCF",

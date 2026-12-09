@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Import;
 @TestConfiguration
 @Import({
   OcfPublicationService.class,
+  OcfPublicationTransactionCosts.class,
   OcfPublicationRepository.class,
   OcfCalculationVersions.class,
   OcfExceptionRepository.class,

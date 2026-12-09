@@ -132,7 +132,8 @@ class OcfPublicationServiceTest {
         publishedOcf,
         "KID 01.11.2026",
         publishedBy,
-        "the monthly estimate");
+        "the monthly estimate",
+        null);
   }
 
   private static OcfPublication publicationOf(String publishedBy) {
@@ -149,7 +150,8 @@ class OcfPublicationServiceTest {
         null,
         null,
         "KID 01.11.2026",
-        publishedBy);
+        publishedBy,
+        null);
   }
 
   private static OcfPublicationPreview previewOf(
@@ -428,7 +430,8 @@ class OcfPublicationServiceTest {
                         PUBLISHED_OCF,
                         "KID 31.10.2026",
                         "portfolio-manager",
-                        "the monthly estimate")))
+                        "the monthly estimate",
+                        null)))
         .isInstanceOf(OcfPublicationRefusedException.class);
     then(ocfSnapshotRepository).shouldHaveNoInteractions();
   }
@@ -561,6 +564,7 @@ class OcfPublicationServiceTest {
         periodEnd,
         publishedIn,
         "portfolio-manager",
-        "the ex-post result differs from the estimate at the published precision");
+        "the ex-post result differs from the estimate at the published precision",
+        null);
   }
 }

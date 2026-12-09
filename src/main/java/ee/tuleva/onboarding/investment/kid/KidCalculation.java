@@ -11,6 +11,7 @@ record KidCalculation(
     YearMonth month,
     @Nullable OcfBasis ocf,
     @Nullable KidFigures figures,
+    @Nullable CostComposition composition,
     List<String> refusalReasons) {
 
   KidCalculation {
@@ -24,16 +25,25 @@ record KidCalculation(
 
   static KidCalculation complete(
       TulevaFund fund, YearMonth month, OcfBasis ocf, KidFigures figures) {
-    return new KidCalculation(fund, month, ocf, figures, List.of());
+    return new KidCalculation(fund, month, ocf, figures, null, List.of());
+  }
+
+  static KidCalculation complete(
+      TulevaFund fund,
+      YearMonth month,
+      OcfBasis ocf,
+      KidFigures figures,
+      CostComposition composition) {
+    return new KidCalculation(fund, month, ocf, figures, composition, List.of());
   }
 
   static KidCalculation refused(
       TulevaFund fund, YearMonth month, OcfBasis ocf, List<String> refusalReasons) {
-    return new KidCalculation(fund, month, ocf, null, refusalReasons);
+    return new KidCalculation(fund, month, ocf, null, null, refusalReasons);
   }
 
   static KidCalculation refused(TulevaFund fund, YearMonth month, List<String> refusalReasons) {
-    return new KidCalculation(fund, month, null, null, refusalReasons);
+    return new KidCalculation(fund, month, null, null, null, refusalReasons);
   }
 
   boolean complete() {

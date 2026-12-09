@@ -20,6 +20,7 @@ import ee.tuleva.onboarding.investment.report.LoadSource;
 import ee.tuleva.onboarding.investment.report.ReportLoad;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -147,6 +148,36 @@ class EpisReportIngestionServiceTest {
   }
 
   @Test
+  void reuploadingR16ForAnotherMonthOnSameDayReplacesTheFirstMonthsSummaries() {
+    EpisReportIngestionResult first =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    EpisReportIngestionResult second =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), OPERATOR);
+
+    assertThat(second.reportId()).isEqualTo(first.reportId());
+    assertThat(summaryRepository.findByReportId(second.reportId()))
+        .extracting(EpisReportSummary::getReportDate)
+        .containsExactly(LocalDate.of(2026, 9, 1));
+    assertThat(number(second.fundSummaries().get(TUK75), "fondimaksedUnits"))
+        .isEqualByComparingTo("2000");
+  }
+
+  @Test
+  void correctingAWrongMonthUploadKeepsThatMonthFromAnEarlierDay() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    clock.fixAt(UPLOAD_TIME.plus(Duration.ofDays(1)), ZoneId.of("Europe/Tallinn"));
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "3000,000"), OPERATOR);
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), OPERATOR);
+
+    EpisReportSummary august =
+        summaryRepository
+            .findTopByReportTypeAndReportDateAndFundOrderByIdDesc(
+                R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 8, 1), TUK75)
+            .orElseThrow();
+    assertThat(number(august.getData(), "fondimaksedUnits")).isEqualByComparingTo("1000");
+  }
+
+  @Test
   void reuploadingSameReportTypeOnSameDayReplacesRawDataAndSummaries() {
     EpisReportIngestionResult first = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
     EpisReportIngestionResult second = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
@@ -228,14 +259,18 @@ class EpisReportIngestionServiceTest {
   }
 
   private String r16Csv(String fondimaksedUnits) {
+    return r16Csv("2026 08", fondimaksedUnits);
+  }
+
+  private String r16Csv(String paymentMonth, String fondimaksedUnits) {
     return """
         Fondivalitseja: Tuleva Fondid AS;;;;;;
-        Kuu: 2026 08;;;;;;
+        Kuu: %s;;;;;;
         Väärtpaber;Jooksev NAV;                       Fondimaksed;;                       Ühekordsed maksed;;Valuuta
         ;;Osakud;Summa;Osakud;Summa;
         EE3600109435;0,80;%s;800,00;0;0;EUR
         """
-        .formatted(fondimaksedUnits);
+        .formatted(paymentMonth, fondimaksedUnits);
   }
 
   private BigDecimal number(Map<String, Object> data, String key) {

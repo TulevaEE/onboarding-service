@@ -167,7 +167,7 @@ public class EpisReportIngestionService {
       LocalDate summaryDate,
       Map<String, T> resultsByFundCode,
       BiConsumer<Map<String, Object>, T> dataWriter) {
-    summaryRepository.deleteByReportTypeAndReportDate(reportType, summaryDate);
+    summaryRepository.deleteByReportId(report.getId());
     summaryRepository.saveAll(
         resultsByFundCode.entrySet().stream()
             .map(

@@ -63,7 +63,7 @@ class TradePrepSummaryNotifier {
               prepared.stream().map(this::report).toList(),
               startedBy,
               Optional.ofNullable(tradePageUrl));
-      if (summary.hasAnythingReady()) {
+      if (summary.hasAnythingToReport()) {
         notificationService.sendMessage(summary.text(), INVESTMENT);
       }
     } catch (RuntimeException e) {
@@ -92,7 +92,8 @@ class TradePrepSummaryNotifier {
       case NoTrades noTrades ->
           new TradePrepSummary.NoTrades(command.getFund(), noTrades.suggestion());
       case StoppedByInputGates ignored -> new Stopped(command.getFund());
-      case CommandOutcome.Failed ignored -> new Failed(command.getFund());
+      case CommandOutcome.Failed ignored ->
+          new Failed(command.getFund(), command.getErrorMessage());
     };
   }
 

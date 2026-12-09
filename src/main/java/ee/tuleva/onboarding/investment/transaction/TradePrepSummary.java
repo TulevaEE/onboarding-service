@@ -52,13 +52,32 @@ record TradePrepSummary(
 
   record Stopped(TulevaFund fund) implements FundReport {}
 
-  record Failed(TulevaFund fund) implements FundReport {}
+  record Failed(TulevaFund fund, @Nullable String reason) implements FundReport {}
 
-  boolean hasAnythingReady() {
+  boolean hasAnythingToReport() {
+    return hasAnythingReady() || funds.stream().anyMatch(Failed.class::isInstance);
+  }
+
+  private boolean hasAnythingReady() {
     return funds.stream().anyMatch(fund -> fund instanceof Drafted || fund instanceof NoTrades);
   }
 
   String text() {
+    return hasAnythingReady() ? readyText() : failedText();
+  }
+
+  private String failedText() {
+    return Stream.of(
+            Stream.of(
+                "Trades %s · calculation failed, nothing is ready".formatted(asOfDate.format(DAY))),
+            funds.stream().map(report -> line(report, "")),
+            Stream.of(inputs()),
+            startedBy.stream().map(name -> "Started by: " + name))
+        .flatMap(lines -> lines)
+        .collect(joining("\n"));
+  }
+
+  private String readyText() {
     int firstDistance =
         IntStream.range(0, funds.size())
             .filter(index -> funds.get(index) instanceof Drafted drafted && showsDistance(drafted))
@@ -84,8 +103,12 @@ record TradePrepSummary(
       case Drafted drafted -> code + " " + drafted(drafted, distancePrefix);
       case NoTrades noTrades -> code + " · no trades: " + noTrades.suggestion().reason();
       case Stopped ignored -> code + " · not calculated: inputs missing";
-      case Failed ignored -> code + " · calculation failed";
+      case Failed failed -> code + " · calculation failed" + reasonOf(failed);
     };
+  }
+
+  private static String reasonOf(Failed failed) {
+    return failed.reason() == null ? "" : ": " + failed.reason();
   }
 
   private static String drafted(Drafted drafted, String distancePrefix) {

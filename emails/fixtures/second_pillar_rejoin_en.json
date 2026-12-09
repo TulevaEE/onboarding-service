@@ -47,6 +47,16 @@
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaBondFund": true
+    },
+    "stock-fund-6-from-january": {
+      "FNAME": "Mari",
+      "contributionStartDate": "September 1, 2027",
+      "cancellationDeadline": "March 31, 2027",
+      "selectedTulevaStockFund": true,
+      "paymentRate": 6,
+      "paymentRateChange": true,
+      "paymentRateFulfillmentDate": "January 1, 2028",
+      "paymentRateBeforeChange": 2
     }
   }
 }

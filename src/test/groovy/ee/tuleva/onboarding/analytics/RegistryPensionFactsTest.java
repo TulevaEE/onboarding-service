@@ -34,6 +34,7 @@ class RegistryPensionFactsTest {
         .p2ravaStatus("ACTIVE")
         .p2rate(2)
         .p2nextRate(null)
+        .p2nextRateDate(null)
         .p3identifier(null)
         .p3identificationDate(null)
         .balances(List.of(unitOwnerBalanceEmbeddableBuilder("LXK75", "LHV").build()));
@@ -45,7 +46,7 @@ class RegistryPensionFactsTest {
         .willReturn(Optional.of(owner().build()));
 
     assertThat(registry.snapshotFor(PERSONAL_CODE))
-        .contains(new PensionRegistrySnapshot(true, false, false, true, false, null, 2));
+        .contains(new PensionRegistrySnapshot(true, false, false, true, false, null, 2, 2, null));
   }
 
   @Test
@@ -89,7 +90,7 @@ class RegistryPensionFactsTest {
         .willReturn(Optional.of(owner().p2ravaStatus("R").build()));
 
     assertThat(registry.snapshotFor(PERSONAL_CODE))
-        .contains(new PensionRegistrySnapshot(false, false, true, true, false, null, 2));
+        .contains(new PensionRegistrySnapshot(false, false, true, true, false, null, 2, 2, null));
   }
 
   @Test
@@ -98,7 +99,7 @@ class RegistryPensionFactsTest {
         .willReturn(Optional.of(owner().p2choice(null).p2ravaStatus("R").build()));
 
     assertThat(registry.snapshotFor(PERSONAL_CODE))
-        .contains(new PensionRegistrySnapshot(false, false, true, true, false, null, 2));
+        .contains(new PensionRegistrySnapshot(false, false, true, true, false, null, 2, 2, null));
   }
 
   @Test
@@ -117,6 +118,19 @@ class RegistryPensionFactsTest {
 
     assertThat(registry.snapshotFor(PERSONAL_CODE).orElseThrow().secondPillarPaymentRate())
         .isEqualTo(6);
+  }
+
+  @Test
+  void aPendingRateApplicationLeavesTheCurrentRateOnRecordUntilItTakesEffect() {
+    given(unitOwnerRepository.findInLatestSnapshot(PERSONAL_CODE))
+        .willReturn(
+            Optional.of(
+                owner().p2rate(2).p2nextRate(6).p2nextRateDate(LocalDate.of(2027, 1, 1)).build()));
+
+    var snapshot = registry.snapshotFor(PERSONAL_CODE).orElseThrow();
+
+    assertThat(snapshot.secondPillarPaymentRateOn(LocalDate.of(2026, 12, 31))).isEqualTo(2);
+    assertThat(snapshot.secondPillarPaymentRateOn(LocalDate.of(2027, 1, 1))).isEqualTo(6);
   }
 
   @Test

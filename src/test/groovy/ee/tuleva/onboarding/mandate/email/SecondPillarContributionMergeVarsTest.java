@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.email;
 
+import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.sampleAuthenticatedPersonAndMember;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.user.SecondPillarContributionPeriod.Status.CONTRIBUTING;
 import static ee.tuleva.onboarding.user.SecondPillarContributionPeriod.Status.NOT_CONTRIBUTING;
@@ -11,6 +12,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
+import ee.tuleva.onboarding.auth.principal.AuthenticationHolder;
+import ee.tuleva.onboarding.mandate.application.ApplicationService;
 import ee.tuleva.onboarding.nudge.SecondPillarLeaverStatus;
 import ee.tuleva.onboarding.user.SecondPillarContributionPeriod;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
@@ -18,8 +22,10 @@ import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserContacts;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,8 +40,11 @@ class SecondPillarContributionMergeVarsTest {
 
   @Mock private UserContacts userContacts;
   @Mock private SecondPillarLeaverStatus leaverStatus;
+  @Mock private AuthenticationHolder authenticationHolder;
+  @Mock private ApplicationService applicationService;
 
   private final User user = sampleUser().build();
+  private final AuthenticatedPerson signer = sampleAuthenticatedPersonAndMember().build();
   private SecondPillarContributionMergeVars mergeVars;
 
   @BeforeEach
@@ -45,6 +54,8 @@ class SecondPillarContributionMergeVarsTest {
             userContacts,
             new SecondPillarContributions(ON_8_DECEMBER_2026, person -> MONEY_WITHDRAWN),
             leaverStatus,
+            authenticationHolder,
+            applicationService,
             ON_8_DECEMBER_2026);
   }
 
@@ -82,17 +93,88 @@ class SecondPillarContributionMergeVarsTest {
         contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
 
     assertThat(mergeVars.of(user)).isEqualTo(Map.of("notContributing", true));
-    verifyNoInteractions(leaverStatus);
   }
 
   @Test
-  void aLeaverWhoTookAPayoutIsToldTheyPayNoContributionsWithNoDateSinceTheyCanNeverRejoin() {
+  void aLeaverWhoHasFiledARejoinIsToldTheDayContributionsRestartInsteadOfARejoinDate() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+    givenPendingRejoinRestartingOn("2027-05-01");
+
+    assertThat(mergeVars.of(user))
+        .isEqualTo(Map.of("notContributing", true, "contributionRestartDate", "01.05.2027"));
+  }
+
+  @Test
+  void aRejoinerWhoseContributionsRestartBeforeTheNewRateAppliesIsToldTheyPayTheOldRateUntilThen() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+    givenPendingRejoinRestartingOn("2027-05-01");
+
+    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+        .isEqualTo(
+            Map.of(
+                "notContributing",
+                true,
+                "contributionRestartDate",
+                "01.05.2027",
+                "restartsBeforeNewPaymentRate",
+                true));
+  }
+
+  @Test
+  void
+      aRejoinerWhoseContributionsRestartTheDayTheNewRateAppliesIsToldTheyPayTheNewRateFromTheStart() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+    givenPendingRejoinRestartingOn("2028-01-01");
+
+    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+        .isEqualTo(
+            Map.of(
+                "notContributing",
+                true,
+                "contributionRestartDate",
+                "01.01.2028",
+                "restartsBeforeNewPaymentRate",
+                false));
+  }
+
+  @Test
+  void aLeaverStillWaitingIsToldTheNewRateWaitsForContributionsWithNoDateOfItsOwn() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2022-12-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2023-01-01"));
+
+    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+        .isEqualTo(Map.of("notContributing", true, "rejoinPossibleFrom", "01.04.2027"));
+  }
+
+  @Test
+  void aLeaverWhosePendingRejoinCannotBeReadIsToldTheyPayNoContributionsAsIfStillWaiting() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+    given(authenticationHolder.getAuthenticatedPerson()).willReturn(signer);
+    given(applicationService.pendingRejoinContributionStart(signer))
+        .willThrow(new IllegalStateException("EPIS unavailable"));
+
+    assertThat(mergeVars.of(user)).isEqualTo(Map.of("notContributing", true));
+  }
+
+  @Test
+  void aLeaverWhoTookAPayoutIsToldContributionsCannotRestartWithNoDate() {
     givenContributionPeriods(
         contributionPeriod(CONTRIBUTING, "2002-07-01", "2022-12-31"),
         contributionPeriod(NOT_CONTRIBUTING, "2023-01-01"));
     given(leaverStatus.contributionsCannotRestart(user.getPersonalCode())).willReturn(true);
 
-    assertThat(mergeVars.of(user)).isEqualTo(Map.of("notContributing", true));
+    assertThat(mergeVars.of(user))
+        .isEqualTo(Map.of("notContributing", true, "contributionsCannotRestart", true));
+    verifyNoInteractions(applicationService);
   }
 
   @Test
@@ -118,6 +200,12 @@ class SecondPillarContributionMergeVarsTest {
     given(userContacts.forPerson(user)).willThrow(new IllegalStateException("EPIS unavailable"));
 
     assertThat(mergeVars.of(user)).isEmpty();
+  }
+
+  private void givenPendingRejoinRestartingOn(String restartDate) {
+    given(authenticationHolder.getAuthenticatedPerson()).willReturn(signer);
+    given(applicationService.pendingRejoinContributionStart(signer))
+        .willReturn(Optional.of(LocalDate.parse(restartDate)));
   }
 
   private void givenContributionPeriods(SecondPillarContributionPeriod... periods) {

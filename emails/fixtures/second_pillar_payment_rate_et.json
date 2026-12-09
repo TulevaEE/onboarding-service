@@ -145,6 +145,36 @@
       "newPaymentRate": "4",
       "notContributing": true,
       "rejoinPossibleFrom": "01.11.2027"
+    },
+    "sissemakseid ei tee, taasliitumine ootel, sissemaksed algavad enne uut sissemakset": {
+      "FNAME": "Mari",
+      "increased": true,
+      "maxPaymentRate": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "6",
+      "oldPaymentRate": "2",
+      "notContributing": true,
+      "contributionRestartDate": "01.05.2027",
+      "restartsBeforeNewPaymentRate": true
+    },
+    "sissemakseid ei tee, taasliitumine ootel, uus sissemakse kehtib algusest": {
+      "FNAME": "Jaan",
+      "decreased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "oldPaymentRate": "6",
+      "notContributing": true,
+      "contributionRestartDate": "01.05.2028",
+      "restartsBeforeNewPaymentRate": false
+    },
+    "sissemakseid ei tee, pensioniealine väljamakse": {
+      "FNAME": "Jaan",
+      "increased": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "newPaymentRate": "4",
+      "oldPaymentRate": "2",
+      "notContributing": true,
+      "contributionsCannotRestart": true
     }
   }
 }

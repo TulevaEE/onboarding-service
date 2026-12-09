@@ -618,11 +618,13 @@ tasks.withType<GroovyCompile> {
     // default heap (a quarter of the CircleCI Large container, 2 GB) no longer holds it. The
     // worker stays resident through the tests, which already fill the 8 GB, so no more than this.
     groovyOptions.forkOptions.memoryMaximumSize = "3g"
+    groovyOptions.forkOptions.jvmArgs = listOf("-XX:TieredStopAtLevel=1")
 }
 
 tasks.withType<Test> {
     jvmArgs(
         "-XX:+UseParallelGC",
+        "-XX:TieredStopAtLevel=1",
         "-XX:+HeapDumpOnOutOfMemoryError",
         "-XX:HeapDumpPath=/tmp/heapdump.hprof",
     )

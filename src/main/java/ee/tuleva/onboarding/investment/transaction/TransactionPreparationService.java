@@ -29,6 +29,7 @@ public class TransactionPreparationService {
   private final TransactionOrderFactory orderFactory;
   private final SettlementTimingWarningService settlementTimingWarningService;
   private final TradePrepInputGates inputGates;
+  private final CalculationInputReader calculationInputReader;
   private final Clock clock;
 
   @Transactional(isolation = REPEATABLE_READ)
@@ -48,6 +49,9 @@ public class TransactionPreparationService {
           VenueOverrides.appliedTo(input, command.getVenueOverrides())
               .excluding(command.getExcludeIsins());
 
+      CalculationInputs inputReports =
+          calculationInputReader.read(
+              command.getFund(), command.getAsOfDate(), input.positionDate());
       var result = calculationEngine.calculate(input, command.getMode());
 
       TransactionBatch draft =
@@ -56,7 +60,14 @@ public class TransactionPreparationService {
               .status(BatchStatus.DRAFT)
               .createdBy(actorOf(command))
               .createdAt(Instant.now(clock))
-              .metadata(Map.of("commandId", command.getId(), "mode", command.getMode().name()))
+              .metadata(
+                  Map.of(
+                      "commandId",
+                      command.getId(),
+                      "mode",
+                      command.getMode().name(),
+                      CalculationInputs.KEY,
+                      inputReports.payload()))
               .build();
       CalculatedOrders calculated =
           orderFactory.createOrders(
@@ -77,6 +88,7 @@ public class TransactionPreparationService {
                       command,
                       gates,
                       input,
+                      inputReports,
                       result,
                       calculated,
                       TransactionAuditPayloads.serializeSettlementWarnings(

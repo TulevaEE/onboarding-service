@@ -35,6 +35,10 @@ public class R16FlowCalculationService {
     return monthsUpload(YearMonth.from(asOfDate)).flatMap(upload -> flowOf(upload, fund, asOfDate));
   }
 
+  public Optional<Long> thisMonthsUploadId(LocalDate asOfDate) {
+    return monthsUpload(YearMonth.from(asOfDate)).map(EpisReportUpload::getId);
+  }
+
   private Optional<EpisReportUpload> monthsUpload(YearMonth paymentMonth) {
     return uploadRepository.findTopByReportTypeAndPaymentMonthStartOrderByIdDesc(
         R16_FORECASTED_PAYMENTS, paymentMonth.atDay(1));

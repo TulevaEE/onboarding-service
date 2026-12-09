@@ -56,6 +56,13 @@ class R16OutflowReader {
         .orElse(R16Reserve.NONE);
   }
 
+  Optional<Long> uploadRead(TulevaFund fund, LocalDate asOfDate) {
+    if (!R16_FUNDS.contains(fund)) {
+      return Optional.empty();
+    }
+    return r16FlowCalculationService.thisMonthsUploadId(asOfDate);
+  }
+
   Optional<MissingReport> missingR16(TulevaFund fund, LocalDate asOfDate) {
     if (!R16_FUNDS.contains(fund) || !r16PhaseCalculator.knowsTradePrepPhaseOf(fund, asOfDate)) {
       return Optional.empty();

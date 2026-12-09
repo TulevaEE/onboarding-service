@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
+import ee.tuleva.onboarding.investment.epis.PevaRavaCycleReports;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlowService;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPeriod;
@@ -35,6 +36,11 @@ class PevaRavaForecastReader {
                 Optional.ofNullable(pevaRavaFlowService.calculateFlows(asOfDate).get(fund))
                     .map(flows -> liquidityInForce(flows, period.timelineFor(fund)))
                     .orElse(ZERO));
+  }
+
+  Optional<PevaRavaCycleReports> reportsRead(TulevaFund fund, LocalDate asOfDate) {
+    return periodCountingFlowsOf(fund, asOfDate)
+        .flatMap(period -> pevaRavaFlowService.activeCycleReports(asOfDate));
   }
 
   private Optional<PevaRavaPeriod> periodCountingFlowsOf(TulevaFund fund, LocalDate asOfDate) {

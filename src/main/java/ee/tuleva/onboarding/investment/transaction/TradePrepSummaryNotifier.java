@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
@@ -80,9 +81,9 @@ class TradePrepSummaryNotifier {
         .mapToLong(
             fund ->
                 commandRepository.countByFundAndAsOfDateAndStatus(
-                    fund.command().getFund(), asOfDate, CommandStatus.CALCULATED))
+                    fund.command().getFund(), asOfDate, CALCULATED))
         .max()
-        .orElse(1);
+        .orElseThrow();
   }
 
   private FundReport report(PreparedFund prepared) {

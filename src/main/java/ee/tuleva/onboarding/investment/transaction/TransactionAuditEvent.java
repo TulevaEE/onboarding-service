@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.NO_TRADES;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static org.hibernate.type.SqlTypes.JSON;
 
@@ -84,7 +85,7 @@ public class TransactionAuditEvent {
     if (batchId != null) {
       return calculationSnapshotIn(repository.findByBatchIdOrderByCreatedAt(batchId));
     }
-    if (command.getSuggestedMode() != SuggestedMode.NO_TRADES || command.getMode() != null) {
+    if (command.getSuggestedMode() != NO_TRADES || command.getMode() != null) {
       return null;
     }
     return repository

@@ -11,6 +11,7 @@ import static org.springframework.http.MediaType.TEXT_PLAIN_VALUE;
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.epis.EpisReportRefusedException;
 import ee.tuleva.onboarding.investment.epis.EpisReportText;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatus;
@@ -252,6 +253,12 @@ public class TransactionRegistryController {
   @ExceptionHandler(IllegalArgumentException.class)
   @ResponseStatus(BAD_REQUEST)
   public Map<String, Object> handleIllegalArgument(IllegalArgumentException e) {
+    return Map.of("error", String.valueOf(e.getMessage()));
+  }
+
+  @ExceptionHandler(EpisReportRefusedException.class)
+  @ResponseStatus(CONFLICT)
+  public Map<String, Object> handleEpisReportRefused(EpisReportRefusedException e) {
     return Map.of("error", String.valueOf(e.getMessage()));
   }
 

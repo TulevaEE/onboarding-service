@@ -202,7 +202,8 @@ public class EpisReportIngestionService {
     return periodService
         .getCurrentPeriod(today)
         .orElseThrow(
-            () -> new IllegalStateException("No active PEVA/RAVA cycle found: today=" + today));
+            () ->
+                new EpisReportRefusedException("No active PEVA/RAVA cycle found: today=" + today));
   }
 
   private Map<TulevaFund, Map<String, Object>> storedSummaries(Long reportId) {

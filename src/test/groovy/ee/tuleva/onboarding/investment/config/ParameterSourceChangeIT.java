@@ -64,7 +64,7 @@ class ParameterSourceChangeIT {
   }
 
   @Test
-  void anUnknownSourceIsSetWithOneApprovalAndKeptWithWhoSetItAndWhen() throws Exception {
+  void anUnknownSourceIsSetOnOneOtherPersonsApprovalAndKeptWithWhoSetItAndWhen() throws Exception {
     setSource(PARAMETER, "PORTFOLIO_MANAGER_DECISION", "proposal-1", "statement-1", SECOND_APPROVER)
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.parameter").value(PARAMETER))
@@ -112,7 +112,7 @@ class ParameterSourceChangeIT {
   }
 
   @Test
-  void aKnownSourceChangesOnlyWithTwoApprovalsAndTheLatestIsInForce() throws Exception {
+  void aKnownSourceChangesOnlyWithTwoOtherPeoplesApprovalsAndTheLatestIsInForce() throws Exception {
     setSource(PARAMETER, "PORTFOLIO_MANAGER_DECISION", "proposal-1", "statement-1", SECOND_APPROVER)
         .andExpect(status().isCreated());
 
@@ -191,6 +191,18 @@ class ParameterSourceChangeIT {
             "proposal-1",
             "statement-1",
             SECOND_APPROVER)
+        .andExpect(status().isBadRequest());
+
+    assertThat(sourceChanges()).isEmpty();
+  }
+
+  @Test
+  void anUnknownSourceIsNotNamedByItsProposerAlone() throws Exception {
+    send(
+            """
+            {"parameter": "%s", "source": %s, "evidence": %s}"""
+                .formatted(PARAMETER, source("OPERATIONAL_RULES"), evidence("proposal-1")),
+            statementOf(PROPOSER, "statement-1"))
         .andExpect(status().isBadRequest());
 
     assertThat(sourceChanges()).isEmpty();

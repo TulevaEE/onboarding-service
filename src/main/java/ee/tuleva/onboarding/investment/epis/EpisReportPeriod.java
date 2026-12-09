@@ -13,6 +13,9 @@ public sealed interface EpisReportPeriod {
   @JsonTypeName("DATA_DATE")
   record DataDate(LocalDate dataDate) implements EpisReportPeriod {}
 
+  @JsonTypeName("DATA_DATE_IN_PEVA_RAVA_CYCLE")
+  record DataDateInCycle(LocalDate dataDate, PevaRavaCycle cycle) implements EpisReportPeriod {}
+
   @JsonTypeName("PAYMENT_MONTH")
   record PaymentMonth(YearMonth paymentMonth) implements EpisReportPeriod {}
 

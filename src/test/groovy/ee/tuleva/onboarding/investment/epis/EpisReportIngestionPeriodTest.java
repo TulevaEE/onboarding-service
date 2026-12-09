@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDate;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDateInCycle;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.PaymentMonth;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.TiedToCycle;
 import java.time.Instant;
@@ -55,7 +56,7 @@ class EpisReportIngestionPeriodTest {
   }
 
   @Test
-  void anR17UploadNamesItsSeisugaDateAsThePeriodItWasLoadedUnder() {
+  void anR17UploadNamesItsSeisugaDateAndThePevaRavaCycleAsThePeriodItWasLoadedUnder() {
     String csv =
         """
         Staatus;;;;Seisuga;;Valuuta;;
@@ -66,7 +67,11 @@ class EpisReportIngestionPeriodTest {
 
     EpisReportIngestionResult result = service.ingestReport(R17_PEVA, csv, OPERATOR);
 
-    assertThat(result.period()).isEqualTo(new DataDate(LocalDate.of(2026, 8, 1)));
+    assertThat(result.period())
+        .isEqualTo(
+            new DataDateInCycle(
+                LocalDate.of(2026, 8, 1),
+                new PevaRavaCycle(LocalDate.of(2026, 7, 31), LocalDate.of(2026, 9, 1))));
   }
 
   @Test

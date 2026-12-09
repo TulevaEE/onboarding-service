@@ -1,16 +1,19 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.transaction.TradePrepPrice.IndexAdjustedPrice;
 import ee.tuleva.onboarding.investment.transaction.TradePrepPrice.IndexMove;
 import ee.tuleva.onboarding.investment.transaction.TradePrepPrice.IndexPrice;
@@ -38,12 +41,15 @@ class TransactionOrderFactoryTest {
   private static final Instant CREATED_AT = Instant.parse("2026-01-15T10:00:00Z");
 
   @Mock private PositionPriceResolver positionPriceResolver;
+  @Mock private InstrumentReferenceService instrumentReferenceService;
 
   private TransactionOrderFactory factory;
 
   @BeforeEach
   void setUp() {
-    factory = new TransactionOrderFactory(positionPriceResolver);
+    factory =
+        new TransactionOrderFactory(
+            positionPriceResolver, new OrderRouter(instrumentReferenceService));
   }
 
   private static TransactionBatch batch() {
@@ -706,6 +712,139 @@ class TransactionOrderFactoryTest {
             batch(), resultWith(input, trades), AS_OF_DATE, CREATED_AT, noResolvedPrices());
 
     assertThat(calculated.orders().getFirst().getOrderQuantity()).isNull();
+  }
+
+  @Test
+  void
+      createOrders_anIndexFundDroppedFromTheModelIsSoldAsAFundThroughSebPerTheInstrumentReference() {
+    var input =
+        inputWith(
+            Map.of("IE00ETF", InstrumentType.ETF),
+            Map.of("IE00ETF", OrderVenue.FT),
+            List.of(holding("IE00DROPPED", "15000.00", "1234.567", "12.15")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "FUND");
+
+    var calculated =
+        factory.createOrders(
+            batch(),
+            resultWith(input, List.of(trade("IE00DROPPED", "-15000.00"))),
+            AS_OF_DATE,
+            CREATED_AT,
+            noResolvedPrices());
+
+    assertThat(calculated.orders())
+        .extracting(
+            TransactionOrder::getInstrumentIsin,
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(
+            tuple("IE00DROPPED", TransactionType.SELL, InstrumentType.FUND, OrderVenue.SEB));
+  }
+
+  @Test
+  void createOrders_anEtfDroppedFromTheModelIsSoldWhereTheModelsEtfsTrade() {
+    var input =
+        inputWith(
+            Map.of("IE00ETF", InstrumentType.ETF, "IE00OTHERETF", InstrumentType.ETF),
+            Map.of("IE00ETF", OrderVenue.FT, "IE00OTHERETF", OrderVenue.FT),
+            List.of(holding("IE00DROPPED", "29190", "300", "97.30")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "ETF");
+    givenPrice("IE00DROPPED", "97.30");
+
+    var calculated =
+        factory.createOrders(
+            batch(),
+            resultWith(input, List.of(trade("IE00DROPPED", "-29190"))),
+            AS_OF_DATE,
+            CREATED_AT,
+            noResolvedPrices());
+
+    assertThat(calculated.orders())
+        .extracting(
+            TransactionOrder::getInstrumentIsin,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple("IE00DROPPED", InstrumentType.ETF, OrderVenue.FT));
+  }
+
+  @Test
+  void createOrders_anEtfDroppedFromAModelWhoseEtfsTradeOnDifferentVenuesIsRefused() {
+    var input =
+        inputWith(
+            Map.of("IE00ETF", InstrumentType.ETF, "IE00OTHERETF", InstrumentType.ETF),
+            Map.of("IE00ETF", OrderVenue.FT, "IE00OTHERETF", OrderVenue.SEB),
+            List.of(holding("IE00DROPPED", "29190", "300", "97.30")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "ETF");
+
+    assertThatThrownBy(
+            () ->
+                factory.createOrders(
+                    batch(),
+                    resultWith(input, List.of(trade("IE00DROPPED", "-29190"))),
+                    AS_OF_DATE,
+                    CREATED_AT,
+                    noResolvedPrices()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void createOrders_anEtfDroppedFromAModelWithNoEtfIsRefused() {
+    var input =
+        inputWith(
+            Map.of("IE00FUND", InstrumentType.FUND),
+            Map.of("IE00FUND", OrderVenue.SEB),
+            List.of(holding("IE00DROPPED", "29190", "300", "97.30")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "ETF");
+
+    assertThatThrownBy(
+            () ->
+                factory.createOrders(
+                    batch(),
+                    resultWith(input, List.of(trade("IE00DROPPED", "-29190"))),
+                    AS_OF_DATE,
+                    CREATED_AT,
+                    noResolvedPrices()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void createOrders_anInstrumentNeitherTheModelNorTheInstrumentReferenceTypesIsRefused() {
+    var input =
+        inputWith(
+            Map.of("IE00FUND", InstrumentType.FUND),
+            Map.of("IE00FUND", OrderVenue.SEB),
+            List.of(holding("IE00UNKNOWN", "15000.00", "1234.567", "12.15")));
+
+    assertThatThrownBy(
+            () ->
+                factory.createOrders(
+                    batch(),
+                    resultWith(input, List.of(trade("IE00UNKNOWN", "-15000.00"))),
+                    AS_OF_DATE,
+                    CREATED_AT,
+                    noResolvedPrices()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void createOrders_aModelIndexFundWithoutAVenueGoesThroughSeb() {
+    var input = inputWith(Map.of("IE00FUND", InstrumentType.FUND), Map.of());
+
+    var calculated =
+        factory.createOrders(
+            batch(),
+            resultWith(input, List.of(trade("IE00FUND", "15000.00"))),
+            AS_OF_DATE,
+            CREATED_AT,
+            noResolvedPrices());
+
+    assertThat(calculated.orders().getFirst().getOrderVenue()).isEqualTo(OrderVenue.SEB);
+  }
+
+  private void givenTheInstrumentReferenceTypes(String isin, String instrumentType) {
+    given(instrumentReferenceService.findByIsin(isin))
+        .willReturn(Optional.of(instrument(isin).instrumentType(instrumentType).build()));
   }
 
   private static TradeCalculation trade(String isin, String amount) {

@@ -23,6 +23,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.investment.transaction.ModeSuggester.ModeChoice;
@@ -66,7 +67,9 @@ class TransactionPreparationServiceTest {
 
   @BeforeEach
   void setUp() {
-    var orderFactory = new TransactionOrderFactory(positionPriceResolver);
+    var orderFactory =
+        new TransactionOrderFactory(
+            positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class)));
     service =
         new TransactionPreparationService(
             inputService,
@@ -130,6 +133,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -272,6 +277,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -659,6 +666,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -1254,6 +1263,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -1560,7 +1571,7 @@ class TransactionPreparationServiceTest {
                     "IE00ETF", InstrumentType.ETF,
                     "IE00ETF2", InstrumentType.ETF,
                     "LU00FUND", InstrumentType.FUND))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB, "IE00ETF2", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1632,7 +1643,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1733,7 +1744,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -1956,6 +1967,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
     given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
@@ -2036,6 +2049,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
     given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
@@ -2108,6 +2123,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =

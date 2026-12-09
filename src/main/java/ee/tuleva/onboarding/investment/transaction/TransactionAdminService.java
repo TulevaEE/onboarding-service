@@ -42,7 +42,7 @@ class TransactionAdminService {
 
   @Nullable
   private Map<String, Object> snapshotOf(TransactionCommand command) {
-    return command.getBatchId() == null ? null : calculationSnapshot(command.getBatchId());
+    return TransactionAuditEvent.snapshotOf(command, auditEventRepository);
   }
 
   Optional<TransactionCommandResponse> getCommand(Long id) {

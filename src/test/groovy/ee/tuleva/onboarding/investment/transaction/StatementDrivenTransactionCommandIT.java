@@ -63,6 +63,7 @@ class StatementDrivenTransactionCommandIT {
   }
 
   @MockitoBean TransactionPreparationService preparationService;
+  @MockitoBean TradePrepSummaryNotifier summaryNotifier;
   @MockitoBean TransactionAdminService adminService;
   @MockitoBean DayFilesPreviewService previewService;
   @MockitoBean OperationsNotificationService notificationService;

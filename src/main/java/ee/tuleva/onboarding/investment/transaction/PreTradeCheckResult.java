@@ -18,6 +18,7 @@ public record PreTradeCheckResult(
 
   static final String PAYLOAD_KEY = "preTradeChecks";
   private static final String FINDINGS = "findings";
+  private static final String DISTANCE_FROM_MODEL = "distanceFromModel";
 
   public PreTradeCheckResult {
     findings = List.copyOf(findings);
@@ -36,13 +37,20 @@ public record PreTradeCheckResult(
     map.put("errors", errors().size());
     map.put("warnings", warnings().size());
     if (distanceFromModel != null) {
-      map.put("distanceFromModel", distanceFromModel.payload());
+      map.put(DISTANCE_FROM_MODEL, distanceFromModel.payload());
     }
     if (cashAfterTrades != null) {
       map.put("cashAfterTrades", cashAfterTrades.payload());
     }
     map.put(FINDINGS, findings.stream().map(PreTradeFinding::payload).toList());
     return map;
+  }
+
+  static Optional<ModelDistance> distanceRecordedIn(@Nullable Map<String, Object> snapshot) {
+    if (snapshot == null || !(snapshot.get(PAYLOAD_KEY) instanceof Map<?, ?> checks)) {
+      return Optional.empty();
+    }
+    return ModelDistance.fromPayload(checks.get(DISTANCE_FROM_MODEL));
   }
 
   static Optional<List<PreTradeFinding>> recordedIn(@Nullable Map<String, Object> snapshot) {

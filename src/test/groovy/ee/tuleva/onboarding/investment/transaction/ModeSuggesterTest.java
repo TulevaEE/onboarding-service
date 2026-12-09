@@ -1,0 +1,204 @@
+package ee.tuleva.onboarding.investment.transaction;
+
+import static ee.tuleva.onboarding.investment.check.rebalance.RebalanceClosure.ClosedBy.AN_IN_LINE_NAV;
+import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
+import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.REBALANCE_GAP;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.math.BigDecimal.ZERO;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+
+import ee.tuleva.onboarding.investment.check.rebalance.RebalanceClosure;
+import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindow;
+import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindows;
+import ee.tuleva.onboarding.investment.check.rebalance.SentRebalanceOrder;
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class ModeSuggesterTest {
+
+  private static final LocalDate TRADE_DATE = LocalDate.of(2026, 12, 9);
+  private static final LocalDate MODEL_DATE = LocalDate.of(2026, 11, 2);
+  private static final LocalDate EXECUTION_DATE = LocalDate.of(2026, 12, 10);
+
+  @Mock private RebalanceWindows rebalanceWindows;
+  @Mock private SettlementTimingWarningService settlementTimingWarningService;
+
+  @InjectMocks private ModeSuggester suggester;
+
+  @Test
+  void freeCashOfAtLeastTheMinimumTransaction_suggestsBuy() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("50000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.BUY,
+                "Free cash EUR 50,000.00 is at least the minimum transaction EUR 50,000.00"));
+  }
+
+  @Test
+  void freeCashBetweenZeroAndTheMinimumTransaction_suggestsNoTrades() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("49999.99"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.NO_TRADES,
+                "Free cash EUR 49,999.99 is below the minimum transaction EUR 50,000.00"));
+  }
+
+  @Test
+  void zeroFreeCash_suggestsNoTradesRatherThanASale() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("0"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.NO_TRADES);
+  }
+
+  @Test
+  void aShortfallOfACent_isNoShortfallForTheEngine_soNoTradesAreSuggested() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("-0.01"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.NO_TRADES);
+  }
+
+  @Test
+  void aShortfallOfMoreThanACent_suggestsSell() {
+    given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("-0.02"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.SELL);
+  }
+
+  @Test
+  void freeCashBelowZero_suggestsSellWhenASlowSaleStillSettlesBeforeThePayout() {
+    given(settlementTimingWarningService.activeWarnings(TUK75))
+        .willReturn(List.of(warning(REBALANCE_GAP)));
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE))
+        .isEqualTo(new ModeSuggestion(SuggestedMode.SELL, "Free cash EUR -1.00 is below zero"));
+  }
+
+  @Test
+  void freeCashBelowZero_suggestsSellFastWhenASlowSaleSettlesAfterThePayout() {
+    given(settlementTimingWarningService.activeWarnings(TUK75))
+        .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+
+    assertThat(suggester.suggest(inputWithFreeCash("-25000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.SELL_FAST,
+                "Free cash EUR -25,000.00 is below zero, and an index fund sale placed today"
+                    + " settles on 14.12.2026, after the PEVA/RAVA execution on 10.12.2026"));
+  }
+
+  @Test
+  void anOpenRebalanceWithoutOrders_suggestsRebalanceOverBuy() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(window(null, List.of())));
+
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
+                    + " were sent: deadline 02.02.2027"));
+  }
+
+  @Test
+  void anOpenRebalanceWithoutOrders_suggestsRebalanceOverSell() {
+    given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(window(null, List.of())));
+
+    assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
+  }
+
+  @Test
+  void aSellFastIsMoreUrgentThanAnOpenRebalance() {
+    given(settlementTimingWarningService.activeWarnings(TUK75))
+        .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+
+    assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.SELL_FAST);
+  }
+
+  @Test
+  void aRebalanceWhoseOrdersWereSent_isNotSuggestedAgain() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(
+            Optional.of(
+                window(
+                    null,
+                    List.of(
+                        new SentRebalanceOrder(
+                            "IE00BFG1TM61", TRADE_DATE.minusDays(1), TRADE_DATE.plusDays(2))))));
+
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void aClosedRebalance_isNotSuggested() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(
+            Optional.of(
+                window(new RebalanceClosure(TRADE_DATE.minusDays(3), AN_IN_LINE_NAV), List.of())));
+
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  private static RebalanceWindow window(
+      @Nullable RebalanceClosure closure, List<SentRebalanceOrder> sentOrders) {
+    return new RebalanceWindow(
+        TUK75,
+        MODEL_DATE,
+        TRADE_DATE,
+        new BigDecimal("0.05"),
+        TRADE_DATE.minusDays(1),
+        List.of(),
+        closure,
+        sentOrders,
+        LocalDate.of(2027, 2, 2),
+        LocalDate.of(2027, 1, 18));
+  }
+
+  private static SettlementTimingWarning warning(SettlementTimingWarning.Type type) {
+    return new SettlementTimingWarning(
+        type, TUK75, LocalDate.of(2026, 12, 14), EXECUTION_DATE, "settles late");
+  }
+
+  private static FundTransactionInput inputWithFreeCash(String freeCash) {
+    return FundTransactionInput.builder()
+        .fund(TUK75)
+        .positions(List.of())
+        .modelWeights(List.of())
+        .grossPortfolioValue(new BigDecimal("1000000"))
+        .cashBuffer(ZERO)
+        .liabilities(ZERO)
+        .freeCash(new BigDecimal(freeCash))
+        .minTransactionThreshold(new BigDecimal("50000"))
+        .positionLimits(Map.of())
+        .fastSellIsins(Set.of())
+        .build();
+  }
+}

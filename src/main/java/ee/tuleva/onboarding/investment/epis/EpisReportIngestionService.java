@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
@@ -187,6 +188,7 @@ public class EpisReportIngestionService {
                         .reportDate(received.today())
                         .createdAt(received.uploadedAt())
                         .build());
+    report.setRawData(List.of());
     report.recordLoad(
         new ReportLoad(LoadSource.upload(received.uploadedBy()), received.uploadedAt(), dataDate));
     return reportRepository.save(report);

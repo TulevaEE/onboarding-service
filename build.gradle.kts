@@ -699,11 +699,15 @@ fun balanceTestClassesAcrossShards(
         }.toMap()
 }
 
-fun splitIntoShares(group: List<RecordedTestClass>, secondsOfOneShard: Double): List<List<RecordedTestClass>> {
+fun splitIntoShares(
+    group: List<RecordedTestClass>,
+    secondsOfOneShard: Double,
+): List<List<RecordedTestClass>> {
     val shares = Math.ceil(group.sumOf { it.seconds } / secondsOfOneShard).toInt().coerceAtLeast(1)
     val shareSeconds = DoubleArray(shares)
     val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
-    group.sortedWith(compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }).forEach { testClass ->
+    val longestFirst = compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }
+    group.sortedWith(longestFirst).forEach { testClass ->
         val share = shareSeconds.indices.minBy { shareSeconds[it] }
         shareSeconds[share] += testClass.seconds
         classesOfShare[share] += testClass

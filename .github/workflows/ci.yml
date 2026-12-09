@@ -52,24 +52,15 @@ jobs:
       TERM: dumb
       SPRING_PROFILES_ACTIVE: ci,test
       GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_DB: testdb
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d testdb"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
+      - name: Start Postgres for the throwaway test databases, without durability, while the build gets ready
+        run: >-
+          docker run --detach --name postgres --publish 5432:5432
+          --env POSTGRES_DB=testdb --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test
+          postgres:18-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          > /dev/null &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -78,20 +69,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: false
-      - name: Turn off Postgres durability for the throwaway test databases
-        env:
-          PGPASSWORD: test
-        run: >-
-          psql -h localhost -U test -d testdb -v ON_ERROR_STOP=1
-          -c "ALTER SYSTEM SET fsync = off"
-          -c "ALTER SYSTEM SET synchronous_commit = off"
-          -c "ALTER SYSTEM SET full_page_writes = off"
-          -c "SELECT pg_reload_conf()"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-timings
       - name: Test
-        run: ./gradlew testShard ${{ strategy.job-index == 0 && 'springContextGroups' || '' }} --stacktrace --build-cache --profile -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=3 -PtestTimings=test-timings.tsv
+        run: |
+          timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { docker logs postgres; exit 1; }
+          ./gradlew testShard --stacktrace --build-cache --profile -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |
@@ -155,7 +139,13 @@ jobs:
         with:
           cache-read-only: false
       - name: Build without the tests, which run in the shards
-        run: ./gradlew build -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
+        run: ./gradlew build springContextGroups -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
+      - name: Upload the test classes' Spring context groups for the next run's shard plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spring-context-groups
+          path: build/metrics/spring-context-groups.tsv
+          if-no-files-found: error
       - name: Upload the PMD report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -182,7 +172,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -207,6 +196,11 @@ jobs:
         with:
           name: test-timings
           path: planned-timings
+      - name: Download the test classes' Spring context groups
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spring-context-groups
+          path: build/metrics
       - name: Record how long each test class took and which classes shared a Spring context, for the next run's shard plan
         run: python3 scripts/record-test-timings.py
       - name: Save the test class timings

@@ -189,11 +189,25 @@ class SettlementTimingWarningServiceTest {
   }
 
   @Test
-  void noDeadlineMissWhenSellSettlesOnOrBeforeExecDate() {
+  void anAllFundModelRaisesNoRebalanceGapSinceNoEtfBuyWaitsOnItsSale() {
     given(periodService.getCurrentPeriod(TODAY))
         .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
     given(allocationRepository.findLatestByFundAsOf(TUK00, TODAY))
         .willReturn(List.of(allocation(TUK00, "LU0000000001", FUND)));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
+        .willReturn(LocalDate.of(2026, 4, 27));
+
+    assertThat(service.activeWarnings()).isEmpty();
+  }
+
+  @Test
+  void aModelWithAnEtfRaisesRebalanceGapWhenItsFundSaleSettlesAfterTheSameDayEtfBuy() {
+    given(periodService.getCurrentPeriod(TODAY))
+        .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
+    given(allocationRepository.findLatestByFundAsOf(TUK00, TODAY))
+        .willReturn(
+            List.of(
+                allocation(TUK00, "LU0000000001", FUND), allocation(TUK00, "IE0000000001", ETF)));
     given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
         .willReturn(LocalDate.of(2026, 4, 27));
     given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, TUK00.getIsin()))
@@ -211,11 +225,29 @@ class SettlementTimingWarningServiceTest {
   }
 
   @Test
+  void aModelWithAnEtfRaisesNoRebalanceGapOnceItsFundSaleSettlesByTheSameDayEtfBuy() {
+    given(periodService.getCurrentPeriod(TODAY))
+        .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
+    given(allocationRepository.findLatestByFundAsOf(TUK00, TODAY))
+        .willReturn(
+            List.of(
+                allocation(TUK00, "LU0000000001", FUND), allocation(TUK00, "IE0000000001", ETF)));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
+        .willReturn(LocalDate.of(2026, 4, 22));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, TUK00.getIsin()))
+        .willReturn(LocalDate.of(2026, 4, 22));
+
+    assertThat(service.activeWarnings()).isEmpty();
+  }
+
+  @Test
   void activeWarningsForFund_returnsWarningsScopedToThatFund() {
     given(periodService.getCurrentPeriod(TODAY))
         .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
     given(allocationRepository.findLatestByFundAsOf(TUK00, TODAY))
-        .willReturn(List.of(allocation(TUK00, "LU0000000002", FUND)));
+        .willReturn(
+            List.of(
+                allocation(TUK00, "LU0000000002", FUND), allocation(TUK00, "IE0000000001", ETF)));
     given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000002"))
         .willReturn(LocalDate.of(2026, 5, 4));
     given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, TUK00.getIsin()))
@@ -282,14 +314,7 @@ class SettlementTimingWarningServiceTest {
                 LocalDate.of(2026, 10, 9),
                 thursdayExecution,
                 "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
-                    + " sellSettlementDate=2026-10-09, execDate=2026-10-08"),
-            new SettlementTimingWarning(
-                REBALANCE_GAP,
-                TUK00,
-                LocalDate.of(2026, 10, 9),
-                LocalDate.of(2026, 10, 7),
-                "FUND sell settles after same-day ETF buy: fund=TUK00,"
-                    + " sellSettlementDate=2026-10-09, etfBuySettlementDate=2026-10-07"));
+                    + " sellSettlementDate=2026-10-09, execDate=2026-10-08"));
   }
 
   @Test

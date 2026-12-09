@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
+import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static java.util.stream.Collectors.toCollection;
 
 import ee.tuleva.onboarding.instrument.InstrumentReference;
@@ -18,12 +19,7 @@ class OrderRouter {
 
   private final InstrumentReferenceService instrumentReferenceService;
 
-  OrderRoute routeOf(FundTransactionInput input, String isin) {
-    InstrumentType instrumentType = instrumentTypeOf(input, isin);
-    return new OrderRoute(instrumentType, venueOf(input, isin, instrumentType));
-  }
-
-  private InstrumentType instrumentTypeOf(FundTransactionInput input, String isin) {
+  InstrumentType instrumentTypeOf(FundTransactionInput input, String isin) {
     InstrumentType modelType = input.instrumentTypes().get(isin);
     if (modelType != null) {
       return modelType;
@@ -40,14 +36,13 @@ class OrderRouter {
                         .formatted(input.fund().name(), isin)));
   }
 
-  private static OrderVenue venueOf(
-      FundTransactionInput input, String isin, InstrumentType instrumentType) {
+  OrderVenue venueOf(FundTransactionInput input, String isin, InstrumentType instrumentType) {
+    if (instrumentType == FUND) {
+      return indexFundVenue(input, isin);
+    }
     OrderVenue modelVenue = input.orderVenues().get(isin);
     if (modelVenue != null) {
       return modelVenue;
-    }
-    if (instrumentType == FUND) {
-      return OrderVenue.SEB;
     }
     SortedSet<OrderVenue> etfVenues = venuesOfTheModelsEtfs(input);
     if (etfVenues.size() != 1) {
@@ -59,6 +54,16 @@ class OrderRouter {
     return etfVenues.first();
   }
 
+  private static OrderVenue indexFundVenue(FundTransactionInput input, String isin) {
+    OrderVenue named = input.orderVenues().get(isin);
+    if (named != null && named != SEB) {
+      throw new TransactionBatchRefusedException(
+          "Index funds go through SEB, this one is named another venue: fund=%s, isin=%s, venue=%s"
+              .formatted(input.fund().name(), isin, named));
+    }
+    return SEB;
+  }
+
   private static SortedSet<OrderVenue> venuesOfTheModelsEtfs(FundTransactionInput input) {
     return input.instrumentTypes().entrySet().stream()
         .filter(entry -> entry.getValue() == ETF)
@@ -66,6 +71,4 @@ class OrderRouter {
         .filter(Objects::nonNull)
         .collect(toCollection(TreeSet::new));
   }
-
-  record OrderRoute(InstrumentType instrumentType, OrderVenue venue) {}
 }

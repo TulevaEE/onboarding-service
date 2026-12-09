@@ -467,7 +467,9 @@ class TransactionOrderFactoryTest {
         .positionLimits(Map.of())
         .fastSellIsins(Set.of())
         .instrumentTypes(Map.of("IE00ETF", instrumentType))
-        .orderVenues(Map.of("IE00ETF", OrderVenue.FT))
+        .orderVenues(
+            Map.of(
+                "IE00ETF", instrumentType == InstrumentType.FUND ? OrderVenue.SEB : OrderVenue.FT))
         .build();
   }
 
@@ -839,7 +841,57 @@ class TransactionOrderFactoryTest {
             CREATED_AT,
             noResolvedPrices());
 
-    assertThat(calculated.orders().getFirst().getOrderVenue()).isEqualTo(OrderVenue.SEB);
+    assertThat(calculated.orders())
+        .extracting(
+            TransactionOrder::getInstrumentIsin,
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(
+            tuple("IE00FUND", TransactionType.BUY, InstrumentType.FUND, OrderVenue.SEB));
+  }
+
+  @Test
+  void
+      createOrders_anIndexFundDroppedFromTheModelAndOverriddenToFtIsRefusedSinceIndexFundsGoThroughSeb() {
+    var input =
+        inputWith(
+            Map.of("IE00ETF", InstrumentType.ETF),
+            Map.of("IE00ETF", OrderVenue.FT, "IE00DROPPED", OrderVenue.FT),
+            List.of(holding("IE00DROPPED", "15000.00", "1234.567", "12.15")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "FUND");
+
+    assertThatThrownBy(
+            () ->
+                factory.createOrders(
+                    batch(),
+                    resultWith(input, List.of(trade("IE00DROPPED", "-15000.00"))),
+                    AS_OF_DATE,
+                    CREATED_AT,
+                    noResolvedPrices()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void
+      createOrders_anEtfDroppedFromTheModelWhoseSaleSizesToNothingWritesNoOrderThoughItHasNoVenue() {
+    var input =
+        inputWith(
+            Map.of("IE00ETF", InstrumentType.ETF, "IE00OTHERETF", InstrumentType.ETF),
+            Map.of("IE00ETF", OrderVenue.FT, "IE00OTHERETF", OrderVenue.SEB),
+            List.of(holding("IE00DROPPED", "690", "0", "97.30")));
+    givenTheInstrumentReferenceTypes("IE00DROPPED", "ETF");
+    givenPrice("IE00DROPPED", "95");
+
+    var calculated =
+        factory.createOrders(
+            batch(),
+            resultWith(input, List.of(trade("IE00DROPPED", "-690"))),
+            AS_OF_DATE,
+            CREATED_AT,
+            noResolvedPrices());
+
+    assertThat(calculated.orders()).isEmpty();
   }
 
   private void givenTheInstrumentReferenceTypes(String isin, String instrumentType) {

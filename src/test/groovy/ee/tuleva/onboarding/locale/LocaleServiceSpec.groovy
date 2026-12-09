@@ -7,6 +7,10 @@ class LocaleServiceSpec extends Specification {
 
   LocaleService localeService = new LocaleService()
 
+  def cleanup() {
+    LocaleContextHolder.resetLocaleContext()
+  }
+
   def "returns locale from context"() {
     given:
     Locale locale = Locale.CANADA

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import java.sql.SQLTransientConnectionException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.RequestContextHolder;
 
 class ConnectionUnavailableErrorHandlingTest {
 
@@ -26,6 +28,11 @@ class ConnectionUnavailableErrorHandlingTest {
         standaloneSetup(new ThrowingController())
             .setControllerAdvice(new ErrorHandlingControllerAdvice())
             .build();
+  }
+
+  @AfterEach
+  void resetRequestAttributesLeftByAFailedRequest() {
+    RequestContextHolder.resetRequestAttributes();
   }
 
   @Test

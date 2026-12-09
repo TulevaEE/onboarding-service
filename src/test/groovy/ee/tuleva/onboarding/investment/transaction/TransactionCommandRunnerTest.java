@@ -246,6 +246,36 @@ class TransactionCommandRunnerTest {
             eq(ADMIN));
   }
 
+  @Test
+  void
+      createAndProcessAll_aFundWhoseProcessingThrows_isSummarisedAsFailed_andTheErrorStillReachesTheCaller() {
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willReturn(drafted)
+        .willThrow(new IllegalStateException("Commit failed"));
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcessAll(
+                    List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of()))
+        .isInstanceOf(IllegalStateException.class);
+
+    then(summaryNotifier)
+        .should()
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream()
+                            .map(TradePrepSummaryNotifier.PreparedFund::outcome)
+                            .toList()
+                            .equals(List.of(drafted, new CommandOutcome.Failed()))),
+            eq(ADMIN));
+  }
+
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {
     return new CommandOutcome.StoppedByInputGates(
         fund, AS_OF_DATE, List.of(new InputGateFailure.NoR45Loaded(AS_OF_DATE)));

@@ -1,18 +1,32 @@
 package ee.tuleva.onboarding.populationregister;
 
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 record PersonQueryRequest(
     @JsonProperty("isikukoodid") List<String> personalCodes,
-    @JsonProperty("andmevaljad") DataFields dataFields) {
+    @JsonProperty("andmevaljad") DataFields dataFields,
+    @JsonProperty("kontaktiLiigid") @JsonInclude(NON_EMPTY) List<String> contactTypes) {
+
+  private static final String EMAIL_CONTACT_TYPE = "K8";
+  private static final List<String> CONTACT_TYPE_FILTER_OMITTED = List.of();
 
   static PersonQueryRequest forIdentity(String personalCode) {
-    return new PersonQueryRequest(List.of(personalCode), DataFields.identity());
+    return new PersonQueryRequest(
+        List.of(personalCode), DataFields.identity(), CONTACT_TYPE_FILTER_OMITTED);
+  }
+
+  static PersonQueryRequest forIdentityWithEmail(String personalCode) {
+    return new PersonQueryRequest(
+        List.of(personalCode), DataFields.identityWithEmail(), List.of(EMAIL_CONTACT_TYPE));
   }
 
   static PersonQueryRequest forCustody(String personalCode) {
-    return new PersonQueryRequest(List.of(personalCode), DataFields.custody());
+    return new PersonQueryRequest(
+        List.of(personalCode), DataFields.custody(), CONTACT_TYPE_FILTER_OMITTED);
   }
 
   record DataFields(
@@ -28,6 +42,14 @@ record PersonQueryRequest(
     private static final List<String> EXCLUDED = List.of();
 
     static DataFields identity() {
+      return identity(EXCLUDED);
+    }
+
+    static DataFields identityWithEmail() {
+      return identity(List.of("Liik", "Tekst", "Staatus"));
+    }
+
+    private static DataFields identity(List<String> contacts) {
       return new DataFields(
           List.of(
               "Isikukood",
@@ -39,7 +61,7 @@ record PersonQueryRequest(
           EXCLUDED,
           List.of("Riik"),
           EXCLUDED,
-          EXCLUDED,
+          contacts,
           EXCLUDED,
           EXCLUDED,
           EXCLUDED);

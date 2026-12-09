@@ -6,10 +6,13 @@ import static ee.tuleva.onboarding.populationregister.CustodyValidity.VALID;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.ALIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.CUSTODY;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY;
+import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY_WITH_EMAIL;
 import static java.time.Duration.ZERO;
 import static java.time.Duration.ofMinutes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -227,6 +230,127 @@ class PopulationRegisterClientTest {
   }
 
   @Test
+  void fetchPersonAsksForTheEmailAloneAndStoresTheOneTheRegisterHolds() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(
+            jsonPath("$.andmevaljad.isikuKontaktid")
+                .value(containsInAnyOrder("Liik", "Tekst", "Staatus")))
+        .andExpect(jsonPath("$.kontaktiLiigid").value(contains("K8")))
+        .andRespond(
+            withSuccess(
+                """
+                [
+                  {
+                    "isikukood": "48503150000",
+                    "eesnimi": "MARI",
+                    "perekonnanimi": "MAASIKAS",
+                    "isikuKontaktid": [
+                      {
+                        "liik": { "elemendiKood": "K8", "nimetus": "E-POST" },
+                        "tekst": "laps@example.com"
+                      }
+                    ]
+                  }
+                ]
+                """,
+                APPLICATION_JSON));
+
+    client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE);
+
+    verify(store)
+        .save(
+            eq(PERSONAL_CODE),
+            eq(IDENTITY_WITH_EMAIL),
+            any(UUID.class),
+            eq(
+                List.of(
+                    Map.of(
+                        "isikukood",
+                        PERSONAL_CODE,
+                        "eesnimi",
+                        "MARI",
+                        "perekonnanimi",
+                        "MAASIKAS",
+                        "isikuKontaktid",
+                        List.of(
+                            Map.of(
+                                "liik",
+                                Map.of("elemendiKood", "K8", "nimetus", "E-POST"),
+                                "tekst",
+                                "laps@example.com"))))));
+    server.verify();
+  }
+
+  @Test
+  void fetchPersonAsksTheRegisterAgainWhenTheStoredIdentityWasFetchedWithoutTheEmail() {
+    given(store.findFresh(PERSONAL_CODE, IDENTITY, MAX_AGE))
+        .willReturn(Optional.of(new StoredResponse(UUID.randomUUID(), rawPersonResponse())));
+    server
+        .expect(times(1), requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE);
+
+    verify(store)
+        .save(eq(PERSONAL_CODE), eq(IDENTITY_WITH_EMAIL), any(UUID.class), eq(rawPersonResponse()));
+    server.verify();
+  }
+
+  @Test
+  void fetchSelfNeverReusesAnIdentityStoredWithTheEmail() {
+    given(store.findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, MAX_AGE))
+        .willReturn(Optional.of(new StoredResponse(UUID.randomUUID(), rawPersonResponse())));
+    server
+        .expect(times(1), requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    client.fetchSelf(PERSONAL_CODE, MAX_AGE);
+
+    verify(store).save(eq(PERSONAL_CODE), eq(IDENTITY), any(UUID.class), eq(rawPersonResponse()));
+    server.verify();
+  }
+
+  @Test
+  void fetchSelfLeavesTheGuardiansContactsOut() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(jsonPath("$.andmevaljad.isikuKontaktid").isEmpty())
+        .andExpect(jsonPath("$.kontaktiLiigid").doesNotExist())
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    client.fetchSelf(PERSONAL_CODE, MAX_AGE);
+
+    server.verify();
+  }
+
+  @Test
+  void fetchPersonFreshLeavesContactsOutBecauseItStoresNothing() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(jsonPath("$.andmevaljad.isikuKontaktid").isEmpty())
+        .andExpect(jsonPath("$.kontaktiLiigid").doesNotExist())
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    client.fetchPersonFresh(REQUESTER, PERSONAL_CODE);
+
+    server.verify();
+  }
+
+  @Test
+  void custodyLookupsLeaveContactsOut() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(jsonPath("$.andmevaljad.isikuKontaktid").isEmpty())
+        .andExpect(jsonPath("$.kontaktiLiigid").doesNotExist())
+        .andRespond(withSuccess(custodyResponse(), APPLICATION_JSON));
+
+    client.fetchCustodyRights(PERSONAL_CODE, MAX_AGE);
+
+    server.verify();
+  }
+
+  @Test
   void storesTheRawResponseUnderTheSameMessageIdItSentToTheRegister() {
     var sentMessageId = new AtomicReference<String>();
     server
@@ -237,7 +361,8 @@ class PopulationRegisterClientTest {
     UUID messageId = client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE).messageId();
 
     assertThat(messageId).hasToString(sentMessageId.get());
-    verify(store).save(eq(PERSONAL_CODE), eq(IDENTITY), eq(messageId), eq(rawPersonResponse()));
+    verify(store)
+        .save(eq(PERSONAL_CODE), eq(IDENTITY_WITH_EMAIL), eq(messageId), eq(rawPersonResponse()));
     server.verify();
   }
 
@@ -264,7 +389,7 @@ class PopulationRegisterClientTest {
     verify(store)
         .save(
             eq(PERSONAL_CODE),
-            eq(IDENTITY),
+            eq(IDENTITY_WITH_EMAIL),
             any(UUID.class),
             eq(
                 List.of(
@@ -279,7 +404,7 @@ class PopulationRegisterClientTest {
   @Test
   void reusesAStoredResponseWithoutCallingTheRegister() {
     UUID storedMessageId = UUID.randomUUID();
-    given(store.findFresh(PERSONAL_CODE, IDENTITY, MAX_AGE))
+    given(store.findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, MAX_AGE))
         .willReturn(Optional.of(new StoredResponse(storedMessageId, rawPersonResponse())));
 
     var result = client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE);
@@ -307,7 +432,7 @@ class PopulationRegisterClientTest {
 
   @Test
   void refetchesWhenTheStoredResponseIsEmpty() {
-    given(store.findFresh(PERSONAL_CODE, IDENTITY, MAX_AGE))
+    given(store.findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, MAX_AGE))
         .willReturn(Optional.of(new StoredResponse(UUID.randomUUID(), List.of())));
     server
         .expect(times(1), requestTo(ISIKUD_URL))
@@ -316,13 +441,14 @@ class PopulationRegisterClientTest {
     PopulationRegisterPerson person = client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE).data();
 
     assertThat(person.firstName()).isEqualTo("Mari");
-    verify(store).save(eq(PERSONAL_CODE), eq(IDENTITY), any(UUID.class), eq(rawPersonResponse()));
+    verify(store)
+        .save(eq(PERSONAL_CODE), eq(IDENTITY_WITH_EMAIL), any(UUID.class), eq(rawPersonResponse()));
     server.verify();
   }
 
   @Test
   void refetchesWhenTheStoredResponseIsMissingRequiredFields() {
-    given(store.findFresh(PERSONAL_CODE, IDENTITY, MAX_AGE))
+    given(store.findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, MAX_AGE))
         .willReturn(
             Optional.of(new StoredResponse(UUID.randomUUID(), List.of(Map.of("eesnimi", "MARI")))));
     server
@@ -337,7 +463,7 @@ class PopulationRegisterClientTest {
 
   @Test
   void refetchesWhenTheStoredResponseNoLongerFitsTheCurrentSchema() {
-    given(store.findFresh(PERSONAL_CODE, IDENTITY, MAX_AGE))
+    given(store.findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, MAX_AGE))
         .willReturn(
             Optional.of(
                 new StoredResponse(
@@ -377,7 +503,7 @@ class PopulationRegisterClientTest {
     assertThatThrownBy(() -> client.fetchPerson(REQUESTER, PERSONAL_CODE, MAX_AGE))
         .isInstanceOf(PopulationRegisterException.class);
 
-    verify(store).save(eq(PERSONAL_CODE), eq(IDENTITY), any(UUID.class), eq(List.of()));
+    verify(store).save(eq(PERSONAL_CODE), eq(IDENTITY_WITH_EMAIL), any(UUID.class), eq(List.of()));
     server.verify();
   }
 
@@ -389,7 +515,7 @@ class PopulationRegisterClientTest {
 
     client.fetchPerson(REQUESTER, PERSONAL_CODE, ZERO);
 
-    verify(store).findFresh(PERSONAL_CODE, IDENTITY, ZERO);
+    verify(store).findFresh(PERSONAL_CODE, IDENTITY_WITH_EMAIL, ZERO);
     server.verify();
   }
 

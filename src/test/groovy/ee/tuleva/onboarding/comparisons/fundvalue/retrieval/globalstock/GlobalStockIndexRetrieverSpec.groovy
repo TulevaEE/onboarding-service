@@ -178,6 +178,21 @@ class GlobalStockIndexRetrieverSpec extends Specification {
         noExceptionThrown()
     }
 
+    def "it reads each downloaded file to its end, so the server completes the transfer before the next one"() {
+        given:
+        FtpClient ftpClient = Mock(FtpClient)
+        GlobalStockIndexRetriever retriever = new GlobalStockIndexRetriever(factoryReturning(ftpClient), Clock.systemUTC())
+        def download = new ByteArrayInputStream(readFile('/morningstar/DMRI_XI_MSTAR_USA_D_20200330.zip'))
+        ftpClient.listFiles(_ as String) >> ['DMRI_XI_MSTAR_USA_D_20200330.zip']
+        ftpClient.downloadFileStream(_ as String) >> download
+
+        when:
+        retriever.retrieveValuesForRange(parse("2020-03-30"), parse("2020-03-30"))
+
+        then:
+        download.available() == 0
+    }
+
     private FtpClientFactory factoryReturning(FtpClient client) {
         FtpClientFactory factory = Stub(FtpClientFactory)
         factory.create() >> client

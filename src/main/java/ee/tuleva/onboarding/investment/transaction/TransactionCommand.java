@@ -146,6 +146,21 @@ public class TransactionCommand {
         .toList();
   }
 
+  BeforeTheRun beforeTheRun() {
+    return new BeforeTheRun(mode, suggestedMode);
+  }
+
+  void failWithoutTheRolledBackRun(BeforeTheRun before, @Nullable String reason, Instant failedAt) {
+    mode = before.mode();
+    suggestedMode = before.suggestedMode();
+    batchId = null;
+    status = CommandStatus.FAILED;
+    errorMessage = reason;
+    processedAt = failedAt;
+  }
+
+  record BeforeTheRun(@Nullable TransactionMode mode, @Nullable SuggestedMode suggestedMode) {}
+
   List<VenueOverride> sortedVenueOverrides() {
     return venueOverrides.stream().sorted(Comparator.comparing(VenueOverride::isin)).toList();
   }

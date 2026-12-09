@@ -5,6 +5,8 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import ee.tuleva.onboarding.investment.transaction.TradePrepSummaryNotifier.PreparedFund;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,7 @@ class TransactionCommandRunner {
   private final TradePrepInputGateNotifier inputGateNotifier;
   private final TradePrepSummaryNotifier summaryNotifier;
   private final EntityManager entityManager;
+  private final Clock clock;
 
   TransactionCommandResponse createAndProcess(
       CreateTransactionCommandRequest request, Actor actor) {
@@ -92,10 +95,13 @@ class TransactionCommandRunner {
 
   private CommandOutcome processedOrSummarisedAsFailed(
       TransactionCommand command, List<PreparedFund> prepared) {
+    TransactionCommand.BeforeTheRun before = command.beforeTheRun();
     try {
       return preparationService.processCommand(command);
     } catch (RuntimeException e) {
       prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
+      command.failWithoutTheRolledBackRun(before, e.getMessage(), Instant.now(clock));
+      commandRepository.save(command);
       throw e;
     }
   }

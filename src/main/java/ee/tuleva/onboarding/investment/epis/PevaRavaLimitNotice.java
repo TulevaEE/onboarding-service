@@ -39,6 +39,10 @@ record PevaRavaLimitNotice(
     return staleReports().isEmpty();
   }
 
+  boolean limitsAreComplete() {
+    return PEVA_RAVA_FUNDS.stream().allMatch(limits::containsKey);
+  }
+
   String limitsMessage() {
     return Stream.of(
             Stream.of(
@@ -91,13 +95,28 @@ record PevaRavaLimitNotice(
                         euros(limit.executionDayOutflow()),
                         DAY.format(dates.ravaPaymentDay()),
                         euros(limit.nextDayOutflow())))
-        .orElseGet(
-            () ->
-                "%s: R17-s ega R21-s pole selle fondi ridu, limiiti ei saa arvutada"
-                    .formatted(fund.getCode()));
+        .orElseGet(() -> noLimitLine(fund));
+  }
+
+  private static String noLimitLine(TulevaFund fund) {
+    return "%s: R17-s ega R21-s pole selle fondi ridu, limiiti ei saa arvutada"
+        .formatted(fund.getCode());
   }
 
   private String limitsToCheck() {
+    if (!reportsAreFresh()) {
+      return "Kontrolli, et makselimiidid on seatud. Limiite siin pole: %s (vaja %s või hiljem)."
+          .formatted(staleReportStates(), DAY.format(dates.reportsFreshFrom()));
+    }
+    return Stream.concat(
+            Stream.of(figuresToCheck()),
+            PEVA_RAVA_FUNDS.stream()
+                .filter(fund -> !limits.containsKey(fund))
+                .map(PevaRavaLimitNotice::noLimitLine))
+        .collect(joining("\n"));
+  }
+
+  private String figuresToCheck() {
     String figures =
         PEVA_RAVA_FUNDS.stream()
             .flatMap(
@@ -106,14 +125,9 @@ record PevaRavaLimitNotice(
                         .map(limit -> fund.getCode() + " " + euros(limit.limit()) + " €")
                         .stream())
             .collect(joining(", "));
-    if (!figures.isEmpty()) {
-      return "Kontrolli, et makselimiidid on vähemalt: " + figures + ".";
-    }
-    if (!reportsAreFresh()) {
-      return "Kontrolli, et makselimiidid on seatud. Limiite siin pole: %s (vaja %s või hiljem)."
-          .formatted(staleReportStates(), DAY.format(dates.reportsFreshFrom()));
-    }
-    return "Kontrolli, et makselimiidid on seatud.";
+    return figures.isEmpty()
+        ? "Kontrolli, et makselimiidid on seatud."
+        : "Kontrolli, et makselimiidid on vähemalt: " + figures + ".";
   }
 
   private String staleReportStates() {

@@ -120,6 +120,44 @@ class PevaRavaLimitNoticeTest {
   }
 
   @Test
+  void executionDayMessage_namesAFundTheReportsHaveNoRowsForInsteadOfDroppingIt() {
+    PevaRavaLimitNotice notice =
+        new PevaRavaLimitNotice(JANUARY_2027, FRESH, Map.of(TUK75, BOTH_FUNDS.get(TUK75)));
+
+    assertThat(notice.executionDayMessage())
+        .isEqualTo(
+            "💶 Täna on täitmispäev: PIK ja vahetuse neto makstakse kohe, kui maksenõue tuleb"
+                + " (12–16). RAVA maksenõue tuleb 16–24, makse 05.01.\n"
+                + "Kontrolli, et makselimiidid on vähemalt: TUK75 6 400 000 €.\n"
+                + "TUK00: R17-s ega R21-s pole selle fondi ridu, limiiti ei saa arvutada");
+  }
+
+  @Test
+  void executionDayMessage_withFreshReportsButNoLimitForEitherFundNamesBoth() {
+    PevaRavaLimitNotice notice = new PevaRavaLimitNotice(JANUARY_2027, FRESH, Map.of());
+
+    assertThat(notice.executionDayMessage())
+        .isEqualTo(
+            "💶 Täna on täitmispäev: PIK ja vahetuse neto makstakse kohe, kui maksenõue tuleb"
+                + " (12–16). RAVA maksenõue tuleb 16–24, makse 05.01.\n"
+                + "Kontrolli, et makselimiidid on seatud.\n"
+                + "TUK75: R17-s ega R21-s pole selle fondi ridu, limiiti ei saa arvutada\n"
+                + "TUK00: R17-s ega R21-s pole selle fondi ridu, limiiti ei saa arvutada");
+  }
+
+  @Test
+  void limitsAreComplete_onlyWhenEveryPevaRavaFundHasALimit() {
+    assertThat(new PevaRavaLimitNotice(JANUARY_2027, FRESH, BOTH_FUNDS).limitsAreComplete())
+        .isTrue();
+    assertThat(
+            new PevaRavaLimitNotice(JANUARY_2027, FRESH, Map.of(TUK75, BOTH_FUNDS.get(TUK75)))
+                .limitsAreComplete())
+        .isFalse();
+    assertThat(new PevaRavaLimitNotice(JANUARY_2027, FRESH, Map.of()).limitsAreComplete())
+        .isFalse();
+  }
+
+  @Test
   void executionDayMessage_withMissingOrOldReportsSaysWhyItShowsNoFigures() {
     PevaRavaLimitNotice notice =
         new PevaRavaLimitNotice(

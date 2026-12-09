@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.ACTIVE;
 import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.DATA_VALID;
 import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.DONE;
 import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_PAYMENTS;
+import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
@@ -199,6 +200,80 @@ class PevaRavaFlowRecalcJobTest {
   }
 
   @Test
+  void morningRun_whenTheLimitsCannotBeCalculatedAndSlackFails_stillFailsWithTheCalculationError() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    IllegalStateException calculationFailure = new IllegalStateException("No NAV");
+    IllegalStateException slackFailure = new IllegalStateException("Slack down");
+    given(flowService.calculateFlows(NOTICE_DAY)).willThrow(calculationFailure);
+    willThrow(slackFailure).given(notificationService).sendMessage(anyString(), any(), any());
+
+    assertThatThrownBy(() -> jobOn(NOTICE_DAY).run())
+        .isSameAs(calculationFailure)
+        .hasSuppressedException(slackFailure);
+  }
+
+  @Test
+  void noticeDay_withAFundTheReportsHaveNoRowsFor_postsTheLimitsAsAWarning() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(NOTICE_DAY)).willReturn(tuk75FlowsOnly());
+
+    jobOn(NOTICE_DAY).run();
+
+    verify(notificationService)
+        .sendMessage(
+            new PevaRavaLimitNotice(calendar.datesFor(EXECUTION), FRESH, tuk75LimitOnly())
+                .limitsMessage(),
+            INVESTMENT,
+            WARNING);
+  }
+
+  @Test
+  void executionDay_withAFundTheReportsHaveNoRowsFor_warns() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(EXECUTION)).willReturn(tuk75FlowsOnly());
+
+    jobOn(EXECUTION).run();
+
+    verify(notificationService)
+        .sendMessage(
+            new PevaRavaLimitNotice(calendar.datesFor(EXECUTION), FRESH, tuk75LimitOnly())
+                .executionDayMessage(),
+            INVESTMENT,
+            WARNING);
+  }
+
+  @Test
+  void executionDay_withFreshReportsButNoLimitForEitherFund_warns() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(EXECUTION)).willReturn(Map.of());
+
+    jobOn(EXECUTION).run();
+
+    verify(notificationService)
+        .sendMessage(
+            new PevaRavaLimitNotice(calendar.datesFor(EXECUTION), FRESH, Map.of())
+                .executionDayMessage(),
+            INVESTMENT,
+            WARNING);
+  }
+
+  @Test
+  void upload_withAFundTheReportsHaveNoRowsFor_postsTheLimitsAsAWarning() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(AFTER_NOTICE_DAY)).willReturn(tuk75FlowsOnly());
+
+    jobOn(AFTER_NOTICE_DAY)
+        .onEpisReportProcessed(new EpisReportProcessed(1L, R21_RAVA, AFTER_NOTICE_DAY));
+
+    verify(notificationService)
+        .sendMessage(
+            new PevaRavaLimitNotice(calendar.datesFor(EXECUTION), FRESH, tuk75LimitOnly())
+                .limitsMessage(),
+            INVESTMENT,
+            WARNING);
+  }
+
+  @Test
   void ravaPaymentDay_saysRavaIsPaidTodayAndToSetTheLimitsBack() {
     givenTheJanuaryCycle(ACTIVE, FRESH);
 
@@ -258,6 +333,56 @@ class PevaRavaFlowRecalcJobTest {
     jobOn(LocalDate.of(2027, 2, 15)).onPevaRavaFlowRecalcRequested();
 
     verifyNoInteractions(notificationService, flowService);
+  }
+
+  @Test
+  void rerun_onTheExecutionDay_postsTheExecutionDayReminderInsteadOfAPassedDeadline() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(EXECUTION)).willReturn(bothFundsFlows());
+
+    jobOn(EXECUTION).onPevaRavaFlowRecalcRequested();
+
+    verify(notificationService)
+        .sendMessage(
+            new PevaRavaLimitNotice(calendar.datesFor(EXECUTION), FRESH, bothFundsLimits())
+                .executionDayMessage(),
+            INVESTMENT,
+            INFO);
+  }
+
+  @Test
+  void rerun_onTheRavaPaymentDay_saysToSetTheLimitsBack() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+
+    jobOn(RAVA_DAY).onPevaRavaFlowRecalcRequested();
+
+    verify(notificationService)
+        .sendMessage(notice(FRESH).ravaPaymentDayMessage(), INVESTMENT, INFO);
+    verifyNoInteractions(flowService);
+  }
+
+  @Test
+  void rerun_whenTheLimitsCannotBeCalculated_saysSoAndFailsTheRun() {
+    givenTheJanuaryCycle(ACTIVE, FRESH);
+    given(flowService.calculateFlows(NOTICE_DAY)).willThrow(new IllegalStateException("No NAV"));
+
+    assertThatThrownBy(() -> jobOn(NOTICE_DAY).onPevaRavaFlowRecalcRequested())
+        .isInstanceOf(IllegalStateException.class);
+
+    verify(notificationService)
+        .sendMessage("⚠️ SEB makselimiite ei saanud arvutada, vaata logi.", INVESTMENT, WARNING);
+  }
+
+  @Test
+  void upload_whileTheOtherReportIsStillMissing_saysWhichOneIsStillNeeded() {
+    givenTheJanuaryCycle(ACTIVE, R21_MISSING);
+
+    jobOn(AFTER_NOTICE_DAY)
+        .onEpisReportProcessed(new EpisReportProcessed(1L, R17_PEVA, AFTER_NOTICE_DAY));
+
+    verify(notificationService)
+        .sendMessage(notice(R21_MISSING).staleReportsMessage(), INVESTMENT, WARNING);
+    verifyNoInteractions(flowService);
   }
 
   @Test
@@ -365,6 +490,14 @@ class PevaRavaFlowRecalcJobTest {
         TUK00,
         new PevaRavaPaymentLimit(
             new BigDecimal("10000"), new BigDecimal("60000"), new BigDecimal("275000")));
+  }
+
+  private static Map<TulevaFund, PevaRavaFlows> tuk75FlowsOnly() {
+    return Map.of(TUK75, bothFundsFlows().get(TUK75));
+  }
+
+  private static Map<TulevaFund, PevaRavaPaymentLimit> tuk75LimitOnly() {
+    return Map.of(TUK75, bothFundsLimits().get(TUK75));
   }
 
   private static PevaRavaFlows flows(String pik, String switchingNet, String rava, String limit) {

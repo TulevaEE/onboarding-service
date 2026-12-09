@@ -31,6 +31,7 @@ import static java.util.stream.Collectors.toMap;
 import static org.apache.poi.ss.usermodel.CellType.NUMERIC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
@@ -107,6 +108,9 @@ class TransactionPipelineIntegrationTest {
   private static final BigDecimal SNAPSHOT_RESERVED_UNITS = new BigDecimal("500.90162");
   private static final BigDecimal SNAPSHOT_TKF100_NAV = new BigDecimal("1.00320");
   private static final String EXCLUDED_ISIN = "LU1291099718";
+  private static final String DEVELOPED_WORLD_INDEX_FUND = "IE00BFG1TM61";
+  private static final String CANADA_ETF = "LU0476289540";
+  private static final String WEIGHT_RECEIVER = "IE000O58J820";
   private static final int SEB_ETF_ISIN_COLUMN = 2;
   private static final int FT_ETF_ISIN_COLUMN = 6;
 
@@ -2191,6 +2195,84 @@ class TransactionPipelineIntegrationTest {
         .param("fundIsin", TKF100.getIsin())
         .param("isin", isin)
         .param("asOfDate", TEST_DATE)
+        .update();
+  }
+
+  @Test
+  void aRebalanceSellsAnIndexFundDroppedFromTheModelAsAFundThroughSebPerTheInstrumentReference() {
+    dropFromTheModel(DEVELOPED_WORLD_INDEX_FUND);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(DEVELOPED_WORLD_INDEX_FUND))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, FUND, SEB));
+  }
+
+  @Test
+  void aRebalanceSellsAnEtfDroppedFromTheModelOnTheVenueTheModelsEtfsTradeOn() {
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
+                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .update();
+    dropFromTheModel(CANADA_ETF);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, ETF, FT));
+  }
+
+  @Test
+  void anEtfDroppedFromAModelWhoseEtfsTradeOnSebAndFtFailsTheCommandUntilAnOverrideNamesItsVenue() {
+    dropFromTheModel(CANADA_ETF);
+
+    var refused = createCommand(REBALANCE);
+    assertThat(preparationService.processCommand(refused)).isEqualTo(new CommandOutcome.Failed());
+    assertThat(refused.getStatus()).isEqualTo(FAILED);
+    assertThat(refused.getBatchId()).isNull();
+
+    var overridden =
+        commandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(REBALANCE)
+                .asOfDate(TEST_DATE)
+                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, SEB)))
+                .build());
+    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(TransactionOrder::getInstrumentType, TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(ETF, SEB));
+  }
+
+  private void dropFromTheModel(String isin) {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_model_portfolio_allocation
+            SET weight = weight + (SELECT dropped.weight FROM investment_model_portfolio_allocation dropped
+                                   WHERE dropped.fund_code = 'TKF100' AND dropped.isin = :dropped)
+            WHERE fund_code = 'TKF100' AND isin = :receiver
+            """)
+        .param("dropped", isin)
+        .param("receiver", WEIGHT_RECEIVER)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM investment_model_portfolio_allocation WHERE fund_code = 'TKF100' AND isin = :isin")
+        .param("isin", isin)
         .update();
   }
 

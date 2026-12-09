@@ -23,10 +23,12 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.fund.FundAccounts;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
@@ -113,7 +115,8 @@ class TransactionBatchFinalizerDayFilesTest {
             settlementDateCalculator,
             new BrokerFileGenerator(exportService),
             new InstrumentNamesLookup(modelPortfolioAllocationRepository),
-            new TransactionOrderFactory(positionPriceResolver));
+            new TransactionOrderFactory(
+                positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class))));
     finalizer =
         new TransactionBatchFinalizer(
             orderRepository,

@@ -1,23 +1,44 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.epis.PevaRavaPhase.TUK00_ACTIVE;
+import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
+import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.REBALANCE_GAP;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
+import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.instrument.SettlementTerms;
+import ee.tuleva.onboarding.investment.calendar.DomicileCalendar;
+import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
+import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
+import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
+import ee.tuleva.onboarding.investment.epis.PevaRavaPeriod;
+import ee.tuleva.onboarding.investment.epis.PevaRavaPeriodService;
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
+import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,14 +69,22 @@ class Tuk00ModelInstrumentTypeIT {
           EURO_AGGREGATE_BOND_INDEX_FUND,
           GLOBAL_GOVERNMENT_BOND_INDEX_FUND);
   private static final String AN_ISIN_THE_MIGRATION_DOES_NOT_NAME = "ZZ0000000001";
+  private static final String AN_ETF = "IE000I9HGDZ3";
 
   private static final LocalDate FIRST_MODEL_VERSION = LocalDate.of(2025, 6, 30);
   private static final LocalDate ADOPTED_MODEL_VERSION = LocalDate.of(2026, 3, 27);
   private static final LocalDate TRADE_DAY = LocalDate.of(2026, 12, 9);
   private static final Instant CREATED_AT = Instant.parse("2026-12-09T10:00:00Z");
+  private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+  private static final Instant A_WEDNESDAY_SALE =
+      ZonedDateTime.of(TRADE_DAY, LocalTime.of(10, 0), TALLINN).toInstant();
+  private static final LocalDate FRIDAY_EXECUTION = LocalDate.of(2026, 12, 11);
+  private static final LocalDate TUESDAY_SETTLEMENT_OF_AN_IRISH_FUND_SOLD_AFTER_ITS_CUTOFF =
+      LocalDate.of(2026, 12, 15);
 
   @Autowired DataSource dataSource;
   @Autowired TransactionParameterLoader parameterLoader;
+  @Autowired ModelPortfolioAllocationRepository allocationRepository;
 
   private JdbcClient jdbcClient;
 
@@ -134,6 +163,81 @@ class Tuk00ModelInstrumentTypeIT {
         .containsExactlyInAnyOrder(new TypeAndVenue("ETF", null), new TypeAndVenue(null, "FT"));
   }
 
+  @Test
+  void
+      aTuk00SalePlacedInItsActiveWindowMissesTheExecutionButRaisesNoRebalanceGapSinceItsModelHoldsNoEtf() {
+    givenTheTuk00ModelAsProductionStoresIt();
+
+    runTheMigration();
+
+    assertThat(settlementWarningsForATuk00SaleSettlingAfterAFridayExecution())
+        .extracting(SettlementTimingWarning::type, SettlementTimingWarning::sellSettlementDate)
+        .containsExactly(
+            tuple(PEVA_DEADLINE_MISS, TUESDAY_SETTLEMENT_OF_AN_IRISH_FUND_SOLD_AFTER_ITS_CUTOFF));
+  }
+
+  @Test
+  void aTuk00ModelThatAlsoHoldsAnEtfRaisesTheRebalanceGapWhenItsFundSaleSettlesAfterTheEtfBuy() {
+    givenTheTuk00ModelAsProductionStoresIt();
+    givenModelRow("TUK00", ADOPTED_MODEL_VERSION, AN_ETF, "0");
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET instrument_type = 'ETF'"
+                + " WHERE isin = :isin")
+        .param("isin", AN_ETF)
+        .update();
+
+    runTheMigration();
+
+    assertThat(settlementWarningsForATuk00SaleSettlingAfterAFridayExecution())
+        .extracting(SettlementTimingWarning::type, SettlementTimingWarning::sellSettlementDate)
+        .containsExactly(
+            tuple(PEVA_DEADLINE_MISS, TUESDAY_SETTLEMENT_OF_AN_IRISH_FUND_SOLD_AFTER_ITS_CUTOFF),
+            tuple(REBALANCE_GAP, TUESDAY_SETTLEMENT_OF_AN_IRISH_FUND_SOLD_AFTER_ITS_CUTOFF));
+  }
+
+  private List<SettlementTimingWarning>
+      settlementWarningsForATuk00SaleSettlingAfterAFridayExecution() {
+    var periodService = mock(PevaRavaPeriodService.class);
+    given(periodService.getCurrentPeriod(TRADE_DAY))
+        .willReturn(
+            Optional.of(
+                new PevaRavaPeriod(
+                    TUK00_ACTIVE,
+                    new PevaRavaCycle(LocalDate.of(2026, 11, 30), FRIDAY_EXECUTION),
+                    new FundCycleTimeline(
+                        FRIDAY_EXECUTION, FRIDAY_EXECUTION.minusDays(1), false, false),
+                    new FundCycleTimeline(
+                        TRADE_DAY.minusDays(1), FRIDAY_EXECUTION.minusDays(1), true, false))));
+    var instrumentReferenceService = mock(InstrumentReferenceService.class);
+    givenTheSettlementTermsProductionHolds(
+        instrumentReferenceService,
+        Map.of(
+            EURO_CREDIT_BOND_INDEX_FUND, LocalTime.of(9, 30),
+            EURO_GOVERNMENT_BOND_INDEX_FUND, LocalTime.of(9, 30),
+            EURO_AGGREGATE_BOND_INDEX_FUND, LocalTime.of(11, 15),
+            GLOBAL_GOVERNMENT_BOND_INDEX_FUND, LocalTime.of(11, 15)));
+    var target2Calendar = new Target2Calendar();
+    return new SettlementTimingWarningService(
+            periodService,
+            new SettlementDateCalculator(
+                target2Calendar,
+                new DomicileCalendar(target2Calendar),
+                allocationRepository,
+                instrumentReferenceService),
+            allocationRepository,
+            Clock.fixed(A_WEDNESDAY_SALE, TALLINN))
+        .activeWarnings(TUK00);
+  }
+
+  private static void givenTheSettlementTermsProductionHolds(
+      InstrumentReferenceService instrumentReferenceService, Map<String, LocalTime> cutoffs) {
+    cutoffs.forEach(
+        (isin, cutoff) ->
+            given(instrumentReferenceService.settlementTerms(isin))
+                .willReturn(Optional.of(new SettlementTerms(cutoff, TALLINN, 3))));
+  }
+
   private List<TransactionOrder> buyEveryModelInstrument(TransactionParameters parameters) {
     var input =
         FundTransactionInput.builder()
@@ -143,7 +247,7 @@ class Tuk00ModelInstrumentTypeIT {
             .modelWeights(parameters.modelWeights())
             .grossPortfolioValue(new BigDecimal("1000000"))
             .cashBuffer(parameters.cashBuffer())
-            .liabilities(BigDecimal.ZERO)
+            .liabilities(ZERO)
             .freeCash(new BigDecimal("100000"))
             .minTransactionThreshold(parameters.minTransaction())
             .positionLimits(Map.of())
@@ -158,8 +262,7 @@ class Tuk00ModelInstrumentTypeIT {
                     new TradeCalculation(isin, new BigDecimal("25000"), new BigDecimal("0.25"), OK))
             .toList();
     var result =
-        new FundCalculationResult(
-            TUK00, TransactionMode.BUY, input, trades, BigDecimal.ZERO, null, List.of());
+        new FundCalculationResult(TUK00, TransactionMode.BUY, input, trades, ZERO, null, List.of());
     var batch = TransactionBatch.builder().fund(TUK00).createdBy("system").build();
     var orders =
         new TransactionOrderFactory(
@@ -172,9 +275,11 @@ class Tuk00ModelInstrumentTypeIT {
   }
 
   private void givenTheTuk00ModelAsProductionStoresIt() {
-    for (var version : List.of(FIRST_MODEL_VERSION, ADOPTED_MODEL_VERSION)) {
-      TUK00_MODEL_ISINS.forEach(isin -> givenModelRow("TUK00", version, isin, "0.25000000"));
-    }
+    Stream.of(FIRST_MODEL_VERSION, ADOPTED_MODEL_VERSION)
+        .forEach(
+            version ->
+                TUK00_MODEL_ISINS.forEach(
+                    isin -> givenModelRow("TUK00", version, isin, "0.25000000")));
   }
 
   private void givenModelRow(String fundCode, LocalDate version, String isin, String weight) {

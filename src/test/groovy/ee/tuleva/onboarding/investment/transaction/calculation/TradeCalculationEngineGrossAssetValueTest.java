@@ -51,6 +51,29 @@ class TradeCalculationEngineGrossAssetValueTest {
   }
 
   @Test
+  void anOverdraftDoesNotLowerTheGrossAssetValueTheHardLimitHeadroomIsMeasuredAgainst() {
+    var indexFund = new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"));
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(
+                List.of(indexFund, new PositionSnapshot(OTHER_FUND, new BigDecimal("700000"))))
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("950000"))
+            .appliedCash(new BigDecimal("-50000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .receivables(new BigDecimal("100000"))
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of(INDEX_FUND, THIRTY_PERCENT_HARD_LIMIT))
+            .build();
+
+    assertThat(HeadroomRedistribution.hardLimitHeadroom(input, indexFund))
+        .isEqualByComparingTo("29890");
+  }
+
+  @Test
   void
       aPositionOverTheHardLimitOfSecuritiesAndCashButUnderItOfTheGrossAssetValueIsWithinItsLimit() {
     var input = heldAtModelWeights("310000", "690000");

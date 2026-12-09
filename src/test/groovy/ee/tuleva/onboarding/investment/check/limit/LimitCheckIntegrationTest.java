@@ -305,6 +305,34 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
+  void anOverdraftIsALiabilitySoANegativeBankBalanceDoesNotLowerTheGrossAssetValue() {
+    insertPositionLimit("TUK75", INDEX_FUND, "Index fund", 29.65, 30.0);
+    insertFundPosition("TUK75", NAV_DATE, "SECURITY", INDEX_FUND, 3_240_000);
+    insertFundPosition("TUK75", NAV_DATE, "SECURITY", OTHER_FUND, 6_760_000);
+    insertFundPosition("TUK75", NAV_DATE, "CASH", "CASH_ACCOUNT", -500_000);
+    var published = UUID.randomUUID();
+    insertNavReportRow(published, PUBLISHED_AT, "SECURITY", INDEX_FUND, 3_240_000);
+    insertNavReportRow(published, PUBLISHED_AT, "SECURITY", OTHER_FUND, 6_760_000);
+    insertNavReportRow(published, PUBLISHED_AT, "CASH", null, -500_000);
+    insertNavReportRow(published, PUBLISHED_AT, "RECEIVABLES", null, 800_000);
+    insertNavReportRow(published, PUBLISHED_AT, "LIABILITY", null, -200_000);
+    insertNavReportRow(published, PUBLISHED_AT, "UNITS", null, 10_100_000);
+
+    assertThat(positionBreach(INDEX_FUND))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new PositionBreach(
+                TUK75,
+                INDEX_FUND,
+                "Index fund",
+                new BigDecimal("30.00"),
+                new BigDecimal("29.65"),
+                new BigDecimal("30"),
+                SOFT));
+  }
+
+  @Test
   void thePositionEventRecordsTheGrossAssetValueTheSharesWereMeasuredAgainst() {
     insertFundWithLiabilities(3_040_000);
 

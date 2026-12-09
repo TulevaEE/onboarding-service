@@ -44,17 +44,18 @@ class NavReportPositionProvider {
     return jdbcClient
         .sql(
             """
-                SELECT SUM(market_value)
-                FROM nav_report
-                WHERE fund_code = :fundCode
-                  AND nav_date = :navDate
-                  AND account_type IN ('SECURITY', 'CASH', 'RECEIVABLES')
-                  AND calculation_id = (
-                    SELECT calculation_id FROM nav_report
-                    WHERE fund_code = :fundCode AND nav_date = :navDate
-                      AND published_at IS NOT NULL
-                    ORDER BY id DESC LIMIT 1)
-                """)
+            SELECT SUM(CASE WHEN account_type = 'CASH' AND market_value < 0 THEN 0
+                       ELSE market_value END)
+            FROM nav_report
+            WHERE fund_code = :fundCode
+              AND nav_date = :navDate
+              AND account_type IN ('SECURITY', 'CASH', 'RECEIVABLES')
+              AND calculation_id = (
+                SELECT calculation_id FROM nav_report
+                WHERE fund_code = :fundCode AND nav_date = :navDate
+                  AND published_at IS NOT NULL
+                ORDER BY id DESC LIMIT 1)
+            """)
         .param("fundCode", fund.getCode())
         .param("navDate", navDate)
         .query(BigDecimal.class)

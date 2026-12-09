@@ -1411,7 +1411,7 @@ class RedemptionIntegrationTest {
                 "redemptionRequestId",
                 request.getId().toString(),
                 "amount",
-                10.0,
+                new BigDecimal("10.00"),
                 "ipAddress",
                 VISITOR_ADDRESS,
                 "country",

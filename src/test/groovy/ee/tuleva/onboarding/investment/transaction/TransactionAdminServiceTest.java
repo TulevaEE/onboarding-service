@@ -737,7 +737,7 @@ class TransactionAdminServiceTest {
 
     service.setOrderType(100L, OrderType.NAV, "operator-7");
 
-    then(batchConfirmations).should().lockForOrderTypeChange(order.getBatch());
+    then(batchConfirmations).should().lockForDraftChange(order.getBatch());
   }
 
   @Test
@@ -747,7 +747,7 @@ class TransactionAdminServiceTest {
     given(orderRepository.findById(100L)).willReturn(Optional.of(order));
     willThrow(new ResponseStatusException(CONFLICT, "Batch was modified concurrently"))
         .given(batchConfirmations)
-        .lockForOrderTypeChange(order.getBatch());
+        .lockForDraftChange(order.getBatch());
 
     assertThatThrownBy(() -> service.setOrderType(100L, OrderType.NAV, "operator-7"))
         .isInstanceOf(ResponseStatusException.class)

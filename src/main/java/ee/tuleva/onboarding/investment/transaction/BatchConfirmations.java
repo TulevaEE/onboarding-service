@@ -74,7 +74,7 @@ class BatchConfirmations {
             .toList());
   }
 
-  void lockForOrderTypeChange(TransactionBatch batch) {
+  void lockForDraftChange(TransactionBatch batch) {
     lock(batch, batchRepository::lockAgainstConcurrentConfirmation);
   }
 

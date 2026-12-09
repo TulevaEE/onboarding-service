@@ -277,7 +277,7 @@ class TransactionAdminService {
   @Transactional
   TransactionOrderResponse setOrderType(Long orderId, OrderType orderType, String actor) {
     TransactionOrder order = requireOrder(orderId);
-    batchConfirmations.lockForOrderTypeChange(order.getBatch());
+    batchConfirmations.lockForDraftChange(order.getBatch());
     if (order.getOrderStatus() != OrderStatus.DRAFT) {
       throw new ResponseStatusException(
           CONFLICT,

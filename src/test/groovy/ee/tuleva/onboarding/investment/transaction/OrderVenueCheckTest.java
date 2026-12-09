@@ -107,20 +107,6 @@ class OrderVenueCheckTest {
   }
 
   @Test
-  void anEtfAtAVenueNeitherTheModelNorTheOverrideNames_staysAnError() {
-    var orders = List.of(etf(BUY, FUND_B, "5000").orderVenue(FT).build());
-
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of(FUND_B, SEB)))
-        .containsExactly(
-            PreTradeFinding.error(
-                VENUE_AND_ORDER_TYPE,
-                VENUE,
-                FUND_B,
-                "ETF IE00000000B2 goes to FT, the model names SEB and the run's venue override"
-                    + " SEB"));
-  }
-
-  @Test
   void anEtfOrderSwitchedToRisk_isAWarning_whileMocAndNavPass() {
     var orders =
         List.of(

@@ -65,9 +65,7 @@ class PreTradeChecks {
             () ->
                 Stream.concat(
                         OrderVenueCheck.venues(
-                            orders,
-                            draft.modelInput().orderVenues(),
-                            draft.command().overriddenVenues())
+                            orders, draft.modelInput().orderVenues(), draft.input().orderVenues())
                             .stream(),
                         OrderVenueCheck.orderTypes(orders).stream())
                     .toList()));

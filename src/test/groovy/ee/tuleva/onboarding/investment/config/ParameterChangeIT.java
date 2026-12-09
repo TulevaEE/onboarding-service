@@ -303,8 +303,20 @@ class ParameterChangeIT {
         .andExpect(status().isCreated());
 
     assertThat(changes())
-        .extracting(change -> change.toList().get(9), change -> change.toList().get(10))
-        .containsExactly(tuple(PROPOSER, PROPOSER));
+        .containsExactly(
+            tuple(
+                "NAV_FLOW_CONSISTENCY_THRESHOLD",
+                null,
+                null,
+                LocalDate.parse("2026-12-07"),
+                "VERSION",
+                "Fewer false alarms",
+                "DECISION",
+                "Investment committee 2026-12-01",
+                "proposal-9",
+                PROPOSER,
+                PROPOSER,
+                "statement-1"));
     assertThat(approvals()).isEmpty();
   }
 

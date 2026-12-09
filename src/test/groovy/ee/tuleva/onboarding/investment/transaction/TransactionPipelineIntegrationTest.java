@@ -31,6 +31,7 @@ import static java.util.UUID.randomUUID;
 import static java.util.stream.Collectors.toMap;
 import static org.apache.poi.ss.usermodel.CellType.NUMERIC;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
@@ -134,6 +135,7 @@ class TransactionPipelineIntegrationTest {
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
+  @Autowired private PreTradeCheckGate preTradeCheckGate;
   @Autowired private EntityManager entityManager;
   @Autowired private TransactionInputService transactionInputService;
   @Autowired private SavingsFundLedger savingsFundLedger;
@@ -217,6 +219,64 @@ class TransactionPipelineIntegrationTest {
             finding -> finding.get("severity"))
         .containsExactly(
             tuple("C1", "MODEL_DISTANCE", "PASS"), tuple("C3", "CASH_AFTER_TRADES", "PASS"));
+  }
+
+  @Test
+  void aDraftWithEveryPositionWithinItsLimitsAndCashAboveReserveHard_passesTheGate() {
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void
+      aHeldInstrumentOverItsHardLimitThatTheTradesLeaveAlone_isAnError_thatRefusesTheConfirmation() {
+    positionLimit("LU0476289540", "0.30", "0.40");
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThat(result.orders())
+        .extracting(TransactionOrder::getInstrumentIsin)
+        .doesNotContain("LU0476289540");
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"))
+        .contains(tuple("C2", "POSITION_LIMIT", "ERROR", "LU0476289540"));
+    assertThatThrownBy(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  private void positionLimit(String isin, String softPercent, String hardPercent) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_position_limit
+              (effective_date, fund_code, isin, soft_limit_percent, hard_limit_percent, created_at)
+            VALUES (:effectiveDate, 'TKF100', :isin, :soft, :hard, CURRENT_TIMESTAMP)
+            """)
+        .param("effectiveDate", TEST_DATE.withDayOfMonth(1))
+        .param("isin", isin)
+        .param("soft", new BigDecimal(softPercent))
+        .param("hard", new BigDecimal(hardPercent))
+        .update();
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<Map<String, Object>> recordedPreTradeFindings(TransactionBatch batch) {
+    var snapshot =
+        auditEventRepository.findByBatchIdOrderByCreatedAt(batch.getId()).stream()
+            .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+            .findFirst()
+            .orElseThrow()
+            .getPayload();
+    return (List<Map<String, Object>>)
+        ((Map<String, Object>) snapshot.get("preTradeChecks")).get("findings");
   }
 
   @Test

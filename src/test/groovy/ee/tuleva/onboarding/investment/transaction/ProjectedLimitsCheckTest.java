@@ -52,8 +52,8 @@ class ProjectedLimitsCheckTest {
   }
 
   @Test
-  void aPositionAlreadyOverItsHardLimitThatTheTradesLower_isAWarning() {
-    var findings = positionLimits(Map.of(FUND_A, "200000"), etf(SELL, FUND_A, "30000"));
+  void aBuyCappedJustUnderTheHardLimit_isOnlyASoftLimitWarning_notAnError() {
+    var findings = positionLimits(Map.of(FUND_A, "100000"), etf(BUY, FUND_A, "49900"));
 
     assertThat(findings)
         .containsExactly(
@@ -61,8 +61,52 @@ class ProjectedLimitsCheckTest {
                 LIMITS,
                 POSITION_LIMIT,
                 FUND_A,
-                "A position stays over its hard limit, the trades do not raise it: IE00000000A1"
-                    + " 20.00% → 17.00% of the fund's assets (soft 10.00%, hard 15.00%)"));
+                "A position is over its soft limit after the trades: IE00000000A1 10.00% → 14.99%"
+                    + " of the fund's assets (soft 10.00%, hard 15.00%)"));
+  }
+
+  @Test
+  void aPositionOverItsHardLimitThatTheSalesLowerButNotUnderIt_isAnError() {
+    var findings = positionLimits(Map.of(FUND_A, "200000"), etf(SELL, FUND_A, "30000"));
+
+    assertThat(findings)
+        .containsExactly(
+            PreTradeFinding.error(
+                LIMITS,
+                POSITION_LIMIT,
+                FUND_A,
+                "A position stays over its hard limit after the trades: IE00000000A1 20.00% →"
+                    + " 17.00% of the fund's assets (soft 10.00%, hard 15.00%)"));
+  }
+
+  @Test
+  void aHeldPositionOverItsHardLimitWithNoTradeOnIt_isAnError() {
+    var findings =
+        positionLimits(Map.of(FUND_A, "50000", FUND_B, "90000"), etf(BUY, FUND_A, "10000"));
+
+    assertThat(findings)
+        .containsExactly(
+            PreTradeFinding.error(
+                LIMITS,
+                POSITION_LIMIT,
+                FUND_B,
+                "A position stays over its hard limit after the trades: IE00000000B2 9.00% →"
+                    + " 9.00% of the fund's assets (soft 5.00%, hard 8.00%)"));
+  }
+
+  @Test
+  void aPositionOverItsHardLimit_isClearedBySalesThatTakeItUnderTheHardLimit() {
+    var findings = positionLimits(Map.of(FUND_B, "90000"), etf(SELL, FUND_B, "40000"));
+
+    assertThat(findings).isEmpty();
+  }
+
+  @Test
+  void aHeldPositionOverOnlyItsSoftLimitWithNoTradeOnIt_isLeftToTheDailyLimitCheck() {
+    var findings =
+        positionLimits(Map.of(FUND_A, "50000", FUND_B, "60000"), etf(BUY, FUND_A, "10000"));
+
+    assertThat(findings).isEmpty();
   }
 
   @Test

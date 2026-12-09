@@ -74,6 +74,7 @@ jobs:
           name: test-timings
       - name: Test
         run: |
+          grep -m1 'model name' /proc/cpuinfo
           timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { docker logs postgres; exit 1; }
           ./gradlew testShard --stacktrace --build-cache --profile -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard

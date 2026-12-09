@@ -103,7 +103,7 @@ public class TransactionPreparationService {
                           new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
                       TransactionAuditPayloads.serializeSettlementWarnings(
                           settlementTimingWarningService.activeWarnings(command.getFund())),
-                      choice.payload()))
+                      choice.suggestion()))
               .build());
 
       command.setMode(choice.modeToCalculate());

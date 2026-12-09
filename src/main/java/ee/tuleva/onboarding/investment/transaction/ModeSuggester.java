@@ -2,6 +2,11 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
 import static ee.tuleva.onboarding.investment.transaction.ModelDistanceCheck.percent;
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.BUY;
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.NO_TRADES;
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.REBALANCE;
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.SELL;
+import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.SELL_FAST;
 import static ee.tuleva.onboarding.investment.transaction.TransactionAuditPayloads.putIfPresent;
 import static java.util.Objects.requireNonNull;
 
@@ -36,10 +41,6 @@ class ModeSuggester {
 
     TransactionMode modeToCalculate() {
       return requireNonNull(mode);
-    }
-
-    Map<String, Object> payload() {
-      return suggestion == null ? Map.of() : suggestion.payload();
     }
 
     Map<String, Object> noTradesPayload(TransactionCommand command, FundTransactionInput input) {
@@ -97,10 +98,7 @@ class ModeSuggester {
     Optional<String> hardLimitBreaches = hardLimitBreaches(input);
     return moreUrgentThanAHardLimitBreach(input, asOfDate)
         .map(suggestion -> hardLimitBreaches.map(suggestion::alongside).orElse(suggestion))
-        .or(
-            () ->
-                hardLimitBreaches.map(
-                    breaches -> new ModeSuggestion(SuggestedMode.REBALANCE, breaches)))
+        .or(() -> hardLimitBreaches.map(breaches -> new ModeSuggestion(REBALANCE, breaches)))
         .orElseGet(() -> byTheCashToInvest(input));
   }
 
@@ -113,7 +111,7 @@ class ModeSuggester {
       if (deadlineMiss.isPresent()) {
         return Optional.of(
             new ModeSuggestion(
-                SuggestedMode.SELL_FAST,
+                SELL_FAST,
                 "Free cash %s is below zero, and an index fund sale placed today settles on %s,"
                         .formatted(
                             EuroText.of(freeCash), date(deadlineMiss.get().sellSettlementDate()))
@@ -125,7 +123,7 @@ class ModeSuggester {
     if (rebalance.isPresent()) {
       return Optional.of(
           new ModeSuggestion(
-              SuggestedMode.REBALANCE,
+              REBALANCE,
               "The model portfolio of %s is not rebalanced yet and no Rebalance orders were sent:"
                       .formatted(date(rebalance.get().modelEffectiveDate()))
                   + " deadline "
@@ -133,8 +131,7 @@ class ModeSuggester {
     }
     if (belowZero) {
       return Optional.of(
-          new ModeSuggestion(
-              SuggestedMode.SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
+          new ModeSuggestion(SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
     }
     return Optional.empty();
   }
@@ -144,12 +141,12 @@ class ModeSuggester {
     BigDecimal minimum = input.minTransactionThreshold();
     if (freeCash.compareTo(minimum) >= 0) {
       return new ModeSuggestion(
-          SuggestedMode.BUY,
+          BUY,
           "Free cash %s is at least the minimum transaction %s"
               .formatted(EuroText.of(freeCash), EuroText.of(minimum)));
     }
     return new ModeSuggestion(
-        SuggestedMode.NO_TRADES,
+        NO_TRADES,
         "Free cash %s is below the minimum transaction %s"
             .formatted(EuroText.of(freeCash), EuroText.of(minimum)));
   }

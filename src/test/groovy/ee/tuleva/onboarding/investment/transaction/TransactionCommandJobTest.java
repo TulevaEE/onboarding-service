@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.FAILED;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PENDING;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PROCESSING;
@@ -10,6 +11,8 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -93,6 +96,33 @@ class TransactionCommandJobTest {
     verify(summaryNotifier)
         .notifyReady(
             List.of(new TradePrepSummaryNotifier.PreparedFund(tuk75, new CommandOutcome.Failed())));
+  }
+
+  @Test
+  void
+      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isSavedFailedWithoutTheSuggestedModeOrTheRolledBackBatch() {
+    var leftToTheSuggestion = pending(1L, TUK75);
+    leftToTheSuggestion.setMode(null);
+    given(commandRepository.findByStatus(PENDING)).willReturn(List.of(leftToTheSuggestion));
+    given(preparationService.processCommand(leftToTheSuggestion))
+        .willAnswer(
+            invocation -> {
+              leftToTheSuggestion.setMode(BUY);
+              leftToTheSuggestion.setBatchId(10L);
+              leftToTheSuggestion.setStatus(CALCULATED);
+              throw new IllegalStateException("Commit failed");
+            });
+
+    job.processCommands();
+
+    assertThat(leftToTheSuggestion)
+        .extracting(
+            TransactionCommand::getStatus,
+            TransactionCommand::getMode,
+            TransactionCommand::getBatchId,
+            TransactionCommand::getErrorMessage)
+        .containsExactly(FAILED, null, null, "Commit failed");
+    then(commandRepository).should(times(2)).save(leftToTheSuggestion);
   }
 
   @Test

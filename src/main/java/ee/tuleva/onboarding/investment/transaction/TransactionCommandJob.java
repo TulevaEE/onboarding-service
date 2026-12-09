@@ -61,11 +61,14 @@ public class TransactionCommandJob {
   private void process(TransactionCommand command, List<PreparedFund> prepared) {
     command.setStatus(CommandStatus.PROCESSING);
     commandRepository.save(command);
+    TransactionMode requestedMode = command.getMode();
     try {
       prepared.add(new PreparedFund(command, preparationService.processCommand(command)));
     } catch (Exception e) {
       log.error("Unexpected error processing command: id={}", command.getId(), e);
       prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
+      command.setMode(requestedMode);
+      command.setBatchId(null);
       command.setStatus(CommandStatus.FAILED);
       command.setErrorMessage(e.getMessage());
       command.setProcessedAt(Instant.now(clock));

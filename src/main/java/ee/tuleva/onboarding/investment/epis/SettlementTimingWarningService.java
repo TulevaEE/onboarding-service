@@ -120,16 +120,26 @@ public class SettlementTimingWarningService {
     if (!period.timelineFor(fund).dActive()) {
       return List.of();
     }
-    return worstFundSellSettlementDate(fund, placedNow)
-        .map(sellSettlementDate -> fundWarnings(fund, placedNow, sellSettlementDate, execDate))
+    var model = allocationRepository.findLatestByFundAsOf(fund, dateOf(placedNow));
+    return worstFundSellSettlementDate(model, placedNow)
+        .map(
+            sellSettlementDate ->
+                fundWarnings(model, fund, placedNow, sellSettlementDate, execDate))
         .orElse(List.of());
   }
 
   private List<SettlementTimingWarning> fundWarnings(
-      TulevaFund fund, Instant placedNow, LocalDate sellSettlementDate, LocalDate execDate) {
+      List<ModelPortfolioAllocation> model,
+      TulevaFund fund,
+      Instant placedNow,
+      LocalDate sellSettlementDate,
+      LocalDate execDate) {
     List<SettlementTimingWarning> warnings = new ArrayList<>();
     if (sellSettlementDate.isAfter(execDate)) {
       warnings.add(deadlineMiss(fund, sellSettlementDate, execDate));
+    }
+    if (!holdsAnEtf(model)) {
+      return warnings;
     }
     LocalDate etfBuySettlementDate =
         settlementDateCalculator.calculateSettlementDate(placedNow, ETF, fund.getIsin());
@@ -169,8 +179,13 @@ public class SettlementTimingWarningService {
             + etfBuySettlementDate);
   }
 
-  private Optional<LocalDate> worstFundSellSettlementDate(TulevaFund fund, Instant placedNow) {
-    return allocationRepository.findLatestByFundAsOf(fund, dateOf(placedNow)).stream()
+  private static boolean holdsAnEtf(List<ModelPortfolioAllocation> model) {
+    return model.stream().anyMatch(allocation -> allocation.getInstrumentType() == ETF);
+  }
+
+  private Optional<LocalDate> worstFundSellSettlementDate(
+      List<ModelPortfolioAllocation> model, Instant placedNow) {
+    return model.stream()
         .filter(allocation -> allocation.getInstrumentType() == FUND)
         .map(ModelPortfolioAllocation::getIsin)
         .filter(Objects::nonNull)

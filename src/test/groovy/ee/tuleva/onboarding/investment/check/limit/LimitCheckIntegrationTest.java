@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
@@ -289,8 +290,18 @@ class LimitCheckIntegrationTest {
       theReceivablesCountInTheGrossAssetValueSoAPositionOverTheHardLimitOfSecuritiesAndCashIsOnlySoft() {
     insertFundWithLiabilities(2_990_000);
 
-    assertThat(positionBreach(INDEX_FUND).actualPercent()).isEqualByComparingTo("29.90");
-    assertThat(positionBreach(INDEX_FUND).severity()).isEqualTo(SOFT);
+    assertThat(positionBreach(INDEX_FUND))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new PositionBreach(
+                TUK75,
+                INDEX_FUND,
+                "Index fund",
+                new BigDecimal("29.90"),
+                new BigDecimal("29.65"),
+                new BigDecimal("30"),
+                SOFT));
   }
 
   @Test
@@ -321,16 +332,20 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
-  void
-      withoutAPublishedNavTheGrossAssetValueIsTheSecuritiesCashAndReceivablesOfThePositionReport() {
+  void withoutAPublishedNavThereIsNoGrossAssetValueSoTheFundIsReportedNotChecked() {
     insertPositionLimit("TUK75", INDEX_FUND, "Index fund", 29.65, 30.0);
     insertFundPosition("TUK75", NAV_DATE, "SECURITY", INDEX_FUND, 2_990_000);
-    insertFundPosition("TUK75", NAV_DATE, "SECURITY", OTHER_FUND, 6_910_000);
     insertFundPosition("TUK75", NAV_DATE, "CASH", "CASH_ACCOUNT", 60_000);
-    insertFundPosition("TUK75", NAV_DATE, "RECEIVABLES", "RECEIVABLES_ACCOUNT", 40_000);
-    insertFundPosition("TUK75", NAV_DATE, "LIABILITY", "LIABILITY_ACCOUNT", -300_000);
+    insertNavReportRow(UUID.randomUUID(), null, "SECURITY", INDEX_FUND, 2_990_000);
 
-    assertThat(positionBreach(INDEX_FUND).actualPercent()).isEqualByComparingTo("29.90");
+    assertThatThrownBy(() -> limitCheckService.runChecksForFunds(List.of(TUK75)))
+        .isInstanceOfSatisfying(
+            LimitCheckPartialFailureException.class,
+            failure -> {
+              assertThat(failure.getPartialRun().results()).isEmpty();
+              assertThat(failure.getPartialRun().fundsNotChecked()).containsExactly(TUK75);
+            });
+    assertThat(limitCheckEventRepository.findByFundAndCheckDate(TUK75, NAV_DATE)).isEmpty();
   }
 
   private PositionBreach positionBreach(String isin) {

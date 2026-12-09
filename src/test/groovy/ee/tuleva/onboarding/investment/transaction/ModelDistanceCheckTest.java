@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.DISTANCE_FROM_MODEL;
@@ -106,7 +107,7 @@ class ModelDistanceCheckTest {
                     SELL,
                     List.of(
                         new TradeCalculation(
-                            FUND_A, ZERO, new BigDecimal("0.60"), HARD_LIMIT_EXCEEDED))),
+                            FUND_A, ZERO, new BigDecimal("0.60"), HARD_LIMIT_CAPPED))),
                 orders,
                 Set.of(FUND_C),
                 List.of(FUND_B),
@@ -127,7 +128,7 @@ class ModelDistanceCheckTest {
   }
 
   @Test
-  void aGrowingDistanceWithNoKnownReason_warnsWithTheDistanceAlone() {
+  void aGrowingDistanceWithNoKnownReason_warnsWithTheDistanceAlone_notNamingABreachLeftAsACut() {
     var input = holding(Map.of(FUND_A, "600000", FUND_B, "400000"), "0").build();
     var orders = List.of(etf(TransactionType.SELL, FUND_B, "10000").build());
 
@@ -137,7 +138,12 @@ class ModelDistanceCheckTest {
             new ModelDistanceCheck.Context(
                 SIXTY_FORTY,
                 ZERO,
-                result(input, REBALANCE, List.of()),
+                result(
+                    input,
+                    REBALANCE,
+                    List.of(
+                        new TradeCalculation(
+                            FUND_A, ZERO, new BigDecimal("0.60"), HARD_LIMIT_EXCEEDED))),
                 orders,
                 Set.of(),
                 List.of(),

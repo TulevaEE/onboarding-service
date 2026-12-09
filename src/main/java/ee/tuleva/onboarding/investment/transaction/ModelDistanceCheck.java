@@ -1,6 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.DISTANCE_FROM_MODEL;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.BOUGHT_ABOVE_TARGET;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.MODEL_DISTANCE;
@@ -150,7 +150,7 @@ final class ModelDistanceCheck {
     }
     List<String> cut =
         context.result().trades().stream()
-            .filter(trade -> trade.limitStatus() == HARD_LIMIT_EXCEEDED)
+            .filter(trade -> trade.limitStatus() == HARD_LIMIT_CAPPED)
             .map(TradeCalculation::isin)
             .filter(Objects::nonNull)
             .sorted()

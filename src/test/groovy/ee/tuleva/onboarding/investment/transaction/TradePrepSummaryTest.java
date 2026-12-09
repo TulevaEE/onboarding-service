@@ -135,7 +135,7 @@ class TradePrepSummaryTest {
                     null,
                     Optional.empty()),
                 new Stopped(TUK00),
-                new Failed(TKF100)),
+                new Failed(TKF100, "Price missing: isin=IE00BFG1TM61")),
             Optional.empty(),
             Optional.of(" "));
 
@@ -147,7 +147,7 @@ class TradePrepSummaryTest {
             distance from model 2.00 → 1.00 pp
             TUV100 Buy · 1 order · ≈ EUR 100.00
             TUK00 · not calculated: inputs missing
-            TKF100 · calculation failed
+            TKF100 · calculation failed: Price missing: isin=IE00BFG1TM61
             Inputs: missing for TUK00 (see the message above). Checks: 2 errors (TUK75 C3: Below \
             reserve_hard: cash after the trades EUR 10.00; TUK75 C3: Second error), no warnings. \
             Not recorded for TUV100.""");
@@ -175,17 +175,40 @@ class TradePrepSummaryTest {
   }
 
   @Test
-  void hasAnythingReady_onlyWhenAFundWasDraftedOrNeedsNoTrades() {
-    assertThat(summaryOf(new Stopped(TUK75), new Failed(TUK00)).hasAnythingReady()).isFalse();
+  void aRunWhereEveryCalculationFailed_saysSo_withEachFundsReason_andNoChecksOrPage() {
+    var summary =
+        new TradePrepSummary(
+            TRADE_DATE,
+            1,
+            List.of(
+                new Failed(TUK75, "Price missing: isin=IE00BFG1TM61"), new Failed(TUV100, null)),
+            Optional.of("Test Operator"),
+            Optional.of("https://ops.example/trades"));
+
+    assertThat(summary.text())
+        .isEqualTo(
+            """
+            Trades 02.11 · calculation failed, nothing is ready
+            TUK75 · calculation failed: Price missing: isin=IE00BFG1TM61
+            TUV100 · calculation failed
+            Inputs: all present.
+            Started by: Test Operator""");
+  }
+
+  @Test
+  void hasAnythingToReport_whenAFundWasDraftedNeedsNoTradesOrFailed_butNotWhenEveryFundStopped() {
+    assertThat(summaryOf(new Stopped(TUK75), new Stopped(TUK00)).hasAnythingToReport()).isFalse();
+    assertThat(summaryOf(new Stopped(TUK75), new Failed(TUK00, null)).hasAnythingToReport())
+        .isTrue();
     assertThat(
             summaryOf(
                     new Stopped(TUK75),
                     new NoTrades(TUK00, new ModeSuggestion(SuggestedMode.NO_TRADES, "none")))
-                .hasAnythingReady())
+                .hasAnythingToReport())
         .isTrue();
     assertThat(
             summaryOf(drafted(TUK75, BUY, SuggestedMode.BUY, "0.01", "0.01", List.of()))
-                .hasAnythingReady())
+                .hasAnythingToReport())
         .isTrue();
   }
 

@@ -203,6 +203,37 @@ class TradePrepModeSuggestionIT {
     then(notificationService).shouldHaveNoInteractions();
   }
 
+  @Test
+  void aRunWhereEveryCalculationFailed_postsASummarySayingSo_withEachFundsStoredReason() {
+    TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
+    TransactionCommand tuk00 = givenAFailedCalculationOf(TUK00, "Fund limit missing: fund=TUK00");
+
+    summaryNotifier.notifyReady(
+        List.of(
+            new PreparedFund(tuv100, new CommandOutcome.Failed()),
+            new PreparedFund(tuk00, new CommandOutcome.Failed())));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            Trades 09.12 · calculation failed, nothing is ready
+            TUV100 · calculation failed: Price missing: isin=IE00BFG1TM61
+            TUK00 · calculation failed: Fund limit missing: fund=TUK00
+            Inputs: all present.""",
+            INVESTMENT);
+  }
+
+  private TransactionCommand givenAFailedCalculationOf(TulevaFund fund, String errorMessage) {
+    return commandRepository.save(
+        TransactionCommand.builder()
+            .fund(fund)
+            .asOfDate(TRADE_DATE)
+            .status(CommandStatus.FAILED)
+            .errorMessage(errorMessage)
+            .build());
+  }
+
   private TransactionCommand givenACalculationOf(TulevaFund fund, LocalDate asOfDate) {
     return commandRepository.save(
         TransactionCommand.builder()

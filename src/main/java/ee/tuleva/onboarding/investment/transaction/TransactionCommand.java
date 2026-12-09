@@ -89,6 +89,10 @@ public class TransactionCommand {
   @JdbcTypeCode(JSON)
   private List<VenueOverride> venueOverrides = List.of();
 
+  @Builder.Default
+  @JdbcTypeCode(JSON)
+  private List<TechnicalBreach> technicalBreaches = List.of();
+
   @NotNull
   @Enumerated(STRING)
   @Builder.Default

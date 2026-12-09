@@ -2,19 +2,23 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.SOFT;
+import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
 import static ee.tuleva.onboarding.investment.transaction.ModelDistanceCheck.percent;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.LIMITS;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.OWNERSHIP_LIMIT;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.OWNERSHIP_NOT_CHECKED;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
+import static java.util.stream.Collectors.toSet;
 
+import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
 import ee.tuleva.onboarding.investment.check.limit.OwnershipBasis;
 import ee.tuleva.onboarding.investment.check.limit.OwnershipBasis.ProjectedOwnership;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 
@@ -28,8 +32,7 @@ final class ProjectedLimitsCheck {
       List<TransactionOrder> orders,
       Map<String, PositionLimitSnapshot> positionLimits,
       Optional<OwnershipBasis> ownership) {
-    List<String> traded =
-        orders.stream().map(TransactionOrder::getInstrumentIsin).distinct().sorted().toList();
+    Set<String> traded = orders.stream().map(TransactionOrder::getInstrumentIsin).collect(toSet());
     List<String> bought =
         orders.stream()
             .filter(order -> order.getTransactionType() == BUY)
@@ -38,8 +41,9 @@ final class ProjectedLimitsCheck {
             .sorted()
             .toList();
     return Stream.concat(
-            traded.stream()
-                .flatMap(isin -> positionLimit(portfolio, isin, positionLimits).stream()),
+            portfolio.valuesAfter().keySet().stream()
+                .sorted()
+                .flatMap(isin -> positionLimit(portfolio, isin, positionLimits, traded).stream()),
             ownership.stream()
                 .flatMap(
                     basis ->
@@ -49,7 +53,10 @@ final class ProjectedLimitsCheck {
   }
 
   private static Optional<PreTradeFinding> positionLimit(
-      ProjectedPortfolio portfolio, String isin, Map<String, PositionLimitSnapshot> limits) {
+      ProjectedPortfolio portfolio,
+      String isin,
+      Map<String, PositionLimitSnapshot> limits,
+      Set<String> traded) {
     PositionLimitSnapshot limit = limits.get(isin);
     if (limit == null) {
       return Optional.empty();
@@ -64,29 +71,28 @@ final class ProjectedLimitsCheck {
                 percent(after),
                 percent(limit.softLimit()),
                 percent(limit.hardLimit()));
-    if (after.compareTo(limit.hardLimit()) > 0) {
-      return Optional.of(
-          after.compareTo(before) > 0
-              ? PreTradeFinding.error(
+    return switch (positionSeverity(new Reading(after, limit.softLimit(), limit.hardLimit()))) {
+      case HARD ->
+          Optional.of(
+              PreTradeFinding.error(
                   LIMITS,
                   POSITION_LIMIT,
                   isin,
-                  "The trades take a position over its hard limit: " + reading)
-              : PreTradeFinding.warning(
-                  LIMITS,
-                  POSITION_LIMIT,
-                  isin,
-                  "A position stays over its hard limit, the trades do not raise it: " + reading));
-    }
-    if (after.compareTo(limit.softLimit()) > 0) {
-      return Optional.of(
-          PreTradeFinding.warning(
-              LIMITS,
-              POSITION_LIMIT,
-              isin,
-              "A position is over its soft limit after the trades: " + reading));
-    }
-    return Optional.empty();
+                  (after.compareTo(before) > 0
+                          ? "The trades take a position over its hard limit: "
+                          : "A position stays over its hard limit after the trades: ")
+                      + reading));
+      case SOFT ->
+          traded.contains(isin)
+              ? Optional.of(
+                  PreTradeFinding.warning(
+                      LIMITS,
+                      POSITION_LIMIT,
+                      isin,
+                      "A position is over its soft limit after the trades: " + reading))
+              : Optional.empty();
+      case OK -> Optional.empty();
+    };
   }
 
   private static Optional<PreTradeFinding> ownership(

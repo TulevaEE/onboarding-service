@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.SettableClock;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,12 +46,14 @@ class EpisReportIngestionServiceTest {
   private static final LocalDate TODAY = LocalDate.of(2026, 8, 14);
   private static final String OPERATOR = "operator-a";
   private static final Instant UPLOAD_TIME = Instant.parse("2026-08-14T10:00:00Z");
+  private static final LocalDate AUGUST = LocalDate.of(2026, 8, 1);
 
   @Autowired private EpisReportIngestionService service;
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private EpisReportSummaryRepository summaryRepository;
   @Autowired private PevaRavaCycleRepository cycleRepository;
   @Autowired private ApplicationEvents events;
+  @Autowired private R16FlowCalculationService r16Flows;
 
   @Autowired private FundNavQueryService fundNavQueryService;
 
@@ -175,6 +179,28 @@ class EpisReportIngestionServiceTest {
                 R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 8, 1), TUK75)
             .orElseThrow();
     assertThat(number(august.getData(), "fondimaksedUnits")).isEqualByComparingTo("1000");
+  }
+
+  @Test
+  void aMonthReuploadedOnALaterDayIsWhatTheR16ReadersTakeWhileTheEarlierDayKeepsItsRows() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    clock.fixAt(UPLOAD_TIME.plus(Duration.ofDays(1)), ZoneId.of("Europe/Tallinn"));
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "3000,000"), OPERATOR);
+    LocalDate asOfDate = LocalDate.of(2026, 8, 15);
+    given(fundNavQueryService.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), asOfDate))
+        .willReturn(Optional.of(TODAY));
+    given(fundNavQueryService.findPublishedNavPerUnit(TUK75.getCode(), TODAY))
+        .willReturn(Optional.of(new BigDecimal("0.80")));
+
+    assertThat(summaryRepository.findByReportTypeAndReportDate(R16_FORECASTED_PAYMENTS, AUGUST))
+        .extracting(summary -> number(summary.getData(), "fondimaksedUnits").intValueExact())
+        .containsExactlyInAnyOrder(1000, 3000);
+    assertThat(r16Flows.calculateThisMonthsFlows(TUK75, asOfDate))
+        .map(R16FundFlow::fondimaksedUnits)
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
+    assertThat(r16Flows.calculateFlows(TUK75, asOfDate))
+        .map(R16FundFlow::fondimaksedUnits)
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
   }
 
   @Test

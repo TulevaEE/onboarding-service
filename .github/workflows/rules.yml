@@ -63,6 +63,8 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeAccrualBuilder.java
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeChargedToFundPolicy.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ManagementFeeCalculator.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfCalculationService.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/UnderlyingFeeCapCheck.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionInputService.java

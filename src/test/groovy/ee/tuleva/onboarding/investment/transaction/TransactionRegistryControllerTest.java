@@ -21,6 +21,7 @@ import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDate;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDateInCycle;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.PaymentMonth;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.TiedToCycle;
 import ee.tuleva.onboarding.investment.epis.EpisReportRefusedException;
@@ -531,7 +532,8 @@ class TransactionRegistryControllerTest {
   }
 
   @Test
-  void importReport_multipartFile_returnsIngestionResult() throws Exception {
+  void importReport_multipartFile_returnsIngestionResultNamingTheR17sDataDateAndCycle()
+      throws Exception {
     String csv = "Väärtpaber;Osakuid\n";
     given(episReportIngestionService.ingestReport(ReportType.R17_PEVA, csv, "alice"))
         .willReturn(
@@ -540,7 +542,10 @@ class TransactionRegistryControllerTest {
                 108L,
                 ReportType.R17_PEVA,
                 LocalDate.parse("2026-06-11"),
-                new DataDate(LocalDate.parse("2026-04-01")),
+                new DataDateInCycle(
+                    LocalDate.parse("2026-04-01"),
+                    new PevaRavaCycle(
+                        LocalDate.parse("2026-03-31"), LocalDate.parse("2026-05-01"))),
                 Map.of(TUK00, Map.of("pikUnits", new BigDecimal("1234.567890")))));
 
     mockMvc
@@ -553,6 +558,10 @@ class TransactionRegistryControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(8))
         .andExpect(jsonPath("$.uploadId").value(108))
+        .andExpect(jsonPath("$.period.kind").value("DATA_DATE_IN_PEVA_RAVA_CYCLE"))
+        .andExpect(jsonPath("$.period.dataDate").value("2026-04-01"))
+        .andExpect(jsonPath("$.period.cycle.lockDate").value("2026-03-31"))
+        .andExpect(jsonPath("$.period.cycle.execDate").value("2026-05-01"))
         .andExpect(jsonPath("$.fundSummaries.TUK00.pikUnits").value(1234.567890));
   }
 

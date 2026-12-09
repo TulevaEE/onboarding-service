@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.epis;
 import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
 
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDate;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDateInCycle;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.PaymentMonth;
 import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.TiedToCycle;
 import ee.tuleva.onboarding.investment.epis.EpisReportUpload.EpisReportUploadBuilder;
@@ -93,7 +94,7 @@ public class EpisReportIngestionService {
           data.put("pikUnits", result.pikUnits());
           data.put("switchingNetUnits", result.switchingNetUnits());
         });
-    return ingested(received, upload, new DataDate(seisuga));
+    return ingested(received, upload, new DataDateInCycle(seisuga, cycle));
   }
 
   private LocalDate seisugaOf(Received received) {

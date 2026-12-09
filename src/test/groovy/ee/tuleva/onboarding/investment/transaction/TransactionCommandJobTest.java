@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -20,6 +20,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -100,13 +102,28 @@ class TransactionCommandJobTest {
 
   @Test
   void
-      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isSavedFailedWithoutTheSuggestedModeOrTheRolledBackBatch() {
+      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isSavedFailedWithoutTheSuggestionOrTheRolledBackBatch() {
     var leftToTheSuggestion = pending(1L, TUK75);
     leftToTheSuggestion.setMode(null);
+    List<List<Object>> savedStates = new ArrayList<>();
     given(commandRepository.findByStatus(PENDING)).willReturn(List.of(leftToTheSuggestion));
+    willAnswer(
+            invocation -> {
+              TransactionCommand saved = invocation.getArgument(0);
+              savedStates.add(
+                  Arrays.asList(
+                      saved.getStatus(),
+                      saved.getMode(),
+                      saved.getSuggestedMode(),
+                      saved.getBatchId()));
+              return saved;
+            })
+        .given(commandRepository)
+        .save(any());
     given(preparationService.processCommand(leftToTheSuggestion))
         .willAnswer(
             invocation -> {
+              leftToTheSuggestion.setSuggestedMode(SuggestedMode.BUY);
               leftToTheSuggestion.setMode(BUY);
               leftToTheSuggestion.setBatchId(10L);
               leftToTheSuggestion.setStatus(CALCULATED);
@@ -115,14 +132,9 @@ class TransactionCommandJobTest {
 
     job.processCommands();
 
-    assertThat(leftToTheSuggestion)
-        .extracting(
-            TransactionCommand::getStatus,
-            TransactionCommand::getMode,
-            TransactionCommand::getBatchId,
-            TransactionCommand::getErrorMessage)
-        .containsExactly(FAILED, null, null, "Commit failed");
-    then(commandRepository).should(times(2)).save(leftToTheSuggestion);
+    assertThat(savedStates)
+        .containsExactly(
+            Arrays.asList(PROCESSING, null, null, null), Arrays.asList(FAILED, null, null, null));
   }
 
   @Test

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record what the next run's test shard plan needs: each test class's seconds and its Spring context group.
 
-Reads the merged shard results (build/test-results/test/*.xml), the timings this run was planned
+Reads the merged results of every test JVM (build/test-results/*/*.xml), the timings this run was planned
 with (planned-timings/test-timings.tsv), and the groups the springContextGroups task found
 (build/metrics/spring-context-groups.tsv: a test class and the number of a group of classes whose
 Spring context configurations are equal, so Spring runs them all on one cached context). Writes
@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 
 def class_seconds():
     seconds = collections.Counter()
-    for result in glob.glob("build/test-results/test/*.xml"):
+    for result in glob.glob("build/test-results/*/*.xml"):
         suite = ET.parse(result).getroot()
         seconds[suite.get("name").split("$")[0].replace(".", "/")] += float(suite.get("time", 0))
     return seconds

@@ -91,11 +91,13 @@ jobs:
         with:
           name: test-timings
       - name: Test
-        run: ./gradlew test ${{ strategy.job-index == 0 && 'springContextGroups' || '' }} --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv
+        run: ./gradlew testJvm0 testJvm1 ${{ strategy.job-index == 0 && 'springContextGroups' || '' }} --stacktrace --build-cache -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |
-          [ -f build/jacoco/test.exec ] && mv build/jacoco/test.exec build/jacoco/test-${{ matrix.shard }}.exec
+          for report in build/jacoco/*.exec; do
+            [ -f "$report" ] && mv "$report" "${report%.exec}-shard-${{ matrix.shard }}.exec"
+          done
           for report in build/metrics/db-leftovers/*.jsonl build/metrics/state-leftovers/*.jsonl; do
             [ -f "$report" ] && mv "$report" "${report%.jsonl}-shard-${{ matrix.shard }}.jsonl"
           done
@@ -114,7 +116,7 @@ jobs:
           name: shard-${{ matrix.shard }}
           path: |
             build/jacoco/*.exec
-            build/test-results/test/*.xml
+            build/test-results/*/*.xml
             build/metrics
       - name: Upload the main classes the coverage was recorded against
         if: strategy.job-index == 0

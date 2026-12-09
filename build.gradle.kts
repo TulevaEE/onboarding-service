@@ -250,44 +250,6 @@ dependencyManagement {
 
 tasks {
     test {
-        testLogging {
-            events =
-                setOf(
-                    FAILED,
-                    SKIPPED,
-                    STANDARD_OUT,
-                    STANDARD_ERROR,
-                )
-            showCauses = true
-            showExceptions = true
-            showStackTraces = true
-            exceptionFormat = FULL
-        }
-        useJUnitPlatform()
-        shouldRunAfter(spotlessCheck)
-
-        inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
-
-        val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
-        val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
-        if (testShards != null && testShard != null) {
-            val recordedTestSeconds =
-                providers
-                    .gradleProperty("testTimings")
-                    .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
-                    .orElse("")
-                    .get()
-            val shardOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testShards)
-            exclude { element ->
-                if (element.isDirectory) {
-                    false
-                } else {
-                    val testClass = element.path.substringBefore('$').removeSuffix(".class")
-                    (shardOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testShards)) != testShard
-                }
-            }
-        }
-
         val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
         outputs.dir(databaseLeftovers)
         doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
@@ -302,7 +264,7 @@ tasks {
                 .get()
                 .asFile
                 .listFiles { file ->
-                    file.name.matches(Regex("test-\\d+\\.exec"))
+                    file.name.matches(Regex(".+-shard-\\d+\\.exec"))
                 }?.forEach { it.delete() }
         }
 
@@ -343,6 +305,41 @@ tasks {
 
     withType<Pmd> {
         exclude { element -> element.file.path.contains("generated-sources") }
+    }
+
+    val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
+    val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
+    val testJvmsPerShard = providers.gradleProperty("testJvmsPerShard").map(String::toInt).orNull
+    if (testShards != null && testShard != null && testJvmsPerShard != null) {
+        val testJvms = testShards * testJvmsPerShard
+        val recordedTestSeconds =
+            providers
+                .gradleProperty("testTimings")
+                .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
+                .orElse("")
+                .get()
+        val testJvmOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testJvms)
+        repeat(testJvmsPerShard) { jvmOfShard ->
+            val testJvm = testShard * testJvmsPerShard + jvmOfShard
+            register<Test>("testJvm$jvmOfShard") {
+                description = "Runs the test classes the shard plan gives test JVM $testJvm of $testJvms"
+                testClassesDirs =
+                    sourceSets.test
+                        .get()
+                        .output.classesDirs
+                classpath = sourceSets.test.get().runtimeClasspath
+                maxParallelForks = 1
+                outputs.cacheIf { false }
+                exclude { element ->
+                    if (element.isDirectory) {
+                        false
+                    } else {
+                        val testClass = element.path.substringBefore('$').removeSuffix(".class")
+                        (testJvmOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testJvms)) != testJvm
+                    }
+                }
+            }
+        }
     }
 
     register<JavaExec>("springContextGroups") {
@@ -621,6 +618,7 @@ tasks.withType<JavaCompile> {
     options.compilerArgs.add("1000")
 //    options.compilerArgs.add("-Werror")
     options.errorprone {
+        enabled.set(providers.gradleProperty("skipErrorProne").map { it != "true" }.orElse(true))
         disableAllChecks = true
         error("NullAway")
         option("NullAway:OnlyNullMarked", "true")
@@ -637,6 +635,22 @@ tasks.withType<GroovyCompile> {
 }
 
 tasks.withType<Test> {
+    testLogging {
+        events =
+            setOf(
+                FAILED,
+                SKIPPED,
+                STANDARD_OUT,
+                STANDARD_ERROR,
+            )
+        showCauses = true
+        showExceptions = true
+        showStackTraces = true
+        exceptionFormat = FULL
+    }
+    useJUnitPlatform()
+    shouldRunAfter(tasks.spotlessCheck)
+    inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
     jvmArgs(
         "-XX:+UseParallelGC",
         "-XX:+HeapDumpOnOutOfMemoryError",

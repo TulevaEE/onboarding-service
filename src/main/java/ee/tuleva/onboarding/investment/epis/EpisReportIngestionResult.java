@@ -9,4 +9,5 @@ public record EpisReportIngestionResult(
     Long reportId,
     ReportType reportType,
     LocalDate reportDate,
+    EpisReportPeriod period,
     Map<TulevaFund, Map<String, Object>> fundSummaries) {}

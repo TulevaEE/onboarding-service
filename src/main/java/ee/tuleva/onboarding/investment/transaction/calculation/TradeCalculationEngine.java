@@ -3,9 +3,11 @@ package ee.tuleva.onboarding.investment.transaction.calculation;
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_CASH_MISMATCH;
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_NOT_ACHIEVED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
+import static ee.tuleva.onboarding.investment.transaction.calculation.HeadroomRedistribution.hardLimitHeadroom;
 import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.SCALE;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.investment.transaction.CalculationWarning;
@@ -190,11 +192,7 @@ public class TradeCalculationEngine {
 
   private TradeCalculation applyLimitToTrade(
       FundTransactionInput input, PositionSnapshot position, BigDecimal tradeAmount) {
-    BigDecimal projectedMarketValue = position.marketValue().add(tradeAmount);
-    BigDecimal projectedWeight =
-        input.grossPortfolioValue().compareTo(ZERO) > 0
-            ? projectedMarketValue.divide(input.grossPortfolioValue(), 6, HALF_UP)
-            : ZERO;
+    BigDecimal projectedWeight = projectedWeight(input, position, tradeAmount);
 
     LimitStatus limitStatus = OK;
     var limits = input.positionLimits().get(position.isin());
@@ -202,15 +200,8 @@ public class TradeCalculationEngine {
     if (limits != null) {
       if (projectedWeight.compareTo(limits.hardLimit()) > 0) {
         if (tradeAmount.compareTo(ZERO) > 0) {
-          BigDecimal maxAllowedMarketValue =
-              input
-                  .grossPortfolioValue()
-                  .multiply(limits.hardLimit().subtract(new BigDecimal("0.0001")));
-          BigDecimal maxTrade = maxAllowedMarketValue.subtract(position.marketValue());
-          tradeAmount = maxTrade.max(ZERO).setScale(SCALE, HALF_UP);
-
-          projectedMarketValue = position.marketValue().add(tradeAmount);
-          projectedWeight = projectedMarketValue.divide(input.grossPortfolioValue(), 6, HALF_UP);
+          tradeAmount = requireNonNull(hardLimitHeadroom(input, position)).setScale(SCALE, HALF_UP);
+          projectedWeight = projectedWeight(input, position, tradeAmount);
         }
         limitStatus = LimitStatus.HARD_LIMIT_EXCEEDED;
       } else if (projectedWeight.compareTo(limits.softLimit()) > 0) {
@@ -219,6 +210,14 @@ public class TradeCalculationEngine {
     }
 
     return new TradeCalculation(position.isin(), tradeAmount, projectedWeight, limitStatus);
+  }
+
+  private static BigDecimal projectedWeight(
+      FundTransactionInput input, PositionSnapshot position, BigDecimal tradeAmount) {
+    if (input.grossPortfolioValue().compareTo(ZERO) <= 0) {
+      return ZERO;
+    }
+    return position.marketValue().add(tradeAmount).divide(input.grossPortfolioValue(), 6, HALF_UP);
   }
 
   private BigDecimal netInvestable(FundTransactionInput input) {

@@ -214,7 +214,7 @@ class FundValueIntegrityThresholdsIT {
   }
 
   @Test
-  void anEodhdPriceTheNavNeverUsesStillCountsAsTheSecondSourceOfAParisEtf() {
+  void anEodhdCloseBesideEuronextClearsTooFewPriceSourcesForAParisEtf() {
     given(instrumentReferenceService.activeInstruments()).willReturn(List.of(EURONEXT_ETF));
     store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
     store("ZZPAR.PA.EODHD", PRICE_DATE, "100.00000", "EODHD");

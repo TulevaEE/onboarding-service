@@ -73,8 +73,7 @@ final class OrderVenueCheck {
             venue == venuesAfterOverrides.get(isin)
                 ? "ETF %s goes to %s by the run's venue override, the model names %s"
                     .formatted(isin, venue, named(modelVenue))
-                : "ETF %s goes through %s, the model names %s"
-                    .formatted(isin, venue, named(modelVenue))));
+                : "ETF %s goes through SEB, the model names no venue".formatted(isin)));
   }
 
   private static String named(@Nullable OrderVenue venue) {

@@ -29,6 +29,7 @@ public class TransactionOrderFactory {
   private static final int STALE_PRICE_THRESHOLD_DAYS = 3;
 
   private final PositionPriceResolver positionPriceResolver;
+  private final OrderRouter orderRouter;
 
   CalculatedOrders createOrders(
       TransactionBatch batch,
@@ -48,7 +49,8 @@ public class TransactionOrderFactory {
       String isin =
           Objects.requireNonNull(
               trade.isin(), "Trade with non-zero amount is missing isin: fund=" + result.fund());
-      var instrumentType = input.instrumentTypes().getOrDefault(isin, InstrumentType.ETF);
+      var route = orderRouter.routeOf(input, isin);
+      var instrumentType = route.instrumentType();
       var transactionType =
           trade.tradeAmount().compareTo(ZERO) > 0 ? TransactionType.BUY : TransactionType.SELL;
       var engineAmount = trade.tradeAmount().abs();
@@ -88,7 +90,7 @@ public class TransactionOrderFactory {
               .orderAmount(orderAmount)
               .orderQuantity(quantity)
               .comment(orderQuantity.stalePriceComment())
-              .orderVenue(input.orderVenues().getOrDefault(isin, OrderVenue.SEB))
+              .orderVenue(route.venue())
               .createdAt(createdAt)
               .build());
     }

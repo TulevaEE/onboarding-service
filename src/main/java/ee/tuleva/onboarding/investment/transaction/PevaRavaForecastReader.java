@@ -7,6 +7,7 @@ import static java.math.BigDecimal.ZERO;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlowService;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
+import ee.tuleva.onboarding.investment.epis.PevaRavaPeriod;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPeriodService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -28,17 +29,21 @@ class PevaRavaForecastReader {
   private final PevaRavaFlowService pevaRavaFlowService;
 
   Optional<BigDecimal> liquidityInAnActiveCycle(TulevaFund fund, LocalDate asOfDate) {
-    if (!PEVA_RAVA_FUNDS.contains(fund)) {
-      return Optional.empty();
-    }
-    return pevaRavaPeriodService
-        .getCurrentPeriod(asOfDate)
-        .filter(period -> period.countsFlowsOf(fund))
+    return periodCountingFlowsOf(fund, asOfDate)
         .map(
             period ->
                 Optional.ofNullable(pevaRavaFlowService.calculateFlows(asOfDate).get(fund))
                     .map(flows -> liquidityInForce(flows, period.timelineFor(fund)))
                     .orElse(ZERO));
+  }
+
+  private Optional<PevaRavaPeriod> periodCountingFlowsOf(TulevaFund fund, LocalDate asOfDate) {
+    if (!PEVA_RAVA_FUNDS.contains(fund)) {
+      return Optional.empty();
+    }
+    return pevaRavaPeriodService
+        .getCurrentPeriod(asOfDate)
+        .filter(period -> period.countsFlowsOf(fund));
   }
 
   private static BigDecimal liquidityInForce(PevaRavaFlows flows, FundCycleTimeline timeline) {

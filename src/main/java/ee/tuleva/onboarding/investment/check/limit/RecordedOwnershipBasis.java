@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.CheckType.OWNERSHIP;
+import static ee.tuleva.onboarding.investment.check.limit.OwnershipLimitCheckService.LEFT_OUT;
 import static ee.tuleva.onboarding.investment.check.limit.StaleFundSizes.HOLDINGS;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -19,7 +20,6 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class RecordedOwnershipBasis {
 
-  private static final String LEFT_OUT = "leftOut";
   private static final String ISIN = "isin";
   private static final String UNDERLYING_FUND_SIZE = "underlyingFundSize";
 

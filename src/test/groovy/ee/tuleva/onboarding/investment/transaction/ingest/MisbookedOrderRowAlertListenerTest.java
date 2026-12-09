@@ -6,8 +6,11 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Ch
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -27,9 +30,10 @@ class MisbookedOrderRowAlertListenerTest {
   private static final LocalDate REPORT_DATE = LocalDate.of(2026, 12, 3);
 
   @Mock private OperationsNotificationService notificationService;
+  @Mock private ReconciliationAuditRecorder auditRecorder;
 
   private MisbookedOrderRowAlertListener listener() {
-    return new MisbookedOrderRowAlertListener(notificationService);
+    return new MisbookedOrderRowAlertListener(notificationService, auditRecorder);
   }
 
   @Test
@@ -133,21 +137,51 @@ class MisbookedOrderRowAlertListenerTest {
   }
 
   @Test
-  void slackFailure_doesNotPropagate() {
+  void postedAlert_marksTheOrderAlertedSoLaterReconcilesStaySilent() {
+    MisbookedOrderRowEvent event = misbooking();
+
+    listener().onMisbookedOrderRow(event);
+
+    verify(auditRecorder).recordMisbookingAlerted(event);
+  }
+
+  @Test
+  void alertSlackFailedToTake_leavesTheOrderUnmarkedSoTheNextReconcileRaisesItAgain() {
     willThrow(new IllegalStateException("slack down"))
         .given(notificationService)
         .sendMessage(any(), any());
 
-    assertThatCode(
-            () ->
-                listener()
-                    .onMisbookedOrderRow(
-                        new MisbookedOrderRowEvent(
-                            order(new BigDecimal("1500"), null),
-                            row(null, "IE000O58J820", "1500", null),
-                            "ISIN_SIDE_MISMATCH",
-                            REPORT_DATE)))
-        .doesNotThrowAnyException();
+    assertThatCode(() -> listener().onMisbookedOrderRow(misbooking())).doesNotThrowAnyException();
+    verify(auditRecorder, never()).recordMisbookingAlerted(any());
+  }
+
+  @Test
+  void secondMisbookedRowOfAnOrderAlreadyPosted_isNotPostedAgain() {
+    MisbookedOrderRowEvent event = misbooking();
+    given(auditRecorder.misbookingAlerted(event.order())).willReturn(true);
+
+    listener().onMisbookedOrderRow(event);
+
+    verifyNoInteractions(notificationService);
+    verify(auditRecorder, never()).recordMisbookingAlerted(any());
+  }
+
+  @Test
+  void postedAlertWhoseMarkCannotBeSaved_doesNotPropagate() {
+    MisbookedOrderRowEvent event = misbooking();
+    willThrow(new IllegalStateException("database down"))
+        .given(auditRecorder)
+        .recordMisbookingAlerted(event);
+
+    assertThatCode(() -> listener().onMisbookedOrderRow(event)).doesNotThrowAnyException();
+  }
+
+  private static MisbookedOrderRowEvent misbooking() {
+    return new MisbookedOrderRowEvent(
+        order(new BigDecimal("1500"), null),
+        row(null, "IE000O58J820", "1500", null),
+        "ISIN_SIDE_MISMATCH",
+        REPORT_DATE);
   }
 
   private static TransactionOrder order(BigDecimal quantity, BigDecimal amount) {

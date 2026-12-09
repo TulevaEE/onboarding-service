@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static org.springframework.transaction.annotation.Propagation.REQUIRES_NEW;
+
 import ee.tuleva.onboarding.investment.transaction.PreviousSettlement;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
@@ -16,6 +18,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @RequiredArgsConstructor
@@ -90,17 +93,17 @@ class ReconciliationAuditRecorder {
     save(INCONSISTENT_MATCHED_ROW, order, payload, dedupKey);
   }
 
-  boolean recordFirstMisbookingAlert(TransactionOrder order, String reason, LocalDate reportDate) {
-    String dedupKey = String.valueOf(order.getId());
-    if (alreadyRecordedForDedupKey(MISBOOKED_ORDER_ALERTED, dedupKey)) {
-      return false;
-    }
+  boolean misbookingAlerted(TransactionOrder order) {
+    return alreadyRecordedForDedupKey(MISBOOKED_ORDER_ALERTED, misbookingDedupKey(order));
+  }
+
+  @Transactional(propagation = REQUIRES_NEW)
+  void recordMisbookingAlerted(MisbookedOrderRowEvent alert) {
     save(
         MISBOOKED_ORDER_ALERTED,
-        order,
-        Map.of("reason", reason, "reportDate", reportDate.toString()),
-        dedupKey);
-    return true;
+        alert.order(),
+        Map.of("reason", alert.reason(), "reportDate", alert.reportDate().toString()),
+        misbookingDedupKey(alert.order()));
   }
 
   void recordQuantityAmountMismatch(QuantityAmountMismatchEvent mismatch) {
@@ -239,6 +242,10 @@ class ReconciliationAuditRecorder {
         Objects.toString(row.ourRef(), ""),
         Objects.toString(row.clientRef(), ""),
         Objects.toString(row.isin(), ""));
+  }
+
+  private static String misbookingDedupKey(TransactionOrder order) {
+    return String.valueOf(order.getId());
   }
 
   private static String inconsistentMatchedRowDedupKey(

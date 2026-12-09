@@ -89,6 +89,7 @@ class SebPendingTransactionReconciliationIT {
   @Autowired private InvestmentReportService reportService;
   @Autowired private RegisterCorrections registerCorrections;
   @Autowired private SebListingsOfOrdersElsewhere listingsElsewhere;
+  @Autowired private Clock clock;
   @Autowired private PortfolioCostBasisService costBasisService;
   @Autowired private PortfolioBaselineRepository baselineRepository;
   @Autowired private SebFundConfirmationRecorder confirmationRecorder;
@@ -213,31 +214,36 @@ class SebPendingTransactionReconciliationIT {
   }
 
   @Test
-  void tradeDayRowOfOurOrderOnAnotherInstrument_isAlertedOnceAndRecordsNoExecution(
-      ApplicationEvents events) {
+  void
+      tradeDayRowOfOurOrderOnAnotherInstrument_isRaisedOnEachReconcileUntilItsAlertIsPosted_andRecordsNoExecution(
+          ApplicationEvents events) {
     report.getRawData().get(0).put("Our ref", "");
     report.getRawData().get(0).put("ISIN", "IE000O58J820");
     reportRepository.save(report);
 
     reconciliationService.reconcile(report, LOCK_HELD);
     reconciliationService.reconcile(report, LOCK_HELD);
+    MisbookedOrderRowEvent raised = events.stream(MisbookedOrderRowEvent.class).toList().getLast();
+    new ReconciliationAuditRecorder(auditEventRepository, clock).recordMisbookingAlerted(raised);
+    reconciliationService.reconcile(report, LOCK_HELD);
     entityManager.flush();
     entityManager.clear();
 
     assertThat(events.stream(MisbookedOrderRowEvent.class))
-        .singleElement()
-        .usingRecursiveComparison()
-        .ignoringFields("order")
-        .isEqualTo(
-            new MisbookedOrderRowEvent(
-                order,
-                SebPendingTransactionRow.fromRawData(report.getRawData().get(0)),
-                "ISIN_SIDE_MISMATCH",
-                LocalDate.of(2026, 2, 13)));
-    assertThat(events.stream(MisbookedOrderRowEvent.class))
-        .singleElement()
+        .hasSize(2)
+        .allSatisfy(
+            event ->
+                assertThat(event)
+                    .usingRecursiveComparison()
+                    .ignoringFields("order")
+                    .isEqualTo(
+                        new MisbookedOrderRowEvent(
+                            order,
+                            SebPendingTransactionRow.fromRawData(report.getRawData().get(0)),
+                            "ISIN_SIDE_MISMATCH",
+                            LocalDate.of(2026, 2, 13))))
         .extracting(event -> event.order().getId())
-        .isEqualTo(order.getId());
+        .containsOnly(order.getId());
     assertThat(executionRepository.findAllByOrderId(order.getId())).isEmpty();
     assertThat(
             auditEventRepository.findByOrderIdAndEventType(

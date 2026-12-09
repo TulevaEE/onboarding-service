@@ -81,7 +81,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefOnAnotherInstrument_isAMisbookingAndAlertsTheSameMorning() {
     SebPendingTransactionRow row = row(null, OTHER_ISIN, BUY, "1500", TKF100_CLIENT_NAME);
-    givenNotYetAlerted("ISIN_SIDE_MISMATCH", TRADE_DAY_REPORT);
+    givenNotYetAlerted();
 
     boolean consistent = check(row, TRADE_DAY_REPORT);
 
@@ -96,7 +96,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void nextDayRowWithOurRefOnAnotherInstrument_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME);
-    givenNotYetAlerted("ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT);
+    givenNotYetAlerted();
 
     boolean consistent = check(row, NEXT_DAY_REPORT);
 
@@ -109,7 +109,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefOnTheOtherSide_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row(null, ORDERED_ISIN, SELL, "1500", TKF100_CLIENT_NAME);
-    givenNotYetAlerted("ISIN_SIDE_MISMATCH", TRADE_DAY_REPORT);
+    givenNotYetAlerted();
 
     check(row, TRADE_DAY_REPORT);
 
@@ -121,7 +121,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefForAnotherFund_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row(null, ORDERED_ISIN, BUY, "1500", TUV100_CLIENT_NAME);
-    givenNotYetAlerted("FUND_MISMATCH", TRADE_DAY_REPORT);
+    givenNotYetAlerted();
 
     boolean consistent = check(row, TRADE_DAY_REPORT);
 
@@ -142,7 +142,7 @@ class SebMatchedRowConsistencyCheckerTest {
     assertThat(consistent).isFalse();
     verify(auditRecorder).recordInconsistentMatchedRow(order(), row, NO_OUR_REF, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
+    verify(auditRecorder, never()).misbookingAlerted(any());
     verifyNoInteractions(reportService);
   }
 
@@ -201,9 +201,21 @@ class SebMatchedRowConsistencyCheckerTest {
   }
 
   @Test
+  void misbooking_isRaisedWithoutMarkingTheOrderAlertedBeforeTheAlertIsPosted() {
+    SebPendingTransactionRow row = row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME);
+    givenNotYetAlerted();
+
+    check(row, NEXT_DAY_REPORT);
+
+    assertThat(alerts)
+        .containsExactly(
+            new MisbookedOrderRowEvent(order(), row, "ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT));
+    verify(auditRecorder, never()).recordMisbookingAlerted(any());
+  }
+
+  @Test
   void orderAlreadyAlertedForAMisbooking_isNotAlertedAgain() {
-    given(auditRecorder.recordFirstMisbookingAlert(order(), "ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT))
-        .willReturn(false);
+    given(auditRecorder.misbookingAlerted(order())).willReturn(true);
 
     boolean consistent =
         check(row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME), NEXT_DAY_REPORT);
@@ -224,7 +236,7 @@ class SebMatchedRowConsistencyCheckerTest {
     verify(auditRecorder)
         .recordInconsistentMatchedRow(order(), row, ANOTHER_INSTRUMENT, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
+    verify(auditRecorder, never()).misbookingAlerted(any());
   }
 
   @Test
@@ -233,7 +245,7 @@ class SebMatchedRowConsistencyCheckerTest {
         .willReturn(Optional.of(InvestmentReport.builder().reportDate(NEXT_DAY_REPORT).build()));
     SebPendingTransactionRow latestRow =
         row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME);
-    givenNotYetAlerted("ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT);
+    givenNotYetAlerted();
 
     check(row(null, OTHER_ISIN, BUY, "1500", TKF100_CLIENT_NAME), TRADE_DAY_REPORT);
     check(latestRow, NEXT_DAY_REPORT);
@@ -253,7 +265,7 @@ class SebMatchedRowConsistencyCheckerTest {
     verify(auditRecorder)
         .recordInconsistentMatchedRow(order(), row, ANOTHER_INSTRUMENT, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
+    verify(auditRecorder, never()).misbookingAlerted(any());
     verifyNoInteractions(reportService);
   }
 
@@ -278,8 +290,8 @@ class SebMatchedRowConsistencyCheckerTest {
     verifyNoInteractions(auditRecorder, reportService);
   }
 
-  private void givenNotYetAlerted(String reason, LocalDate reportDate) {
-    given(auditRecorder.recordFirstMisbookingAlert(order(), reason, reportDate)).willReturn(true);
+  private void givenNotYetAlerted() {
+    given(auditRecorder.misbookingAlerted(order())).willReturn(false);
   }
 
   private static TransactionOrder order() {

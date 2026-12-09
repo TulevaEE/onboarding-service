@@ -347,17 +347,8 @@ class TransactionBatchConfirmationIT {
 
   @Test
   void
-      aSecondOpenDraftOfTheFundToday_blocksConfirmation_untilTheOtherIsDiscarded_evenThoughItsCalculationRecordedTheDuplicate() {
-    Long morning =
-        draftOrderWithRecordedChecks(
-                TransactionBatch.builder()
-                    .fund(TUK75)
-                    .createdBy(PORTFOLIO_MANAGER)
-                    .createdAt(NOW.minusSeconds(3600))
-                    .build(),
-                List.of())
-            .getBatch()
-            .getId();
+      theDaysNewestDraftOfTheFund_isConfirmedAndSent_besideAnOlderDraft_evenThoughItsCalculationRecordedTheOlderOneAsOpen() {
+    Long morning = draftOfTheFundCalculatedAt(NOW.minusSeconds(3600));
     Long rerun =
         draftOrderWithRecordedChecks(
                 TransactionBatch.builder()
@@ -374,14 +365,87 @@ class TransactionBatchConfirmationIT {
             .getBatch()
             .getId();
 
+    service.giveFirstConfirmation(rerun, currentVersion(rerun), PORTFOLIO_MANAGER);
+    service.confirmAndSend(List.of(new ReviewedBatch(rerun, currentVersion(rerun))), FUND_MANAGER);
+
+    assertSentBy(FUND_MANAGER, rerun);
+    assertThat(batchRepository.findById(morning))
+        .get()
+        .extracting(TransactionBatch::getStatus)
+        .isEqualTo(DRAFT);
+  }
+
+  @Test
+  void
+      anOlderDraftOfTheDay_isRefusedOnceTheFundIsRecalculated_evenAfterItsFirstConfirmation_untilTheNewerDraftIsDiscarded() {
+    Long morning = draftOfTheFundCalculatedAt(NOW.minusSeconds(3600));
+    service.giveFirstConfirmation(morning, currentVersion(morning), PORTFOLIO_MANAGER);
+    Long rerun = draftOfTheFundCalculatedAt(NOW);
+
     assertThatThrownBy(
-            () -> service.giveFirstConfirmation(rerun, currentVersion(rerun), PORTFOLIO_MANAGER))
+            () ->
+                service.confirmAndSend(
+                    List.of(new ReviewedBatch(morning, currentVersion(morning))), FUND_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThatThrownBy(
+            () ->
+                service.sendConfirmedOnTheDashboard(
+                    List.of(new ReviewedBatch(morning, currentVersion(morning))),
+                    theDashboardsSend()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThatThrownBy(
+            () -> service.giveFirstConfirmation(morning, currentVersion(morning), FUND_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(batchRepository.findById(morning))
+        .get()
+        .extracting(TransactionBatch::getStatus)
+        .isEqualTo(DRAFT);
+    then(batchFinalizer).shouldHaveNoInteractions();
+
+    service.discardBatch(rerun, PORTFOLIO_MANAGER);
+    service.confirmAndSend(
+        List.of(new ReviewedBatch(morning, currentVersion(morning))), FUND_MANAGER);
+
+    assertSentBy(FUND_MANAGER, morning);
+  }
+
+  @Test
+  void
+      aBatchOfTheFundConfirmedTodayButNotYetSent_blocksEveryDraftOfTheFund_andARecalculationAfterItsSendIsConfirmed() {
+    TransactionBatch midSend =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .status(CONFIRMED)
+                .createdAt(NOW.minusSeconds(3600))
+                .metadata(CALCULATED_FOR_TODAY)
+                .build());
+    TransactionOrder midSendOrder =
+        orderRepository.save(order(midSend).instrumentIsin("IE00BFG1TM61").build());
+    Long calculatedWhileItWasSending = draftOfTheFundCalculatedAt(NOW.minusSeconds(1800));
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    calculatedWhileItWasSending,
+                    currentVersion(calculatedWhileItWasSending),
+                    PORTFOLIO_MANAGER))
         .isInstanceOf(TransactionBatchRefusedException.class);
 
-    service.discardBatch(morning, PORTFOLIO_MANAGER);
-    service.giveFirstConfirmation(rerun, currentVersion(rerun), PORTFOLIO_MANAGER);
+    midSend.setStatus(BatchStatus.SENT);
+    batchRepository.save(midSend);
+    midSendOrder.setOrderStatus(OrderStatus.SENT);
+    midSendOrder.setOrderTimestamp(NOW.minusSeconds(600));
+    orderRepository.save(midSendOrder);
+    Long recalculatedAfterTheSend = draftOfTheFundCalculatedAt(NOW);
 
-    assertThat(auditEventRepository.findByBatchIdAndEventType(rerun, "BATCH_FIRST_CONFIRMED"))
+    service.giveFirstConfirmation(
+        recalculatedAfterTheSend, currentVersion(recalculatedAfterTheSend), PORTFOLIO_MANAGER);
+
+    assertThat(
+            auditEventRepository.findByBatchIdAndEventType(
+                recalculatedAfterTheSend, "BATCH_FIRST_CONFIRMED"))
         .hasSize(1);
   }
 
@@ -868,6 +932,18 @@ class TransactionBatchConfirmationIT {
     return draftOrderWithRecordedChecks(
         TransactionBatch.builder().fund(fund).createdBy(operator).createdAt(NOW).build(),
         List.of());
+  }
+
+  private Long draftOfTheFundCalculatedAt(Instant calculatedAt) {
+    return draftOrderWithRecordedChecks(
+            TransactionBatch.builder()
+                .fund(TUK75)
+                .createdBy(PORTFOLIO_MANAGER)
+                .createdAt(calculatedAt)
+                .build(),
+            List.of())
+        .getBatch()
+        .getId();
   }
 
   private TransactionOrder draftOrderWithRecordedChecks(

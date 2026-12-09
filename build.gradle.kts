@@ -296,10 +296,6 @@ tasks {
         outputs.dir(stateLeftovers)
         doFirst { stateLeftovers.get().asFile.deleteRecursively() }
 
-        val springContextSharing = layout.buildDirectory.dir("metrics/test-contexts")
-        outputs.dir(springContextSharing)
-        doFirst { springContextSharing.get().asFile.deleteRecursively() }
-
         val shardCoverage = layout.buildDirectory.dir("jacoco")
         doFirst {
             shardCoverage
@@ -347,6 +343,22 @@ tasks {
 
     withType<Pmd> {
         exclude { element -> element.file.path.contains("generated-sources") }
+    }
+
+    register<JavaExec>("springContextGroups") {
+        description = "Groups the test classes Spring runs on one cached context, for the CI test shard plan"
+        val report = layout.buildDirectory.file("metrics/spring-context-groups.tsv")
+        val testClassesDirs =
+            sourceSets.test
+                .get()
+                .output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "ee.tuleva.onboarding.testsupport.SpringContextGroups"
+        inputs.files(testClassesDirs)
+        outputs.file(report)
+        argumentProviders.add(
+            CommandLineArgumentProvider { testClassesDirs.map { it.path } + report.get().asFile.path },
+        )
     }
 
     register<Exec>("scorecard") {

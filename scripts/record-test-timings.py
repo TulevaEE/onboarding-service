@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
 """Record what the next run's test shard plan needs: each test class's seconds and its Spring context group.
 
-Reads the merged shard results (build/test-results/test/*.xml), the contexts every test JVM
-reported (build/metrics/test-contexts/*.jsonl, one file per JVM, one line per test class that
-finished on a loaded context), and the timings this run was planned with
-(planned-timings/test-timings.tsv). Writes test-timings.tsv with three columns: the class, its
-seconds averaged with the planned ones, and the group of classes that share a Spring context,
-named after the group's first class.
+Reads the merged shard results (build/test-results/test/*.xml), the timings this run was planned
+with (planned-timings/test-timings.tsv), and the groups the springContextGroups task found
+(build/metrics/spring-context-groups.tsv: a test class and the number of a group of classes whose
+Spring context configurations are equal, so Spring runs them all on one cached context). Writes
+test-timings.tsv with three columns: the class, its seconds averaged with the planned ones, and
+its group, named after the group's first class.
 
-A JVM shows that two classes share a context when both finish on the same one. Classes of one
-group split across a shard's two JVMs, so one run never sees the whole group: the planned group
-is carried over unless a JVM ran two of its classes on different contexts, which means the
-group's configuration has since diverged.
+A top-level class whose nested classes sit in different groups joins those groups into one, since
+the planner must keep all of them with it.
 """
 
 import collections
 import glob
-import json
 import pathlib
 import xml.etree.ElementTree as ET
 
@@ -29,21 +26,15 @@ def class_seconds():
     return seconds
 
 
-def planned_timings():
-    planned = {}
-    for line in pathlib.Path("planned-timings/test-timings.tsv").read_text().splitlines():
-        if line:
-            columns = line.split("\t")
-            planned[columns[0]] = (float(columns[1]), columns[2] if len(columns) > 2 else columns[0])
-    return planned
-
-
-def contexts_by_jvm():
-    jvms = []
-    for report in glob.glob("build/metrics/test-contexts/*.jsonl"):
-        sharings = [json.loads(line) for line in pathlib.Path(report).read_text().splitlines()]
-        jvms.append([(sharing["testClass"], sharing["context"]) for sharing in sharings])
-    return jvms
+def planned_seconds():
+    return {
+        columns[0]: float(columns[1])
+        for columns in (
+            line.split("\t")
+            for line in pathlib.Path("planned-timings/test-timings.tsv").read_text().splitlines()
+            if line
+        )
+    }
 
 
 class Groups:
@@ -63,38 +54,28 @@ class Groups:
             self.parent[root] = roots[0]
 
 
-def spring_context_groups(planned, jvms):
+def spring_context_groups():
+    classes_of_group = collections.defaultdict(list)
+    for line in pathlib.Path("build/metrics/spring-context-groups.tsv").read_text().splitlines():
+        test_class, group = line.split("\t")
+        classes_of_group[group].append(test_class)
     groups = Groups()
-    for sharings in jvms:
-        classes_of_context = collections.defaultdict(list)
-        for test_class, context in sharings:
-            classes_of_context[context].append(test_class)
-        for test_classes in classes_of_context.values():
-            groups.join(test_classes)
-    planned_groups = collections.defaultdict(set)
-    for test_class, (_, group) in planned.items():
-        planned_groups[group].add(test_class)
-    for members in planned_groups.values():
-        diverged = any(
-            len({context for test_class, context in sharings if test_class in members}) > 1
-            for sharings in jvms
-        )
-        if len(members) > 1 and not diverged:
-            groups.join(sorted(members))
+    for test_classes in classes_of_group.values():
+        groups.join(test_classes)
     return groups
 
 
 def main():
     seconds = class_seconds()
-    planned = planned_timings()
-    groups = spring_context_groups(planned, contexts_by_jvm())
+    planned = planned_seconds()
+    groups = spring_context_groups()
     members = collections.defaultdict(list)
     for test_class in seconds:
         members[groups.find(test_class)].append(test_class)
     group_name = {test_class: min(group) for group in members.values() for test_class in group}
     with open("test-timings.tsv", "w") as timings:
         for test_class, total in sorted(seconds.items()):
-            averaged = (total + planned[test_class][0]) / 2 if test_class in planned else total
+            averaged = (total + planned[test_class]) / 2 if test_class in planned else total
             timings.write(f"{test_class}\t{averaged:.3f}\t{group_name[test_class]}\n")
 
 

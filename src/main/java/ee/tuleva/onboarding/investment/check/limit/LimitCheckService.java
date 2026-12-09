@@ -170,14 +170,7 @@ class LimitCheckService {
           }
         });
 
-    var grossAssetValue =
-        navReportPositionProvider
-            .getGrossAssetValue(fund, checkDate)
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "No published NAV report to measure the position limits against:"
-                            + " fund=%s, checkDate=%s".formatted(fund, checkDate)));
+    var grossAssetValue = grossAssetValue(fund, checkDate);
     var cashTotal =
         sumMarketValues(
             fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, CASH));
@@ -209,6 +202,24 @@ class LimitCheckService {
             event(fund, checkDate, FREE_CASH, freeCashBreach)));
 
     return new LimitCheckResult(fund, checkDate, positionBreaches, reserveBreach, freeCashBreach);
+  }
+
+  private BigDecimal grossAssetValue(TulevaFund fund, LocalDate checkDate) {
+    var grossAssetValue =
+        navReportPositionProvider
+            .getGrossAssetValue(fund, checkDate)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "No published NAV report to measure the position limits against:"
+                            + " fund=%s, checkDate=%s".formatted(fund, checkDate)));
+    if (grossAssetValue.signum() <= 0) {
+      throw new IllegalStateException(
+          "Gross asset value is not positive, so no position share can be measured:"
+              + " fund=%s, checkDate=%s, grossAssetValue=%s"
+                  .formatted(fund, checkDate, grossAssetValue.toPlainString()));
+    }
+    return grossAssetValue;
   }
 
   private BigDecimal pendingCashImpact(TulevaFund fund, LocalDate checkDate) {

@@ -1,11 +1,14 @@
 package ee.tuleva.onboarding.investment.transaction.calculation;
 
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.SOFT_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -18,6 +21,7 @@ import ee.tuleva.onboarding.investment.transaction.TradeCalculation;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.Test;
 
 class TradeCalculationEngineGrossAssetValueTest {
@@ -124,8 +128,15 @@ class TradeCalculationEngineGrossAssetValueTest {
 
     var indexFundTrade = trade(engine.calculate(input, BUY).trades(), INDEX_FUND);
 
-    assertThat(indexFundTrade.tradeAmount()).isEqualByComparingTo("79890");
-    assertThat(indexFundTrade.projectedWeight()).isEqualByComparingTo("0.299900");
+    assertThat(indexFundTrade)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new TradeCalculation(
+                INDEX_FUND,
+                new BigDecimal("79890"),
+                new BigDecimal("0.299900"),
+                HARD_LIMIT_CAPPED));
   }
 
   @Test
@@ -158,8 +169,18 @@ class TradeCalculationEngineGrossAssetValueTest {
 
     var trades = engine.calculate(input, SELL).trades();
 
-    assertThat(trade(trades, INDEX_FUND).tradeAmount()).isEqualByComparingTo("-50000");
-    assertThat(trade(trades, OTHER_FUND).tradeAmount()).isEqualByComparingTo(ZERO);
+    assertThat(trades)
+        .usingRecursiveFieldByFieldElementComparator(
+            RecursiveComparisonConfiguration.builder()
+                .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .build())
+        .containsExactlyInAnyOrder(
+            new TradeCalculation(
+                INDEX_FUND,
+                new BigDecimal("-50000"),
+                new BigDecimal("0.500000"),
+                SOFT_LIMIT_EXCEEDED),
+            new TradeCalculation(OTHER_FUND, ZERO, new BigDecimal("0.190909"), OK));
   }
 
   @Test
@@ -169,7 +190,7 @@ class TradeCalculationEngineGrossAssetValueTest {
         FundTransactionInput.builder()
             .fund(TUK75)
             .positions(List.of(new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"))))
-            .modelWeights(List.of(new ModelWeight(INDEX_FUND, BigDecimal.ONE)))
+            .modelWeights(List.of(new ModelWeight(INDEX_FUND, ONE)))
             .grossPortfolioValue(new BigDecimal("1000000"))
             .cashBuffer(ZERO)
             .liabilities(ZERO)

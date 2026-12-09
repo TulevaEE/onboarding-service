@@ -252,7 +252,7 @@ class LimitCheckServiceTest {
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
         .thenReturn(List.of());
     when(navReportPositionProvider.getGrossAssetValue(fund, today))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
 
     var cash1 = FundPosition.builder().marketValue(new BigDecimal("50000")).fund(fund).build();
     var cash2 = FundPosition.builder().marketValue(new BigDecimal("30000")).fund(fund).build();
@@ -333,7 +333,7 @@ class LimitCheckServiceTest {
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, SECURITY))
         .thenReturn(List.of());
     when(navReportPositionProvider.getGrossAssetValue(fund, checkDate))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
     var cashPosition =
         FundPosition.builder().marketValue(new BigDecimal("590345.14")).fund(fund).build();
     var feePosition =
@@ -394,7 +394,7 @@ class LimitCheckServiceTest {
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, SECURITY))
         .thenReturn(List.of());
     when(navReportPositionProvider.getGrossAssetValue(fund, checkDate))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, CASH))
         .thenReturn(List.of());
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, LIABILITY))

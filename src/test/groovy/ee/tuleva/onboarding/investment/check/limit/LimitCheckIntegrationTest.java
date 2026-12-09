@@ -358,7 +358,18 @@ class LimitCheckIntegrationTest {
     insertNavReportRow(heldForReview, null, "SECURITY", INDEX_FUND, 3_040_000);
     insertNavReportRow(heldForReview, null, "CASH", null, 90_000_000);
 
-    assertThat(positionBreach(INDEX_FUND).actualPercent()).isEqualByComparingTo("30.40");
+    assertThat(positionBreach(INDEX_FUND))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new PositionBreach(
+                TUK75,
+                INDEX_FUND,
+                "Index fund",
+                new BigDecimal("30.40"),
+                new BigDecimal("29.65"),
+                new BigDecimal("30"),
+                HARD));
   }
 
   @Test
@@ -367,6 +378,24 @@ class LimitCheckIntegrationTest {
     insertFundPosition("TUK75", NAV_DATE, "SECURITY", INDEX_FUND, 2_990_000);
     insertFundPosition("TUK75", NAV_DATE, "CASH", "CASH_ACCOUNT", 60_000);
     insertNavReportRow(UUID.randomUUID(), null, "SECURITY", INDEX_FUND, 2_990_000);
+
+    assertThatThrownBy(() -> limitCheckService.runChecksForFunds(List.of(TUK75)))
+        .isInstanceOfSatisfying(
+            LimitCheckPartialFailureException.class,
+            failure -> {
+              assertThat(failure.getPartialRun().results()).isEmpty();
+              assertThat(failure.getPartialRun().fundsNotChecked()).containsExactly(TUK75);
+            });
+    assertThat(limitCheckEventRepository.findByFundAndCheckDate(TUK75, NAV_DATE)).isEmpty();
+  }
+
+  @Test
+  void aGrossAssetValueThatIsNotPositiveMeasuresNoShareSoTheFundIsReportedNotChecked() {
+    insertPositionLimit("TUK75", INDEX_FUND, "Index fund", 29.65, 30.0);
+    insertFundPosition("TUK75", NAV_DATE, "SECURITY", INDEX_FUND, 3_040_000);
+    var published = UUID.randomUUID();
+    insertNavReportRow(published, PUBLISHED_AT, "SECURITY", INDEX_FUND, 3_040_000);
+    insertNavReportRow(published, PUBLISHED_AT, "RECEIVABLES", null, -3_100_000);
 
     assertThatThrownBy(() -> limitCheckService.runChecksForFunds(List.of(TUK75)))
         .isInstanceOfSatisfying(

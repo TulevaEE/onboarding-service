@@ -65,9 +65,9 @@ final class LimitCapping {
 
   private static BigDecimal projectedWeight(
       FundTransactionInput input, PositionSnapshot position, BigDecimal tradeAmount) {
-    if (input.grossPortfolioValue().compareTo(ZERO) <= 0) {
+    if (input.grossAssetValue().compareTo(ZERO) <= 0) {
       return ZERO;
     }
-    return position.marketValue().add(tradeAmount).divide(input.grossPortfolioValue(), 6, HALF_UP);
+    return position.marketValue().add(tradeAmount).divide(input.grossAssetValue(), 6, HALF_UP);
   }
 }

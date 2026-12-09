@@ -167,8 +167,8 @@ final class SellPath {
       return true;
     }
     BigDecimal currentWeight =
-        input.grossPortfolioValue().compareTo(ZERO) > 0
-            ? position.marketValue().divide(input.grossPortfolioValue(), 6, HALF_UP)
+        input.grossAssetValue().compareTo(ZERO) > 0
+            ? position.marketValue().divide(input.grossAssetValue(), 6, HALF_UP)
             : ZERO;
     return currentWeight.compareTo(limits.softLimit()) > 0;
   }

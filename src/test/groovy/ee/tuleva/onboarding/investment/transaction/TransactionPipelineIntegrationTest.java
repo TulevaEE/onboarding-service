@@ -252,6 +252,32 @@ class TransactionPipelineIntegrationTest {
         .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
+  @Test
+  void salesThatRaiseCashButLeaveItBelowReserveHard_areAnError_thatRefusesTheConfirmation() {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_fund_limit SET reserve_soft = 1500000, reserve_hard = 5000000
+            WHERE fund_code = 'TKF100'
+            """)
+        .update();
+
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(TransactionMode.SELL));
+    entityManager.flush();
+
+    assertThat(result.orders()).extracting(TransactionOrder::getTransactionType).containsOnly(SELL);
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"))
+        .contains(tuple("C3", "CASH_AFTER_TRADES", "ERROR"));
+    assertThatThrownBy(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
   private void positionLimit(String isin, String softPercent, String hardPercent) {
     jdbcClient
         .sql(

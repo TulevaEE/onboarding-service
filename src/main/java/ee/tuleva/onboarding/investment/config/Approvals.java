@@ -6,6 +6,7 @@ import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.config.ParameterChangeEvidence.Person;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 import org.springframework.web.server.ResponseStatusException;
 
 final class Approvals {
@@ -14,7 +15,8 @@ final class Approvals {
 
   static void requireApprovedBy(
       Person proposal, List<Person> approvals, StatedOperator operator, int approvalsRequired) {
-    if (!approvals.getLast().is(operator.email())) {
+    var approvedBy = Stream.concat(Stream.of(proposal), approvals.stream()).toList();
+    if (!approvedBy.getLast().is(operator.email())) {
       throw forbidden("The person applying the change is not its last approver", operator);
     }
     if (approvals.stream().anyMatch(approval -> approval.is(proposal.email()))) {
@@ -27,9 +29,12 @@ final class Approvals {
         < approvals.size()) {
       throw forbidden("One person gave two approvals", operator);
     }
-    if (approvals.size() < approvalsRequired) {
+    if (approvedBy.size() < approvalsRequired) {
       throw forbidden(
-          "The parameter's source needs more approvals: approvalsRequired=" + approvalsRequired,
+          "The change needs more approvals: approvalsRequired="
+              + approvalsRequired
+              + ", approvalsGiven="
+              + approvedBy.size(),
           operator);
     }
   }

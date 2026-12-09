@@ -69,6 +69,11 @@ public class TradeCalculationEngine {
           "Gross portfolio value cannot be negative: fund=%s, grossPortfolioValue=%s"
               .formatted(input.fund().name(), input.grossPortfolioValue().toPlainString()));
     }
+    if (input.grossAssetValue().signum() < 0) {
+      throw new IllegalArgumentException(
+          "Gross asset value cannot be negative: fund=%s, grossAssetValue=%s"
+              .formatted(input.fund().name(), input.grossAssetValue().toPlainString()));
+    }
   }
 
   private List<CalculationWarning> warnings(

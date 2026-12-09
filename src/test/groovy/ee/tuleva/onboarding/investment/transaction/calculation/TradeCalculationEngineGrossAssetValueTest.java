@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionMode.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.investment.transaction.FundTransactionInput;
 import ee.tuleva.onboarding.investment.transaction.ModelWeight;
@@ -56,8 +57,10 @@ class TradeCalculationEngineGrossAssetValueTest {
 
     var indexFundTrade = trade(engine.calculate(input, REBALANCE).trades(), INDEX_FUND);
 
-    assertThat(indexFundTrade.projectedWeight()).isEqualByComparingTo("0.281818");
-    assertThat(indexFundTrade.limitStatus()).isEqualTo(OK);
+    assertThat(indexFundTrade)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new TradeCalculation(INDEX_FUND, ZERO, new BigDecimal("0.281818"), OK));
   }
 
   @Test
@@ -66,8 +69,12 @@ class TradeCalculationEngineGrossAssetValueTest {
 
     var indexFundTrade = trade(engine.calculate(input, REBALANCE).trades(), INDEX_FUND);
 
-    assertThat(indexFundTrade.projectedWeight()).isEqualByComparingTo("0.309091");
-    assertThat(indexFundTrade.limitStatus()).isEqualTo(HARD_LIMIT_EXCEEDED);
+    assertThat(indexFundTrade)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new TradeCalculation(
+                INDEX_FUND, ZERO, new BigDecimal("0.309091"), HARD_LIMIT_EXCEEDED));
   }
 
   @Test
@@ -130,6 +137,27 @@ class TradeCalculationEngineGrossAssetValueTest {
 
     assertThat(trade(trades, INDEX_FUND).tradeAmount()).isEqualByComparingTo("-50000");
     assertThat(trade(trades, OTHER_FUND).tradeAmount()).isEqualByComparingTo(ZERO);
+  }
+
+  @Test
+  void
+      negativeReceivablesThatTakeTheGrossAssetValueBelowZeroAreRejectedRatherThanSkippingTheLimits() {
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of(new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"))))
+            .modelWeights(List.of(new ModelWeight(INDEX_FUND, BigDecimal.ONE)))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .receivables(new BigDecimal("-1000001"))
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of(INDEX_FUND, THIRTY_PERCENT_HARD_LIMIT))
+            .build();
+
+    assertThatThrownBy(() -> engine.calculate(input, BUY))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private static FundTransactionInput heldAtModelWeights(String indexFund, String otherFund) {

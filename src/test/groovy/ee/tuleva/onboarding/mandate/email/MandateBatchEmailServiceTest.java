@@ -345,6 +345,62 @@ class MandateBatchEmailServiceTest {
   }
 
   @Test
+  void
+      rejoinWithoutARateChangeWhileARateFiledEarlierAwaitsJanuarySaysTheRateOnRecordAppliesUntilThen() {
+    givenRegistryPaymentRateWithPendingChange(2, 6, LocalDate.of(2028, 1, 1));
+
+    sendRejoinOn("2027-02-15T08:00:00Z", Locale.of("et"));
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "01.01.2028",
+                "paymentRateBeforeChange",
+                2)));
+  }
+
+  @Test
+  void rejoinWithoutARateChangeSaysInEnglishTheRateOnRecordAppliesUntilTheRateFiledEarlier() {
+    givenRegistryPaymentRateWithPendingChange(2, 6, LocalDate.of(2028, 1, 1));
+
+    sendRejoinOn("2027-02-15T08:00:00Z", Locale.ENGLISH);
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_en",
+        "September 1, 2027",
+        "March 31, 2027",
+        with(
+            nothingChanged(),
+            Map.of(
+                "paymentRate",
+                6,
+                "paymentRateFulfillmentDate",
+                "January 1, 2028",
+                "paymentRateBeforeChange",
+                2)));
+  }
+
+  @Test
+  void rejoinWithoutARateChangeAfterARateChangeInForceByTheRestartStatesThatRateAlone() {
+    givenRegistryPaymentRateWithPendingChange(2, 6, LocalDate.of(2027, 1, 1));
+
+    sendRejoinOn("2026-12-01T08:00:00Z", Locale.of("et"));
+
+    shouldSendRejoin(
+        "second_pillar_rejoin_et",
+        "1.\u00A0september 2027",
+        "31.\u00A0märts 2027",
+        with(nothingChanged(), Map.of("paymentRate", 6)));
+  }
+
+  @Test
   void rejoinRaisingTheRateWithNoRateOnFileSaysTheDefaultRateAppliesUntilJanuary() {
     givenRegistryPaymentRate(null);
 

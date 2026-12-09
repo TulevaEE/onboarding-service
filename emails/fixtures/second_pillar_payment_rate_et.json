@@ -155,7 +155,8 @@
       "oldPaymentRate": "2",
       "notContributing": true,
       "contributionRestartDate": "01.05.2027",
-      "restartsBeforeNewPaymentRate": true
+      "restartsBeforeNewPaymentRate": true,
+      "paymentRateBeforeChange": "2"
     },
     "sissemakseid ei tee, taasliitumine ootel, uus sissemakse kehtib algusest": {
       "FNAME": "Jaan",

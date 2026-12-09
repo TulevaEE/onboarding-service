@@ -57,6 +57,15 @@
       "paymentRateChange": true,
       "paymentRateFulfillmentDate": "January 1, 2028",
       "paymentRateBeforeChange": 2
+    },
+    "kept-old-fund-6-from-january": {
+      "FNAME": "Mari",
+      "contributionStartDate": "September 1, 2027",
+      "cancellationDeadline": "March 31, 2027",
+      "paymentRate": 6,
+      "paymentRateChange": false,
+      "paymentRateFulfillmentDate": "January 1, 2028",
+      "paymentRateBeforeChange": 2
     }
   }
 }

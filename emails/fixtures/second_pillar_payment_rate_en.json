@@ -155,7 +155,8 @@
       "oldPaymentRate": "2",
       "notContributing": true,
       "contributionRestartDate": "01.05.2027",
-      "restartsBeforeNewPaymentRate": true
+      "restartsBeforeNewPaymentRate": true,
+      "paymentRateBeforeChange": "2"
     },
     "no contributions, rejoin pending, new rate applies from the start": {
       "FNAME": "Jaan",

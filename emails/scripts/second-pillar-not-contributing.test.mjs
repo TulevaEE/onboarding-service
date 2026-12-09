@@ -10,7 +10,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const copy = {
   et: {
     notContributing: 'Sa ei tee praegu II&nbsp;sambasse sissemakseid.',
-    notContributingRate: 'Sa ei tee praegu II&nbsp;sambasse sissemakseid.',
     fundSelectionWhenRestarted: 'Kui need taas algavad, lähevad need valitud fondi.',
     paymentRateWhenRestarted: (rate) => `Kui need taas algavad, maksad ${rate}% oma brutopalgast.`,
     oldRateUntilNewRate: (restart, oldRate, date, rate) =>
@@ -25,8 +24,7 @@ const copy = {
     transferTakesEffect: (date) => `osakute vahetus jõustub ${date}`,
   },
   en: {
-    notContributing: 'You are not paying second pillar contributions at the moment.',
-    notContributingRate: 'You are not paying II&nbsp;pillar contributions at the moment.',
+    notContributing: 'You are not paying II&nbsp;pillar contributions at the moment.',
     fundSelectionWhenRestarted: 'When they start again, they will go to the chosen fund.',
     paymentRateWhenRestarted: (rate) => `When they start again, you will pay ${rate}% of your gross salary.`,
     oldRateUntilNewRate: (restart, oldRate, date, rate) =>
@@ -34,7 +32,7 @@ const copy = {
     newRateFromRestart: (restart, rate) => `From ${restart}, you will pay ${rate}% of your gross salary into the II&nbsp;pillar.`,
     paidOut: 'After a retirement-age payout, you no longer pay II&nbsp;pillar contributions.',
     fundSelectionFromRestart: (restart) => `From ${restart}, your contributions will go to the selected fund.`,
-    rejoinFrom: (date) => `You can rejoin the second pillar from ${date}.`,
+    rejoinFrom: (date) => `You can rejoin the II&nbsp;pillar from ${date}.`,
     nextPayment: 'starting from the next payment',
     savingWithTuleva: 'You are now saving in your second pillar',
     applicationFiled: 'Your second pillar application has been submitted.',
@@ -129,10 +127,10 @@ for (const [language, says] of Object.entries(copy)) {
     for (const [variant, vars] of paymentRate.variants) {
       const rendered = paymentRate.rendered(vars);
       const sentences = {
-        waiting: says.notContributingRate + ' ' + says.paymentRateWhenRestarted(vars.newPaymentRate),
+        waiting: says.notContributing + ' ' + says.paymentRateWhenRestarted(vars.newPaymentRate),
         restartsBeforeNewRate: says.oldRateUntilNewRate(
           vars.contributionRestartDate,
-          vars.oldPaymentRate,
+          vars.paymentRateBeforeChange,
           vars.paymentRateFulfillmentDate,
           vars.newPaymentRate,
         ),

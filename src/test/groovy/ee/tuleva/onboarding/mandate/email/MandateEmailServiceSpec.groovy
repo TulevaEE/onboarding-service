@@ -65,7 +65,7 @@ class MandateEmailServiceSpec extends Specification {
 
   def setup() {
     contributionMergeVars.of(_) >> [:]
-    contributionMergeVars.of(_, _) >> [:]
+    contributionMergeVars.of(_, _, _) >> [:]
   }
 
   def "tells a saver who pays no contributions that the fund selection waits for them to restart"() {
@@ -104,34 +104,11 @@ class MandateEmailServiceSpec extends Specification {
     mandateEmailService.sendMandate(user, mandate, NudgeDecision.of(NONE), Locale.ENGLISH)
 
     then:
-    1 * contributionMergeVars.of(user, deadlines.paymentRateFulfillmentDate) >>
-        [notContributing: true, contributionRestartDate: "01.05.2027", restartsBeforeNewPaymentRate: true]
+    1 * contributionMergeVars.of(user, new PaymentRates(2, 6), deadlines.paymentRateFulfillmentDate) >>
+        [notContributing: true, contributionRestartDate: "01.05.2027", restartsBeforeNewPaymentRate: true, paymentRateBeforeChange: 4]
     0 * contributionMergeVars.of(_)
     1 * emailService.newMandrillMessage(user.email, "second_pillar_payment_rate_en",
-        { it.notContributing == true && it.restartsBeforeNewPaymentRate == true && it.oldPaymentRate == 2 && it.newPaymentRate == 6 },
-        _, !null) >> message
-    1 * emailService.send(user, message, "second_pillar_payment_rate_en") >> Optional.empty()
-  }
-
-  def "leaves the rate date out of a leaver's contribution copy when the filed rate is the one already on record"() {
-    given:
-    def user = sampleUser().build()
-    def mandate = sampleMandateWithPaymentRate()
-    def message = new MandrillMessage()
-    def authenticatedPerson = sampleAuthenticatedPersonAndMember().build()
-
-    authenticationHolder.getAuthenticatedPerson() >> authenticatedPerson
-    secondPillarPaymentRateService.getPaymentRates(authenticatedPerson) >> new PaymentRates(6, 6)
-    mandateDeadlinesService.getDeadlines() >> sampleDeadlines()
-
-    when:
-    mandateEmailService.sendMandate(user, mandate, NudgeDecision.of(NONE), Locale.ENGLISH)
-
-    then:
-    1 * contributionMergeVars.of(user) >> [notContributing: true, contributionRestartDate: "01.05.2027"]
-    0 * contributionMergeVars.of(_, _)
-    1 * emailService.newMandrillMessage(user.email, "second_pillar_payment_rate_en",
-        { it.contributionRestartDate == "01.05.2027" && !it.containsKey("restartsBeforeNewPaymentRate") },
+        { it.notContributing == true && it.restartsBeforeNewPaymentRate == true && it.paymentRateBeforeChange == 4 && it.newPaymentRate == 6 },
         _, !null) >> message
     1 * emailService.send(user, message, "second_pillar_payment_rate_en") >> Optional.empty()
   }
@@ -148,7 +125,7 @@ class MandateEmailServiceSpec extends Specification {
 
     then:
     0 * contributionMergeVars.of(_)
-    0 * contributionMergeVars.of(_, _)
+    0 * contributionMergeVars.of(_, _, _)
     1 * emailService.newMandrillMessage(user.email, "second_pillar_rejoin_cancellation_en", _, _, !null) >> new MandrillMessage()
     1 * emailService.send(user, _, "second_pillar_rejoin_cancellation_en") >> Optional.empty()
   }

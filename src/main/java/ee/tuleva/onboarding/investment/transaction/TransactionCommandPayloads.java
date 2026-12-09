@@ -79,7 +79,7 @@ final class TransactionCommandPayloads {
       CalculatedOrders calculated,
       PreTradeCheckResult checks,
       List<Map<String, Object>> settlementWarnings,
-      Map<String, Object> modeSuggestion) {
+      @Nullable ModeSuggestion modeSuggestion) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
@@ -139,7 +139,9 @@ final class TransactionCommandPayloads {
                 .toList()));
     payload.put("modelDrift", TransactionAuditPayloads.serializeModelDrift(input, result));
     payload.put(PreTradeCheckResult.PAYLOAD_KEY, checks.payload());
-    putModeSuggestion(payload, modeSuggestion);
+    if (modeSuggestion != null) {
+      payload.put(ModeSuggestion.PAYLOAD_KEY, modeSuggestion.payload());
+    }
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("fund", command.getFund().name());
     summary.put("mode", result.mode().name());
@@ -164,13 +166,6 @@ final class TransactionCommandPayloads {
             result.mode().name(),
             TransactionAuditPayloads.NO_UNITS_THE_FUND_MAY_SELL,
             calculated.droppedSales().stream().sorted().toList());
-  }
-
-  private static void putModeSuggestion(
-      Map<String, Object> payload, Map<String, Object> modeSuggestion) {
-    if (!modeSuggestion.isEmpty()) {
-      payload.put(ModeSuggestion.PAYLOAD_KEY, modeSuggestion);
-    }
   }
 
   private static Map<String, TransactionOrder> ordersByIsin(CalculatedOrders calculated) {

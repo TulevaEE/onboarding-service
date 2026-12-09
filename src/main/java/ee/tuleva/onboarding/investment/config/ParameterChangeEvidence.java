@@ -17,7 +17,7 @@ public record ParameterChangeEvidence(
         String reason,
     @NotNull @Valid ChangeSource changeSource,
     @NotNull @Valid Person proposal,
-    @NotNull @Size(max = MOST_APPROVALS) List<@NotNull @Valid Person> approvals) {
+    @Size(max = MOST_APPROVALS) List<@NotNull @Valid Person> approvals) {
 
   static final int LONGEST_REASON = 1000;
   static final int MOST_APPROVALS = 2;

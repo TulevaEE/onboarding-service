@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
+import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
@@ -40,6 +41,11 @@ import ee.tuleva.onboarding.banking.BankAccounts;
 import ee.tuleva.onboarding.banking.BankEntryReference;
 import ee.tuleva.onboarding.banking.processor.BankMessageDelegator;
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.report.InvestmentReport;
+import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.ReportProvider;
+import ee.tuleva.onboarding.investment.report.ReportType;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.PartyRef;
@@ -57,6 +63,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -131,6 +138,8 @@ class TransactionPipelineIntegrationTest {
   @Autowired private SavingsFundLedger savingsFundLedger;
   @Autowired private TransactionCommandRunner commandRunner;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private EpisReportIngestionService episReportIngestionService;
+  @Autowired private InvestmentReportRepository investmentReportRepository;
   @Autowired private BankAccounts bankAccounts;
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private TransactionExecutionRepository executionRepository;
@@ -478,6 +487,72 @@ class TransactionPipelineIntegrationTest {
         .filteredOn(isin -> !isin.equals(EXCLUDED_ISIN))
         .allSatisfy(
             isin -> assertThat(after.getOrDefault(isin, ZERO)).isGreaterThan(before.get(isin)));
+  }
+
+  @Test
+  void
+      processCommand_recordsTheUploadsAndPositionsReportItUsedSoALaterUploadLeavesTheBatchAsItWas() {
+    Long positionsReportId = positionsReportBehindTheSnapshotsPositions();
+    Long r45UploadId =
+        episReportIngestionService.ingestReport(R45, r45Csv("300.00"), "operator-a").uploadId();
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    episReportIngestionService.ingestReport(R45, r45Csv("450.00"), "operator-b");
+    entityManager.flush();
+    entityManager.clear();
+
+    Map<String, String> recorded = new LinkedHashMap<>();
+    recorded.put("r16UploadId", "null");
+    recorded.put("r17UploadId", "null");
+    recorded.put("r21UploadId", "null");
+    recorded.put("r45UploadId", String.valueOf(r45UploadId));
+    recorded.put("positionsReportId", String.valueOf(positionsReportId));
+    assertThat(
+            inputReportsIn(
+                batchRepository.findById(result.batch().getId()).orElseThrow().getMetadata()))
+        .containsExactlyEntriesOf(recorded);
+    assertThat(
+            inputReportsIn(
+                auditEventRepository.findByBatchIdOrderByCreatedAt(result.batch().getId()).stream()
+                    .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+                    .findFirst()
+                    .orElseThrow()
+                    .getPayload()))
+        .containsExactlyEntriesOf(recorded);
+  }
+
+  private Long positionsReportBehindTheSnapshotsPositions() {
+    LocalDate reportDate = TEST_DATE;
+    jdbcClient
+        .sql(
+            "UPDATE investment_fund_position SET report_date = :reportDate WHERE fund_code = 'TKF100'")
+        .param("reportDate", reportDate)
+        .update();
+    return investmentReportRepository
+        .save(
+            InvestmentReport.builder()
+                .provider(ReportProvider.SEB)
+                .reportType(ReportType.POSITIONS)
+                .reportDate(reportDate)
+                .createdAt(FIXED_INSTANT)
+                .build())
+        .getId();
+  }
+
+  private static String r45Csv(String redemptionEur) {
+    return """
+        Tehtud: 10.02.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        RED;EE3600001707;0.90000;0;%s;12.02.2026
+        """
+        .formatted(redemptionEur);
+  }
+
+  private static Map<String, String> inputReportsIn(Map<String, Object> recorded) {
+    Map<String, String> inputReports = new LinkedHashMap<>();
+    ((Map<?, ?>) recorded.get("inputReports"))
+        .forEach((key, value) -> inputReports.put(String.valueOf(key), String.valueOf(value)));
+    return inputReports;
   }
 
   @Test

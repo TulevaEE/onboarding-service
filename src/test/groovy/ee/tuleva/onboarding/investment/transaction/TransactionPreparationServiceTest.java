@@ -53,6 +53,7 @@ class TransactionPreparationServiceTest {
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private SettlementTimingWarningService settlementTimingWarningService;
   @Mock private TradePrepInputGates inputGates;
+  @Mock private CalculationInputReader calculationInputReader;
   @Mock private Clock clock;
 
   private TransactionPreparationService service;
@@ -71,7 +72,11 @@ class TransactionPreparationServiceTest {
             orderFactory,
             settlementTimingWarningService,
             inputGates,
+            calculationInputReader,
             clock);
+    lenient()
+        .when(calculationInputReader.read(any(), any(), any()))
+        .thenReturn(new CalculationInputs(null, null, null, null, null));
     lenient()
         .when(inputGates.verify(any()))
         .thenReturn(new GateCheck(List.of(), noResolvedPrices(), List.of(), List.of(), List.of()));

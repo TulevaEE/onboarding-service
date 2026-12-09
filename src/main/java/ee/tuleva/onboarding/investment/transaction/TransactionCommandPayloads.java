@@ -73,6 +73,7 @@ final class TransactionCommandPayloads {
       TransactionCommand command,
       GateCheck gates,
       FundTransactionInput input,
+      CalculationInputs inputReports,
       FundCalculationResult result,
       CalculatedOrders calculated,
       List<Map<String, Object>> settlementWarnings) {
@@ -80,6 +81,7 @@ final class TransactionCommandPayloads {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
+    payload.put(CalculationInputs.KEY, inputReports.payload());
     putIfPresent(payload, "cashComment", command.getCashComment());
     CashSection cash = input.cashSection();
     if (cash != null) {

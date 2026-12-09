@@ -95,7 +95,11 @@ public record FundTransactionInput(
   }
 
   public BigDecimal grossAssetValue() {
-    return grossPortfolioValue.add(receivables);
+    return grossPortfolioValue.subtract(overdraft()).add(receivables);
+  }
+
+  private BigDecimal overdraft() {
+    return appliedCash == null ? ZERO : appliedCash.min(ZERO);
   }
 
   public BigDecimal excludedMarketValue() {

@@ -185,6 +185,20 @@ class FundTransactionInputTest {
     assertThat(input.grossAssetValue()).isEqualByComparingTo("1040000");
   }
 
+  @Test
+  void anOverdraftIsALiabilitySoANegativeBankBalanceDoesNotLowerTheGrossAssetValue() {
+    var input =
+        input()
+            .positions(List.of(HOLDING_A))
+            .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
+            .grossPortfolioValue(new BigDecimal("40000"))
+            .appliedCash(new BigDecimal("-500000"))
+            .receivables(new BigDecimal("800000"))
+            .build();
+
+    assertThat(input.grossAssetValue()).isEqualByComparingTo("1340000");
+  }
+
   private static FundTransactionInput.FundTransactionInputBuilder input() {
     return FundTransactionInput.builder()
         .fund(TUV100)

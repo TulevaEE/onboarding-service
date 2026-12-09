@@ -94,7 +94,7 @@ jobs:
         if: always()
         run: |
           [ -f build/jacoco/test.exec ] && mv build/jacoco/test.exec build/jacoco/test-${{ matrix.shard }}.exec
-          for report in build/metrics/db-leftovers/*.jsonl; do
+          for report in build/metrics/db-leftovers/*.jsonl build/metrics/state-leftovers/*.jsonl; do
             [ -f "$report" ] && mv "$report" "${report%.jsonl}-shard-${{ matrix.shard }}.jsonl"
           done
           true

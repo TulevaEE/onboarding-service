@@ -213,6 +213,7 @@ dependencies {
         exclude(module = "spock-core")
         exclude(module = "junit-vintage-engine")
     }
+    testImplementation("org.junit.platform:junit-platform-launcher")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
@@ -290,6 +291,10 @@ tasks {
         val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
         outputs.dir(databaseLeftovers)
         doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
+
+        val stateLeftovers = layout.buildDirectory.dir("metrics/state-leftovers")
+        outputs.dir(stateLeftovers)
+        doFirst { stateLeftovers.get().asFile.deleteRecursively() }
 
         val shardCoverage = layout.buildDirectory.dir("jacoco")
         doFirst {

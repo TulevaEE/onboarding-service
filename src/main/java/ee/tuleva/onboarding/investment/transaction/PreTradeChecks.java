@@ -64,7 +64,11 @@ class PreTradeChecks {
             VENUE_AND_ORDER_TYPE,
             () ->
                 Stream.concat(
-                        OrderVenueCheck.venues(orders, draft.modelInput().orderVenues()).stream(),
+                        OrderVenueCheck.venues(
+                            orders,
+                            draft.modelInput().orderVenues(),
+                            draft.command().overriddenVenues())
+                            .stream(),
                         OrderVenueCheck.orderTypes(orders).stream())
                     .toList()));
     findings.addAll(guarded(DUPLICATES, () -> orderDuplicates.of(draft.batch(), orders)));

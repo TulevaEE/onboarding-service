@@ -234,6 +234,22 @@ class TaxDataConsentServiceTest {
   }
 
   @Test
+  void aRejectionWhoseCleanupFailsStillFreesTheLease() {
+    givenConsents(signed(ID, userId));
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willReturn(Optional.empty());
+    willThrow(new ConsentRejectedException("rejected"))
+        .given(consentServiceClient)
+        .approve(CONFIRM_REFERENCE, SIGNED_CONTAINER);
+    willThrow(new IllegalStateException("database down")).given(incomeStore).deleteAll(userId);
+
+    assertThatThrownBy(() -> service.completeApproval(ID, person))
+        .isInstanceOf(IllegalStateException.class);
+    then(repository).should().releaseLease(ID, leaseUntil(NOW));
+  }
+
+  @Test
   void anApprovalTheConsentServiceCouldNotFinishIsTriedAgainOnTheNextPoll() {
     givenConsents(signed(ID, userId));
     given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);

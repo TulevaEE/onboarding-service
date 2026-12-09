@@ -101,12 +101,22 @@ class TaxDataConsentService {
       return save(get(id, person), approved -> approved.approve(approvedReference, now));
     } catch (ConsentRejectedException e) {
       log.warn("Tax data consent was rejected: id={}", id, e);
-      incomeStore.deleteAll(person.getUserIdOrThrow());
-      return save(get(id, person), TaxDataConsent::invalidate);
+      return invalidateRejected(id, person, leaseUntil);
     } catch (ConsentServiceUnavailableException e) {
       log.warn("Tax data consent approval is pending: id={}", id, e);
       repository.releaseLease(id, leaseUntil);
       return SIGNED;
+    } catch (RuntimeException e) {
+      repository.releaseLease(id, leaseUntil);
+      throw e;
+    }
+  }
+
+  private TaxDataConsentStatus invalidateRejected(
+      Long id, AuthenticatedPerson person, Instant leaseUntil) {
+    try {
+      incomeStore.deleteAll(person.getUserIdOrThrow());
+      return save(get(id, person), TaxDataConsent::invalidate);
     } catch (RuntimeException e) {
       repository.releaseLease(id, leaseUntil);
       throw e;

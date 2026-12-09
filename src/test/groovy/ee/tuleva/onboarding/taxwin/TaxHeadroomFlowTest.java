@@ -15,6 +15,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -56,6 +57,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.ws.test.client.MockWebServiceServer;
@@ -277,6 +279,25 @@ class TaxHeadroomFlowTest {
   }
 
   @Test
+  void consentSignedWhileTheConsentServiceWasDownIsApprovedOnceThePersonAsksForItAgain()
+      throws IOException {
+    expectConsentDocument();
+    expectConsentServiceDown();
+    expectNoConsentReferenceYet();
+    expectSignedContainerApproved();
+    expectConsentReference();
+    expectConsentReference();
+    expectTaxCertificate();
+    Long id = consentService.create(person, Locale.of("et")).id();
+    consentService.markSigned(id, person, SIGNED_CONTAINER);
+    assertThat(consentService.completeApproval(id, person)).isEqualTo(TaxDataConsentStatus.SIGNED);
+
+    assertThat(consentService.create(person, Locale.of("et")))
+        .isEqualTo(new TaxDataConsentResponse(id, TaxDataConsentStatus.APPROVED));
+    assertThat(headroomService.headroom(person)).isPresent();
+  }
+
+  @Test
   void withdrawingTheConsentAtEestiEeRemovesTheIncomeAndTheHeadroom() throws IOException {
     expectSigningAndTheFirstRefresh();
     expectNoConsentReferenceYet();
@@ -373,6 +394,13 @@ class TaxHeadroomFlowTest {
             withStatus(NOT_FOUND)
                 .contentType(APPLICATION_JSON)
                 .body("{\"errorCode\":\"HTTP_NOT_FOUND\"}"));
+  }
+
+  private void expectConsentServiceDown() {
+    consentServer
+        .expect(ExpectedCount.times(2), requestTo(CONSENT_API + "/reference"))
+        .andExpect(method(POST))
+        .andRespond(withStatus(SERVICE_UNAVAILABLE));
   }
 
   private void expectSignedContainerApproved() {

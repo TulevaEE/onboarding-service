@@ -78,7 +78,6 @@ final class TransactionCommandPayloads {
       CalculatedOrders calculated,
       PreTradeCheckResult checks,
       List<Map<String, Object>> settlementWarnings) {
-    List<TransactionOrder> orders = calculated.orders();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
@@ -119,7 +118,7 @@ final class TransactionCommandPayloads {
         "output",
         TransactionAuditPayloads.serializeTrades(
             result.trades(),
-            ordersByIsin(orders),
+            ordersByIsin(calculated),
             calculated.priceResolutions(),
             calculated.droppedSales()));
     if (!calculated.sizedSales().isEmpty()) {
@@ -141,7 +140,7 @@ final class TransactionCommandPayloads {
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("fund", command.getFund().name());
     summary.put("mode", command.getMode().name());
-    summary.put("tradeCount", orders.size());
+    summary.put("tradeCount", calculated.orders().size());
     putIfPresent(summary, "netInvestable", plain(result.netInvestable()));
     putIfPresent(summary, "noTradeReason", noTradeReason(command, result, calculated));
     payload.put("summary", summary);
@@ -160,9 +159,9 @@ final class TransactionCommandPayloads {
             calculated.droppedSales().stream().sorted().toList());
   }
 
-  private static Map<String, TransactionOrder> ordersByIsin(List<TransactionOrder> orders) {
+  private static Map<String, TransactionOrder> ordersByIsin(CalculatedOrders calculated) {
     Map<String, TransactionOrder> map = new LinkedHashMap<>();
-    orders.forEach(order -> map.put(order.getInstrumentIsin(), order));
+    calculated.orders().forEach(order -> map.put(order.getInstrumentIsin(), order));
     return map;
   }
 

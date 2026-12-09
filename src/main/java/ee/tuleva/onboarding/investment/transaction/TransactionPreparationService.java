@@ -52,7 +52,7 @@ public class TransactionPreparationService {
           VenueOverrides.appliedTo(modelInput, command.getVenueOverrides())
               .excluding(command.getExcludeIsins());
 
-      CalculationInputs inputReports =
+      var inputReports =
           calculationInputReader.read(
               command.getFund(), command.getAsOfDate(), input.positionDate());
       var result = calculationEngine.calculate(input, command.getMode());
@@ -74,7 +74,7 @@ public class TransactionPreparationService {
                       CalculationInputs.KEY,
                       inputReports.payload()))
               .build();
-      CalculatedOrders calculated =
+      var calculated =
           orderFactory.createOrders(
               draft, result, command.getAsOfDate(), Instant.now(clock), gates.pricing());
       batchRepository.save(draft);

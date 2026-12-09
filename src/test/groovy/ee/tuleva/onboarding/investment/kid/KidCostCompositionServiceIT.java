@@ -147,6 +147,20 @@ class KidCostCompositionServiceIT {
   }
 
   @Test
+  void anActualPeriodIsABadRequestEvenWhenTheOcfWouldAlsoBeRefused() {
+    var actual =
+        transactionCosts.save(
+            TKF100,
+            period(LAUNCH, DATA_DATE, "1500", "0", "6000000", "20000000"),
+            null,
+            List.of(),
+            Instant.parse("2026-10-21T09:00:00Z"));
+
+    assertThatThrownBy(() -> service.figures(TKF100, SEPTEMBER, VALID_FROM, actual.id()))
+        .isInstanceOf(InvalidKidRequestException.class);
+  }
+
+  @Test
   void anIncompleteOcfCalculationWithoutTheFundManagersExceptionIsRefused() {
     theManagementFeeOnTheKidDate();
     ocfCalculatedFor(TKF100, INCOMPLETE_CHECKS);

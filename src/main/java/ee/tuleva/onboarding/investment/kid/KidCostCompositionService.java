@@ -31,11 +31,11 @@ class KidCostCompositionService {
   private StoredTransactionCost transactionCostsOf(TulevaFund fund, long id) {
     return transactionCostRepository
         .findById(id)
-        .filter(stored -> stored.fund() == fund)
+        .filter(stored -> stored.fund() == fund && stored.kidFigure() != null)
         .orElseThrow(
             () ->
                 new InvalidKidRequestException(
-                    "No KID transaction cost calculation for the fund: fund=%s, id=%d"
+                    "No KID transaction-cost figure for the fund: fund=%s, id=%d"
                         .formatted(fund, id)));
   }
 

@@ -18,9 +18,9 @@ import org.jspecify.annotations.Nullable;
 
 public record FundTransactionInput(
     TulevaFund fund,
-    List<PositionSnapshot> positions,
-    List<PositionSnapshot> excludedPositions,
-    List<ModelWeight> modelWeights,
+    @With List<PositionSnapshot> positions,
+    @With List<PositionSnapshot> excludedPositions,
+    @With List<ModelWeight> modelWeights,
     BigDecimal grossPortfolioValue,
     BigDecimal cashBuffer,
     BigDecimal liabilities,
@@ -54,31 +54,10 @@ public record FundTransactionInput(
     requireNoNegativeModelWeights();
     List<ModelWeight> remainingWeights =
         modelWeights.stream().filter(weight -> !isins.contains(weight.isin())).toList();
-    return new FundTransactionInput(
-        fund,
-        positions.stream().filter(position -> !isExcluded(position, isins)).toList(),
-        setAside(isins),
-        spreadExcludedWeight(remainingWeights, isins),
-        grossPortfolioValue,
-        cashBuffer,
-        liabilities,
-        receivables,
-        freeCash,
-        minTransactionThreshold,
-        positionLimits,
-        fastSellIsins,
-        instrumentTypes,
-        orderVenues,
-        liabilityBreakdown,
-        reportCash,
-        appliedCash,
-        ledgerCash,
-        positionDate,
-        modelEffectiveDate,
-        inputWarnings,
-        cashSection,
-        sellableUnits,
-        positionAdjustments);
+    return withPositions(
+            positions.stream().filter(position -> !isExcluded(position, isins)).toList())
+        .withExcludedPositions(setAside(isins))
+        .withModelWeights(spreadExcludedWeight(remainingWeights, isins));
   }
 
   private List<PositionSnapshot> setAside(Set<String> isins) {

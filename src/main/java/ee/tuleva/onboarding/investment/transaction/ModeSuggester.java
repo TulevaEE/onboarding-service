@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
+import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
 import static ee.tuleva.onboarding.investment.transaction.ModelDistanceCheck.percent;
 import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.BUY;
@@ -10,6 +12,7 @@ import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.SELL_FAS
 import static ee.tuleva.onboarding.investment.transaction.TransactionAuditPayloads.putIfPresent;
 import static java.util.Objects.requireNonNull;
 
+import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindow;
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindows;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
@@ -162,8 +165,7 @@ class ModeSuggester {
             .sorted(Map.Entry.comparingByKey())
             .filter(
                 limit ->
-                    held.shareOfAssetsBefore(limit.getKey()).compareTo(limit.getValue().hardLimit())
-                        > 0)
+                    isOverItsHardLimit(held.shareOfAssetsBefore(limit.getKey()), limit.getValue()))
             .map(
                 limit ->
                     "%s is over its hard limit: %s of the fund's assets, hard limit %s"
@@ -173,6 +175,10 @@ class ModeSuggester {
                             percent(limit.getValue().hardLimit())))
             .toList();
     return breaches.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", breaches));
+  }
+
+  private static boolean isOverItsHardLimit(BigDecimal share, PositionLimitSnapshot limit) {
+    return positionSeverity(new Reading(share, limit.softLimit(), limit.hardLimit())) == HARD;
   }
 
   private Optional<SettlementTimingWarning> slowSaleMissesThePayout(FundTransactionInput input) {

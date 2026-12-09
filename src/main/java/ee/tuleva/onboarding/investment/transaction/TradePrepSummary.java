@@ -103,12 +103,9 @@ record TradePrepSummary(
       case Drafted drafted -> code + " " + drafted(drafted, distancePrefix);
       case NoTrades noTrades -> code + " · no trades: " + noTrades.suggestion().reason();
       case Stopped ignored -> code + " · not calculated: inputs missing";
-      case Failed failed -> code + " · calculation failed" + reasonOf(failed);
+      case Failed(_, var reason) when reason != null -> code + " · calculation failed: " + reason;
+      case Failed ignored -> code + " · calculation failed";
     };
-  }
-
-  private static String reasonOf(Failed failed) {
-    return failed.reason() == null ? "" : ": " + failed.reason();
   }
 
   private static String drafted(Drafted drafted, String distancePrefix) {

@@ -661,6 +661,7 @@ tasks.withType<Test> {
     inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
     jvmArgs(
         "-XX:+UseParallelGC",
+        "-XX:+UseCompactObjectHeaders",
         "-XX:+HeapDumpOnOutOfMemoryError",
         "-XX:HeapDumpPath=/tmp/heapdump.hprof",
     )

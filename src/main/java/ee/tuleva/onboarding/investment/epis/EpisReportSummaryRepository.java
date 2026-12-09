@@ -30,10 +30,4 @@ public interface EpisReportSummaryRepository extends JpaRepository<EpisReportSum
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("delete from EpisReportSummary s where s.reportId = :reportId")
   void deleteByReportId(@Param("reportId") Long reportId);
-
-  @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query(
-      "delete from EpisReportSummary s where s.reportType = :reportType and s.reportDate = :reportDate")
-  void deleteByReportTypeAndReportDate(
-      @Param("reportType") ReportType reportType, @Param("reportDate") LocalDate reportDate);
 }

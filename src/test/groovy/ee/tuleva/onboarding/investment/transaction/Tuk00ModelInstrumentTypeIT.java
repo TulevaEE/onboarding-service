@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
@@ -130,8 +131,7 @@ class Tuk00ModelInstrumentTypeIT {
         TUK00_MODEL_ISINS.stream()
             .map(
                 isin ->
-                    new TradeCalculation(
-                        isin, new BigDecimal("25000"), new BigDecimal("0.25"), LimitStatus.OK))
+                    new TradeCalculation(isin, new BigDecimal("25000"), new BigDecimal("0.25"), OK))
             .toList();
     var result =
         new FundCalculationResult(

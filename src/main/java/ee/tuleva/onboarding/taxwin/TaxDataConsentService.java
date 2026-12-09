@@ -33,7 +33,8 @@ class TaxDataConsentService {
   TaxDataConsentResponse create(AuthenticatedPerson person, Locale locale) {
     requireActingAsSelf(person);
     Long userId = person.getUserIdOrThrow();
-    Optional<TaxDataConsent> existing = repository.findByUserId(userId);
+    Optional<TaxDataConsent> existing =
+        repository.findByUserId(userId).map(consent -> withApprovalFinished(consent, person));
     if (existing.filter(it -> it.isStillUsableAt(estonianClock.instant())).isPresent()) {
       return TaxDataConsentResponse.from(existing.get());
     }
@@ -45,6 +46,18 @@ class TaxDataConsentService {
           consent.approve(referenceOf(person), estonianClock.instant());
     }
     return TaxDataConsentResponse.from(repository.save(consent));
+  }
+
+  private TaxDataConsent withApprovalFinished(TaxDataConsent consent, AuthenticatedPerson person) {
+    if (!consent.is(SIGNED)) {
+      return consent;
+    }
+    Long id = consent.getIdOrThrow();
+    if (completeApproval(id, person) == SIGNED) {
+      throw new ConsentServiceUnavailableException(
+          "Tax data consent is signed but its approval is still pending: id=" + id);
+    }
+    return get(id, person);
   }
 
   TaxDataConsent get(Long id, AuthenticatedPerson person) {

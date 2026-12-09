@@ -127,6 +127,54 @@ class TaxDataConsentServiceTest {
   }
 
   @Test
+  void askingAgainForASignedConsentFinishesItsApproval() {
+    var consent = signed(ID, userId);
+    given(repository.findByUserId(userId)).willReturn(Optional.of(consent));
+    givenConsents(consent);
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willReturn(Optional.empty(), Optional.of(CONSENT_REFERENCE));
+    given(repository.save(consent)).willReturn(consent);
+
+    assertThat(service.create(person, Locale.ENGLISH))
+        .isEqualTo(new TaxDataConsentResponse(ID, APPROVED));
+    then(consentServiceClient).should().approve(CONFIRM_REFERENCE, SIGNED_CONTAINER);
+  }
+
+  @Test
+  void askingAgainForASignedConsentTheConsentServiceCannotApproveYetSaysItIsUnavailable() {
+    var consent = signed(ID, userId);
+    given(repository.findByUserId(userId)).willReturn(Optional.of(consent));
+    givenConsents(consent);
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willThrow(new ConsentServiceUnavailableException("down"));
+
+    assertThatThrownBy(() -> service.create(person, Locale.ENGLISH))
+        .isInstanceOf(ConsentServiceUnavailableException.class);
+  }
+
+  @Test
+  void askingAgainForASignedConsentTheConsentServiceRejectedStartsTheConsentOver() {
+    var consent = signed(ID, userId);
+    given(repository.findByUserId(userId)).willReturn(Optional.of(consent));
+    givenConsents(consent);
+    given(repository.claimLease(ID, NOW, leaseUntil(NOW))).willReturn(1);
+    given(consentServiceClient.findReference(person.getPersonalCode()))
+        .willReturn(Optional.empty());
+    willThrow(new ConsentRejectedException("rejected"))
+        .given(consentServiceClient)
+        .approve(CONFIRM_REFERENCE, SIGNED_CONTAINER);
+    given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
+        .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
+    given(repository.save(consent)).willReturn(consent);
+
+    assertThat(service.create(person, Locale.ENGLISH))
+        .isEqualTo(new TaxDataConsentResponse(ID, AWAITING_SIGNATURE));
+    assertThat(consent.confirmReferenceOrThrow()).isEqualTo("another-confirm-reference");
+  }
+
+  @Test
   void aDocumentLeftUnsignedLongerThanTheConsentServiceAcceptsIsReplaced() {
     var stale = awaitingSignature(ID, userId);
     given(repository.findByUserId(userId)).willReturn(Optional.of(stale));

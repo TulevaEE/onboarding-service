@@ -89,6 +89,7 @@ class CalculationInputReaderIT {
             .getId();
     fixture.forCycle(R17_PEVA, cycleId, LocalDate.of(2026, 12, 3));
     Long r17 = fixture.forCycle(R17_PEVA, cycleId, LocalDate.of(2026, 12, 4)).getId();
+    fixture.forCycle(R21_RAVA, cycleId, LocalDate.of(2026, 12, 3));
     Long r21 = fixture.forCycle(R21_RAVA, cycleId, LocalDate.of(2026, 12, 4)).getId();
     fixture.r16(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 3));
     Long r16 = fixture.r16(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 4)).getId();

@@ -195,6 +195,32 @@ class EpisReportUploadsIT {
     assertThat(reportRepository.findAll()).isEmpty();
   }
 
+  @Test
+  void anR16ForAPaymentMonthThirteenMonthsBeforeOrAfterTheUploadMonthIsRefused() {
+    assertThatThrownBy(
+            () ->
+                service.ingestReport(
+                    R16_FORECASTED_PAYMENTS, r16Csv("2025 07", "1000,000"), "operator-a"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () ->
+                service.ingestReport(
+                    R16_FORECASTED_PAYMENTS, r16Csv("2027 09", "1000,000"), "operator-a"))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThat(uploadRepository.findAll()).isEmpty();
+  }
+
+  @Test
+  void anR16ForAPaymentMonthTwelveMonthsBeforeOrAfterTheUploadMonthIsKept() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2025 08", "1000,000"), "operator-a");
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2027 08", "1000,000"), "operator-a");
+
+    assertThat(uploadsOf(R16_FORECASTED_PAYMENTS))
+        .extracting(EpisReportUpload::getPaymentMonth)
+        .containsExactly(YearMonth.of(2025, 8), YearMonth.of(2027, 8));
+  }
+
   private List<EpisReportUpload> uploadsOf(ReportType reportType) {
     return uploadRepository.findAll().stream()
         .filter(upload -> upload.getReportType() == reportType)

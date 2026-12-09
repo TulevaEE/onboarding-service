@@ -238,21 +238,20 @@ public class EpisReportIngestionService {
 
   private EpisReportIngestionResult ingested(
       Received received, EpisReportUpload upload, EpisReportPeriod period) {
-    Long reportId = upload.getInvestmentReportId();
-    Map<TulevaFund, Map<String, Object>> fundSummaries = storedSummaries(upload.getId());
+    EpisReportIngestionResult result =
+        upload.ingested(received.today(), period, storedSummaries(upload.getId()));
     eventPublisher.publishEvent(
-        new EpisReportProcessed(reportId, received.reportType(), received.today()));
+        new EpisReportProcessed(result.reportId(), result.reportType(), result.reportDate()));
     log.info(
         "EPIS report ingested: reportId={}, uploadId={}, reportType={}, reportDate={}, period={},"
             + " funds={}",
-        reportId,
-        upload.getId(),
-        received.reportType(),
-        received.today(),
-        period,
-        fundSummaries.keySet());
-    return new EpisReportIngestionResult(
-        reportId, upload.getId(), received.reportType(), received.today(), period, fundSummaries);
+        result.reportId(),
+        result.uploadId(),
+        result.reportType(),
+        result.reportDate(),
+        result.period(),
+        result.fundSummaries().keySet());
+    return result;
   }
 
   private Map<TulevaFund, Map<String, Object>> storedSummaries(Long uploadId) {

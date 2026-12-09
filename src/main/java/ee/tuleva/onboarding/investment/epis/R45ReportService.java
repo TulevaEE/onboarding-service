@@ -51,15 +51,8 @@ public class R45ReportService {
 
   @Transactional
   public Map<TulevaFund, R45Result> processAndStore(EpisReportUpload upload) {
-    if (upload.getReportType() != R45) {
-      throw new IllegalArgumentException(
-          "Upload is not R45: uploadId="
-              + upload.getId()
-              + ", reportType="
-              + upload.getReportType());
-    }
+    String csv = upload.contentOf(R45);
     Long uploadId = upload.getId();
-    String csv = upload.getContent();
     LocalDate reportDate = upload.requiredDataDate();
     R45ParseResult parsed = r45ReportParser.parse(csv, reportDate, fallbackNavsByIsin(reportDate));
     Set<String> incompleteFundCodes =
@@ -170,7 +163,7 @@ public class R45ReportService {
 
   public List<LocalDate> getRedRowSettlementDatesOn(TulevaFund fund, LocalDate reportDate) {
     return uploadOn(reportDate)
-        .map(upload -> redRowSettlementDatesByFundCode(upload.getContent()))
+        .map(upload -> redRowSettlementDatesByFundCode(upload.contentOf(R45)))
         .map(datesByFundCode -> datesByFundCode.getOrDefault(fund.getCode(), List.of()))
         .orElse(List.of());
   }

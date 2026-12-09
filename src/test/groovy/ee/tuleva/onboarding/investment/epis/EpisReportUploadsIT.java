@@ -79,23 +79,18 @@ class EpisReportUploadsIT {
         service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "2000,000"), "operator-b");
 
     assertThat(uploadsOf(R16_FORECASTED_PAYMENTS))
-        .extracting(
-            EpisReportUpload::getId,
-            EpisReportUpload::getContent,
-            EpisReportUpload::getPaymentMonth,
-            EpisReportUpload::getUploadedBy,
-            EpisReportUpload::getUploadedAt)
+        .extracting("id", "content", "paymentMonthStart", "uploadedBy", "uploadedAt")
         .containsExactly(
             org.assertj.core.groups.Tuple.tuple(
                 first.uploadId(),
                 r16Csv("2026 08", "1000,000"),
-                YearMonth.of(2026, 8),
+                LocalDate.of(2026, 8, 1),
                 "operator-a",
                 FIRST_UPLOAD),
             org.assertj.core.groups.Tuple.tuple(
                 second.uploadId(),
                 r16Csv("2026 08", "2000,000"),
-                YearMonth.of(2026, 8),
+                LocalDate.of(2026, 8, 1),
                 "operator-b",
                 SECOND_UPLOAD));
     assertThat(fondimaksedUnits(r16Flows.calculateThisMonthsFlows(TUK75, AS_OF))).contains(2000);
@@ -123,8 +118,8 @@ class EpisReportUploadsIT {
     service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 07", "5000,000"), "operator-a");
 
     assertThat(uploadsOf(R16_FORECASTED_PAYMENTS))
-        .extracting(EpisReportUpload::getPaymentMonth)
-        .containsExactly(YearMonth.of(2026, 8), YearMonth.of(2026, 7));
+        .extracting("paymentMonthStart")
+        .containsExactly(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 7, 1));
     assertThat(fondimaksedUnits(r16Flows.calculateThisMonthsFlows(TUK75, AS_OF))).contains(1000);
     assertThat(fondimaksedUnits(r16Flows.calculateFlows(TUK75, AS_OF))).contains(1000);
     assertThat(r16Flows.isLoaded(YearMonth.of(2026, 7))).isTrue();
@@ -138,7 +133,7 @@ class EpisReportUploadsIT {
     EpisReportIngestionResult second = service.ingestReport(R45, r45Csv("450.00"), "operator-b");
 
     assertThat(uploadsOf(R45))
-        .extracting(EpisReportUpload::getDataDate)
+        .extracting(EpisReportUpload::requiredDataDate)
         .containsExactly(TODAY, TODAY);
     assertThat(r45Reports.getFlowsOn(TODAY).get(TUV100).outflowEur())
         .isEqualByComparingTo("450.00");
@@ -217,8 +212,8 @@ class EpisReportUploadsIT {
     service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2027 08", "1000,000"), "operator-a");
 
     assertThat(uploadsOf(R16_FORECASTED_PAYMENTS))
-        .extracting(EpisReportUpload::getPaymentMonth)
-        .containsExactly(YearMonth.of(2025, 8), YearMonth.of(2027, 8));
+        .extracting("paymentMonthStart")
+        .containsExactly(LocalDate.of(2025, 8, 1), LocalDate.of(2027, 8, 1));
   }
 
   private List<EpisReportUpload> uploadsOf(ReportType reportType) {

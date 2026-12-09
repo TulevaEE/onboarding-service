@@ -91,7 +91,7 @@ jobs:
         with:
           name: test-timings
       - name: Test
-        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv
+        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=3 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |

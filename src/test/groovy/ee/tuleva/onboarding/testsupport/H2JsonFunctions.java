@@ -1,11 +1,17 @@
 package ee.tuleva.onboarding.testsupport;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 public class H2JsonFunctions {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  public static byte[] jsonb(String json) {
+    return json == null ? null : json.getBytes(UTF_8);
+  }
 
   public static String jsonbExtractPathText(String json, String... path) {
     if (json == null) {

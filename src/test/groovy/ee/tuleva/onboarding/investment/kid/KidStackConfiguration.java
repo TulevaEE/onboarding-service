@@ -17,6 +17,8 @@ import org.springframework.context.annotation.Import;
   KidDisclosureRepository.class,
   KidInForceReviewer.class,
   KidCalculationService.class,
+  TransactionCostRepository.class,
+  OcfInForceReader.class,
   SlackKidCalculationNotifier.class,
   KidPublicationRepository.class,
   KidPublicationService.class,

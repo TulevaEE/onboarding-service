@@ -18,7 +18,7 @@ record KidFigures(
     List<KidScenario> scenarios,
     List<KidCost> costs) {
 
-  private static final int ANNEX_VI_P71A_FIRST_YEAR = 1;
+  static final int ANNEX_VI_P71A_FIRST_YEAR = 1;
 
   KidCost firstYearCosts() {
     return costs.stream()

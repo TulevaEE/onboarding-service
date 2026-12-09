@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.investment.kid.KidCalendar.ART_8_3_SCENARIO_H
 import static ee.tuleva.onboarding.investment.kid.KidRefusalCause.NO_OCF_IN_FORCE;
 import static java.util.Objects.requireNonNull;
 
-import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -23,7 +22,7 @@ class KidCalculationService {
 
   private final KidFunds kidFunds;
   private final KidFiguresService kidFiguresService;
-  private final OcfPublicationService ocfPublications;
+  private final OcfInForceReader ocfInForceReader;
   private final KidCalculationRepository repository;
   private final Clock clock;
 
@@ -122,7 +121,7 @@ class KidCalculationService {
 
   private KidCalculation calculation(
       TulevaFund fund, YearMonth month, List<String> missingMonthEndPrices) {
-    var ocf = ocfBasis(fund, month);
+    var ocf = ocfInForceReader.atTheEndOf(fund, month);
     if (ocf.isEmpty()) {
       return KidCalculation.refused(
           fund,
@@ -131,29 +130,18 @@ class KidCalculationService {
               .toList());
     }
     if (!missingMonthEndPrices.isEmpty()) {
-      return KidCalculation.refused(fund, month, ocf.get(), missingMonthEndPrices);
+      return KidCalculation.refused(fund, month, ocf.get().basis(), missingMonthEndPrices);
     }
     return calculate(fund, month, ocf.get());
   }
 
-  private KidCalculation calculate(TulevaFund fund, YearMonth month, OcfBasis ocf) {
+  private KidCalculation calculate(TulevaFund fund, YearMonth month, OcfInForce ocf) {
     try {
-      return KidCalculation.complete(
-          fund, month, ocf, kidFiguresService.figures(fund, month, ocf.ongoingCharges()));
+      return ocf.complete(
+          fund, month, kidFiguresService.figures(fund, month, ocf.basis().ongoingCharges()));
     } catch (KidCalculationRefusedException refusal) {
-      return KidCalculation.refused(fund, month, ocf, List.of(reason(refusal)));
+      return KidCalculation.refused(fund, month, ocf.basis(), List.of(reason(refusal)));
     }
-  }
-
-  private Optional<OcfBasis> ocfBasis(TulevaFund fund, YearMonth month) {
-    return ocfPublications
-        .figureInForceOn(fund, month.atEndOfMonth())
-        .map(
-            kid ->
-                ocfPublications
-                    .calculationOf(kid)
-                    .map(calculation -> OcfBasis.calculated(kid, calculation))
-                    .orElseGet(() -> OcfBasis.given(kid)));
   }
 
   private MonthEndPrices monthEndPrices(TulevaFund fund, LocalDate today) {

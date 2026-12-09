@@ -49,6 +49,20 @@ class OcfPublicationRepository {
         > 0;
   }
 
+  boolean isAKidTransactionCostFigureOf(String fundCode, long transactionCostId) {
+    return jdbcClient
+            .sql(
+                """
+            SELECT COUNT(*) FROM investment_kid_transaction_cost
+            WHERE id = :id AND fund_code = :fundCode AND kind = 'KID_FIGURE'
+            """)
+            .param("id", transactionCostId)
+            .param("fundCode", fundCode)
+            .query(Long.class)
+            .single()
+        > 0;
+  }
+
   Optional<KidFigure> findInForceOn(String fundCode, LocalDate date) {
     return jdbcClient
         .sql(
@@ -70,6 +84,18 @@ class OcfPublicationRepository {
                     rs.getInt("published_decimals"),
                     OcfPublicationBasis.valueOf(rs.getString("basis")),
                     rs.getString("published_in")))
+        .optional();
+  }
+
+  Optional<Long> findKidTransactionCostIdOf(long publicationId) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT kid_transaction_cost_id FROM investment_ocf_publication
+            WHERE id = :publicationId AND kid_transaction_cost_id IS NOT NULL
+            """)
+        .param("publicationId", publicationId)
+        .query(Long.class)
         .optional();
   }
 
@@ -119,12 +145,12 @@ class OcfPublicationRepository {
               (fund_code, valid_from, published_ocf, published_decimals, basis, basis_reason,
                snapshot_id,
                management_fee_rate, management_fee_rate_id, ex_post_period_start,
-               ex_post_period_end, published_in, published_by)
+               ex_post_period_end, published_in, published_by, kid_transaction_cost_id)
             VALUES
               (:fundCode, :validFrom, :publishedOcf, :publishedDecimals, :basis, :basisReason,
                :snapshotId,
                :managementFeeRate, :managementFeeRateId, :exPostPeriodStart,
-               :exPostPeriodEnd, :publishedIn, :publishedBy)
+               :exPostPeriodEnd, :publishedIn, :publishedBy, :kidTransactionCostId)
             """)
         .param("fundCode", publication.fundCode())
         .param("validFrom", publication.validFrom())
@@ -139,6 +165,7 @@ class OcfPublicationRepository {
         .param("exPostPeriodEnd", publication.exPostPeriodEnd())
         .param("publishedIn", publication.publishedIn())
         .param("publishedBy", publication.publishedBy())
+        .param("kidTransactionCostId", publication.kidTransactionCostId())
         .update(keyHolder, "id");
     return requireNonNull(keyHolder.getKey(), "OCF publication insert returned no id").longValue();
   }

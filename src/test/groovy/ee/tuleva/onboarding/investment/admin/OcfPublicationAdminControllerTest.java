@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ee.tuleva.onboarding.admin.AdminTokenValidator;
 import ee.tuleva.onboarding.investment.fees.ocf.ExceptionDecision;
+import ee.tuleva.onboarding.investment.fees.ocf.InvalidOcfPublicationRequestException;
 import ee.tuleva.onboarding.investment.fees.ocf.KidFigure;
 import ee.tuleva.onboarding.investment.fees.ocf.KidReview;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfCalculationDecisionService;
@@ -41,7 +42,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(OcfPublicationAdminController.class)
-@Import({AdminTokenValidator.class, OcfPublicationRefusalAdvice.class})
+@Import({
+  AdminTokenValidator.class,
+  OcfPublicationRefusalAdvice.class,
+  InvalidOcfPublicationRequestAdvice.class
+})
 @TestPropertySource(properties = {"admin.api-token=valid-token", "admin.ops-token=ops-token"})
 @WithMockUser
 class OcfPublicationAdminControllerTest {
@@ -283,7 +288,8 @@ class OcfPublicationAdminControllerTest {
                     new BigDecimal("0.00450000"),
                     "KID 01.11.2026",
                     "portfolio-manager",
-                    "the monthly estimate")))
+                    "the monthly estimate",
+                    null)))
         .willReturn(PREVIEW);
 
     mockMvc
@@ -311,6 +317,70 @@ class OcfPublicationAdminControllerTest {
                 .content(PUBLISH_BODY))
         .andExpect(status().isConflict())
         .andExpect(content().contentTypeCompatibleWith(TEXT_PLAIN));
+  }
+
+  @Test
+  void publishNamesTheKidTransactionCostFigureTheKidPrintsBesideTheOcf() throws Exception {
+    given(
+            ocfPublicationService.publish(
+                new OcfPublicationRequest(
+                    TUK75,
+                    OCTOBER,
+                    2,
+                    A_FINGERPRINT,
+                    NOVEMBER_1,
+                    new BigDecimal("0.00450000"),
+                    "KID 01.11.2026",
+                    "portfolio-manager",
+                    "the monthly estimate",
+                    7L)))
+        .willReturn(PREVIEW);
+
+    mockMvc
+        .perform(
+            post("/admin/ocf-publications")
+                .with(csrf())
+                .header("X-Admin-Token", "ops-token")
+                .contentType(APPLICATION_JSON)
+                .content(PUBLISH_BODY.replace("}", ", \"kidTransactionCostId\": 7}")))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void aTransactionCostIdThatIsNotTheFundsKidFigureIsABadRequestThatSaysWhy() throws Exception {
+    given(ocfPublicationService.publish(any(OcfPublicationRequest.class)))
+        .willThrow(InvalidOcfPublicationRequestException.class);
+
+    mockMvc
+        .perform(
+            post("/admin/ocf-publications")
+                .with(csrf())
+                .header("X-Admin-Token", "ops-token")
+                .contentType(APPLICATION_JSON)
+                .content(PUBLISH_BODY))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(TEXT_PLAIN));
+  }
+
+  @Test
+  void aGivenFigureWithATransactionCostIdIsABadRequestThatSaysWhy() throws Exception {
+    given(ocfPublicationService.publishGiven(any(OcfGivenPublicationRequest.class)))
+        .willThrow(InvalidOcfPublicationRequestException.class);
+
+    mockMvc
+        .perform(
+            post("/admin/ocf-publications/given")
+                .with(csrf())
+                .header("X-Admin-Token", "ops-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "validFrom": "2026-11-01", "publishedOcf": 0.0046,
+                     "publishedDecimals": 2, "basis": "MONTHLY_ESTIMATE",
+                     "publishedIn": "KID 01.11.2026", "publishedBy": "portfolio-manager",
+                     "basisReason": "the KID in force", "kidTransactionCostId": 7}
+                    """))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -348,7 +418,8 @@ class OcfPublicationAdminControllerTest {
                     LocalDate.of(2025, 12, 31),
                     "KID 01.11.2026",
                     "portfolio-manager",
-                    "the ex-post result differs from the estimate")))
+                    "the ex-post result differs from the estimate",
+                    null)))
         .willReturn(
             new KidFigure(
                 7L, NOVEMBER_1, new BigDecimal("0.004638"), 2, EX_POST, "KID 01.11.2026"));

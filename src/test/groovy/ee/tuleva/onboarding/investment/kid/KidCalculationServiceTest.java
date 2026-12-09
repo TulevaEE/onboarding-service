@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 
 import ee.tuleva.onboarding.investment.fees.ocf.KidFigure;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationService;
+import ee.tuleva.onboarding.investment.fees.ocf.OcfPublicationTransactionCosts;
 import ee.tuleva.onboarding.investment.series.SeriesSegment;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -34,12 +35,17 @@ class KidCalculationServiceTest {
 
   private final KidFiguresService kidFiguresService = Mockito.mock(KidFiguresService.class);
   private final OcfPublicationService ocfPublications = Mockito.mock(OcfPublicationService.class);
+  private final TransactionCostRepository transactionCosts =
+      Mockito.mock(TransactionCostRepository.class);
   private final KidCalculationRepository repository = Mockito.mock(KidCalculationRepository.class);
   private final KidCalculationService service =
       new KidCalculationService(
           KidFunds.TULEVA_FUNDS,
           kidFiguresService,
-          ocfPublications,
+          new OcfInForceReader(
+              ocfPublications,
+              Mockito.mock(OcfPublicationTransactionCosts.class),
+              transactionCosts),
           repository,
           Clock.fixed(NOW, ZoneId.of("Europe/Tallinn")));
 

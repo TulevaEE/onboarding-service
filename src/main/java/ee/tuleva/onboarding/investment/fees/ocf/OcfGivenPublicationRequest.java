@@ -26,7 +26,8 @@ public record OcfGivenPublicationRequest(
     @Nullable LocalDate exPostPeriodEnd,
     @NotBlank @Size(max = 200) String publishedIn,
     @NotBlank @Size(max = 200) String publishedBy,
-    @NotBlank @Size(max = 1000) String basisReason) {
+    @NotBlank @Size(max = 1000) String basisReason,
+    @Nullable Long kidTransactionCostId) {
 
   void refuseUnlessThePeriodFitsTheBasis() {
     if (basis != EX_POST) {
@@ -40,6 +41,16 @@ public record OcfGivenPublicationRequest(
     }
     refuseAPeriodEndingBeforeItStarts(start, end);
     refuseAPeriodNotEndingBeforeTheKidTakesEffect(end);
+  }
+
+  void refuseATransactionCostFigure() {
+    if (kidTransactionCostId != null) {
+      throw new InvalidOcfPublicationRequestException(
+          described(
+              "a given figure has no calculation whose transaction fees a KID transaction-cost"
+                  + " figure would replace, kidTransactionCostId="
+                  + kidTransactionCostId));
+    }
   }
 
   private void refuseAnEstimateNamingAPeriod() {

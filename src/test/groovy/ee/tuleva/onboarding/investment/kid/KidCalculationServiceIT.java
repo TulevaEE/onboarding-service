@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.kid;
 
+import static ee.tuleva.onboarding.investment.kid.PeriodTransactionCostTest.period;
+import static ee.tuleva.onboarding.investment.kid.TransactionCostSource.KID_TRANSACTION_COST_FIGURE;
 import static ee.tuleva.onboarding.investment.kid.TransactionCostSource.PUBLISHED_OCF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -17,6 +19,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @DataJpaTest
 @TestPropertySource(properties = "investment.kid.digest.enabled=true")
@@ -42,6 +48,7 @@ class KidCalculationServiceIT {
 
   @Autowired private KidCalculationService service;
   @Autowired private KidCalculationRepository repository;
+  @Autowired private TransactionCostRepository transactionCosts;
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private JdbcClient jdbcClient;
   @Autowired private SettableClock clock;
@@ -144,9 +151,109 @@ class KidCalculationServiceIT {
                 calculated.publicationId(),
                 LocalDate.of(2026, 9, 18),
                 new BigDecimal("0.00400000"),
-                new OcfBasis.CalculatedFrom(calculated.snapshotId(), YearMonth.of(2026, 8))));
+                new OcfBasis.CalculatedFrom(calculated.snapshotId(), YearMonth.of(2026, 8), null)));
 
     assertThat(storedOcfRateSourceOf(SEPTEMBER)).isEqualTo("CALCULATION_UNROUNDED");
+  }
+
+  @Test
+  void
+      aKidPublishedWithItsTransactionCostFigureTakesTheOcfWithoutItsTransactionFeesPlusTheFigure() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    var figure = transactionCostFigure();
+    var calculated =
+        kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18), figure.id());
+
+    service.calculateTheMissingMonths();
+
+    var september = repository.findLatest(TKF100, SEPTEMBER).orElseThrow();
+    assertThat(september.complete()).isTrue();
+    assertThat(september.transactionCostSource()).isEqualTo(KID_TRANSACTION_COST_FIGURE);
+    assertThat(september.ocf())
+        .isEqualTo(
+            new OcfBasis(
+                calculated.publicationId(),
+                LocalDate.of(2026, 9, 18),
+                new BigDecimal("0.00399907676348547717"),
+                new OcfBasis.CalculatedFrom(
+                    calculated.snapshotId(), YearMonth.of(2026, 8), figure.id())));
+  }
+
+  @Test
+  void theFirstYearCostRowCarriesTableTwoWhoseRowsAddUpToItsPrintedTotal() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    var figure = transactionCostFigure();
+    kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18), figure.id());
+
+    service.calculateTheMissingMonths();
+
+    var firstYear = storedCostRow(SEPTEMBER, 1);
+    var composition =
+        JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build()
+            .readTree(firstYear.costComposition());
+    assertThat(composition.get("transactionCostId").asLong()).isEqualTo(figure.id());
+    assertThat(composition.get("ongoingCharges").decimalValue())
+        .isEqualByComparingTo("0.00399907676348547717");
+    assertThat(rowOf(composition, "managementAndOtherCosts", "rate"))
+        .isEqualByComparingTo("0.00395000");
+    assertThat(rowOf(composition, "transactionCosts", "rate"))
+        .isEqualByComparingTo("0.00004907676348547717");
+    assertThat(
+            rowOf(composition, "managementAndOtherCosts", "costEur")
+                .add(rowOf(composition, "transactionCosts", "costEur")))
+        .isEqualByComparingTo(firstYear.printedTotalCostsEur());
+    assertThat(storedCostRow(SEPTEMBER, 5).costComposition()).isNull();
+  }
+
+  @Test
+  void aKidPublishedWithoutATransactionCostFigureKeepsThePublishedOcfAndHasNoTableTwo() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18));
+
+    service.calculateTheMissingMonths();
+
+    var september = repository.findLatest(TKF100, SEPTEMBER).orElseThrow();
+    assertThat(september.transactionCostSource()).isEqualTo(PUBLISHED_OCF);
+    assertThat(requireNonNull(september.ocf()).ongoingCharges())
+        .isEqualTo(new BigDecimal("0.00400000"));
+    assertThat(storedCostRow(SEPTEMBER, 1).costComposition()).isNull();
+  }
+
+  @Test
+  void aMonthAlreadyStoredIsNotRecalculatedWhenAKidWithATransactionCostFigureIsPublishedLater() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18));
+    service.calculateTheMissingMonths();
+    var stored = repository.findLatest(TKF100, SEPTEMBER).orElseThrow();
+
+    kidFigureCalculatedFrom(
+        YearMonth.of(2026, 7), LocalDate.of(2026, 9, 18), transactionCostFigure().id());
+    service.calculateTheMissingMonths();
+
+    assertThat(versionsOf(SEPTEMBER)).isEqualTo(1);
+    assertThat(repository.findLatest(TKF100, SEPTEMBER)).contains(stored);
+  }
+
+  @Test
+  void aMonthRefusedWithATransactionCostFigureInForceIsStoredOnce() {
+    fundValues.saveAll(
+        SyntheticIndexSeries.weekdayCloses("MSCI_ACWI").stream()
+            .filter(close -> close.date().isBefore(LocalDate.of(2026, 10, 9)))
+            .toList());
+    kidFigureCalculatedFrom(
+        YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18), transactionCostFigure().id());
+    clock.fixAt(Instant.parse("2026-11-03T09:00:00Z"), TALLINN);
+
+    service.calculateTheMissingMonths();
+    clock.fixAt(Instant.parse("2026-11-04T09:00:00Z"), TALLINN);
+    service.calculateTheMissingMonths();
+
+    var october = repository.findLatest(TKF100, YearMonth.of(2026, 10)).orElseThrow();
+    assertThat(october.complete()).isFalse();
+    assertThat(october.transactionCostSource()).isEqualTo(KID_TRANSACTION_COST_FIGURE);
+    assertThat(versionsOf(YearMonth.of(2026, 10))).isEqualTo(1);
   }
 
   @Test
@@ -403,6 +510,11 @@ class KidCalculationServiceIT {
 
   private CalculatedKidFigure kidFigureCalculatedFrom(
       YearMonth snapshotMonth, LocalDate validFrom) {
+    return kidFigureCalculatedFrom(snapshotMonth, validFrom, null);
+  }
+
+  private CalculatedKidFigure kidFigureCalculatedFrom(
+      YearMonth snapshotMonth, LocalDate validFrom, @Nullable Long kidTransactionCostId) {
     var snapshotKey = new GeneratedKeyHolder();
     jdbcClient
         .sql(
@@ -426,19 +538,58 @@ class KidCalculationServiceIT {
             INSERT INTO investment_ocf_publication
               (fund_code, valid_from, published_ocf, published_decimals, basis, basis_reason,
                snapshot_id, management_fee_rate, management_fee_rate_id, published_in,
-               published_by)
+               published_by, kid_transaction_cost_id)
             VALUES
               ('TKF100', :validFrom, 0.00400000, 2, 'MONTHLY_ESTIMATE', 'the monthly estimate',
-               :snapshotId, 0.00300000, 7, :publishedIn, 'portfolio-manager')
+               :snapshotId, 0.00300000, 7, :publishedIn, 'portfolio-manager',
+               :kidTransactionCostId)
             """)
         .param("validFrom", validFrom)
         .param("snapshotId", snapshotId)
-        .param("publishedIn", "KID " + validFrom)
+        .param("publishedIn", "KID " + validFrom + " from " + snapshotMonth)
+        .param("kidTransactionCostId", kidTransactionCostId)
         .update(publicationKey, "id");
     return new CalculatedKidFigure(requireNonNull(publicationKey.getKey()).longValue(), snapshotId);
   }
 
   private record CalculatedKidFigure(long publicationId, long snapshotId) {}
+
+  private StoredTransactionCost transactionCostFigure() {
+    var launch = LocalDate.of(2026, 2, 2);
+    return transactionCosts.save(
+        TKF100,
+        period(launch, LocalDate.of(2026, 9, 30), "1500", "0", "6000000", "20000000"),
+        new KidTransactionCostFigure(
+            period(launch, LocalDate.of(2026, 8, 1), "900", "0", "0", "20000000"),
+            new BigDecimal("0.6"),
+            new BigDecimal("0.00009")),
+        List.of(),
+        Instant.parse("2026-10-21T09:00:00Z"));
+  }
+
+  private record StoredCostRow(BigDecimal printedTotalCostsEur, @Nullable String costComposition) {}
+
+  private StoredCostRow storedCostRow(YearMonth month, int horizonYears) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT k.printed_total_costs_eur, CAST(k.cost_composition AS varchar) AS composition
+            FROM investment_kid_cost k
+            JOIN investment_kid_calculation c ON c.id = k.calculation_id
+            WHERE c.calculation_month = :month AND k.horizon_years = :horizonYears
+            """)
+        .param("month", month.atDay(1))
+        .param("horizonYears", horizonYears)
+        .query(
+            (rs, rowNum) ->
+                new StoredCostRow(
+                    rs.getBigDecimal("printed_total_costs_eur"), rs.getString("composition")))
+        .single();
+  }
+
+  private static BigDecimal rowOf(JsonNode composition, String row, String field) {
+    return composition.get(row).get(field).decimalValue();
+  }
 
   private long calculationIdOf(YearMonth month) {
     return jdbcClient

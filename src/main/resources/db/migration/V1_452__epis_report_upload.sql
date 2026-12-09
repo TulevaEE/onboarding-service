@@ -28,18 +28,28 @@ INSERT INTO epis_report_upload (
     uploaded_by, uploaded_at, investment_report_id)
 SELECT r.report_type,
        jsonb_extract_path_text(r.raw_data, '0', 'csv'),
-       CAST(jsonb_extract_path_text(r.metadata, 'dataDate') AS date),
+       CASE
+           WHEN r.report_type = 'R45'
+               THEN COALESCE(CAST(jsonb_extract_path_text(r.metadata, 'dataDate') AS date), r.report_date)
+           ELSE CAST(jsonb_extract_path_text(r.metadata, 'dataDate') AS date)
+       END,
        CASE
            WHEN r.report_type = 'R16_FORECASTED_PAYMENTS'
                THEN (SELECT MIN(s.report_date) FROM epis_report_summary s WHERE s.report_id = r.id)
        END,
-       (SELECT c.id FROM peva_rava_cycle c WHERE c.r17_report_id = r.id OR c.r21_report_id = r.id),
+       CASE
+           WHEN r.report_type IN ('R17_PEVA', 'R21_RAVA')
+               THEN COALESCE(
+                   (SELECT c.id FROM peva_rava_cycle c WHERE c.r17_report_id = r.id OR c.r21_report_id = r.id),
+                   (SELECT c.id FROM peva_rava_cycle c
+                    WHERE c.lock_date = (SELECT MAX(l.lock_date) FROM peva_rava_cycle l WHERE l.lock_date <= r.report_date)))
+       END,
        jsonb_extract_path_text(r.metadata, 'sourceName'),
        COALESCE(CAST(jsonb_extract_path_text(r.metadata, 'loadedAt') AS timestamptz), r.created_at),
        r.id
 FROM investment_report r
 WHERE r.provider = 'EPIS'
-ORDER BY r.id;
+ORDER BY COALESCE(CAST(jsonb_extract_path_text(r.metadata, 'loadedAt') AS timestamptz), r.created_at), r.id;
 
 ALTER TABLE epis_report_summary ADD COLUMN upload_id bigint;
 

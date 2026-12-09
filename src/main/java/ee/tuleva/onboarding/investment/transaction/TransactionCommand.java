@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -129,6 +130,14 @@ public class TransactionCommand {
         .actor(actor)
         .status(CommandStatus.PROCESSING)
         .build();
+  }
+
+  Optional<BigDecimal> cashWithItsSource() {
+    if (cash != null && (cashComment == null || cashComment.isBlank())) {
+      throw new IllegalStateException(
+          "A cash figure needs a comment saying where it comes from: commandId=" + id);
+    }
+    return Optional.ofNullable(cash);
   }
 
   List<PriceDeviationConfirmation> sortedConfirmedPriceDeviations() {

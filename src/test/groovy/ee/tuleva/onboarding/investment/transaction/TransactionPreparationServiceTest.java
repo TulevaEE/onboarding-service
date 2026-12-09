@@ -23,6 +23,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.investment.transaction.ModeSuggester.ModeChoice;
 import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -87,6 +88,11 @@ class TransactionPreparationServiceTest {
     lenient()
         .when(preTradeChecks.onTheDraft(any()))
         .thenReturn(new PreTradeCheckResult(List.of(), null, null));
+    lenient()
+        .when(modeSuggester.choose(any(), any()))
+        .thenAnswer(
+            invocation ->
+                new ModeChoice(null, invocation.<TransactionCommand>getArgument(0).getMode()));
   }
 
   private static BigDecimal netInvestable(FundTransactionInput input) {
@@ -2421,13 +2427,14 @@ class TransactionPreparationServiceTest {
   @Test
   void processCommand_withoutAChosenMode_calculatesTheSuggestedModeAndRecordsTheSuggestion() {
     var command = commandWithoutAMode(51L);
+    command.setSuggestedMode(SuggestedMode.BUY);
     var input = inputWithFreeCash("80000");
     var suggestion =
         new ModeSuggestion(
             SuggestedMode.BUY, "Free cash EUR 80,000.00 is at least the minimum transaction");
     given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willReturn(input);
-    given(modeSuggester.suggest(input, command.getAsOfDate())).willReturn(suggestion);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, BUY));
     given(calculationEngine.calculate(input, BUY))
         .willReturn(
             new FundCalculationResult(
@@ -2438,7 +2445,6 @@ class TransactionPreparationServiceTest {
     var result = (ProcessCommandResult) service.processCommand(command);
 
     assertThat(command.getMode()).isEqualTo(BUY);
-    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.BUY);
     assertThat(command.getStatus()).isEqualTo(CALCULATED);
     assertThat(result.batch().getMetadata()).containsEntry("mode", "BUY");
     verify(auditEventRepository)
@@ -2466,8 +2472,10 @@ class TransactionPreparationServiceTest {
     var input = inputWithFreeCash("80000");
     given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willReturn(input);
-    given(modeSuggester.suggest(input, command.getAsOfDate()))
-        .willReturn(new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"));
+    given(modeSuggester.choose(command, input))
+        .willReturn(
+            new ModeChoice(
+                new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"), BUY));
     willThrow(new IllegalStateException("Engine failed"))
         .given(calculationEngine)
         .calculate(input, BUY);
@@ -2477,7 +2485,6 @@ class TransactionPreparationServiceTest {
     assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
     assertThat(command.getMode()).isNull();
-    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.BUY);
   }
 
   @Test
@@ -2489,13 +2496,12 @@ class TransactionPreparationServiceTest {
             SuggestedMode.NO_TRADES, "Free cash EUR 1,000.00 is below the minimum transaction");
     given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willReturn(input);
-    given(modeSuggester.suggest(input, command.getAsOfDate())).willReturn(suggestion);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, null));
 
     var outcome = service.processCommand(command);
 
     assertThat(outcome).isEqualTo(new CommandOutcome.NoTrades(suggestion));
     assertThat(command.getMode()).isNull();
-    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.NO_TRADES);
     assertThat(command.getStatus()).isEqualTo(CALCULATED);
     assertThat(command.getBatchId()).isNull();
     verifyNoInteractions(calculationEngine, batchRepository, orderRepository, preTradeChecks);
@@ -2519,14 +2525,16 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
-  void processCommand_withAChosenMode_calculatesTheChosenModeAndStillRecordsTheSuggestion() {
+  void processCommand_withAChosenMode_calculatesTheChosenModeAndRecordsItAsRequested() {
     var command = commandWithoutAMode(53L);
     command.setMode(SELL);
     var input = inputWithFreeCash("80000");
     given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willReturn(input);
-    given(modeSuggester.suggest(input, command.getAsOfDate()))
-        .willReturn(new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"));
+    given(modeSuggester.choose(command, input))
+        .willReturn(
+            new ModeChoice(
+                new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"), SELL));
     given(calculationEngine.calculate(input, SELL))
         .willReturn(
             new FundCalculationResult(
@@ -2537,7 +2545,6 @@ class TransactionPreparationServiceTest {
     service.processCommand(command);
 
     assertThat(command.getMode()).isEqualTo(SELL);
-    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.BUY);
     verify(auditEventRepository)
         .save(
             argThat(
@@ -2550,30 +2557,6 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
-  void processCommand_withAChosenMode_calculatesItWhenTheSuggestionCannotBeMade() {
-    var command = commandWithoutAMode(54L);
-    command.setMode(BUY);
-    var input = inputWithFreeCash("80000");
-    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
-        .willReturn(input);
-    willThrow(new IllegalStateException("Model portfolio unreadable"))
-        .given(modeSuggester)
-        .suggest(input, command.getAsOfDate());
-    given(calculationEngine.calculate(input, BUY))
-        .willReturn(
-            new FundCalculationResult(
-                TUK75, BUY, input, List.of(), netInvestable(input), null, List.of()));
-    given(batchRepository.save(any(TransactionBatch.class)))
-        .willAnswer(invocation -> invocation.getArgument(0));
-
-    var outcome = service.processCommand(command);
-
-    assertThat(outcome).isInstanceOf(ProcessCommandResult.class);
-    assertThat(command.getStatus()).isEqualTo(CALCULATED);
-    assertThat(command.getSuggestedMode()).isNull();
-  }
-
-  @Test
   void processCommand_withoutAChosenMode_failsWhenTheSuggestionCannotBeMade() {
     var command = commandWithoutAMode(55L);
     var input = inputWithFreeCash("80000");
@@ -2581,7 +2564,7 @@ class TransactionPreparationServiceTest {
         .willReturn(input);
     willThrow(new IllegalStateException("Model portfolio unreadable"))
         .given(modeSuggester)
-        .suggest(input, command.getAsOfDate());
+        .choose(command, input);
 
     var outcome = service.processCommand(command);
 

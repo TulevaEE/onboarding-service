@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -16,23 +17,6 @@ import org.jspecify.annotations.Nullable;
 final class TransactionCommandPayloads {
 
   private TransactionCommandPayloads() {}
-
-  static Map<String, Object> noTrades(
-      TransactionCommand command, FundTransactionInput input, ModeSuggestion suggestion) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put(
-        "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
-    putIfPresent(payload, "cashComment", command.getCashComment());
-    payload.put(ModeSuggestion.PAYLOAD_KEY, suggestion.payload());
-    payload.put(
-        "summary",
-        Map.of(
-            "fund", command.getFund().name(),
-            "suggestedMode", suggestion.mode().name(),
-            "tradeCount", 0,
-            "noTradeReason", suggestion.reason()));
-    return payload;
-  }
 
   static Map<String, Object> failed(
       TransactionCommand command, @Nullable FundTransactionInput input, RuntimeException e) {
@@ -95,7 +79,7 @@ final class TransactionCommandPayloads {
       CalculatedOrders calculated,
       PreTradeCheckResult checks,
       List<Map<String, Object>> settlementWarnings,
-      @Nullable ModeSuggestion suggestion) {
+      Map<String, Object> modeSuggestion) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
@@ -155,19 +139,14 @@ final class TransactionCommandPayloads {
                 .toList()));
     payload.put("modelDrift", TransactionAuditPayloads.serializeModelDrift(input, result));
     payload.put(PreTradeCheckResult.PAYLOAD_KEY, checks.payload());
-    if (suggestion != null) {
-      payload.put(ModeSuggestion.PAYLOAD_KEY, suggestion.payload());
-    }
+    putModeSuggestion(payload, modeSuggestion);
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("fund", command.getFund().name());
     summary.put("mode", result.mode().name());
-    TransactionMode requestedMode = command.getMode();
-    if (requestedMode != null) {
-      summary.put("requestedMode", requestedMode.name());
-    }
-    if (suggestion != null) {
-      summary.put("suggestedMode", suggestion.mode().name());
-    }
+    Optional.ofNullable(command.getMode())
+        .ifPresent(requested -> summary.put("requestedMode", requested.name()));
+    Optional.ofNullable(command.getSuggestedMode())
+        .ifPresent(suggested -> summary.put("suggestedMode", suggested.name()));
     summary.put("tradeCount", calculated.orders().size());
     putIfPresent(summary, "netInvestable", plain(result.netInvestable()));
     putIfPresent(summary, "noTradeReason", noTradeReason(result, calculated));
@@ -185,6 +164,13 @@ final class TransactionCommandPayloads {
             result.mode().name(),
             TransactionAuditPayloads.NO_UNITS_THE_FUND_MAY_SELL,
             calculated.droppedSales().stream().sorted().toList());
+  }
+
+  private static void putModeSuggestion(
+      Map<String, Object> payload, Map<String, Object> modeSuggestion) {
+    if (!modeSuggestion.isEmpty()) {
+      payload.put(ModeSuggestion.PAYLOAD_KEY, modeSuggestion);
+    }
   }
 
   private static Map<String, TransactionOrder> ordersByIsin(CalculatedOrders calculated) {

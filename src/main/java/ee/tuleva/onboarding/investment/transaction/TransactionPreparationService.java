@@ -1,16 +1,13 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
-import static java.util.Objects.requireNonNull;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -49,17 +46,11 @@ public class TransactionPreparationService {
 
       Instant calculationStartedAt = Instant.now(clock);
       GateCheck gates = inputGates.verify(command);
-      input = gatherInput(command, gates.pricing());
+      input = gatherInput(command, gates);
       FundTransactionInput modelInput = input;
-      @Nullable ModeSuggestion suggestion = suggestionFor(command, modelInput);
-      TransactionMode mode = command.getMode();
-      if (mode == null) {
-        ModeSuggestion suggested = requireNonNull(suggestion);
-        Optional<TransactionMode> suggestedMode = suggested.mode().mode();
-        if (suggestedMode.isEmpty()) {
-          return noTrades(command, modelInput, suggested);
-        }
-        mode = suggestedMode.get();
+      var choice = modeSuggester.choose(command, modelInput);
+      if (choice.needsNoTrades()) {
+        return noTrades(command, modelInput, choice);
       }
       input =
           VenueOverrides.appliedTo(modelInput, command.getVenueOverrides())
@@ -68,7 +59,7 @@ public class TransactionPreparationService {
       var inputReports =
           calculationInputReader.read(
               command.getFund(), command.getAsOfDate(), input.positionDate());
-      var result = calculationEngine.calculate(input, mode);
+      var result = calculationEngine.calculate(input, choice.modeToCalculate());
 
       TransactionBatch draft =
           TransactionBatch.builder()
@@ -81,7 +72,7 @@ public class TransactionPreparationService {
                       "commandId",
                       command.getId(),
                       "mode",
-                      mode.name(),
+                      choice.modeToCalculate().name(),
                       AS_OF_DATE,
                       command.getAsOfDate().toString(),
                       CalculationInputs.KEY,
@@ -112,10 +103,10 @@ public class TransactionPreparationService {
                           new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
                       TransactionAuditPayloads.serializeSettlementWarnings(
                           settlementTimingWarningService.activeWarnings(command.getFund())),
-                      suggestion))
+                      choice.payload()))
               .build());
 
-      command.setMode(mode);
+      command.setMode(choice.modeToCalculate());
       command.setStatus(CommandStatus.CALCULATED);
       command.setBatchId(batch.getId());
       command.setProcessedAt(Instant.now(clock));
@@ -136,27 +127,8 @@ public class TransactionPreparationService {
     }
   }
 
-  private @Nullable ModeSuggestion suggestionFor(
-      TransactionCommand command, FundTransactionInput input) {
-    try {
-      ModeSuggestion suggestion = modeSuggester.suggest(input, command.getAsOfDate());
-      command.setSuggestedMode(suggestion.mode());
-      return suggestion;
-    } catch (RuntimeException e) {
-      if (command.getMode() == null) {
-        throw e;
-      }
-      log.warn(
-          "Mode suggestion failed, calculating the chosen mode: id={}, mode={}",
-          command.getId(),
-          command.getMode(),
-          e);
-      return null;
-    }
-  }
-
   private CommandOutcome noTrades(
-      TransactionCommand command, FundTransactionInput input, ModeSuggestion suggestion) {
+      TransactionCommand command, FundTransactionInput input, ModeSuggester.ModeChoice choice) {
     command.setStatus(CommandStatus.CALCULATED);
     command.setProcessedAt(Instant.now(clock));
     commandRepository.save(command);
@@ -166,14 +138,14 @@ public class TransactionPreparationService {
             .dedupKey(String.valueOf(command.getId()))
             .actor(actorOf(command))
             .createdAt(Instant.now(clock))
-            .payload(TransactionCommandPayloads.noTrades(command, input, suggestion))
+            .payload(choice.noTradesPayload(command, input))
             .build());
     log.info(
-        "Command needs no trades: id={}, fund={}, reason={}",
+        "Command needs no trades: id={}, fund={}, suggestedMode={}",
         command.getId(),
         command.getFund(),
-        suggestion.reason());
-    return new CommandOutcome.NoTrades(suggestion);
+        command.getSuggestedMode());
+    return choice.noTrades();
   }
 
   private static CommandOutcome loggedOutcomeOf(TransactionCommand command, RuntimeException e) {
@@ -205,19 +177,24 @@ public class TransactionPreparationService {
             .build());
   }
 
-  private FundTransactionInput gatherInput(TransactionCommand command, TradePrepPricing pricing) {
-    BigDecimal cash = command.getCash();
-    if (cash == null) {
-      return inputService.gatherInput(
-          command.getFund(), command.getAsOfDate(), command.getManualAdjustments(), pricing);
-    }
-    String comment = command.getCashComment();
-    if (comment == null || comment.isBlank()) {
-      throw new IllegalStateException(
-          "A cash figure needs a comment saying where it comes from: commandId=" + command.getId());
-    }
-    return inputService.gatherInput(
-        command.getFund(), command.getAsOfDate(), command.getManualAdjustments(), cash, pricing);
+  private FundTransactionInput gatherInput(TransactionCommand command, GateCheck gates) {
+    return command
+        .cashWithItsSource()
+        .map(
+            cash ->
+                inputService.gatherInput(
+                    command.getFund(),
+                    command.getAsOfDate(),
+                    command.getManualAdjustments(),
+                    cash,
+                    gates.pricing()))
+        .orElseGet(
+            () ->
+                inputService.gatherInput(
+                    command.getFund(),
+                    command.getAsOfDate(),
+                    command.getManualAdjustments(),
+                    gates.pricing()));
   }
 
   private static String actorOf(TransactionCommand command) {

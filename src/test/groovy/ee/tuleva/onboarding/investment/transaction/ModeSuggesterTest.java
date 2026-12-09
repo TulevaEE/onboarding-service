@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceClosure;
@@ -165,6 +166,73 @@ class ModeSuggesterTest {
 
     assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
         .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void choose_withoutAChosenMode_takesTheSuggestedModeAndRecordsIt() {
+    var command = command(null);
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    var choice = suggester.choose(command, inputWithFreeCash("80000"));
+
+    assertThat(choice.mode()).isEqualTo(TransactionMode.BUY);
+    assertThat(choice.suggestion().mode()).isEqualTo(SuggestedMode.BUY);
+    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void choose_withoutAChosenMode_leavesNoModeWhenNoTradesAreSuggested() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    var choice = suggester.choose(command(null), inputWithFreeCash("10"));
+
+    assertThat(choice.mode()).isNull();
+    assertThat(choice.suggestion().mode()).isEqualTo(SuggestedMode.NO_TRADES);
+  }
+
+  @Test
+  void choose_withAChosenMode_keepsItAndStillRecordsTheSuggestion() {
+    var command = command(TransactionMode.SELL);
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
+
+    var choice = suggester.choose(command, inputWithFreeCash("80000"));
+
+    assertThat(choice.mode()).isEqualTo(TransactionMode.SELL);
+    assertThat(command.getSuggestedMode()).isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void choose_withAChosenMode_keepsItWhenTheSuggestionCannotBeMade() {
+    var command = command(TransactionMode.BUY);
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willThrow(new IllegalStateException("Model portfolio unreadable"));
+
+    assertThat(suggester.choose(command, inputWithFreeCash("80000")))
+        .isEqualTo(new ModeSuggester.ModeChoice(null, TransactionMode.BUY));
+    assertThat(command.getSuggestedMode()).isNull();
+  }
+
+  @Test
+  void choose_withoutAChosenMode_failsWhenTheSuggestionCannotBeMade() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willThrow(new IllegalStateException("Model portfolio unreadable"));
+
+    assertThatThrownBy(() -> suggester.choose(command(null), inputWithFreeCash("80000")))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aChoiceWithAModeIsNeverRecordedAsNoTrades() {
+    var choice =
+        new ModeSuggester.ModeChoice(
+            new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"),
+            TransactionMode.BUY);
+
+    assertThatThrownBy(choice::noTrades).isInstanceOf(IllegalStateException.class);
+  }
+
+  private static TransactionCommand command(@Nullable TransactionMode mode) {
+    return TransactionCommand.builder().id(1L).fund(TUK75).mode(mode).asOfDate(TRADE_DATE).build();
   }
 
   private static RebalanceWindow window(

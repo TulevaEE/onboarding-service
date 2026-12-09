@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
 import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
@@ -18,7 +19,9 @@ import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindows;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,11 +75,13 @@ class ModeSuggester {
     }
   }
 
+  private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final BigDecimal SHORTFALL_THE_ENGINE_SELLS_FOR = new BigDecimal("-0.01");
 
   private final RebalanceWindows rebalanceWindows;
   private final SettlementTimingWarningService settlementTimingWarningService;
+  private final Clock clock;
 
   ModeChoice choose(TransactionCommand command, FundTransactionInput input) {
     TransactionMode chosen = command.getMode();
@@ -111,7 +116,7 @@ class ModeSuggester {
     BigDecimal freeCash = input.freeCash();
     boolean belowZero = freeCash.compareTo(SHORTFALL_THE_ENGINE_SELLS_FOR) < 0;
     if (belowZero) {
-      Optional<SettlementTimingWarning> deadlineMiss = slowSaleMissesThePayout(input);
+      Optional<SettlementTimingWarning> deadlineMiss = slowSaleMissesThePayout(input, asOfDate);
       if (deadlineMiss.isPresent()) {
         return Optional.of(
             new ModeSuggestion(
@@ -181,7 +186,11 @@ class ModeSuggester {
     return positionSeverity(new Reading(share, limit.softLimit(), limit.hardLimit())) == HARD;
   }
 
-  private Optional<SettlementTimingWarning> slowSaleMissesThePayout(FundTransactionInput input) {
+  private Optional<SettlementTimingWarning> slowSaleMissesThePayout(
+      FundTransactionInput input, LocalDate asOfDate) {
+    if (!asOfDate.equals(LocalDate.now(clock.withZone(TALLINN)))) {
+      return Optional.empty();
+    }
     return settlementTimingWarningService.activeWarnings(input.fund()).stream()
         .filter(warning -> warning.type() == PEVA_DEADLINE_MISS)
         .findFirst();

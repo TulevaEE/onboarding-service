@@ -92,12 +92,14 @@ class SecondPillarContributionMergeVars {
   }
 
   private record PaidOut() implements Leaver {
+    @Override
     public Map<String, Object> mergeVars() {
       return Map.of("notContributing", true, "contributionsCannotRestart", true);
     }
   }
 
   private record Rejoining(LocalDate restart) implements Leaver {
+    @Override
     public Map<String, Object> mergeVars() {
       return Map.of(
           "notContributing", true, "contributionRestartDate", restart.format(DATE_FORMAT));
@@ -115,6 +117,7 @@ class SecondPillarContributionMergeVars {
   }
 
   private record Waiting(@Nullable LocalDate rejoinDayAhead) implements Leaver {
+    @Override
     public Map<String, Object> mergeVars() {
       if (rejoinDayAhead == null) {
         return Map.of("notContributing", true);

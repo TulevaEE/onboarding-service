@@ -42,9 +42,10 @@
         <mj-raw>*|END:IF|*</mj-raw>
         <mj-text>
           *|IF:paymentRateChange|*You chose a <strong>contribution rate of *|paymentRate|*%</strong> of your
-          gross salary.*|IF:paymentRateFulfillmentDate|* It applies from *|paymentRateFulfillmentDate|*; until
-          then you pay *|paymentRateBeforeChange|*%, as before.*|END:IF|**|ELSE:|*Your second pillar <strong>contribution rate is *|paymentRate|*%</strong> of
-          your gross salary.*|END:IF|* You can change your contribution rate every year until the
+          gross salary.*|ELSE:|*Your second pillar <strong>contribution rate is *|paymentRate|*%</strong> of
+          your gross salary.*|END:IF|**|IF:paymentRateFulfillmentDate|* It applies from
+          *|paymentRateFulfillmentDate|*; until then you pay *|paymentRateBeforeChange|*%, as
+          before.*|END:IF|* You can change your contribution rate every year until the
           end of November.
         </mj-text>
         <mj-text>

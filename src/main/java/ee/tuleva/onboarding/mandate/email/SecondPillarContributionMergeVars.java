@@ -1,8 +1,12 @@
 package ee.tuleva.onboarding.mandate.email;
 
+import static ee.tuleva.onboarding.paymentrate.SecondPillarPaymentRateService.DEFAULT_SECOND_PILLAR_PAYMENT_RATE;
+
 import ee.tuleva.onboarding.auth.principal.AuthenticationHolder;
 import ee.tuleva.onboarding.mandate.application.ApplicationService;
+import ee.tuleva.onboarding.nudge.PensionRegistry;
 import ee.tuleva.onboarding.nudge.SecondPillarLeaverStatus;
+import ee.tuleva.onboarding.paymentrate.PaymentRates;
 import ee.tuleva.onboarding.user.SecondPillarContributionStatus;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
 import ee.tuleva.onboarding.user.User;
@@ -29,16 +33,36 @@ class SecondPillarContributionMergeVars {
   private final SecondPillarLeaverStatus leaverStatus;
   private final AuthenticationHolder authenticationHolder;
   private final ApplicationService applicationService;
+  private final PensionRegistry pensionRegistry;
   private final Clock clock;
 
   Map<String, Object> of(User user) {
     return leaverOf(user).map(Leaver::mergeVars).orElse(Map.of());
   }
 
-  Map<String, Object> of(User user, LocalDate paymentRateFulfillmentDate) {
+  Map<String, Object> of(User user, PaymentRates paymentRates, LocalDate newPaymentRateFrom) {
+    int newPaymentRate = paymentRates.getPending().orElseThrow();
     return leaverOf(user)
-        .map(leaver -> leaver.mergeVars(paymentRateFulfillmentDate))
+        .map(
+            leaver ->
+                switch (leaver) {
+                  case Rejoining rejoining ->
+                      rejoining.mergeVars(
+                          rejoining.restart().isBefore(newPaymentRateFrom)
+                              ? paymentRateOnFileOn(user, rejoining.restart(), paymentRates)
+                              : newPaymentRate,
+                          newPaymentRate);
+                  case PaidOut _, Waiting _ -> leaver.mergeVars();
+                })
         .orElse(Map.of());
+  }
+
+  private int paymentRateOnFileOn(User user, LocalDate day, PaymentRates paymentRates) {
+    return pensionRegistry
+        .snapshotFor(user.getPersonalCode())
+        .map(snapshot -> snapshot.secondPillarPaymentRateOn(day))
+        .or(() -> Optional.ofNullable(paymentRates.getCurrent()))
+        .orElse(DEFAULT_SECOND_PILLAR_PAYMENT_RATE);
   }
 
   private Optional<Leaver> leaverOf(User user) {
@@ -54,22 +78,17 @@ class SecondPillarContributionMergeVars {
     if (restart.isPresent()) {
       return Optional.of(new Rejoining(restart.get()));
     }
-    return Optional.of(
-        new Waiting(
-            status
-                .rejoinPossibleAfter(today())
-                .filter(day -> payoutRecord == PayoutRecord.CONTRIBUTIONS_MAY_RESTART)
-                .orElse(null)));
+    Optional<LocalDate> rejoinDayAhead =
+        payoutRecord == PayoutRecord.CONTRIBUTIONS_MAY_RESTART
+            ? status.rejoinPossibleAfter(today())
+            : Optional.empty();
+    return Optional.of(new Waiting(rejoinDayAhead.orElse(null)));
   }
 
   private sealed interface Leaver permits PaidOut, Rejoining, Waiting {
     DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     Map<String, Object> mergeVars();
-
-    default Map<String, Object> mergeVars(LocalDate paymentRateFulfillmentDate) {
-      return mergeVars();
-    }
   }
 
   private record PaidOut() implements Leaver {
@@ -84,10 +103,13 @@ class SecondPillarContributionMergeVars {
           "notContributing", true, "contributionRestartDate", restart.format(DATE_FORMAT));
     }
 
-    @Override
-    public Map<String, Object> mergeVars(LocalDate paymentRateFulfillmentDate) {
+    Map<String, Object> mergeVars(int paymentRateOnRestart, int newPaymentRate) {
       var mergeVars = new HashMap<>(mergeVars());
-      mergeVars.put("restartsBeforeNewPaymentRate", restart.isBefore(paymentRateFulfillmentDate));
+      boolean paysAnotherRateFirst = paymentRateOnRestart != newPaymentRate;
+      mergeVars.put("restartsBeforeNewPaymentRate", paysAnotherRateFirst);
+      if (paysAnotherRateFirst) {
+        mergeVars.put("paymentRateBeforeChange", paymentRateOnRestart);
+      }
       return mergeVars;
     }
   }

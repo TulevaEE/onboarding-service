@@ -9,13 +9,13 @@
         <mj-text>
           *|IF:contributionsCannotRestart|*After a retirement-age payout, you no longer pay
           II&nbsp;pillar contributions.*|ELSEIF:restartsBeforeNewPaymentRate|*From
-          <strong>*|contributionRestartDate|*</strong>, you will pay <strong>*|oldPaymentRate|*%</strong> of
+          <strong>*|contributionRestartDate|*</strong>, you will pay <strong>*|paymentRateBeforeChange|*%</strong> of
           your gross salary, and from <strong>*|paymentRateFulfillmentDate|*</strong>,
           <strong>*|newPaymentRate|*%</strong>.*|ELSEIF:contributionRestartDate|*From
           <strong>*|contributionRestartDate|*</strong>, you will pay <strong>*|newPaymentRate|*%</strong> of
           your gross salary into the II&nbsp;pillar.*|ELSEIF:notContributing|*You are not paying
           II&nbsp;pillar contributions at the moment. When they start again, you will pay
-          <strong>*|newPaymentRate|*%</strong> of your gross salary.*|IF:rejoinPossibleFrom|* You can rejoin the second pillar from
+          <strong>*|newPaymentRate|*%</strong> of your gross salary.*|IF:rejoinPossibleFrom|* You can rejoin the II&nbsp;pillar from
           *|rejoinPossibleFrom|*.*|END:IF|**|ELSEIF:increased|*Your second pillar contribution rate has been changed. From
           <strong>*|paymentRateFulfillmentDate|*</strong> you will start saving
           <strong>*|newPaymentRate|*%</strong> of your monthly gross income into your second pillar.*|IF:maxPaymentRate|*

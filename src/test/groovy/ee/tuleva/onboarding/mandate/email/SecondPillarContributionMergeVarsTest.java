@@ -15,7 +15,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.principal.AuthenticationHolder;
 import ee.tuleva.onboarding.mandate.application.ApplicationService;
+import ee.tuleva.onboarding.nudge.PensionRegistry;
+import ee.tuleva.onboarding.nudge.PensionRegistrySnapshot;
 import ee.tuleva.onboarding.nudge.SecondPillarLeaverStatus;
+import ee.tuleva.onboarding.paymentrate.PaymentRates;
 import ee.tuleva.onboarding.user.SecondPillarContributionPeriod;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
 import ee.tuleva.onboarding.user.User;
@@ -42,6 +45,7 @@ class SecondPillarContributionMergeVarsTest {
   @Mock private SecondPillarLeaverStatus leaverStatus;
   @Mock private AuthenticationHolder authenticationHolder;
   @Mock private ApplicationService applicationService;
+  @Mock private PensionRegistry pensionRegistry;
 
   private final User user = sampleUser().build();
   private final AuthenticatedPerson signer = sampleAuthenticatedPersonAndMember().build();
@@ -56,6 +60,7 @@ class SecondPillarContributionMergeVarsTest {
             leaverStatus,
             authenticationHolder,
             applicationService,
+            pensionRegistry,
             ON_8_DECEMBER_2026);
   }
 
@@ -107,13 +112,13 @@ class SecondPillarContributionMergeVarsTest {
   }
 
   @Test
-  void aRejoinerWhoseContributionsRestartBeforeTheNewRateAppliesIsToldTheyPayTheOldRateUntilThen() {
-    givenContributionPeriods(
-        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
-        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+  void
+      aRejoinerWhoseContributionsRestartBeforeTheNewRateAppliesIsToldTheyPayTheRateOnRecordUntilThen() {
+    givenStoppedContributions();
     givenPendingRejoinRestartingOn("2027-05-01");
+    givenRegistryRateOnRecord(4);
 
-    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+    assertThat(mergeVars.of(user, new PaymentRates(2, 6), LocalDate.parse("2028-01-01")))
         .isEqualTo(
             Map.of(
                 "notContributing",
@@ -121,18 +126,76 @@ class SecondPillarContributionMergeVarsTest {
                 "contributionRestartDate",
                 "01.05.2027",
                 "restartsBeforeNewPaymentRate",
-                true));
+                true,
+                "paymentRateBeforeChange",
+                4));
+  }
+
+  @Test
+  void aRejoinerWhoseEarlierRateChangeTakesEffectByTheRestartIsToldTheyPayThatRateUntilTheNewOne() {
+    givenStoppedContributions();
+    givenPendingRejoinRestartingOn("2027-05-01");
+    givenRegistryRateChange(2, 6, LocalDate.parse("2027-01-01"));
+
+    assertThat(mergeVars.of(user, new PaymentRates(2, 4), LocalDate.parse("2028-01-01")))
+        .isEqualTo(
+            Map.of(
+                "notContributing",
+                true,
+                "contributionRestartDate",
+                "01.05.2027",
+                "restartsBeforeNewPaymentRate",
+                true,
+                "paymentRateBeforeChange",
+                6));
+  }
+
+  @Test
+  void aRejoinerMissingFromTheRegistryIsToldTheyPayTheRateInForceUntilTheNewOne() {
+    givenStoppedContributions();
+    givenPendingRejoinRestartingOn("2027-05-01");
+    given(pensionRegistry.snapshotFor(user.getPersonalCode())).willReturn(Optional.empty());
+
+    assertThat(mergeVars.of(user, new PaymentRates(4, 6), LocalDate.parse("2028-01-01")))
+        .containsEntry("restartsBeforeNewPaymentRate", true)
+        .containsEntry("paymentRateBeforeChange", 4);
+  }
+
+  @Test
+  void aRejoinerWithNoRateOnRecordAnywhereIsToldTheyPayTheDefaultRateUntilTheNewOne() {
+    givenStoppedContributions();
+    givenPendingRejoinRestartingOn("2027-05-01");
+    given(pensionRegistry.snapshotFor(user.getPersonalCode())).willReturn(Optional.empty());
+
+    assertThat(mergeVars.of(user, new PaymentRates(null, 6), LocalDate.parse("2028-01-01")))
+        .containsEntry("restartsBeforeNewPaymentRate", true)
+        .containsEntry("paymentRateBeforeChange", 2);
+  }
+
+  @Test
+  void aRejoinerWhoseRateOnTheRestartDayIsAlreadyTheNewRateIsToldTheyPayItFromTheStart() {
+    givenStoppedContributions();
+    givenPendingRejoinRestartingOn("2027-05-01");
+    givenRegistryRateOnRecord(6);
+
+    assertThat(mergeVars.of(user, new PaymentRates(2, 6), LocalDate.parse("2028-01-01")))
+        .isEqualTo(
+            Map.of(
+                "notContributing",
+                true,
+                "contributionRestartDate",
+                "01.05.2027",
+                "restartsBeforeNewPaymentRate",
+                false));
   }
 
   @Test
   void
       aRejoinerWhoseContributionsRestartTheDayTheNewRateAppliesIsToldTheyPayTheNewRateFromTheStart() {
-    givenContributionPeriods(
-        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
-        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+    givenStoppedContributions();
     givenPendingRejoinRestartingOn("2028-01-01");
 
-    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+    assertThat(mergeVars.of(user, new PaymentRates(2, 6), LocalDate.parse("2028-01-01")))
         .isEqualTo(
             Map.of(
                 "notContributing",
@@ -141,6 +204,7 @@ class SecondPillarContributionMergeVarsTest {
                 "01.01.2028",
                 "restartsBeforeNewPaymentRate",
                 false));
+    verifyNoInteractions(pensionRegistry);
   }
 
   @Test
@@ -149,7 +213,7 @@ class SecondPillarContributionMergeVarsTest {
         contributionPeriod(CONTRIBUTING, "2002-07-01", "2022-12-31"),
         contributionPeriod(NOT_CONTRIBUTING, "2023-01-01"));
 
-    assertThat(mergeVars.of(user, LocalDate.parse("2028-01-01")))
+    assertThat(mergeVars.of(user, new PaymentRates(2, 6), LocalDate.parse("2028-01-01")))
         .isEqualTo(Map.of("notContributing", true, "rejoinPossibleFrom", "01.04.2027"));
   }
 
@@ -200,6 +264,37 @@ class SecondPillarContributionMergeVarsTest {
     given(userContacts.forPerson(user)).willThrow(new IllegalStateException("EPIS unavailable"));
 
     assertThat(mergeVars.of(user)).isEmpty();
+  }
+
+  private void givenStoppedContributions() {
+    givenContributionPeriods(
+        contributionPeriod(CONTRIBUTING, "2002-07-01", "2021-08-31"),
+        contributionPeriod(NOT_CONTRIBUTING, "2021-09-01"));
+  }
+
+  private void givenRegistryRateOnRecord(int rate) {
+    given(pensionRegistry.snapshotFor(user.getPersonalCode()))
+        .willReturn(
+            Optional.of(
+                new PensionRegistrySnapshot(
+                    false, false, true, false, false, null, rate, rate, null)));
+  }
+
+  private void givenRegistryRateChange(
+      int currentRate, int pendingRate, LocalDate pendingRateFrom) {
+    given(pensionRegistry.snapshotFor(user.getPersonalCode()))
+        .willReturn(
+            Optional.of(
+                new PensionRegistrySnapshot(
+                    false,
+                    false,
+                    true,
+                    false,
+                    false,
+                    null,
+                    pendingRate,
+                    currentRate,
+                    pendingRateFrom)));
   }
 
   private void givenPendingRejoinRestartingOn(String restartDate) {

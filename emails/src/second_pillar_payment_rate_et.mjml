@@ -9,7 +9,7 @@
         <mj-text>
           *|IF:contributionsCannotRestart|*Pärast pensioniealist väljamakset sa II&nbsp;sambasse enam
           sissemakseid ei tee.*|ELSEIF:restartsBeforeNewPaymentRate|*Alates
-          <strong>*|contributionRestartDate|*</strong> maksad <strong>*|oldPaymentRate|*%</strong> oma
+          <strong>*|contributionRestartDate|*</strong> maksad <strong>*|paymentRateBeforeChange|*%</strong> oma
           brutopalgast ja alates <strong>*|paymentRateFulfillmentDate|*</strong>
           <strong>*|newPaymentRate|*%</strong>.*|ELSEIF:contributionRestartDate|*Alates
           <strong>*|contributionRestartDate|*</strong> maksad II&nbsp;sambasse

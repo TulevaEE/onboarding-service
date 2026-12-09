@@ -109,30 +109,30 @@ class SecondPillarRejoinMergeVars {
 
   private Map<String, Object> getRejoinPaymentRateMergeVars(
       User user, MandateBatch mandateBatch, MandateDeadlines deadlines, Locale locale) {
-    Optional<Integer> paymentRateFiled = paymentRateFiledIn(mandateBatch);
-    if (paymentRateFiled.isEmpty()) {
-      return Map.of(
-          "paymentRate", paymentRateOnFile(user).orElse(DEFAULT_SECOND_PILLAR_PAYMENT_RATE));
-    }
-    int paymentRate = paymentRateFiled.get();
-    LocalDate newPaymentRateFrom = deadlines.getPaymentRateFulfillmentDate();
     LocalDate contributionStart = deadlines.getSecondPillarRejoinContributionStartDate();
-    if (!contributionStart.isBefore(newPaymentRateFrom)) {
-      return Map.of("paymentRate", paymentRate);
-    }
-    int paymentRateUntilThen =
+    int paymentRateOnRestart =
         paymentRateOnFileOn(user, contributionStart).orElse(DEFAULT_SECOND_PILLAR_PAYMENT_RATE);
-    if (paymentRateUntilThen == paymentRate) {
-      return Map.of("paymentRate", paymentRate);
-    }
-    return Map.of(
-        "paymentRate",
-        paymentRate,
-        "paymentRateFulfillmentDate",
-        newPaymentRateFrom.format(inflectionFreeDateFormatIn(locale)),
-        "paymentRateBeforeChange",
-        paymentRateUntilThen);
+    Optional<PaymentRateChange> paymentRateChange =
+        paymentRateFiledIn(mandateBatch)
+            .map(rate -> new PaymentRateChange(rate, deadlines.getPaymentRateFulfillmentDate()))
+            .or(() -> pendingPaymentRateChangeOnFile(user));
+    int paymentRate = paymentRateChange.map(PaymentRateChange::rate).orElse(paymentRateOnRestart);
+    return paymentRateChange
+        .filter(change -> change.from().isAfter(contributionStart))
+        .filter(change -> change.rate() != paymentRateOnRestart)
+        .<Map<String, Object>>map(
+            change ->
+                Map.of(
+                    "paymentRate",
+                    paymentRate,
+                    "paymentRateFulfillmentDate",
+                    change.from().format(inflectionFreeDateFormatIn(locale)),
+                    "paymentRateBeforeChange",
+                    paymentRateOnRestart))
+        .orElse(Map.of("paymentRate", paymentRate));
   }
+
+  private record PaymentRateChange(int rate, LocalDate from) {}
 
   private static Optional<Integer> paymentRateFiledIn(MandateBatch mandateBatch) {
     return mandateBatch.getMandates().stream()
@@ -143,10 +143,20 @@ class SecondPillarRejoinMergeVars {
         .findFirst();
   }
 
-  private Optional<Integer> paymentRateOnFile(User user) {
+  private Optional<PaymentRateChange> pendingPaymentRateChangeOnFile(User user) {
     return pensionRegistry
         .snapshotFor(user.getPersonalCode())
-        .map(PensionRegistrySnapshot::secondPillarPaymentRate);
+        .flatMap(SecondPillarRejoinMergeVars::pendingPaymentRateChange);
+  }
+
+  private static Optional<PaymentRateChange> pendingPaymentRateChange(
+      PensionRegistrySnapshot snapshot) {
+    Integer pendingRate = snapshot.secondPillarPaymentRate();
+    LocalDate pendingFrom = snapshot.secondPillarPendingPaymentRateFrom();
+    if (pendingRate == null || pendingFrom == null) {
+      return Optional.empty();
+    }
+    return Optional.of(new PaymentRateChange(pendingRate, pendingFrom));
   }
 
   private Optional<Integer> paymentRateOnFileOn(User user, LocalDate day) {

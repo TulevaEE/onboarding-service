@@ -103,27 +103,24 @@ public class MandateEmailService {
           secondPillarPaymentRateService.getPaymentRates(
               authenticationHolder.getAuthenticatedPerson());
 
-      mergeVars.put(
-          "newPaymentRate",
+      int newPaymentRate =
           paymentRates
               .getPending()
               .orElseThrow(
                   () ->
                       new NoSuchElementException(
-                          "No second pillar pending payment rate to send an email with")));
+                          "No second pillar pending payment rate to send an email with"));
+      mergeVars.put("newPaymentRate", newPaymentRate);
       mergeVars.put("oldPaymentRate", paymentRates.getCurrent());
       mergeVars.put("decreased", paymentRates.hasPendingDecrease());
       mergeVars.put("increased", paymentRates.hasPendingRaise());
-      mergeVars.put("maxPaymentRate", isMaxPaymentRate(paymentRates.getPending().orElseThrow()));
+      mergeVars.put("maxPaymentRate", isMaxPaymentRate(newPaymentRate));
 
       LocalDate paymentRateFulfillmentDate =
           mandateDeadlinesService.getDeadlines().getPaymentRateFulfillmentDate();
       mergeVars.put(
           "paymentRateFulfillmentDate", paymentRateFulfillmentDate.format(dateTimeFormatter));
-      mergeVars.putAll(
-          paymentRates.hasPendingRaise() || paymentRates.hasPendingDecrease()
-              ? contributionMergeVars.of(user, paymentRateFulfillmentDate)
-              : contributionMergeVars.of(user));
+      mergeVars.putAll(contributionMergeVars.of(user, paymentRates, paymentRateFulfillmentDate));
     } else {
       MandateDeadlines deadlines =
           mandateDeadlinesService.getDeadlines(

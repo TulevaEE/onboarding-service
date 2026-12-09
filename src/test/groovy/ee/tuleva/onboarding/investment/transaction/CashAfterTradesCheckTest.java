@@ -114,7 +114,7 @@ class CashAfterTradesCheckTest {
   }
 
   @Test
-  void aFundLimitWithoutReserveHard_cannotBeChecked_andIsAnError() {
+  void aFundLimitWithoutReserveHard_cannotBeChecked_andIsAnErrorOfItsOwnKind() {
     var outcome =
         CashAfterTradesCheck.check(
             portfolio(List.of()),
@@ -127,7 +127,7 @@ class CashAfterTradesCheckTest {
                 null,
                 PreTradeFinding.error(
                     CASH_AFTER_TRADES,
-                    PreTradeFindingKind.CASH_AFTER_TRADES,
+                    PreTradeFindingKind.CASH_NOT_CHECKED,
                     null,
                     "Cash after the trades not checked: the fund limit has no reserve_soft or no"
                         + " reserve_hard")));

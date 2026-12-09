@@ -117,7 +117,7 @@ class SettlementTimingWarningServiceTest {
                 TUK00,
                 LocalDate.of(2026, 5, 4),
                 EXEC_DATE,
-                "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                     + " sellSettlementDate=2026-05-04, execDate=2026-05-01"),
             new SettlementTimingWarning(
                 REBALANCE_GAP,
@@ -184,7 +184,7 @@ class SettlementTimingWarningServiceTest {
                 TUK00,
                 LocalDate.of(2026, 5, 4),
                 EXEC_DATE,
-                "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                     + " sellSettlementDate=2026-05-04, execDate=2026-05-01"));
   }
 
@@ -281,7 +281,7 @@ class SettlementTimingWarningServiceTest {
                 TUK00,
                 LocalDate.of(2026, 10, 9),
                 thursdayExecution,
-                "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                     + " sellSettlementDate=2026-10-09, execDate=2026-10-08"),
             new SettlementTimingWarning(
                 REBALANCE_GAP,
@@ -310,7 +310,7 @@ class SettlementTimingWarningServiceTest {
                 TUK00,
                 LocalDate.of(2026, 5, 4),
                 EXEC_DATE,
-                "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                     + " sellSettlementDate=2026-05-04, execDate=2026-05-01"));
   }
 

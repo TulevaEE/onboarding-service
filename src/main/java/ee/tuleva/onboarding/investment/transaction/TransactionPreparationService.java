@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
@@ -68,7 +69,7 @@ public class TransactionPreparationService {
                       command.getId(),
                       "mode",
                       command.getMode().name(),
-                      TransactionBatch.AS_OF_DATE,
+                      AS_OF_DATE,
                       command.getAsOfDate().toString(),
                       CalculationInputs.KEY,
                       inputReports.payload()))

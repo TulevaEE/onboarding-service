@@ -979,7 +979,7 @@ class TransactionRegistryControllerTest {
                     TUK00,
                     LocalDate.parse("2026-05-04"),
                     LocalDate.parse("2026-05-01"),
-                    "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                    "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                         + " sellSettlementDate=2026-05-04, execDate=2026-05-01")));
 
     mockMvc

@@ -146,7 +146,7 @@ public class SettlementTimingWarningService {
         fund,
         sellSettlementDate,
         execDate,
-        "FUND sell placed today settles after PEVA/RAVA execution: fund="
+        "Sell placed today settles after PEVA/RAVA execution: fund="
             + fund.getCode()
             + ", sellSettlementDate="
             + sellSettlementDate

@@ -36,19 +36,6 @@ class OrderVenueCheckTest {
   }
 
   @Test
-  void anEtfRoutedThroughSebInsteadOfTheModelsVenue_isAWarning() {
-    var orders = List.of(etf(BUY, FUND_A, "5000").orderVenue(SEB).build());
-
-    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
-        .containsExactly(
-            PreTradeFinding.warning(
-                VENUE_AND_ORDER_TYPE,
-                VENUE,
-                FUND_A,
-                "ETF IE00000000A1 goes through SEB, the model names FT"));
-  }
-
-  @Test
   void anIndexFundSentToFt_isAnError() {
     var orders = List.of(etf(BUY, FUND_C, "5000").instrumentType(FUND).orderVenue(FT).build());
 

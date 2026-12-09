@@ -19,15 +19,11 @@ defaults:
     shell: bash
 
 jobs:
-  test:
-    name: test (${{ matrix.shard }})
+  build:
+    name: build
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+    timeout-minutes: 60
     env:
       TERM: dumb
       SPRING_PROFILES_ACTIVE: ci,test
@@ -65,66 +61,15 @@ jobs:
           -c "ALTER SYSTEM SET synchronous_commit = off"
           -c "ALTER SYSTEM SET full_page_writes = off"
           -c "SELECT pg_reload_conf()"
-      - name: Test
-        run: ./gradlew test --stacktrace --build-cache -DmaxParallelForks=2 -x jacocoTestReport -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }}
-      - name: Name the shard's coverage and leftover reports after the shard
-        if: always()
-        run: |
-          [ -f build/jacoco/test.exec ] && mv build/jacoco/test.exec build/jacoco/test-${{ matrix.shard }}.exec
-          for report in build/metrics/db-leftovers/*.jsonl; do
-            [ -f "$report" ] && mv "$report" "${report%.jsonl}-shard-${{ matrix.shard }}.jsonl"
-          done
-          true
+      - name: Build
+        run: ./gradlew build --stacktrace --build-cache -DmaxParallelForks=2
       - name: Upload heap dump
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: heapdump-${{ matrix.shard }}
+          name: heapdump
           path: /tmp/heapdump.hprof
           if-no-files-found: ignore
-      - name: Upload the shard's results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: shard-${{ matrix.shard }}
-          path: |
-            build/jacoco/*.exec
-            build/test-results/test/*.xml
-            build/metrics
-      - name: Upload build reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reports-${{ matrix.shard }}
-          path: build/reports
-          if-no-files-found: ignore
-
-  build:
-    name: build
-    needs: test
-    if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      TERM: dumb
-      GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-        with:
-          distribution: temurin
-          java-version: "25"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: shard-*
-          merge-multiple: true
-          path: build
-      - name: Build, checking coverage across all shards
-        run: ./gradlew build -x test --stacktrace --build-cache
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -186,7 +131,8 @@ jobs:
       - name: Check added lines for personal data
         run: |
           git fetch --no-tags origin master
-          .githooks/scan-patch published HEAD --not FETCH_HEAD | .githooks/pii-scan
+          BASE=$(git merge-base FETCH_HEAD HEAD)
+          git diff "$BASE"..HEAD | .githooks/pii-scan
 
   migration-order:
     name: migration-order

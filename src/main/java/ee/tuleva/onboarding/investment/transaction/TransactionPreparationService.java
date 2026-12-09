@@ -122,16 +122,24 @@ public class TransactionPreparationService {
 
     } catch (RuntimeException e) {
       CommandOutcome outcome = loggedOutcomeOf(command, e);
-      markFailed(command, input, batch, e);
+      markFailed(command, input, batch, e, e.getMessage());
       return outcome;
     }
   }
 
   void recordFailedRun(TransactionCommand command, RuntimeException e) {
-    command.setStatus(CommandStatus.FAILED);
-    command.setErrorMessage(e.getMessage());
-    command.setProcessedAt(Instant.now(clock));
-    commandRepository.save(command);
+    String reasonTheRunRecorded = command.getErrorMessage();
+    try {
+      markFailed(
+          command,
+          null,
+          null,
+          e,
+          reasonTheRunRecorded != null ? reasonTheRunRecorded : e.getMessage());
+    } catch (RuntimeException notRecorded) {
+      e.addSuppressed(notRecorded);
+      log.error("Failed run could not be recorded: id={}", command.getId(), notRecorded);
+    }
   }
 
   private CommandOutcome noTrades(
@@ -168,9 +176,10 @@ public class TransactionPreparationService {
       TransactionCommand command,
       @Nullable FundTransactionInput input,
       @Nullable TransactionBatch batch,
-      RuntimeException e) {
+      RuntimeException e,
+      @Nullable String reason) {
     command.setStatus(CommandStatus.FAILED);
-    command.setErrorMessage(e.getMessage());
+    command.setErrorMessage(reason);
     command.setProcessedAt(Instant.now(clock));
     commandRepository.save(command);
     auditEventRepository.save(

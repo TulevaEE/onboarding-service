@@ -90,6 +90,19 @@ class ReconciliationAuditRecorder {
     save(INCONSISTENT_MATCHED_ROW, order, payload, dedupKey);
   }
 
+  boolean recordFirstMisbookingAlert(TransactionOrder order, String reason, LocalDate reportDate) {
+    String dedupKey = String.valueOf(order.getId());
+    if (alreadyRecordedForDedupKey(MISBOOKED_ORDER_ALERTED, dedupKey)) {
+      return false;
+    }
+    save(
+        MISBOOKED_ORDER_ALERTED,
+        order,
+        Map.of("reason", reason, "reportDate", reportDate.toString()),
+        dedupKey);
+    return true;
+  }
+
   void recordQuantityAmountMismatch(QuantityAmountMismatchEvent mismatch) {
     TransactionOrder order = mismatch.order();
     LocalDate reportDate =

@@ -4,12 +4,14 @@ import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
+import static ee.tuleva.onboarding.investment.transaction.OrderVenue.FT;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.investment.transaction.ingest.MatchedRowInconsistency.Evidence.ANOTHER_BOOKING;
 import static ee.tuleva.onboarding.investment.transaction.ingest.MatchedRowInconsistency.Evidence.INCOMPLETE_ROW;
 import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationMode.LIVE;
 import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationMode.REPLAY;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -20,20 +22,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportService;
-import ee.tuleva.onboarding.investment.transaction.OrderVenue;
-import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
-import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
-import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -58,14 +53,12 @@ class SebMatchedRowConsistencyCheckerTest {
   private static final UUID ORDER_UUID = UUID.fromString("00000000-0000-0000-0000-000000000702");
   private static final LocalDate TRADE_DAY_REPORT = LocalDate.of(2026, 12, 3);
   private static final LocalDate NEXT_DAY_REPORT = LocalDate.of(2026, 12, 4);
-  private static final Instant NOW = Instant.parse("2026-12-04T07:55:00Z");
   private static final String ORDERED_ISIN = "IE000F60HVH9";
   private static final String OTHER_ISIN = "IE000O58J820";
   private static final String TKF100_CLIENT_NAME = "Tuleva Täiendav Kogumisfond";
   private static final String TUV100_CLIENT_NAME = "Tuleva III Samba Pensionifond";
 
   @Mock private ReconciliationAuditRecorder auditRecorder;
-  @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private InvestmentReportService reportService;
 
   private final List<ReconciliationAlert> alerts = new ArrayList<>();
@@ -77,11 +70,7 @@ class SebMatchedRowConsistencyCheckerTest {
   private boolean check(
       SebPendingTransactionRow row, LocalDate reportDate, ReconciliationMode mode) {
     return new SebMatchedRowConsistencyChecker(
-            new SebClientNameToFundResolver(),
-            auditRecorder,
-            auditEventRepository,
-            reportService,
-            Clock.fixed(NOW, ZoneOffset.UTC))
+            new SebClientNameToFundResolver(), auditRecorder, reportService)
         .isConsistent(
             order(),
             row,
@@ -92,6 +81,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefOnAnotherInstrument_isAMisbookingAndAlertsTheSameMorning() {
     SebPendingTransactionRow row = row(null, OTHER_ISIN, BUY, "1500", TKF100_CLIENT_NAME);
+    givenNotYetAlerted("ISIN_SIDE_MISMATCH", TRADE_DAY_REPORT);
 
     boolean consistent = check(row, TRADE_DAY_REPORT);
 
@@ -104,24 +94,9 @@ class SebMatchedRowConsistencyCheckerTest {
   }
 
   @Test
-  void firstAlertOfAnOrder_isMarkedSoItIsNotRaisedAgain() {
-    check(row(null, OTHER_ISIN, BUY, "1500", TKF100_CLIENT_NAME), TRADE_DAY_REPORT);
-
-    verify(auditEventRepository)
-        .save(
-            TransactionAuditEvent.builder()
-                .orderId(702L)
-                .eventType("MISBOOKED_ORDER_ALERTED")
-                .actor("system")
-                .dedupKey("702")
-                .payload(Map.of("reason", "ISIN_SIDE_MISMATCH", "reportDate", "2026-12-03"))
-                .createdAt(NOW)
-                .build());
-  }
-
-  @Test
   void nextDayRowWithOurRefOnAnotherInstrument_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME);
+    givenNotYetAlerted("ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT);
 
     boolean consistent = check(row, NEXT_DAY_REPORT);
 
@@ -134,6 +109,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefOnTheOtherSide_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row(null, ORDERED_ISIN, SELL, "1500", TKF100_CLIENT_NAME);
+    givenNotYetAlerted("ISIN_SIDE_MISMATCH", TRADE_DAY_REPORT);
 
     check(row, TRADE_DAY_REPORT);
 
@@ -145,6 +121,7 @@ class SebMatchedRowConsistencyCheckerTest {
   @Test
   void tradeDayRowWithoutOurRefForAnotherFund_isAMisbookingAndAlerts() {
     SebPendingTransactionRow row = row(null, ORDERED_ISIN, BUY, "1500", TUV100_CLIENT_NAME);
+    givenNotYetAlerted("FUND_MISMATCH", TRADE_DAY_REPORT);
 
     boolean consistent = check(row, TRADE_DAY_REPORT);
 
@@ -165,7 +142,8 @@ class SebMatchedRowConsistencyCheckerTest {
     assertThat(consistent).isFalse();
     verify(auditRecorder).recordInconsistentMatchedRow(order(), row, NO_OUR_REF, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verifyNoInteractions(auditEventRepository, reportService);
+    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
+    verifyNoInteractions(reportService);
   }
 
   @Test
@@ -224,16 +202,14 @@ class SebMatchedRowConsistencyCheckerTest {
 
   @Test
   void orderAlreadyAlertedForAMisbooking_isNotAlertedAgain() {
-    given(auditEventRepository.findByEventTypeAndDedupKey("MISBOOKED_ORDER_ALERTED", "702"))
-        .willReturn(
-            List.of(TransactionAuditEvent.builder().eventType("MISBOOKED_ORDER_ALERTED").build()));
+    given(auditRecorder.recordFirstMisbookingAlert(order(), "ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT))
+        .willReturn(false);
 
     boolean consistent =
         check(row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME), NEXT_DAY_REPORT);
 
     assertThat(consistent).isFalse();
     assertThat(alerts).isEmpty();
-    verify(auditEventRepository, never()).save(any());
   }
 
   @Test
@@ -248,7 +224,7 @@ class SebMatchedRowConsistencyCheckerTest {
     verify(auditRecorder)
         .recordInconsistentMatchedRow(order(), row, ANOTHER_INSTRUMENT, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verify(auditEventRepository, never()).save(any());
+    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
   }
 
   @Test
@@ -257,6 +233,7 @@ class SebMatchedRowConsistencyCheckerTest {
         .willReturn(Optional.of(InvestmentReport.builder().reportDate(NEXT_DAY_REPORT).build()));
     SebPendingTransactionRow latestRow =
         row("DLA0000002", OTHER_ISIN, BUY, "900", TKF100_CLIENT_NAME);
+    givenNotYetAlerted("ISIN_SIDE_MISMATCH", NEXT_DAY_REPORT);
 
     check(row(null, OTHER_ISIN, BUY, "1500", TKF100_CLIENT_NAME), TRADE_DAY_REPORT);
     check(latestRow, NEXT_DAY_REPORT);
@@ -276,7 +253,8 @@ class SebMatchedRowConsistencyCheckerTest {
     verify(auditRecorder)
         .recordInconsistentMatchedRow(order(), row, ANOTHER_INSTRUMENT, TRADE_DAY_REPORT);
     assertThat(alerts).isEmpty();
-    verifyNoInteractions(auditEventRepository, reportService);
+    verify(auditRecorder, never()).recordFirstMisbookingAlert(any(), any(), any());
+    verifyNoInteractions(reportService);
   }
 
   @Test
@@ -297,18 +275,22 @@ class SebMatchedRowConsistencyCheckerTest {
     SebPendingTransactionRow row = row("DLA0000001", ORDERED_ISIN, BUY, "1500", "Unknown client");
 
     assertThat(check(row, NEXT_DAY_REPORT)).isTrue();
-    verifyNoInteractions(auditRecorder, auditEventRepository, reportService);
+    verifyNoInteractions(auditRecorder, reportService);
+  }
+
+  private void givenNotYetAlerted(String reason, LocalDate reportDate) {
+    given(auditRecorder.recordFirstMisbookingAlert(order(), reason, reportDate)).willReturn(true);
   }
 
   private static TransactionOrder order() {
     return TransactionOrder.builder()
         .id(702L)
-        .fund(TulevaFund.TKF100)
+        .fund(TKF100)
         .instrumentIsin(ORDERED_ISIN)
         .transactionType(BUY)
         .instrumentType(ETF)
         .orderQuantity(new BigDecimal("1500"))
-        .orderVenue(OrderVenue.FT)
+        .orderVenue(FT)
         .orderUuid(ORDER_UUID)
         .orderStatus(SENT)
         .build();

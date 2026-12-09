@@ -226,13 +226,18 @@ class SebPendingTransactionReconciliationIT {
 
     assertThat(events.stream(MisbookedOrderRowEvent.class))
         .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.reason()).isEqualTo("ISIN_SIDE_MISMATCH");
-              assertThat(event.row().isin()).isEqualTo("IE000O58J820");
-              assertThat(event.row().ourRef()).isNull();
-              assertThat(event.reportDate()).isEqualTo(LocalDate.of(2026, 2, 13));
-            });
+        .usingRecursiveComparison()
+        .ignoringFields("order")
+        .isEqualTo(
+            new MisbookedOrderRowEvent(
+                order,
+                SebPendingTransactionRow.fromRawData(report.getRawData().get(0)),
+                "ISIN_SIDE_MISMATCH",
+                LocalDate.of(2026, 2, 13)));
+    assertThat(events.stream(MisbookedOrderRowEvent.class))
+        .singleElement()
+        .extracting(event -> event.order().getId())
+        .isEqualTo(order.getId());
     assertThat(executionRepository.findAllByOrderId(order.getId())).isEmpty();
     assertThat(
             auditEventRepository.findByOrderIdAndEventType(

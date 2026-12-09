@@ -178,6 +178,45 @@ class GlobalStockIndexRetrieverSpec extends Specification {
         noExceptionThrown()
     }
 
+    def "it reads each downloaded file to its end, so the server completes the transfer before the next one"() {
+        given:
+        FtpClient ftpClient = Mock(FtpClient)
+        GlobalStockIndexRetriever retriever = new GlobalStockIndexRetriever(factoryReturning(ftpClient), Clock.systemUTC())
+        def download = new ByteArrayInputStream(readFile('/morningstar/DMRI_XI_MSTAR_USA_D_20200330.zip'))
+        ftpClient.listFiles(_ as String) >> ['DMRI_XI_MSTAR_USA_D_20200330.zip']
+        ftpClient.downloadFileStream(_ as String) >> download
+
+        when:
+        retriever.retrieveValuesForRange(parse("2020-03-30"), parse("2020-03-30"))
+
+        then:
+        1 * ftpClient.completePendingCommand() >> {
+            assertThat(download.available()).isZero()
+            true
+        }
+    }
+
+    def "it leaves out a file whose transfer the server did not complete and reads the next one"() {
+        given:
+        FtpClient ftpClient = Mock(FtpClient)
+        GlobalStockIndexRetriever retriever = new GlobalStockIndexRetriever(factoryReturning(ftpClient), Clock.systemUTC())
+        ftpClient.listFiles(_ as String) >> ['DMRI_XI_MSTAR_USA_D_20200331.zip', 'DMRI_XI_MSTAR_USA_D_20200402.zip']
+        ftpClient.downloadFileStream(_ as String) >> { String path ->
+            new ByteArrayInputStream(readFile('/morningstar/' + path.substring(path.lastIndexOf('/') + 1)))
+        }
+        ftpClient.completePendingCommand() >>> [false, true]
+
+        when:
+        List<FundValue> values = retriever.retrieveValuesForRange(parse("2020-03-31"), parse("2020-04-02"))
+
+        then:
+        assertThat(values).usingRecursiveComparison().ignoringFields("updatedAt")
+            .isEqualTo([
+                aFundValue(KEY, parse("2020-04-01"), 2698.83588, PROVIDER),
+                aFundValue(KEY, parse("2020-04-02"), 2743.17354, PROVIDER)
+            ])
+    }
+
     private FtpClientFactory factoryReturning(FtpClient client) {
         FtpClientFactory factory = Stub(FtpClientFactory)
         factory.create() >> client

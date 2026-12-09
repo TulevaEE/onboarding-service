@@ -1,7 +1,5 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
-import static ee.tuleva.onboarding.investment.transaction.CommandStatus.FAILED;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PENDING;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PROCESSING;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
@@ -16,10 +14,7 @@ import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -40,9 +35,6 @@ class TransactionCommandJobTest {
   @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private ApplicationEventPublisher eventPublisher;
 
-  private final Clock clock =
-      Clock.fixed(Instant.parse("2026-01-15T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
-
   private TransactionCommandJob job;
 
   @BeforeEach
@@ -53,8 +45,7 @@ class TransactionCommandJobTest {
             preparationService,
             inputGateNotifier,
             summaryNotifier,
-            eventPublisher,
-            clock);
+            eventPublisher);
   }
 
   @Test
@@ -102,39 +93,31 @@ class TransactionCommandJobTest {
 
   @Test
   void
-      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isSavedFailedWithoutTheSuggestionOrTheRolledBackBatch() {
+      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun() {
     var leftToTheSuggestion = pending(1L, TUK75);
     leftToTheSuggestion.setMode(null);
-    List<List<Object>> savedStates = new ArrayList<>();
+    var commitFailed = new IllegalStateException("Commit failed");
+    List<List<Object>> recordedStates = new ArrayList<>();
     given(commandRepository.findByStatus(PENDING)).willReturn(List.of(leftToTheSuggestion));
-    willAnswer(
-            invocation -> {
-              TransactionCommand saved = invocation.getArgument(0);
-              savedStates.add(
-                  Arrays.asList(
-                      saved.getStatus(),
-                      saved.getMode(),
-                      saved.getSuggestedMode(),
-                      saved.getBatchId()));
-              return saved;
-            })
-        .given(commandRepository)
-        .save(any());
     given(preparationService.processCommand(leftToTheSuggestion))
         .willAnswer(
             invocation -> {
               leftToTheSuggestion.setSuggestedMode(SuggestedMode.BUY);
               leftToTheSuggestion.setMode(BUY);
               leftToTheSuggestion.setBatchId(10L);
-              leftToTheSuggestion.setStatus(CALCULATED);
-              throw new IllegalStateException("Commit failed");
+              throw commitFailed;
             });
+    willAnswer(invocation -> recordedStates.add(stateOf(invocation.getArgument(0))))
+        .given(preparationService)
+        .recordFailedRun(leftToTheSuggestion, commitFailed);
 
     job.processCommands();
 
-    assertThat(savedStates)
-        .containsExactly(
-            Arrays.asList(PROCESSING, null, null, null), Arrays.asList(FAILED, null, null, null));
+    assertThat(recordedStates).containsExactly(Arrays.asList(null, null, null));
+  }
+
+  private static List<Object> stateOf(TransactionCommand command) {
+    return Arrays.asList(command.getMode(), command.getSuggestedMode(), command.getBatchId());
   }
 
   @Test
@@ -231,28 +214,6 @@ class TransactionCommandJobTest {
 
     verify(preparationService).processCommand(command1);
     verify(preparationService).processCommand(command2);
-  }
-
-  @Test
-  void processCommands_onUnexpectedException_marksCommandFailed() {
-    var command =
-        TransactionCommand.builder()
-            .id(1L)
-            .fund(TUV100)
-            .mode(BUY)
-            .asOfDate(LocalDate.of(2026, 1, 15))
-            .manualAdjustments(Map.of())
-            .status(PENDING)
-            .build();
-
-    when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(command));
-    doThrow(new RuntimeException("Boom")).when(preparationService).processCommand(command);
-
-    job.processCommands();
-
-    assertThat(command.getStatus()).isEqualTo(FAILED);
-    assertThat(command.getErrorMessage()).isEqualTo("Boom");
-    assertThat(command.getProcessedAt()).isEqualTo(Instant.parse("2026-01-15T10:00:00Z"));
   }
 
   @Test

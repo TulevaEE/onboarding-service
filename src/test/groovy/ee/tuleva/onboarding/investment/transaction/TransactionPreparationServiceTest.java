@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 
@@ -2596,5 +2597,32 @@ class TransactionPreparationServiceTest {
         .positionLimits(Map.of())
         .fastSellIsins(Set.of())
         .build();
+  }
+
+  @Test
+  void recordFailedRun_savesTheCommandFailedWithItsReasonAndTheTime() {
+    Instant failedAt = Instant.parse("2026-11-18T08:00:00Z");
+    given(clock.instant()).willReturn(failedAt);
+    var command =
+        TransactionCommand.builder()
+            .id(1L)
+            .fund(TUK75)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .status(PROCESSING)
+            .build();
+
+    service.recordFailedRun(command, new IllegalStateException("Commit failed"));
+
+    then(commandRepository)
+        .should()
+        .save(
+            TransactionCommand.builder()
+                .id(1L)
+                .fund(TUK75)
+                .asOfDate(LocalDate.of(2026, 11, 18))
+                .status(FAILED)
+                .errorMessage("Commit failed")
+                .processedAt(failedAt)
+                .build());
   }
 }

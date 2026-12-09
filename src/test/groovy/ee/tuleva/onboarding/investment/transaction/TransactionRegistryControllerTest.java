@@ -659,6 +659,38 @@ class TransactionRegistryControllerTest {
   }
 
   @Test
+  void importReport_anEmptyTextBody_isRefusedAsAnEmptyFile() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R45")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content(new byte[0]))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("EPIS report file is empty: type=R45"));
+
+    verifyNoInteractions(episReportIngestionService);
+  }
+
+  @Test
+  void importReport_anEmptyMultipartFile_isRefusedAsAnEmptyFile() throws Exception {
+    mockMvc
+        .perform(
+            multipart("/admin/transaction-registry/import-report")
+                .file(new MockMultipartFile("file", "r16.csv", "text/csv", new byte[0]))
+                .queryParam("type", "R16_FORECASTED_PAYMENTS")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.error").value("EPIS report file is empty: type=R16_FORECASTED_PAYMENTS"));
+
+    verifyNoInteractions(episReportIngestionService);
+  }
+
+  @Test
   void importReport_withInvalidToken_returnsUnauthorized() throws Exception {
     mockMvc
         .perform(

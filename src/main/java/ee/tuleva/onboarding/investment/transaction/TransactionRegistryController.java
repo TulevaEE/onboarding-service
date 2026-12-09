@@ -153,10 +153,10 @@ public class TransactionRegistryController {
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @RequestParam("type") ReportType type,
       @RequestHeader(CONTENT_TYPE) MediaType contentType,
-      @RequestBody byte[] body) {
+      @RequestBody(required = false) byte @Nullable [] body) {
 
     var actor = authenticator.resolveOperator(statedOperator, token);
-    String csv = decoded(body, Optional.of(contentType));
+    String csv = decoded(uploaded(body, type), Optional.of(contentType));
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
@@ -164,6 +164,13 @@ public class TransactionRegistryController {
         csv.length(),
         actor.loggedAs());
     return episReportIngestionService.ingestReport(type, csv, actor.recordedAs());
+  }
+
+  private static byte[] uploaded(byte @Nullable [] content, ReportType type) {
+    if (content == null || content.length == 0) {
+      throw new IllegalArgumentException("EPIS report file is empty: type=" + type);
+    }
+    return content;
   }
 
   private static String decoded(byte[] body, Optional<MediaType> contentType) {
@@ -191,7 +198,7 @@ public class TransactionRegistryController {
     return episReportIngestionService.ingestReport(
         type,
         decoded(
-            file.getBytes(),
+            uploaded(file.getBytes(), type),
             Optional.ofNullable(file.getContentType()).map(MediaType::parseMediaType)),
         actor);
   }

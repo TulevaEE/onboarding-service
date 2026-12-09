@@ -38,7 +38,7 @@ class DraftDistanceFromModel {
   }
 
   private static String deadline(RebalanceWindow window) {
-    return "%d days to the sisekord 4 p 2.6.1 deadline %s for the model of %s"
+    return "%d days to the rebalancing deadline %s for the model of %s"
         .formatted(window.daysUntilDeadline(), window.deadline(), window.modelEffectiveDate());
   }
 }

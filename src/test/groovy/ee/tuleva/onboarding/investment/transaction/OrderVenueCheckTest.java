@@ -49,24 +49,29 @@ class OrderVenueCheckTest {
   }
 
   @Test
-  void anEtfSentToFtWhenTheModelNamesSeb_andAnIndexFundSentToFt_areErrors() {
-    var orders =
-        List.of(
-            etf(BUY, FUND_B, "5000").orderVenue(FT).build(),
-            etf(BUY, FUND_C, "5000").instrumentType(FUND).orderVenue(FT).build());
+  void anIndexFundSentToFt_isAnError() {
+    var orders = List.of(etf(BUY, FUND_C, "5000").instrumentType(FUND).orderVenue(FT).build());
 
     assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
         .containsExactly(
             PreTradeFinding.error(
                 VENUE_AND_ORDER_TYPE,
                 VENUE,
-                FUND_B,
-                "ETF IE00000000B2 goes to FT, the model names SEB"),
-            PreTradeFinding.error(
+                FUND_C,
+                "Index fund IE00000000C3 goes to FT, index funds go through SEB"));
+  }
+
+  @Test
+  void anEtfWithoutAModelVenueOrAnOverride_goesThroughSeb_withAWarning() {
+    var orders = List.of(etf(BUY, FUND_C, "5000").orderVenue(SEB).build());
+
+    assertThat(OrderVenueCheck.venues(orders, MODEL_VENUES, Map.of()))
+        .containsExactly(
+            PreTradeFinding.warning(
                 VENUE_AND_ORDER_TYPE,
                 VENUE,
                 FUND_C,
-                "Index fund IE00000000C3 goes to FT, index funds go through SEB"));
+                "ETF IE00000000C3 goes through SEB, the model names no venue"));
   }
 
   @Test
@@ -120,7 +125,7 @@ class OrderVenueCheckTest {
                 VENUE_AND_ORDER_TYPE,
                 ETF_ORDER_TYPE,
                 FUND_A,
-                "BUY IE00000000A1 goes out as RISK, not MOC or closing NAV (sisekord 4 p 2.10.2):"
-                    + " say why in the order email"));
+                "BUY IE00000000A1 goes out as RISK, not MOC or closing NAV: say why in the order"
+                    + " email"));
   }
 }

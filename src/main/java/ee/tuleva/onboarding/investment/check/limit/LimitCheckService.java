@@ -170,10 +170,17 @@ class LimitCheckService {
           }
         });
 
+    var grossAssetValue =
+        navReportPositionProvider
+            .getGrossAssetValue(fund, checkDate)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "No published NAV report to measure the position limits against:"
+                            + " fund=%s, checkDate=%s".formatted(fund, checkDate)));
     var cashTotal =
         sumMarketValues(
             fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, CASH));
-    var grossAssetValue = grossAssetValue(fund, checkDate, positions, cashTotal);
     var liabilityTotal =
         sumMarketValues(
                 fundPositionRepository.findByNavDateAndFundAndAccountType(
@@ -219,26 +226,6 @@ class LimitCheckService {
       return ZERO;
     }
     return order.getTransactionType() == TransactionType.BUY ? amount : amount.negate();
-  }
-
-  private BigDecimal grossAssetValue(
-      TulevaFund fund, LocalDate checkDate, List<FundPosition> securities, BigDecimal cashTotal) {
-    return navReportPositionProvider
-        .getGrossAssetValue(fund, checkDate)
-        .orElseGet(
-            () -> {
-              log.warn(
-                  "No published NAV report, taking the gross asset value from the position report:"
-                      + " fund={}, checkDate={}",
-                  fund,
-                  checkDate);
-              return sumMarketValues(securities)
-                  .add(cashTotal)
-                  .add(
-                      sumMarketValues(
-                          fundPositionRepository.findByNavDateAndFundAndAccountType(
-                              checkDate, fund, RECEIVABLES)));
-            });
   }
 
   private BigDecimal sumMarketValues(List<FundPosition> positions) {

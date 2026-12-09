@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.lenient;
 import static org.mockito.Mockito.*;
 
@@ -570,38 +571,22 @@ class LimitCheckServiceTest {
   }
 
   @Test
-  void withoutAPublishedNavReportDividesByTheSecuritiesCashAndReceivablesOfThePositionReport() {
+  void withoutAPublishedNavReportTheFundIsNotCheckedRatherThanMeasuredAgainstAnotherBase() {
     service = createService();
     var today = LocalDate.of(2026, 3, 4);
     var fund = TUK75;
 
-    when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
-        .thenReturn(Optional.of(today));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
-        .thenReturn(
-            List.of(
-                FundPosition.builder()
-                    .accountId("IE001")
-                    .fund(fund)
-                    .marketValue(new BigDecimal("100000"))
-                    .build()));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, CASH))
-        .thenReturn(List.of(position(fund, "50000")));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, RECEIVABLES))
-        .thenReturn(List.of(position(fund, "25000")));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, LIABILITY))
-        .thenReturn(List.of(position(fund, "-10000")));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, FEE))
-        .thenReturn(List.of());
-    when(navReportPositionProvider.getGrossAssetValue(fund, today)).thenReturn(Optional.empty());
-    when(positionLimitRepository.findLatestByFundAsOf(fund, today)).thenReturn(List.of());
-    when(fundLimitRepository.findLatestByFundAsOf(fund, today)).thenReturn(Optional.empty());
-    when(positionLimitChecker.check(any(), any(), any(), any())).thenReturn(List.of());
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
+        .willReturn(Optional.of(today));
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
+        .willReturn(List.of());
+    given(navReportPositionProvider.getGrossAssetValue(fund, today)).willReturn(Optional.empty());
 
-    service.runChecksAsOf(today);
-
-    verify(positionLimitChecker)
-        .check(eq(fund), anyList(), eq(new BigDecimal("175000")), anyList());
+    assertThatThrownBy(() -> service.runChecksForFunds(List.of(fund)))
+        .isInstanceOfSatisfying(
+            LimitCheckPartialFailureException.class,
+            failure -> assertThat(failure.getPartialRun().fundsNotChecked()).containsExactly(fund));
+    verify(limitCheckEventWriter, never()).replaceEvents(any(), any(), anyList());
   }
 
   @Test
@@ -638,10 +623,6 @@ class LimitCheckServiceTest {
 
     assertThat(results).hasSize(1);
     assertThat(results.getFirst().fund()).isEqualTo(TUK75);
-  }
-
-  private static FundPosition position(TulevaFund fund, String marketValue) {
-    return FundPosition.builder().fund(fund).marketValue(new BigDecimal(marketValue)).build();
   }
 
   private LimitCheckService createService() {

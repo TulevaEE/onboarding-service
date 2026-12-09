@@ -22,6 +22,14 @@ public record PreTradeFinding(
     return new PreTradeFinding(check, kind, PASS, null, text);
   }
 
+  static PreTradeFinding warning(PreTradeCheck check, PreTradeFindingKind kind, String text) {
+    return new PreTradeFinding(check, kind, WARNING, null, text);
+  }
+
+  static PreTradeFinding error(PreTradeCheck check, PreTradeFindingKind kind, String text) {
+    return new PreTradeFinding(check, kind, ERROR, null, text);
+  }
+
   static PreTradeFinding warning(
       PreTradeCheck check, PreTradeFindingKind kind, @Nullable String isin, String text) {
     return new PreTradeFinding(check, kind, WARNING, isin, text);

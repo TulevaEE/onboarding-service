@@ -67,7 +67,6 @@ class OrderDuplicates {
                 PreTradeFinding.error(
                     DUPLICATES,
                     ANOTHER_OPEN_BATCH,
-                    null,
                     "Batch %s of %s is open from today too (%s): discard one of them"
                         .formatted(other.getId(), other.getFund(), other.getStatus())));
   }

@@ -30,7 +30,6 @@ final class GuardedChecks {
           PreTradeFinding.error(
               check,
               CHECK_NOT_RUN,
-              null,
               "%s could not run, the draft cannot be confirmed: %s".formatted(check.code(), e)));
       return Optional.empty();
     }

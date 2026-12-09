@@ -35,7 +35,6 @@ final class CashAfterTradesCheck {
           PreTradeFinding.error(
               CASH_AFTER_TRADES,
               PreTradeFindingKind.CASH_AFTER_TRADES,
-              null,
               "Cash after the trades not checked: the fund limit has no reserve_soft or no reserve_hard"));
     }
     BigDecimal maxFreeCash = limit.getMaxFreeCash();
@@ -75,13 +74,11 @@ final class CashAfterTradesCheck {
           PreTradeFinding.error(
               CASH_AFTER_TRADES,
               PreTradeFindingKind.CASH_AFTER_TRADES,
-              null,
               "Below reserve_hard: " + reading);
       case FREE_CASH_ABOVE_MAXIMUM ->
           PreTradeFinding.warning(
               CASH_AFTER_TRADES,
               PreTradeFindingKind.CASH_AFTER_TRADES,
-              null,
               "Free cash above the maximum: " + reading);
       case BELOW_RESERVE_SOFT ->
           PreTradeFinding.passed(

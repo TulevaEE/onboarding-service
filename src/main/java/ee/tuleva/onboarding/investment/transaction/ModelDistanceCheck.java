@@ -106,7 +106,6 @@ final class ModelDistanceCheck {
     return PreTradeFinding.warning(
         DISTANCE_FROM_MODEL,
         MODEL_DISTANCE,
-        null,
         "Distance from model grows "
             + distance.describe()
             + (notes.isEmpty() ? "" : ": " + String.join(". ", notes)));

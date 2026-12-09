@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 public record OcfPublicationRequest(
@@ -25,13 +25,13 @@ public record OcfPublicationRequest(
     implements RequestedCalculation {
 
   void refuseUnlessTheFundsKidTransactionCostFigure(
-      BiPredicate<String, Long> isAKidTransactionCostFigureOf) {
-    if (kidTransactionCostId != null
-        && !isAKidTransactionCostFigureOf.test(fund.getCode(), kidTransactionCostId)) {
+      Predicate<OcfPublicationRequest> namesTheFundsFigureFromBeforeTheKid) {
+    if (kidTransactionCostId != null && !namesTheFundsFigureFromBeforeTheKid.test(this)) {
       throw new InvalidOcfPublicationRequestException(
           "OCF not published, the transaction-cost id is not a KID transaction-cost figure of the"
-              + " fund: fund=%s, kidTransactionCostId=%d"
-                  .formatted(fund.getCode(), kidTransactionCostId));
+              + " fund from data ending before the KID takes effect: fund=%s, validFrom=%s,"
+                  .formatted(fund.getCode(), validFrom)
+              + " kidTransactionCostId=%d".formatted(kidTransactionCostId));
     }
   }
 }

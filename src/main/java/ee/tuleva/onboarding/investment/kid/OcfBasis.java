@@ -37,7 +37,7 @@ record OcfBasis(
         kid.publicationId(),
         kid.validFrom(),
         kid.publishedOcf(),
-        new CalculatedFrom(snapshotIdOf(calculation), monthOf(calculation), null));
+        new CalculatedFrom(snapshotIdOf(calculation), monthOf(calculation)));
   }
 
   static OcfBasis withTransactionCostFigure(
@@ -79,5 +79,10 @@ record OcfBasis(
     return YearMonth.from(calculation.snapshotMonth());
   }
 
-  record CalculatedFrom(long snapshotId, YearMonth month, @Nullable Long kidTransactionCostId) {}
+  record CalculatedFrom(long snapshotId, YearMonth month, @Nullable Long kidTransactionCostId) {
+
+    CalculatedFrom(long snapshotId, YearMonth month) {
+      this(snapshotId, month, null);
+    }
+  }
 }

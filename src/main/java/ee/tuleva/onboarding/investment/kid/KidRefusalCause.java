@@ -7,7 +7,8 @@ import java.util.Optional;
 enum KidRefusalCause {
   NO_OCF_IN_FORCE("No OCF in force at the month end"),
   SERIES_STOPPED("KID series stopped"),
-  NO_PRICES("No prices for the KID series");
+  NO_PRICES("No prices for the KID series"),
+  ONGOING_CHARGES_OUT_OF_RANGE("Ongoing charges are not a yearly fraction below 0.05");
 
   private static final String TEXT_ENDS = ": ";
 

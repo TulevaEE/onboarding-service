@@ -21,22 +21,24 @@ class KidCostCompositionService {
   ComposedKidFigures figures(
       TulevaFund fund, YearMonth ocfMonth, LocalDate validFrom, long transactionCostId) {
     refuseUnlessAfterTheOcfMonth(ocfMonth, validFrom);
-    var transactionCosts = transactionCostsOf(fund, transactionCostId);
+    var transactionCosts = transactionCostsOf(fund, transactionCostId, validFrom);
     var costs = new KidOngoingCosts(ocfForANewKid(fund, ocfMonth, validFrom), transactionCosts);
     refuseUnlessAYearlyFraction(costs.ongoingCharges());
     var figures = kidFiguresService.figures(fund, costs.ongoingCharges());
     return new ComposedKidFigures(figures, costs.composition(figures.firstYearCosts()));
   }
 
-  private StoredTransactionCost transactionCostsOf(TulevaFund fund, long id) {
+  private StoredTransactionCost transactionCostsOf(TulevaFund fund, long id, LocalDate validFrom) {
     return transactionCostRepository
         .findById(id)
         .filter(stored -> stored.fund() == fund && stored.kidFigure() != null)
+        .filter(stored -> stored.period().to().isBefore(validFrom))
         .orElseThrow(
             () ->
                 new InvalidKidRequestException(
-                    "No KID transaction-cost figure for the fund: fund=%s, id=%d"
-                        .formatted(fund, id)));
+                    "No KID transaction-cost figure of the fund from data ending before the KID"
+                        + " takes effect: fund=%s, id=%d, validFrom=%s"
+                            .formatted(fund, id, validFrom)));
   }
 
   private OcfForANewKid ocfForANewKid(TulevaFund fund, YearMonth month, LocalDate validFrom) {

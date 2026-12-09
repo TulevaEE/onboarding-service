@@ -49,15 +49,17 @@ class OcfPublicationRepository {
         > 0;
   }
 
-  boolean isAKidTransactionCostFigureOf(String fundCode, long transactionCostId) {
+  boolean namesTheFundsKidTransactionCostFigureFromBeforeTheKid(OcfPublicationRequest request) {
     return jdbcClient
             .sql(
                 """
             SELECT COUNT(*) FROM investment_kid_transaction_cost
             WHERE id = :id AND fund_code = :fundCode AND kind = 'KID_FIGURE'
+              AND period_end < :validFrom
             """)
-            .param("id", transactionCostId)
-            .param("fundCode", fundCode)
+            .param("id", requireNonNull(request.kidTransactionCostId()))
+            .param("fundCode", request.fund().getCode())
+            .param("validFrom", request.validFrom())
             .query(Long.class)
             .single()
         > 0;

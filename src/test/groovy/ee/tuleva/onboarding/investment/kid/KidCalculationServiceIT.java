@@ -151,7 +151,7 @@ class KidCalculationServiceIT {
                 calculated.publicationId(),
                 LocalDate.of(2026, 9, 18),
                 new BigDecimal("0.00400000"),
-                new OcfBasis.CalculatedFrom(calculated.snapshotId(), YearMonth.of(2026, 8), null)));
+                new OcfBasis.CalculatedFrom(calculated.snapshotId(), YearMonth.of(2026, 8))));
 
     assertThat(storedOcfRateSourceOf(SEPTEMBER)).isEqualTo("CALCULATION_UNROUNDED");
   }
@@ -254,6 +254,57 @@ class KidCalculationServiceIT {
     assertThat(october.complete()).isFalse();
     assertThat(october.transactionCostSource()).isEqualTo(KID_TRANSACTION_COST_FIGURE);
     assertThat(versionsOf(YearMonth.of(2026, 10))).isEqualTo(1);
+  }
+
+  @Test
+  void aCostRateThatIsNotAYearlyFractionBelowFivePercentIsStoredOnceAsARefusal() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    KidOcfFigures.inForceFrom(jdbcClient, LocalDate.of(2026, 9, 18), "0.05000000");
+
+    service.calculateTheMissingMonths();
+    service.calculateTheMissingMonths();
+
+    var september = repository.findLatest(TKF100, SEPTEMBER).orElseThrow();
+    assertThat(september.complete()).isFalse();
+    assertThat(september.refusalReasons())
+        .singleElement()
+        .satisfies(
+            reason ->
+                assertThat(KidRefusalCause.of(reason))
+                    .contains(KidRefusalCause.ONGOING_CHARGES_OUT_OF_RANGE));
+    assertThat(versionsOf(SEPTEMBER)).isEqualTo(1);
+    assertThat(storedRows("investment_kid_scenario")).isZero();
+  }
+
+  @Test
+  void aPublicationNamingARowThatIsNotAKidFigureFailsTheMonthWithoutStoringIt() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    var actualPeriod =
+        transactionCosts.save(
+            TKF100,
+            period(
+                LocalDate.of(2026, 2, 2),
+                LocalDate.of(2026, 9, 30),
+                "1500",
+                "0",
+                "6000000",
+                "20000000"),
+            null,
+            List.of(),
+            Instant.parse("2026-10-21T09:00:00Z"));
+    kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18), actualPeriod.id());
+
+    var runs = service.calculateTheMissingMonths();
+
+    assertThat(runs)
+        .filteredOn(run -> run.fund() == TKF100)
+        .singleElement()
+        .satisfies(
+            run ->
+                assertThat(run.failedMonths())
+                    .extracting(KidFailedMonth::month)
+                    .contains(SEPTEMBER));
+    assertThat(versionsOf(SEPTEMBER)).isZero();
   }
 
   @Test

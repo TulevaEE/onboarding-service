@@ -42,7 +42,15 @@ class OcfInForceReader {
     var ongoingCosts =
         new KidOngoingCosts(
             OcfForANewKid.inForce(kid, calculation),
-            transactionCostRepository.findById(transactionCostId).orElseThrow());
+            transactionCostRepository
+                .findById(transactionCostId)
+                .filter(stored -> stored.kidFigure() != null)
+                .orElseThrow(
+                    () ->
+                        new IllegalStateException(
+                            "The KID in force names no KID transaction-cost figure: publicationId=%d,"
+                                    .formatted(kid.publicationId())
+                                + " kidTransactionCostId=%d".formatted(transactionCostId))));
     return new OcfInForce(
         OcfBasis.withTransactionCostFigure(kid, calculation, ongoingCosts), ongoingCosts);
   }

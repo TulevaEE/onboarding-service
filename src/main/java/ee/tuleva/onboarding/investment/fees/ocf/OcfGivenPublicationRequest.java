@@ -47,9 +47,10 @@ public record OcfGivenPublicationRequest(
     if (kidTransactionCostId != null) {
       throw new InvalidOcfPublicationRequestException(
           described(
-              "a given figure has no calculation whose transaction fees a KID transaction-cost"
-                  + " figure would replace, kidTransactionCostId="
-                  + kidTransactionCostId));
+                  "a given figure has no calculation whose transaction fees a KID transaction-cost"
+                      + " figure would replace")
+              + ", kidTransactionCostId="
+              + kidTransactionCostId);
     }
   }
 

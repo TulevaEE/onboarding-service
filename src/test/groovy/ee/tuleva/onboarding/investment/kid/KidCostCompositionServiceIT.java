@@ -161,6 +161,25 @@ class KidCostCompositionServiceIT {
   }
 
   @Test
+  void aFigureFromDataReachingTheKidDateIsABadRequest() {
+    theManagementFeeOnTheKidDate();
+    ocfCalculatedFor(TKF100, COMPLETE_CHECKS);
+    var fromLaterData =
+        transactionCosts.save(
+            TKF100,
+            period(LAUNCH, VALID_FROM, "1500", "0", "6000000", "20000000"),
+            new KidTransactionCostFigure(
+                period(LAUNCH, FIRST_HALF_YEAR_ENDS, "900", "0", "0", "20000000"),
+                new BigDecimal("0.6"),
+                new BigDecimal("0.00009")),
+            List.of(),
+            Instant.parse("2026-10-21T09:00:00Z"));
+
+    assertThatThrownBy(() -> service.figures(TKF100, SEPTEMBER, VALID_FROM, fromLaterData.id()))
+        .isInstanceOf(InvalidKidRequestException.class);
+  }
+
+  @Test
   void anIncompleteOcfCalculationWithoutTheFundManagersExceptionIsRefused() {
     theManagementFeeOnTheKidDate();
     ocfCalculatedFor(TKF100, INCOMPLETE_CHECKS);

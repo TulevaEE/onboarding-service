@@ -183,6 +183,18 @@ class EpisReportUploadsIT {
     assertThat(reportRepository.findAll()).isEmpty();
   }
 
+  @Test
+  void anR16WhoseYearIsImplausibleIsRefusedAndNothingIsKept() {
+    assertThatThrownBy(
+            () ->
+                service.ingestReport(
+                    R16_FORECASTED_PAYMENTS, r16Csv("0000 08", "1000,000"), "operator-a"))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThat(uploadRepository.findAll()).isEmpty();
+    assertThat(reportRepository.findAll()).isEmpty();
+  }
+
   private List<EpisReportUpload> uploadsOf(ReportType reportType) {
     return uploadRepository.findAll().stream()
         .filter(upload -> upload.getReportType() == reportType)

@@ -37,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class EpisReportIngestionService {
 
+  private static final int PLAUSIBLE_R16_PAYMENT_MONTHS_FROM_THE_UPLOAD = 12;
+
   private final InvestmentReportRepository reportRepository;
   private final EpisReportUploadRepository uploadRepository;
   private final EpisReportSummaryRepository summaryRepository;
@@ -125,6 +127,7 @@ public class EpisReportIngestionService {
       throw new IllegalArgumentException("R16 report contains no recognized fund rows");
     }
     YearMonth paymentMonth = parsed.values().iterator().next().paymentMonth();
+    requirePlausible(paymentMonth, received.today());
 
     EpisReportUpload upload =
         keep(received, null, uploaded -> uploaded.paymentMonthStart(paymentMonth.atDay(1)));
@@ -138,6 +141,19 @@ public class EpisReportIngestionService {
           data.put("paymentMonth", flow.paymentMonth().toString());
         });
     return ingested(received, upload, new PaymentMonth(paymentMonth));
+  }
+
+  private static void requirePlausible(YearMonth paymentMonth, LocalDate today) {
+    YearMonth uploadMonth = YearMonth.from(today);
+    if (paymentMonth.isBefore(uploadMonth.minusMonths(PLAUSIBLE_R16_PAYMENT_MONTHS_FROM_THE_UPLOAD))
+        || paymentMonth.isAfter(
+            uploadMonth.plusMonths(PLAUSIBLE_R16_PAYMENT_MONTHS_FROM_THE_UPLOAD))) {
+      throw new IllegalArgumentException(
+          "R16 Kuu implausibly far from the upload month: paymentMonth="
+              + paymentMonth
+              + ", uploadMonth="
+              + uploadMonth);
+    }
   }
 
   private EpisReportUpload keep(

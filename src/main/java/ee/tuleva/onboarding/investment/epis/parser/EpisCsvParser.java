@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.epis.parser;
 
 import static java.util.Arrays.stream;
+import static java.util.function.Predicate.not;
+import static java.util.stream.Collectors.joining;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -54,11 +57,14 @@ public class EpisCsvParser {
   }
 
   private static String secondHeaderRow(List<String> lines, int headerLineIndex) {
-    if (headerLineIndex + 1 >= lines.size()) {
-      throw new IllegalArgumentException(
-          "CSV ends before the second header row: headerLine=" + lines.get(headerLineIndex));
-    }
-    return lines.get(headerLineIndex + 1);
+    return lines.stream()
+        .skip(headerLineIndex + 1L)
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "CSV ends before the second header row: headerLine="
+                        + lines.get(headerLineIndex)));
   }
 
   private static List<String> combineHeaderRows(String groupLine, String subLine, char delimiter) {
@@ -78,13 +84,7 @@ public class EpisCsvParser {
   }
 
   private static String joinHeaderParts(String group, String sub) {
-    if (sub.isEmpty()) {
-      return group;
-    }
-    if (group.isEmpty()) {
-      return sub;
-    }
-    return group + " " + sub;
+    return Stream.of(group, sub).filter(not(String::isEmpty)).collect(joining(" "));
   }
 
   public static @Nullable String findValue(Map<String, String> row, String... keywords) {

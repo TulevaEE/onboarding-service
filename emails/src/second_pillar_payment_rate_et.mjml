@@ -11,11 +11,12 @@
           sissemakseid ei tee.*|ELSEIF:restartsBeforeNewPaymentRate|*Alates
           <strong>*|contributionRestartDate|*</strong> maksad <strong>*|paymentRateBeforeChange|*%</strong> oma
           brutopalgast ja alates <strong>*|paymentRateFulfillmentDate|*</strong>
-          <strong>*|newPaymentRate|*%</strong>.*|ELSEIF:contributionRestartDate|*Alates
+          <strong>*|newPaymentRate|*%</strong>. Muudatus jõustub automaatselt.*|ELSEIF:contributionRestartDate|*Alates
           <strong>*|contributionRestartDate|*</strong> maksad II&nbsp;sambasse
-          <strong>*|newPaymentRate|*%</strong> oma brutopalgast.*|ELSEIF:notContributing|*Sa ei tee
+          <strong>*|newPaymentRate|*%</strong> oma brutopalgast. Muudatus jõustub
+          automaatselt.*|ELSEIF:notContributing|*Sa ei tee
           praegu II&nbsp;sambasse sissemakseid. Kui need taas algavad, maksad
-          <strong>*|newPaymentRate|*%</strong> oma brutopalgast.*|IF:rejoinPossibleFrom|* II&nbsp;sambaga saad taasliituda alates
+          <strong>*|newPaymentRate|*%</strong> oma brutopalgast.*|IF:rejoinPossibleFrom|*<br />II&nbsp;sambaga saad taasliituda alates
           *|rejoinPossibleFrom|*.*|END:IF|**|ELSEIF:increased|*Sinu II&nbsp;samba sissemakse suurus on muudetud. Alates
           <strong>*|paymentRateFulfillmentDate|*</strong> hakkad II&nbsp;sambasse maksma
           <strong>*|newPaymentRate|*%</strong> oma brutopalgast.*|IF:maxPaymentRate|* See
@@ -30,7 +31,8 @@
 
         <mj-text>
           Lisasime kirjale ka koopia sinu tehtud avaldusest, mis on saadetud Pensionikeskusesse.
-          Oma valikut saad muuta igal aastal novembri lõpuni.
+          *|IF:contributionsCannotRestart|**|ELSE:|*Oma sissemakse suurust saad muuta igal aastal
+          novembri lõpuni.*|END:IF|*
         </mj-text>
 
         <mj-include path="./partials/suggest_chain_open_et.mjml" />

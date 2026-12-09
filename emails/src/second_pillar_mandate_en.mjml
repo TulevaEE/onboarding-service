@@ -25,7 +25,7 @@
         <mj-raw>*|ELSE:|*</mj-raw>
         <mj-text>
           You are not paying II&nbsp;pillar contributions at the moment. When they start again,
-          they will go to the chosen fund.*|IF:rejoinPossibleFrom|* You can rejoin the
+          they will go to the chosen fund.*|IF:rejoinPossibleFrom|*<br />You can rejoin the
           II&nbsp;pillar from *|rejoinPossibleFrom|*.*|END:IF|*
         </mj-text>
         <mj-raw>*|END:IF|*</mj-raw>

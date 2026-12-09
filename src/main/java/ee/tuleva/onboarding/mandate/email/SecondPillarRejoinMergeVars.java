@@ -57,8 +57,6 @@ class SecondPillarRejoinMergeVars {
     return Map.of(
         "contributionStartDate",
         deadlines.getSecondPillarRejoinContributionStartDate().format(dateFormat),
-        "cancellationDeadline",
-        deadlines.getSecondPillarRejoinDeadlineDate().format(dateFormat),
         "paymentRateChange",
         contains(mandateBatch, PAYMENT_RATE_CHANGE),
         "fundSelection",

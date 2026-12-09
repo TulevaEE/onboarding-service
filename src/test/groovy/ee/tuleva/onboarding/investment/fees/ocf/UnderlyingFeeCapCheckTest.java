@@ -2,12 +2,15 @@ package ee.tuleva.onboarding.investment.fees.ocf;
 
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.UNDERLYING_FUNDS_WEIGHTED_ONGOING_CHARGES_CAP;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.UNDERLYING_FUND_ONGOING_CHARGES_CAP;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.MONTH_END_NAV_NOT_PUBLISHED;
+import static ee.tuleva.onboarding.investment.fees.ocf.RebateBasis.NET;
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.ERROR;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -195,7 +198,7 @@ class UnderlyingFeeCapCheckTest {
         fund,
         List.of(
             new OcfHolding(
-                BigDecimal.ONE,
+                ONE,
                 new ApplicableRate(
                     "XX0000000001",
                     1L,
@@ -212,7 +215,7 @@ class UnderlyingFeeCapCheckTest {
         computed.fund(),
         computed.month(),
         computed.snapshot(),
-        List.of(OcfGap.MONTH_END_NAV_NOT_PUBLISHED),
+        List.of(MONTH_END_NAV_NOT_PUBLISHED),
         computed.holdings(),
         computed.kid());
   }
@@ -228,7 +231,7 @@ class UnderlyingFeeCapCheckTest {
             ZERO,
             ZERO,
             ZERO,
-            RebateBasis.NET,
+            NET,
             ZERO,
             ZERO,
             true,

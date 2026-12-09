@@ -47,24 +47,27 @@ class CashAfterTradesCheckTest {
   }
 
   @Test
-  void aSaleThatRaisesCashButLeavesItBelowReserveHard_isAWarning_notAnError() {
-    var input = holding(Map.of(FUND_A, "990000"), "10000").build();
-
-    var outcome =
-        CashAfterTradesCheck.check(
-            ProjectedPortfolio.of(input, List.of(etf(SELL, FUND_A, "20000").build())), LIMIT, BAND);
+  void aSaleThatRaisesCashButLeavesItBelowReserveHard_isAnError() {
+    var outcome = checkFromLowCash(etf(SELL, FUND_A, "20000").build());
 
     assertThat(outcome)
         .isEqualTo(
             new CashAfterTradesCheck.Outcome(
                 new CashAfterTrades(new BigDecimal("30000"), BELOW_RESERVE_HARD),
-                PreTradeFinding.warning(
+                PreTradeFinding.error(
                     CASH_AFTER_TRADES,
                     PreTradeFindingKind.CASH_AFTER_TRADES,
                     null,
-                    "Stays below reserve_hard, the trades do not lower it: Cash after the trades"
-                        + " EUR 30000.00"
-                        + RESERVES)));
+                    "Below reserve_hard: Cash after the trades EUR 30000.00" + RESERVES)));
+  }
+
+  @Test
+  void cashBelowReserveHard_isClearedBySalesThatRaiseItToReserveHard() {
+    var outcome = checkFromLowCash(etf(SELL, FUND_A, "40000").build());
+
+    assertThat(outcome.cash())
+        .isEqualTo(new CashAfterTrades(new BigDecimal("50000"), BELOW_RESERVE_SOFT));
+    assertThat(outcome.finding().severity()).isEqualTo(PreTradeSeverity.PASS);
   }
 
   @Test
@@ -142,6 +145,11 @@ class CashAfterTradesCheckTest {
 
     assertThat(outcome.cash())
         .isEqualTo(new CashAfterTrades(new BigDecimal("80000"), BELOW_RESERVE_SOFT));
+  }
+
+  private static CashAfterTradesCheck.Outcome checkFromLowCash(TransactionOrder order) {
+    var input = holding(Map.of(FUND_A, "990000"), "10000").build();
+    return CashAfterTradesCheck.check(ProjectedPortfolio.of(input, List.of(order)), LIMIT, BAND);
   }
 
   private static CashAfterTradesCheck.Outcome check(TransactionOrder order) {

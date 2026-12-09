@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
+import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.reserveSeverity;
 import static ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level.ABOVE_RESERVE_SOFT;
 import static ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level.AT_RESERVE_SOFT;
 import static ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level.BELOW_RESERVE_HARD;
@@ -7,6 +9,7 @@ import static ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level.
 import static ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level.FREE_CASH_ABOVE_MAXIMUM;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.CASH_AFTER_TRADES;
 
+import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.investment.transaction.CashAfterTrades.Level;
 import java.math.BigDecimal;
@@ -44,15 +47,7 @@ final class CashAfterTradesCheck {
                 euros(reserveHard),
                 euros(reserveSoft),
                 maxFreeCash == null ? "" : ", max free cash " + euros(maxFreeCash));
-    return new Outcome(
-        new CashAfterTrades(cash, level),
-        level == BELOW_RESERVE_HARD && cash.compareTo(portfolio.cashBefore()) >= 0
-            ? PreTradeFinding.warning(
-                CASH_AFTER_TRADES,
-                PreTradeFindingKind.CASH_AFTER_TRADES,
-                null,
-                "Stays below reserve_hard, the trades do not lower it: " + reading)
-            : finding(level, reading));
+    return new Outcome(new CashAfterTrades(cash, level), finding(level, reading));
   }
 
   private static Level level(
@@ -61,7 +56,7 @@ final class CashAfterTradesCheck {
       BigDecimal reserveHard,
       @Nullable BigDecimal maxFreeCash,
       @Nullable BigDecimal band) {
-    if (cash.compareTo(reserveHard) < 0) {
+    if (reserveSeverity(new Reading(cash, reserveSoft, reserveHard)) == HARD) {
       return BELOW_RESERVE_HARD;
     }
     if (maxFreeCash != null && cash.subtract(reserveSoft).compareTo(maxFreeCash) > 0) {

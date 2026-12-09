@@ -149,6 +149,26 @@ class TechnicalBreachMarkIT {
   }
 
   @Test
+  void aFirstConfirmationGivenBeforeAMark_doesNotLetTheBatchBeSent_untilItIsGivenAgain() {
+    TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
+    marks.mark(batch.getId(), positionLimitOf(BREACHED, "A first reason"), PREPARER);
+    service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
+
+    marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
+
+    assertThatThrownBy(
+            () ->
+                service.confirmAndSend(
+                    List.of(new ReviewedBatch(batch.getId(), reloaded(batch).getVersion())),
+                    CONFIRMER))
+        .isInstanceOf(ResponseStatusException.class);
+    service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
+    service.confirmAndSend(
+        List.of(new ReviewedBatch(batch.getId(), reloaded(batch).getVersion())), CONFIRMER);
+    assertThat(reloaded(batch).getStatus()).isEqualTo(CONFIRMED);
+  }
+
+  @Test
   void aMarkOnVersionOne_doesNotApplyToTheRecalculatedVersionTwo() {
     TransactionBatch versionOne = calculated(TUK75, hardLimitBreachOf(BREACHED));
     marks.mark(versionOne.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);

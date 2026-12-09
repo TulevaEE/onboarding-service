@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValu
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,10 +67,19 @@ public class R16ReportParser {
     for (String line : preHeaderLines) {
       Matcher matcher = KUU.matcher(line);
       if (matcher.find()) {
-        return YearMonth.of(Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)));
+        return paymentMonth(matcher.group(1), matcher.group(2));
       }
     }
     throw new IllegalArgumentException("R16 Kuu header row not found");
+  }
+
+  private static YearMonth paymentMonth(String year, String month) {
+    try {
+      return YearMonth.of(Integer.parseInt(year), Integer.parseInt(month));
+    } catch (DateTimeException impossibleMonth) {
+      throw new IllegalArgumentException(
+          "R16 Kuu month impossible: year=" + year + ", month=" + month, impossibleMonth);
+    }
   }
 
   private static void validateMagnitude(BigDecimal fondimaksedUnits, BigDecimal uhekordsedUnits) {

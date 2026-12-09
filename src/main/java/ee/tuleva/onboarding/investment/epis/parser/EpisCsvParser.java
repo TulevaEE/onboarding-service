@@ -45,11 +45,20 @@ public class EpisCsvParser {
     return switch (headerRowCount) {
       case 1 -> splitLine(lines.get(headerLineIndex), delimiter);
       case 2 ->
-          combineHeaderRows(lines.get(headerLineIndex), lines.get(headerLineIndex + 1), delimiter);
+          combineHeaderRows(
+              lines.get(headerLineIndex), secondHeaderRow(lines, headerLineIndex), delimiter);
       default ->
           throw new IllegalArgumentException(
               "Unsupported EPIS header row count: headerRowCount=" + headerRowCount);
     };
+  }
+
+  private static String secondHeaderRow(List<String> lines, int headerLineIndex) {
+    if (headerLineIndex + 1 >= lines.size()) {
+      throw new IllegalArgumentException(
+          "CSV ends before the second header row: headerLine=" + lines.get(headerLineIndex));
+    }
+    return lines.get(headerLineIndex + 1);
   }
 
   private static List<String> combineHeaderRows(String groupLine, String subLine, char delimiter) {

@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.config.jsoncolumn;
 import static tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS;
 
 import java.util.Arrays;
+import java.util.Objects;
 import org.hibernate.type.BasicType;
 import org.hibernate.type.Type;
 import org.hibernate.type.descriptor.java.spi.JsonJavaType;
@@ -27,20 +28,12 @@ public final class JsonColumnChanges {
   private static boolean isSameJson(Type type, @Nullable Object current, @Nullable Object loaded) {
     return type instanceof BasicType<?> basic
         && basic.getJavaTypeDescriptor() instanceof JsonJavaType<?> json
-        && isSameTree(asTree(json, current), asTree(json, loaded));
+        && Objects.equals(asTree(json, readBack(json, current)), asTree(json, loaded));
   }
 
-  private static boolean isSameTree(@Nullable JsonNode current, @Nullable JsonNode loaded) {
-    return current == null || loaded == null
-        ? current == loaded
-        : current.equals(JsonColumnChanges::compareNumbersByValue, loaded);
-  }
-
-  private static int compareNumbersByValue(JsonNode one, JsonNode another) {
-    if (one.isNumber() && another.isNumber()) {
-      return one.decimalValue().compareTo(another.decimalValue());
-    }
-    return one.equals(another) ? 0 : 1;
+  @SuppressWarnings("unchecked")
+  private static <T> @Nullable T readBack(JsonJavaType<T> json, @Nullable Object value) {
+    return value == null ? null : json.fromString(json.toString((T) value));
   }
 
   @SuppressWarnings("unchecked")

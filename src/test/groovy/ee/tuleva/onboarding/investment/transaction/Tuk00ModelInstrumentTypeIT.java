@@ -56,7 +56,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 class Tuk00ModelInstrumentTypeIT {
 
   private static final String MIGRATION_SCRIPT =
-      "db/migration/V1_447__type_tuk00_model_instruments_as_seb_index_funds.sql";
+      "db/migration/V1_452__type_tuk00_model_instruments_as_seb_index_funds.sql";
 
   private static final String EURO_CREDIT_BOND_INDEX_FUND = "IE0005032192";
   private static final String EURO_GOVERNMENT_BOND_INDEX_FUND = "IE0031080751";

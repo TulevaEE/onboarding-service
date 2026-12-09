@@ -8,6 +8,7 @@ import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceClosure;
 import ee.tuleva.onboarding.investment.check.rebalance.RebalanceWindow;
@@ -16,15 +17,18 @@ import ee.tuleva.onboarding.investment.check.rebalance.SentRebalanceOrder;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessException;
@@ -41,7 +45,16 @@ class ModeSuggesterTest {
   @Mock private RebalanceWindows rebalanceWindows;
   @Mock private SettlementTimingWarningService settlementTimingWarningService;
 
-  @InjectMocks private ModeSuggester suggester;
+  private ModeSuggester suggester;
+
+  @BeforeEach
+  void setUp() {
+    suggester =
+        new ModeSuggester(
+            rebalanceWindows,
+            settlementTimingWarningService,
+            Clock.fixed(Instant.parse("2026-12-09T08:00:00Z"), ZoneOffset.UTC));
+  }
 
   @Test
   void freeCashOfAtLeastTheMinimumTransaction_suggestsBuy() {
@@ -111,6 +124,20 @@ class ModeSuggesterTest {
                 SuggestedMode.SELL_FAST,
                 "Free cash EUR -25,000.00 is below zero, and an index fund sale placed today"
                     + " settles on 14.12.2026, after the PEVA/RAVA execution on 10.12.2026"));
+  }
+
+  @Test
+  void
+      freeCashBelowZero_inAPrepForAnotherDayThanToday_suggestsSell_becauseTodaysSettlementWarningsAreNotAboutThatDay() {
+    LocalDate yesterday = TRADE_DATE.minusDays(1);
+    lenient()
+        .when(settlementTimingWarningService.activeWarnings(TUK75))
+        .thenReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+    given(rebalanceWindows.current(TUK75, yesterday)).willReturn(Optional.empty());
+
+    assertThat(suggester.suggest(inputWithFreeCash("-25000"), yesterday))
+        .isEqualTo(
+            new ModeSuggestion(SuggestedMode.SELL, "Free cash EUR -25,000.00 is below zero"));
   }
 
   @Test

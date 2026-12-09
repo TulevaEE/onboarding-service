@@ -76,6 +76,25 @@ public class TransactionAuditEvent {
         .toList();
   }
 
+  static final String NO_TRADES_SUGGESTED = "NO_TRADES_SUGGESTED";
+
+  static @Nullable Map<String, Object> snapshotOf(
+      TransactionCommand command, TransactionAuditEventRepository repository) {
+    Long batchId = command.getBatchId();
+    if (batchId != null) {
+      return calculationSnapshotIn(repository.findByBatchIdOrderByCreatedAt(batchId));
+    }
+    if (command.getSuggestedMode() != SuggestedMode.NO_TRADES || command.getMode() != null) {
+      return null;
+    }
+    return repository
+        .findByEventTypeAndDedupKey(NO_TRADES_SUGGESTED, String.valueOf(command.getId()))
+        .stream()
+        .map(TransactionAuditEvent::getPayload)
+        .findFirst()
+        .orElse(null);
+  }
+
   static @Nullable Map<String, Object> calculationSnapshotIn(List<TransactionAuditEvent> events) {
     return events.stream()
         .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))

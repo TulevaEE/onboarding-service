@@ -45,9 +45,13 @@ public class TransactionCommand {
   @Column(name = "fund_code")
   private TulevaFund fund;
 
-  @NotNull
+  @Nullable
   @Enumerated(STRING)
   private TransactionMode mode;
+
+  @Nullable
+  @Enumerated(STRING)
+  private SuggestedMode suggestedMode;
 
   @NotNull private LocalDate asOfDate;
 

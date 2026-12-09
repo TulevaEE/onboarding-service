@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
+import static java.util.Objects.requireNonNull;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
@@ -9,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +33,7 @@ public class TransactionPreparationService {
   private final TradePrepInputGates inputGates;
   private final CalculationInputReader calculationInputReader;
   private final PreTradeChecks preTradeChecks;
+  private final ModeSuggester modeSuggester;
   private final Clock clock;
 
   @Transactional(isolation = REPEATABLE_READ)
@@ -48,6 +51,16 @@ public class TransactionPreparationService {
       GateCheck gates = inputGates.verify(command);
       input = gatherInput(command, gates.pricing());
       FundTransactionInput modelInput = input;
+      @Nullable ModeSuggestion suggestion = suggestionFor(command, modelInput);
+      TransactionMode mode = command.getMode();
+      if (mode == null) {
+        ModeSuggestion suggested = requireNonNull(suggestion);
+        Optional<TransactionMode> suggestedMode = suggested.mode().mode();
+        if (suggestedMode.isEmpty()) {
+          return noTrades(command, modelInput, suggested);
+        }
+        mode = suggestedMode.get();
+      }
       input =
           VenueOverrides.appliedTo(modelInput, command.getVenueOverrides())
               .excluding(command.getExcludeIsins());
@@ -55,7 +68,7 @@ public class TransactionPreparationService {
       var inputReports =
           calculationInputReader.read(
               command.getFund(), command.getAsOfDate(), input.positionDate());
-      var result = calculationEngine.calculate(input, command.getMode());
+      var result = calculationEngine.calculate(input, mode);
 
       TransactionBatch draft =
           TransactionBatch.builder()
@@ -68,7 +81,7 @@ public class TransactionPreparationService {
                       "commandId",
                       command.getId(),
                       "mode",
-                      command.getMode().name(),
+                      mode.name(),
                       AS_OF_DATE,
                       command.getAsOfDate().toString(),
                       CalculationInputs.KEY,
@@ -98,9 +111,11 @@ public class TransactionPreparationService {
                       preTradeChecks.onTheDraft(
                           new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
                       TransactionAuditPayloads.serializeSettlementWarnings(
-                          settlementTimingWarningService.activeWarnings(command.getFund()))))
+                          settlementTimingWarningService.activeWarnings(command.getFund())),
+                      suggestion))
               .build());
 
+      command.setMode(mode);
       command.setStatus(CommandStatus.CALCULATED);
       command.setBatchId(batch.getId());
       command.setProcessedAt(Instant.now(clock));
@@ -119,6 +134,46 @@ public class TransactionPreparationService {
       markFailed(command, input, batch, e);
       return outcome;
     }
+  }
+
+  private @Nullable ModeSuggestion suggestionFor(
+      TransactionCommand command, FundTransactionInput input) {
+    try {
+      ModeSuggestion suggestion = modeSuggester.suggest(input, command.getAsOfDate());
+      command.setSuggestedMode(suggestion.mode());
+      return suggestion;
+    } catch (RuntimeException e) {
+      if (command.getMode() == null) {
+        throw e;
+      }
+      log.warn(
+          "Mode suggestion failed, calculating the chosen mode: id={}, mode={}",
+          command.getId(),
+          command.getMode(),
+          e);
+      return null;
+    }
+  }
+
+  private CommandOutcome noTrades(
+      TransactionCommand command, FundTransactionInput input, ModeSuggestion suggestion) {
+    command.setStatus(CommandStatus.CALCULATED);
+    command.setProcessedAt(Instant.now(clock));
+    commandRepository.save(command);
+    auditEventRepository.save(
+        TransactionAuditEvent.builder()
+            .eventType(TransactionAuditEvent.NO_TRADES_SUGGESTED)
+            .dedupKey(String.valueOf(command.getId()))
+            .actor(actorOf(command))
+            .createdAt(Instant.now(clock))
+            .payload(TransactionCommandPayloads.noTrades(command, input, suggestion))
+            .build());
+    log.info(
+        "Command needs no trades: id={}, fund={}, reason={}",
+        command.getId(),
+        command.getFund(),
+        suggestion.reason());
+    return new CommandOutcome.NoTrades(suggestion);
   }
 
   private static CommandOutcome loggedOutcomeOf(TransactionCommand command, RuntimeException e) {

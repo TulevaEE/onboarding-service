@@ -32,6 +32,7 @@ class TransactionCommandJobTest {
   @Mock private TransactionCommandRepository commandRepository;
   @Mock private TransactionPreparationService preparationService;
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
+  @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private ApplicationEventPublisher eventPublisher;
 
   private final Clock clock =
@@ -43,7 +44,12 @@ class TransactionCommandJobTest {
   void setUp() {
     job =
         new TransactionCommandJob(
-            commandRepository, preparationService, inputGateNotifier, eventPublisher, clock);
+            commandRepository,
+            preparationService,
+            inputGateNotifier,
+            summaryNotifier,
+            eventPublisher,
+            clock);
   }
 
   @Test
@@ -64,9 +70,29 @@ class TransactionCommandJobTest {
 
     job.processCommands();
 
-    var inOrder = inOrder(preparationService, inputGateNotifier);
+    var inOrder = inOrder(preparationService, inputGateNotifier, summaryNotifier);
     inOrder.verify(preparationService).processCommand(tuv100);
     inOrder.verify(inputGateNotifier).notifyStopped(List.of(tuk75Stop, tuk00Stop));
+    inOrder
+        .verify(summaryNotifier)
+        .notifyReady(
+            List.of(
+                new TradePrepSummaryNotifier.PreparedFund(tuk75, tuk75Stop),
+                new TradePrepSummaryNotifier.PreparedFund(tuk00, tuk00Stop),
+                new TradePrepSummaryNotifier.PreparedFund(tuv100, new CommandOutcome.Failed())));
+  }
+
+  @Test
+  void processCommands_summarisesACommandThatThrewAsFailed() {
+    var tuk75 = pending(1L, TUK75);
+    when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(tuk75));
+    doThrow(new RuntimeException("Unexpected")).when(preparationService).processCommand(tuk75);
+
+    job.processCommands();
+
+    verify(summaryNotifier)
+        .notifyReady(
+            List.of(new TradePrepSummaryNotifier.PreparedFund(tuk75, new CommandOutcome.Failed())));
   }
 
   @Test

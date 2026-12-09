@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
@@ -50,6 +51,7 @@ class TransactionCommandRunnerTest {
   @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private TransactionPreparationService preparationService;
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
+  @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private EntityManager entityManager;
 
   @InjectMocks private TransactionCommandRunner runner;
@@ -214,6 +216,34 @@ class TransactionCommandRunnerTest {
         List.of(TUK75), REBALANCE, AS_OF_DATE, THE_DASHBOARDS_STATED_PERSON, Map.of());
 
     then(inputGateNotifier).should().notifyStopped(List.of(tuk75), THE_DASHBOARDS_STATED_PERSON);
+  }
+
+  @Test
+  void createAndProcessAll_withoutAMode_leavesEachFundsModeToItsSuggestion_andSummarisesTheRun() {
+    var tuk75 = stopped(TUK75);
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation ->
+                invocation.<TransactionCommand>getArgument(0).getFund() == TUK75 ? tuk75 : drafted);
+
+    runner.createAndProcessAll(List.of(TUK75, TUK00), null, AS_OF_DATE, ADMIN, Map.of());
+
+    InOrder inOrder = inOrder(inputGateNotifier, summaryNotifier);
+    then(inputGateNotifier).should(inOrder).notifyStopped(List.of(tuk75), ADMIN);
+    then(summaryNotifier)
+        .should(inOrder)
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream().allMatch(fund -> fund.command().getMode() == null)
+                        && prepared.get(0).outcome() == tuk75
+                        && prepared.get(1).outcome() == drafted),
+            eq(ADMIN));
   }
 
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {

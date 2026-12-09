@@ -117,6 +117,7 @@ class TransactionCommandControllerTest {
         List.of(),
         List.of(),
         List.of(orderResponse()),
+        null,
         null);
   }
 
@@ -210,6 +211,7 @@ class TransactionCommandControllerTest {
                 List.of(),
                 List.of(),
                 List.of(),
+                null,
                 null));
 
     mockMvc
@@ -709,6 +711,7 @@ class TransactionCommandControllerTest {
                     List.of(),
                     List.of(),
                     List.of(),
+                    null,
                     null)));
 
     mockMvc
@@ -742,6 +745,25 @@ class TransactionCommandControllerTest {
                 .content(
                     """
                     {"mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].fund").value("TUK75"));
+  }
+
+  @Test
+  void createCommandBatch_withoutAMode_leavesEachFundToItsSuggestedMode() throws Exception {
+    given(commandRunner.createAndProcessAll(null, null, AS_OF_DATE, SHARED_TOKEN_HOLDER, Map.of()))
+        .willReturn(List.of(commandResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands/batch")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"asOfDate": "2026-06-10"}
                     """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].fund").value("TUK75"));

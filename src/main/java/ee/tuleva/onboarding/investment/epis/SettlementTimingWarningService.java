@@ -10,6 +10,7 @@ import static java.util.Comparator.naturalOrder;
 
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
@@ -21,6 +22,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -61,26 +63,40 @@ public class SettlementTimingWarningService {
   }
 
   public List<SettlementTimingWarning> warningsForOrders(
-      TulevaFund fund, Collection<String> fundSaleIsins, Collection<String> etfPurchaseIsins) {
+      TulevaFund fund,
+      Collection<String> fundSaleIsins,
+      Collection<String> etfSaleIsins,
+      Collection<String> etfPurchaseIsins) {
     var placedNow = clock.instant();
+    Optional<LocalDate> slowestFundSale = slowest(fundSaleIsins, FUND, placedNow);
     Optional<LocalDate> slowestSale =
-        fundSaleIsins.stream()
-            .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, FUND, isin))
+        Stream.of(slowestFundSale, slowest(etfSaleIsins, ETF, placedNow))
+            .flatMap(Optional::stream)
             .max(naturalOrder());
-    if (slowestSale.isEmpty()) {
-      return List.of();
-    }
-    LocalDate sellSettlementDate = slowestSale.get();
     List<SettlementTimingWarning> warnings = new ArrayList<>();
-    executionDateInAnActiveCycle(fund, placedNow)
-        .filter(sellSettlementDate::isAfter)
-        .ifPresent(execDate -> warnings.add(deadlineMiss(fund, sellSettlementDate, execDate)));
-    etfPurchaseIsins.stream()
-        .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, ETF, isin))
-        .min(naturalOrder())
-        .filter(sellSettlementDate::isAfter)
-        .ifPresent(etfBuyDate -> warnings.add(rebalanceGap(fund, sellSettlementDate, etfBuyDate)));
+    slowestSale.ifPresent(
+        saleDate ->
+            executionDateInAnActiveCycle(fund, placedNow)
+                .filter(saleDate::isAfter)
+                .ifPresent(execDate -> warnings.add(deadlineMiss(fund, saleDate, execDate))));
+    slowestFundSale.ifPresent(
+        fundSaleDate ->
+            etfPurchaseIsins.stream()
+                .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, ETF, isin))
+                .min(naturalOrder())
+                .filter(fundSaleDate::isAfter)
+                .ifPresent(
+                    etfBuyDate -> warnings.add(rebalanceGap(fund, fundSaleDate, etfBuyDate))));
     return warnings;
+  }
+
+  private Optional<LocalDate> slowest(
+      Collection<String> isins, InstrumentType instrumentType, Instant placedNow) {
+    return isins.stream()
+        .map(
+            isin ->
+                settlementDateCalculator.calculateSettlementDate(placedNow, instrumentType, isin))
+        .max(naturalOrder());
   }
 
   private Optional<LocalDate> executionDateInAnActiveCycle(TulevaFund fund, Instant placedNow) {

@@ -542,10 +542,12 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
-  void anIndexFundSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
+  void aSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
     TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
     Long batchId = sale.getBatch().getId();
-    given(settlementTimingWarningService.warningsForOrders(eq(TUK75), anyList(), anyList()))
+    given(
+            settlementTimingWarningService.warningsForOrders(
+                eq(TUK75), anyList(), anyList(), anyList()))
         .willReturn(
             List.of(
                 new SettlementTimingWarning(

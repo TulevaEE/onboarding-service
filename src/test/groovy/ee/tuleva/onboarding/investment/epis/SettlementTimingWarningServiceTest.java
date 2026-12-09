@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -300,7 +301,9 @@ class SettlementTimingWarningServiceTest {
     given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000002"))
         .willReturn(LocalDate.of(2026, 5, 4));
 
-    assertThat(service.warningsForOrders(TUK00, List.of("LU0000000001", "LU0000000002"), List.of()))
+    assertThat(
+            service.warningsForOrders(
+                TUK00, List.of("LU0000000001", "LU0000000002"), List.of(), List.of()))
         .containsExactly(
             new SettlementTimingWarning(
                 PEVA_DEADLINE_MISS,
@@ -318,7 +321,33 @@ class SettlementTimingWarningServiceTest {
     given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
         .willReturn(EXEC_DATE);
 
-    assertThat(service.warningsForOrders(TUK00, List.of("LU0000000001"), List.of())).isEmpty();
+    assertThat(service.warningsForOrders(TUK00, List.of("LU0000000001"), List.of(), List.of()))
+        .isEmpty();
+  }
+
+  @Test
+  void anEtfOnlySaleSettlingAfterTheExecution_missesTheDeadline_withoutARebalanceGap() {
+    given(periodService.getCurrentPeriod(TODAY))
+        .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, "IE0000000009"))
+        .willReturn(LocalDate.of(2026, 5, 4));
+
+    assertThat(
+            service.warningsForOrders(
+                TUK00, List.of(), List.of("IE0000000009"), List.of("IE0000000001")))
+        .extracting(SettlementTimingWarning::type, SettlementTimingWarning::sellSettlementDate)
+        .containsExactly(tuple(PEVA_DEADLINE_MISS, LocalDate.of(2026, 5, 4)));
+  }
+
+  @Test
+  void anEtfSaleSettlingByTheExecution_raisesNoDeadlineMiss() {
+    given(periodService.getCurrentPeriod(TODAY))
+        .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, "IE0000000009"))
+        .willReturn(EXEC_DATE);
+
+    assertThat(service.warningsForOrders(TUK00, List.of(), List.of("IE0000000009"), List.of()))
+        .isEmpty();
   }
 
   @Test
@@ -334,6 +363,7 @@ class SettlementTimingWarningServiceTest {
             service.warningsForOrders(
                 TulevaFund.TKF100,
                 List.of("LU0000000001"),
+                List.of(),
                 List.of("IE0000000001", "IE0000000002")))
         .containsExactly(
             new SettlementTimingWarning(
@@ -347,7 +377,8 @@ class SettlementTimingWarningServiceTest {
 
   @Test
   void ordersWithoutAFundSale_raiseNoSettlementWarning() {
-    assertThat(service.warningsForOrders(TUK00, List.of(), List.of("IE0000000001"))).isEmpty();
+    assertThat(service.warningsForOrders(TUK00, List.of(), List.of(), List.of("IE0000000001")))
+        .isEmpty();
   }
 
   @Test
@@ -359,7 +390,7 @@ class SettlementTimingWarningServiceTest {
 
     assertThat(
             service.warningsForOrders(
-                TulevaFund.TKF100, List.of("LU0000000001"), List.of("IE0000000001")))
+                TulevaFund.TKF100, List.of("LU0000000001"), List.of(), List.of("IE0000000001")))
         .isEmpty();
   }
 

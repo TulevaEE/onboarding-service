@@ -227,6 +227,21 @@ class ProjectedLimitsCheckTest {
     assertThat(findings).isEmpty();
   }
 
+  @Test
+  void
+      aHeldPositionOverItsHardLimitOfSecuritiesAndCash_butUnderItOfTheGrossAssetValueWithReceivables_isNoError() {
+    var input =
+        holding(Map.of(FUND_A, "160000"), "840000").receivables(new BigDecimal("100000")).build();
+
+    assertThat(
+            ProjectedLimitsCheck.check(
+                ProjectedPortfolio.of(input, List.of()),
+                List.of(),
+                LIMITS_OF_A_AND_B,
+                Optional.empty()))
+        .isEmpty();
+  }
+
   private static List<PreTradeFinding> positionLimits(
       Map<String, String> holdings, TransactionOrder.TransactionOrderBuilder... orders) {
     List<TransactionOrder> built = built(orders);

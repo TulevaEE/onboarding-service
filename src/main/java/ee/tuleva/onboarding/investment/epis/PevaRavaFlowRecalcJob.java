@@ -57,7 +57,7 @@ class PevaRavaFlowRecalcJob {
     try {
       post = notices.current(today).flatMap(notice -> morningPost(notice, today));
     } catch (RuntimeException e) {
-      warning(LIMITS_NOT_CALCULATED).sendTo(notificationService);
+      postCalculationFailure(e);
       throw e;
     }
     post.ifPresentOrElse(
@@ -68,11 +68,18 @@ class PevaRavaFlowRecalcJob {
   @EventListener(RunPevaRavaFlowRecalcRequested.class)
   void onPevaRavaFlowRecalcRequested() {
     LocalDate today = LocalDate.now(clock);
-    notices
-        .current(today)
-        .filter(notice -> notice.dates().dayOf(today) != SETTLED)
-        .map(notice -> limitsOrStaleReports(notice, today))
-        .ifPresent(post -> post.sendTo(notificationService));
+    Optional<PevaRavaLimitPost> post;
+    try {
+      post =
+          notices
+              .current(today)
+              .filter(notice -> notice.dates().dayOf(today) != SETTLED)
+              .map(notice -> rerunPost(notice, today));
+    } catch (RuntimeException e) {
+      postCalculationFailure(e);
+      throw e;
+    }
+    post.ifPresent(due -> due.sendTo(notificationService));
   }
 
   @TransactionalEventListener(phase = AFTER_COMMIT)
@@ -97,8 +104,7 @@ class PevaRavaFlowRecalcJob {
       return notices
           .current(today)
           .filter(notice -> DAYS_AN_UPLOAD_POSTS_THE_LIMITS.contains(notice.dates().dayOf(today)))
-          .filter(PevaRavaLimitNotice::reportsAreFresh)
-          .map(notice -> info(withLimits(today).limitsMessage()));
+          .map(notice -> limitsOrStaleReports(notice, today));
     } catch (RuntimeException e) {
       log.error(
           "PEVA/RAVA limits not calculated after an upload: reportType={}, today={}",
@@ -120,22 +126,47 @@ class PevaRavaFlowRecalcJob {
     };
   }
 
+  private PevaRavaLimitPost rerunPost(PevaRavaLimitNotice notice, LocalDate today) {
+    return switch (notice.dates().dayOf(today)) {
+      case RAVA_PAYMENT_DAY -> info(notice.ravaPaymentDayMessage());
+      case EXECUTION_DAY -> executionDayPost(notice, today);
+      default -> limitsOrStaleReports(notice, today);
+    };
+  }
+
   private static Optional<PevaRavaLimitPost> staleReportsIfAny(PevaRavaLimitNotice notice) {
     return notice.reportsAreFresh()
         ? Optional.empty()
         : Optional.of(warning(notice.staleReportsMessage()));
   }
 
+  private void postCalculationFailure(RuntimeException calculationFailure) {
+    try {
+      warning(LIMITS_NOT_CALCULATED).sendTo(notificationService);
+    } catch (RuntimeException slackFailure) {
+      calculationFailure.addSuppressed(slackFailure);
+    }
+  }
+
   private PevaRavaLimitPost executionDayPost(PevaRavaLimitNotice notice, LocalDate today) {
-    return notice.reportsAreFresh()
-        ? info(withLimits(today).executionDayMessage())
-        : warning(notice.executionDayMessage());
+    if (!notice.reportsAreFresh()) {
+      return warning(notice.executionDayMessage());
+    }
+    PevaRavaLimitNotice withLimits = withLimits(today);
+    return limitsPost(withLimits, withLimits.executionDayMessage());
   }
 
   private PevaRavaLimitPost limitsOrStaleReports(PevaRavaLimitNotice notice, LocalDate today) {
-    return notice.reportsAreFresh()
-        ? info(withLimits(today).limitsMessage())
-        : warning(notice.staleReportsMessage());
+    return notice.reportsAreFresh() ? limitsPost(today) : warning(notice.staleReportsMessage());
+  }
+
+  private PevaRavaLimitPost limitsPost(LocalDate today) {
+    PevaRavaLimitNotice withLimits = withLimits(today);
+    return limitsPost(withLimits, withLimits.limitsMessage());
+  }
+
+  private static PevaRavaLimitPost limitsPost(PevaRavaLimitNotice withLimits, String text) {
+    return withLimits.limitsAreComplete() ? info(text) : warning(text);
   }
 
   private PevaRavaLimitNotice withLimits(LocalDate today) {

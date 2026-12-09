@@ -13,6 +13,12 @@ public record EpisReportProcessed(Long reportId, ReportType reportType, LocalDat
   }
 
   String pevaRavaReportName() {
-    return reportType == R17_PEVA ? "R17" : "R21";
+    return switch (reportType) {
+      case R17_PEVA -> "R17";
+      case R21_RAVA -> "R21";
+      default ->
+          throw new IllegalStateException(
+              "Not a PEVA/RAVA report: reportType=" + reportType + ", reportId=" + reportId);
+    };
   }
 }

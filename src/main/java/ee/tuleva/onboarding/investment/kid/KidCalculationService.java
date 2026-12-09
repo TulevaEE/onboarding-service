@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.kid;
 
 import static ee.tuleva.onboarding.investment.kid.KidCalendar.ART_8_3_SCENARIO_HISTORY_STARTS_WITH_THE_MONTH;
 import static ee.tuleva.onboarding.investment.kid.KidRefusalCause.NO_OCF_IN_FORCE;
+import static ee.tuleva.onboarding.investment.kid.KidRefusalCause.ONGOING_CHARGES_OUT_OF_RANGE;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -136,6 +137,16 @@ class KidCalculationService {
   }
 
   private KidCalculation calculate(TulevaFund fund, YearMonth month, OcfInForce ocf) {
+    var ongoingCharges = ocf.basis().ongoingCharges();
+    if (!OngoingChargesRange.isAYearlyFraction(ongoingCharges)) {
+      return KidCalculation.refused(
+          fund,
+          month,
+          ocf.basis(),
+          List.of(
+              ONGOING_CHARGES_OUT_OF_RANGE.reason(
+                  "fund=%s, ongoingCharges=%s".formatted(fund, ongoingCharges.toPlainString()))));
+    }
     try {
       return ocf.complete(
           fund, month, kidFiguresService.figures(fund, month, ocf.basis().ongoingCharges()));

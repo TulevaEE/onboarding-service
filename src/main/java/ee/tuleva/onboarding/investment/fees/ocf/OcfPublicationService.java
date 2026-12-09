@@ -38,7 +38,7 @@ public class OcfPublicationService {
     var fund = request.fund();
     refuseUnlessAfterTheMonth(fund, request.month(), request.validFrom());
     request.refuseUnlessTheFundsKidTransactionCostFigure(
-        publicationRepository::isAKidTransactionCostFigureOf);
+        publicationRepository::namesTheFundsKidTransactionCostFigureFromBeforeTheKid);
     var snapshot = calculationVersions.unchanged(request);
     var fee = managementFeeOn(fund, request.validFrom());
     var publishedOcf = publishedOcf(snapshot, fee);
@@ -58,14 +58,15 @@ public class OcfPublicationService {
     }
     log.info(
         "OCF published from a calculation: fund={}, month={}, version={}, validFrom={},"
-            + " publishedOcf={}, publishedIn={}, complete={}",
+            + " publishedOcf={}, publishedIn={}, complete={}, kidTransactionCostId={}",
         fund.getCode(),
         request.month(),
         request.version(),
         request.validFrom(),
         publishedOcf,
         request.publishedIn(),
-        snapshot.complete());
+        snapshot.complete(),
+        request.kidTransactionCostId());
     return preview(fund, calculationVersions.unchanged(request), request.validFrom());
   }
 

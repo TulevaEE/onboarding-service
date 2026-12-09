@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.kid;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.WARNING;
+import static java.math.RoundingMode.HALF_UP;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
@@ -28,6 +29,7 @@ record KidCalculationDigest(
     @Nullable KidInForceCheck kidInForce)
     implements KidDigestMessage {
 
+  private static final int ONGOING_CHARGES_SHOWN_TO_THE_OCF_DECIMALS = 8;
   private static final int FRACTION_TO_PERCENT = 2;
   private static final int PERCENT_SHOWN_WITH_AT_LEAST_DECIMALS = 2;
   private static final String NEXT = "Next: ";
@@ -107,7 +109,8 @@ record KidCalculationDigest(
         .formatted(
             calculation.month(),
             calculation.id(),
-            percentInFull(ocf.ongoingCharges()),
+            percentInFull(
+                ocf.ongoingCharges().setScale(ONGOING_CHARGES_SHOWN_TO_THE_OCF_DECIMALS, HALF_UP)),
             holdingPeriodAmounts(calculation.id()));
   }
 
@@ -186,6 +189,8 @@ record KidCalculationDigest(
                       "kanna KID-i jooksvate tasude näitaja agent-gateway `ocf.publish_given`"
                           + " kaudu";
                   case SERIES_STOPPED, NO_PRICES -> "kontrolli KID-i hinnaseeria voogu";
+                  case ONGOING_CHARGES_OUT_OF_RANGE ->
+                      "kontrolli kehtiva KID-i jooksvate tasude ja tehingukulude näitajat";
                 })
         .orElse(FIX_THE_DATA_AND_THE_NEXT_WORKING_DAY_RECALCULATES);
   }

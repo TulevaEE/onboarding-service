@@ -98,6 +98,16 @@ class OcfPublicationTransactionCostIT {
   }
 
   @Test
+  void aFigureFromDataReachingTheKidDateIsABadRequestAndNothingIsRecorded() {
+    var fromLaterData = transactionCostRow(TKF100, "KID_FIGURE", KID_DATE);
+
+    assertThatThrownBy(() -> service.publish(request(fromLaterData)))
+        .isInstanceOf(InvalidOcfPublicationRequestException.class);
+    assertThat(recordedTransactionCostIds()).isEmpty();
+    assertThat(theCalculation().publishedAt()).isNull();
+  }
+
+  @Test
   void anUnknownTransactionCostFigureIsABadRequestAndNothingIsRecorded() {
     assertThatThrownBy(() -> service.publish(request(-1L)))
         .isInstanceOf(InvalidOcfPublicationRequestException.class);
@@ -154,6 +164,10 @@ class OcfPublicationTransactionCostIT {
   }
 
   private long transactionCostRow(TulevaFund fund, String kind) {
+    return transactionCostRow(fund, kind, LocalDate.of(2026, 11, 30));
+  }
+
+  private long transactionCostRow(TulevaFund fund, String kind, LocalDate dataDate) {
     var kidFigure = "KID_FIGURE".equals(kind);
     var keyHolder = new GeneratedKeyHolder();
     jdbcClient
@@ -165,13 +179,14 @@ class OcfPublicationTransactionCostIT {
                actual_direct_fees, actual_traded_value, actual_average_net_assets,
                estimated_cost_per_traded_value, calculated_at)
             VALUES
-              (:fundCode, :kind, DATE '2026-02-02', DATE '2026-11-30', 1500, 0, 6000000,
+              (:fundCode, :kind, DATE '2026-02-02', :dataDate, 1500, 0, 6000000,
                20000000, :actualPeriodEnd, :actualImplicitCosts, :actualDirectFees,
                :actualTradedValue, :actualAverageNetAssets, :estimatedCostPerTradedValue,
                CURRENT_TIMESTAMP)
             """)
         .param("fundCode", fund.getCode())
         .param("kind", kind)
+        .param("dataDate", dataDate)
         .param("actualPeriodEnd", kidFigure ? LocalDate.of(2026, 8, 1) : null)
         .param("actualImplicitCosts", kidFigure ? new BigDecimal("900") : null)
         .param("actualDirectFees", kidFigure ? BigDecimal.ZERO : null)

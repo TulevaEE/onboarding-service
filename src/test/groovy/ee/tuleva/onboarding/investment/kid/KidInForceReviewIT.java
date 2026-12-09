@@ -175,6 +175,35 @@ class KidInForceReviewIT {
   }
 
   @Test
+  void aRefusedNewestMonthIsPassedOverForTheFundsNewestCompleteMonth() {
+    jdbcClient
+        .sql("DELETE FROM index_values WHERE key = 'MSCI_ACWI' AND date >= DATE '2026-10-09'")
+        .update();
+    clock.fixAt(Instant.parse("2026-11-03T09:00:00Z"), ZoneId.of("Europe/Tallinn"));
+    var runs = service.calculateTheMissingMonths();
+    var september = calculationIdOfSeptember();
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        holdingPeriodScenariosWithTheModerateReturnMovedBy(september, BigDecimal.ZERO),
+        printedCostsOf(september));
+
+    notifier.notifyRuns(runs);
+
+    verify(notificationService)
+        .sendMessage(
+            argThat(
+                text ->
+                    text.contains(
+                        "✅ Põhiteave ei vaja ülevaatust (2017/653 art 15): Pohiteave TKF100"
+                            + " 18.09.2026, trükitud → 2026-09 (arvutus %d)".formatted(september))),
+            eq(INVESTMENT),
+            eq(WARNING));
+  }
+
+  @Test
   void aMonthWithNoKidInForceRecordedSaysTheComparisonWasNotMade() {
     notifier.notifyRuns(service.calculateTheMissingMonths());
 

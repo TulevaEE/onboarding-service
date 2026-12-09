@@ -32,6 +32,8 @@ class OrderDuplicates {
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
   private static final List<BatchStatus> OPEN = List.of(DRAFT, CONFIRMED);
   private static final List<OrderStatus> ALREADY_SENT = List.of(SENT, EXECUTED, SETTLED);
+  private static final Comparator<TransactionBatch> BY_CALCULATION_START =
+      Comparator.comparing(TransactionBatch::getCreatedAt).thenComparing(TransactionBatch::getId);
 
   private final TransactionBatchRepository batchRepository;
   private final TransactionOrderRepository orderRepository;
@@ -61,14 +63,24 @@ class OrderDuplicates {
             batch.getFund(), OPEN, from, until)
         .stream()
         .filter(other -> !Objects.equals(other.getId(), batch.getId()))
+        .filter(other -> other.getStatus() == CONFIRMED || calculatedLater(other, batch))
         .sorted(Comparator.comparing(TransactionBatch::getId))
-        .map(
-            other ->
-                PreTradeFinding.error(
-                    DUPLICATES,
-                    ANOTHER_OPEN_BATCH,
-                    "Batch %s of %s is open from today too (%s): discard one of them"
-                        .formatted(other.getId(), other.getFund(), other.getStatus())));
+        .map(OrderDuplicates::anotherOpenBatch);
+  }
+
+  private static boolean calculatedLater(TransactionBatch other, TransactionBatch batch) {
+    return BY_CALCULATION_START.compare(other, batch) > 0;
+  }
+
+  private static PreTradeFinding anotherOpenBatch(TransactionBatch other) {
+    return PreTradeFinding.error(
+        DUPLICATES,
+        ANOTHER_OPEN_BATCH,
+        other.getStatus() == CONFIRMED
+            ? "Batch %s of %s was confirmed today and is not sent yet"
+                .formatted(other.getId(), other.getFund())
+            : "Batch %s of %s is a later calculation from today: this draft is superseded, confirm that one"
+                .formatted(other.getId(), other.getFund()));
   }
 
   private static boolean identical(TransactionOrder order, TransactionOrder sent) {

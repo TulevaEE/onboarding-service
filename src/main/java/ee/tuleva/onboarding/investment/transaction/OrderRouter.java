@@ -31,8 +31,8 @@ class OrderRouter {
         .orElseThrow(
             () ->
                 new TransactionBatchRefusedException(
-                    ("Instrument has no type in the fund's model or the instrument reference:"
-                            + " fund=%s, isin=%s")
+                    ("Instrument has no type in the fund's model or the instrument reference,"
+                            + " give it one there or exclude it: fund=%s, isin=%s")
                         .formatted(input.fund().name(), isin)));
   }
 

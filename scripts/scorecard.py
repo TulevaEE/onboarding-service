@@ -183,10 +183,10 @@ def convention_metrics():
         text=True,
     ).stdout.splitlines()
     slow_tests = []
-    results = ROOT / "build" / "test-results" / "test"
+    results = ROOT / "build" / "test-results"
     if results.exists():
         import xml.etree.ElementTree as ET2
-        for f in results.glob("*.xml"):
+        for f in results.glob("*/*.xml"):
             try:
                 root = ET2.parse(f).getroot()
                 slow_tests.append((float(root.get("time", 0)), root.get("name", f.name)))

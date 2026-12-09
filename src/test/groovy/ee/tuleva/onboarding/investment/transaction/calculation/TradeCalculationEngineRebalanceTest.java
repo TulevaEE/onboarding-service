@@ -270,8 +270,13 @@ class TradeCalculationEngineRebalanceTest {
     assertThat(totalBought).isEqualByComparingTo(new BigDecimal("600000"));
     var tradeA =
         result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
-    assertThat(tradeA.projectedWeight()).isLessThanOrEqualTo(new BigDecimal("0.32"));
-    assertThat(tradeA.limitStatus()).isEqualTo(HARD_LIMIT_CAPPED);
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation(
+                "IE00A",
+                new BigDecimal("219900.00"),
+                new BigDecimal("0.319900"),
+                HARD_LIMIT_CAPPED));
     assertThat(result.trades())
         .allSatisfy(trade -> assertThat(trade.limitStatus()).isNotEqualTo(HARD_LIMIT_EXCEEDED));
   }

@@ -2,7 +2,10 @@ package ee.tuleva.onboarding.investment.transaction.calculation;
 
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_CASH_MISMATCH;
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_NOT_ACHIEVED;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.SOFT_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.calculation.HeadroomRedistribution.hardLimitHeadroom;
 import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.MIN_MEANINGFUL_AMOUNT;
 import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.SCALE;
@@ -205,11 +208,11 @@ public class TradeCalculationEngine {
         projectedWeight = projectedWeight(input, position, tradeAmount);
       }
       if (projectedWeight.compareTo(limits.hardLimit()) > 0) {
-        limitStatus = LimitStatus.HARD_LIMIT_EXCEEDED;
+        limitStatus = HARD_LIMIT_EXCEEDED;
       } else if (usesTheWholeHeadroom(tradeAmount, headroom)) {
-        limitStatus = LimitStatus.HARD_LIMIT_CAPPED;
+        limitStatus = HARD_LIMIT_CAPPED;
       } else if (projectedWeight.compareTo(limits.softLimit()) > 0) {
-        limitStatus = LimitStatus.SOFT_LIMIT_EXCEEDED;
+        limitStatus = SOFT_LIMIT_EXCEEDED;
       }
     }
 

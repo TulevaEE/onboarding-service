@@ -13,6 +13,7 @@ import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -2600,16 +2602,10 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
-  void recordFailedRun_savesTheCommandFailedWithItsReasonAndTheTime() {
+  void recordFailedRun_savesTheCommandFailedWithItsReasonAndTheTime_andAFailureEvent() {
     Instant failedAt = Instant.parse("2026-11-18T08:00:00Z");
     given(clock.instant()).willReturn(failedAt);
-    var command =
-        TransactionCommand.builder()
-            .id(1L)
-            .fund(TUK75)
-            .asOfDate(LocalDate.of(2026, 11, 18))
-            .status(PROCESSING)
-            .build();
+    var command = processingCommand();
 
     service.recordFailedRun(command, new IllegalStateException("Commit failed"));
 
@@ -2624,5 +2620,46 @@ class TransactionPreparationServiceTest {
                 .errorMessage("Commit failed")
                 .processedAt(failedAt)
                 .build());
+    then(auditEventRepository)
+        .should()
+        .save(
+            argThat(
+                event ->
+                    event.getEventType().equals("CALCULATION_FAILED")
+                        && event.getDedupKey().equals("1")
+                        && failedAt.equals(event.getCreatedAt())));
+  }
+
+  @Test
+  void recordFailedRun_keepsTheReasonTheRunRecordedBeforeItsCommitFailed() {
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var command = processingCommand();
+    command.setErrorMessage("could not execute statement");
+
+    service.recordFailedRun(command, new UnexpectedRollbackException("rolled back"));
+
+    assertThat(command.getErrorMessage()).isEqualTo("could not execute statement");
+  }
+
+  @Test
+  void
+      recordFailedRun_thatCannotBeSaved_leavesTheRunsOwnFailureToThrow_withTheSaveFailureAttached() {
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var saveFailed = new IllegalStateException("Database unavailable");
+    given(commandRepository.save(any())).willThrow(saveFailed);
+    var commitFailed = new IllegalStateException("Commit failed");
+
+    service.recordFailedRun(processingCommand(), commitFailed);
+
+    assertThat(commitFailed.getSuppressed()).containsExactly(saveFailed);
+  }
+
+  private static TransactionCommand processingCommand() {
+    return TransactionCommand.builder()
+        .id(1L)
+        .fund(TUK75)
+        .asOfDate(LocalDate.of(2026, 11, 18))
+        .status(PROCESSING)
+        .build();
   }
 }

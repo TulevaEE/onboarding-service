@@ -4,9 +4,6 @@ import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_P
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.AdditionalAnswers.returnsFirstArg;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.BDDMockito.given;
 
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R16ReportParser;
@@ -41,6 +38,7 @@ class EpisReportIngestionRefusalTest {
       """;
 
   @Mock private InvestmentReportRepository reportRepository;
+  @Mock private EpisReportUploadRepository uploadRepository;
   @Mock private EpisReportSummaryRepository summaryRepository;
   @Mock private PevaRavaCycleRepository cycleRepository;
   @Mock private PevaRavaPeriodService periodService;
@@ -55,6 +53,7 @@ class EpisReportIngestionRefusalTest {
     service =
         new EpisReportIngestionService(
             reportRepository,
+            uploadRepository,
             summaryRepository,
             cycleRepository,
             periodService,
@@ -65,7 +64,6 @@ class EpisReportIngestionRefusalTest {
             new R45ReportParser(csvParser),
             eventPublisher,
             Clock.fixed(Instant.parse("2026-08-14T10:00:00Z"), ZoneId.of("Europe/Tallinn")));
-    given(reportRepository.save(any())).willAnswer(returnsFirstArg());
   }
 
   @Test

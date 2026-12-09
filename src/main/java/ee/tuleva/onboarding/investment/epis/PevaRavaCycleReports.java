@@ -8,14 +8,14 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-public record PevaRavaCycleReports(@Nullable Long r17ReportId, @Nullable Long r21ReportId) {
+public record PevaRavaCycleReports(@Nullable Long r17UploadId, @Nullable Long r21UploadId) {
 
   public List<ReportType> missingReports() {
     List<ReportType> missing = new ArrayList<>();
-    if (r17ReportId == null) {
+    if (r17UploadId == null) {
       missing.add(R17_PEVA);
     }
-    if (r21ReportId == null) {
+    if (r21UploadId == null) {
       missing.add(R21_RAVA);
     }
     return List.copyOf(missing);

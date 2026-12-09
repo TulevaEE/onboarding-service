@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.epis;
 import static ee.tuleva.onboarding.investment.epis.SummaryData.dates;
 import static ee.tuleva.onboarding.investment.epis.SummaryData.number;
 import static ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser.findValue;
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static java.util.stream.Collectors.toUnmodifiableSet;
@@ -14,8 +13,6 @@ import ee.tuleva.onboarding.investment.epis.parser.R45ParseResult;
 import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
 import ee.tuleva.onboarding.investment.epis.parser.R45UnknownRow;
 import ee.tuleva.onboarding.investment.epis.parser.R45UnvaluedRow;
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
-import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -46,7 +43,7 @@ public class R45ReportService {
   private static final String HEADER_MARKER = "Tehingu liik";
   private static final String ROWS = "rows";
 
-  private final InvestmentReportRepository reportRepository;
+  private final EpisReportUploadRepository uploadRepository;
   private final EpisReportSummaryRepository summaryRepository;
   private final OwnFundNavProvider ownFundNavProvider;
   private final R45ReportParser r45ReportParser;
@@ -54,19 +51,17 @@ public class R45ReportService {
   private final OperationsNotificationService notificationService;
 
   @Transactional
-  public Map<TulevaFund, R45Result> processAndStore(Long reportId) {
-    InvestmentReport report =
-        reportRepository
-            .findById(reportId)
-            .orElseThrow(
-                () -> new IllegalArgumentException("R45 report not found: reportId=" + reportId));
-    if (report.getReportType() != R45) {
+  public Map<TulevaFund, R45Result> processAndStore(EpisReportUpload upload) {
+    if (upload.getReportType() != R45) {
       throw new IllegalArgumentException(
-          "Report is not R45: reportId=" + reportId + ", reportType=" + report.getReportType());
+          "Upload is not R45: uploadId="
+              + upload.getId()
+              + ", reportType="
+              + upload.getReportType());
     }
-
-    String csv = rawCsv(report);
-    LocalDate reportDate = report.getReportDate();
+    Long uploadId = upload.getId();
+    String csv = upload.getContent();
+    LocalDate reportDate = requiredDataDate(upload);
     R45ParseResult parsed = r45ReportParser.parse(csv, reportDate, fallbackNavsByIsin(reportDate));
     Set<String> incompleteFundCodes =
         Stream.concat(
@@ -75,17 +70,17 @@ public class R45ReportService {
             .collect(toUnmodifiableSet());
     if (!parsed.unvaluedRows().isEmpty()) {
       log.warn(
-          "R45 rows without NAV could not be valued: reportId={}, unvaluedRows={}",
-          reportId,
+          "R45 rows without NAV could not be valued: uploadId={}, unvaluedRows={}",
+          uploadId,
           parsed.unvaluedRows());
-      notificationService.sendMessage(unvaluedAlertMessage(reportId, parsed), INVESTMENT);
+      notificationService.sendMessage(unvaluedAlertMessage(uploadId, parsed), INVESTMENT);
     }
     if (!parsed.unknownRows().isEmpty()) {
       log.warn(
-          "R45 rows with unknown transaction type or unmapped ISIN: reportId={}, unknownRows={}",
-          reportId,
+          "R45 rows with unknown transaction type or unmapped ISIN: uploadId={}, unknownRows={}",
+          uploadId,
           parsed.unknownRows());
-      notificationService.sendMessage(unknownRowsAlertMessage(reportId, parsed), INVESTMENT);
+      notificationService.sendMessage(unknownRowsAlertMessage(uploadId, parsed), INVESTMENT);
     }
     Map<String, List<LocalDate>> redRowDates = redRowSettlementDatesByFundCode(csv);
 
@@ -94,13 +89,13 @@ public class R45ReportService {
         .fundResults()
         .forEach((fundCode, result) -> results.put(TulevaFund.fromCode(fundCode), result));
 
-    summaryRepository.deleteByReportId(reportId);
     summaryRepository.saveAll(
         results.entrySet().stream()
             .map(
                 entry ->
                     toSummary(
-                        report,
+                        upload,
+                        reportDate,
                         entry.getKey(),
                         entry.getValue(),
                         redRowDates,
@@ -111,24 +106,28 @@ public class R45ReportService {
   }
 
   public Map<TulevaFund, R45Result> getLatestFlows() {
-    Map<TulevaFund, R45Result> flows = new LinkedHashMap<>();
-    for (TulevaFund fund : TulevaFund.values()) {
-      latestSummary(fund).ifPresent(summary -> flows.put(fund, toResult(summary)));
-    }
-    return flows;
+    return flowsOf(summariesOf(latestUpload()));
   }
 
   public boolean hasReportOn(LocalDate reportDate) {
-    return reportRepository.existsByProviderAndReportTypeAndReportDate(EPIS, R45, reportDate);
+    return uploadRepository.existsByReportTypeAndDataDate(R45, reportDate);
   }
 
   public Optional<LocalDate> latestReportDateBefore(LocalDate date) {
-    return reportRepository.findLatestReportDateBefore(EPIS, R45, date);
+    return uploadRepository.findLatestDataDateBefore(R45, date);
+  }
+
+  public Optional<Long> uploadIdOn(LocalDate reportDate) {
+    return uploadOn(reportDate).map(EpisReportUpload::getId);
   }
 
   public Map<TulevaFund, R45Result> getFlowsOn(LocalDate reportDate) {
+    return flowsOf(summariesOn(reportDate));
+  }
+
+  private static Map<TulevaFund, R45Result> flowsOf(List<EpisReportSummary> summaries) {
     Map<TulevaFund, R45Result> flows = new LinkedHashMap<>();
-    summariesOn(reportDate).forEach(summary -> flows.put(summary.getFund(), toResult(summary)));
+    summaries.forEach(summary -> flows.put(summary.getFund(), toResult(summary)));
     return flows;
   }
 
@@ -140,7 +139,19 @@ public class R45ReportService {
   }
 
   private List<EpisReportSummary> summariesOn(LocalDate reportDate) {
-    return summaryRepository.findByReportTypeAndReportDate(R45, reportDate);
+    return summariesOf(uploadOn(reportDate));
+  }
+
+  private Optional<EpisReportUpload> uploadOn(LocalDate reportDate) {
+    return uploadRepository.findTopByReportTypeAndDataDateOrderByIdDesc(R45, reportDate);
+  }
+
+  private Optional<EpisReportUpload> latestUpload() {
+    return uploadRepository.findTopByReportTypeAndDataDateIsNotNullOrderByDataDateDescIdDesc(R45);
+  }
+
+  private List<EpisReportSummary> summariesOf(Optional<EpisReportUpload> upload) {
+    return upload.map(found -> summaryRepository.findByUploadId(found.getId())).orElse(List.of());
   }
 
   private static R45Result toResult(EpisReportSummary summary) {
@@ -151,15 +162,16 @@ public class R45ReportService {
   }
 
   public List<LocalDate> getLatestRedRowSettlementDates(TulevaFund fund) {
-    return latestSummary(fund)
+    return summariesOf(latestUpload()).stream()
+        .filter(summary -> summary.getFund() == fund)
+        .findFirst()
         .map(summary -> dates(summary.getData(), "redRowSettlementDates"))
         .orElse(List.of());
   }
 
   public List<LocalDate> getRedRowSettlementDatesOn(TulevaFund fund, LocalDate reportDate) {
-    return reportRepository
-        .findByProviderAndReportTypeAndReportDate(EPIS, R45, reportDate)
-        .map(report -> redRowSettlementDatesByFundCode(rawCsv(report)))
+    return uploadOn(reportDate)
+        .map(upload -> redRowSettlementDatesByFundCode(upload.getContent()))
         .map(datesByFundCode -> datesByFundCode.getOrDefault(fund.getCode(), List.of()))
         .orElse(List.of());
   }
@@ -202,21 +214,18 @@ public class R45ReportService {
     return map;
   }
 
-  private Optional<EpisReportSummary> latestSummary(TulevaFund fund) {
-    return summaryRepository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(R45, fund);
-  }
-
   private EpisReportSummary toSummary(
-      InvestmentReport report,
+      EpisReportUpload upload,
+      LocalDate reportDate,
       TulevaFund fund,
       R45Result result,
       Map<String, List<LocalDate>> redRowDates,
       List<R45Row> rows,
       boolean complete) {
     return EpisReportSummary.builder()
-        .reportId(report.getId())
+        .uploadId(upload.getId())
         .reportType(R45)
-        .reportDate(report.getReportDate())
+        .reportDate(reportDate)
         .fund(fund)
         .fundIsin(fund.getIsin())
         .complete(complete)
@@ -237,11 +246,11 @@ public class R45ReportService {
         .build();
   }
 
-  private static String unvaluedAlertMessage(Long reportId, R45ParseResult parsed) {
+  private static String unvaluedAlertMessage(Long uploadId, R45ParseResult parsed) {
     StringBuilder message =
         new StringBuilder(
-            "⚠️ R45 ridu ilma NAV-ita ei saanud hinnata (vooge blokeeritud kuni NAV lisatakse): reportId=%s"
-                .formatted(reportId));
+            "⚠️ R45 ridu ilma NAV-ita ei saanud hinnata (vooge blokeeritud kuni NAV lisatakse): uploadId=%s"
+                .formatted(uploadId));
     for (R45UnvaluedRow row : parsed.unvaluedRows()) {
       message.append(
           "\n%s %s: %s osakut, ISIN %s"
@@ -250,11 +259,11 @@ public class R45ReportService {
     return message.toString();
   }
 
-  private static String unknownRowsAlertMessage(Long reportId, R45ParseResult parsed) {
+  private static String unknownRowsAlertMessage(Long uploadId, R45ParseResult parsed) {
     StringBuilder message =
         new StringBuilder(
-            "⚠️ R45 tundmatu tehingu liik või kaardistamata ISIN (likviidsus võib olla alahinnatud): reportId=%s"
-                .formatted(reportId));
+            "⚠️ R45 tundmatu tehingu liik või kaardistamata ISIN (likviidsus võib olla alahinnatud): uploadId=%s"
+                .formatted(uploadId));
     for (R45UnknownRow row : parsed.unknownRows()) {
       message.append(
           "\ntehingu liik %s, ISIN %s, fond %s"
@@ -296,14 +305,12 @@ public class R45ReportService {
     return navs;
   }
 
-  private static String rawCsv(InvestmentReport report) {
-    return report.getRawData().stream()
-        .findFirst()
-        .map(row -> String.valueOf(row.get("csv")))
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "R45 report has no raw CSV payload: reportId=" + report.getId()));
+  private static LocalDate requiredDataDate(EpisReportUpload upload) {
+    LocalDate dataDate = upload.getDataDate();
+    if (dataDate == null) {
+      throw new IllegalStateException("R45 upload without a data date: uploadId=" + upload.getId());
+    }
+    return dataDate;
   }
 
   private static String trimmedUpperCase(@Nullable String value) {

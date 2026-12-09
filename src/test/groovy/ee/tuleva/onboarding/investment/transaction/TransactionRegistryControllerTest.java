@@ -506,6 +506,7 @@ class TransactionRegistryControllerTest {
         .willReturn(
             new EpisReportIngestionResult(
                 7L,
+                107L,
                 ReportType.R45,
                 LocalDate.parse("2026-06-11"),
                 new DataDate(LocalDate.parse("2026-06-11")),
@@ -521,6 +522,7 @@ class TransactionRegistryControllerTest {
                 .content(csv))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(7))
+        .andExpect(jsonPath("$.uploadId").value(107))
         .andExpect(jsonPath("$.reportType").value("R45"))
         .andExpect(jsonPath("$.reportDate").value("2026-06-11"))
         .andExpect(jsonPath("$.period.kind").value("DATA_DATE"))
@@ -535,6 +537,7 @@ class TransactionRegistryControllerTest {
         .willReturn(
             new EpisReportIngestionResult(
                 8L,
+                108L,
                 ReportType.R17_PEVA,
                 LocalDate.parse("2026-06-11"),
                 new DataDate(LocalDate.parse("2026-04-01")),
@@ -549,6 +552,7 @@ class TransactionRegistryControllerTest {
                 .header("X-Admin-Token", "alice-token"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(8))
+        .andExpect(jsonPath("$.uploadId").value(108))
         .andExpect(jsonPath("$.fundSummaries.TUK00.pikUnits").value(1234.567890));
   }
 
@@ -558,7 +562,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                9L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), APRIL_CYCLE, Map.of()));
+                9L,
+                109L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -585,7 +594,7 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R45, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                10L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
+                10L, 110L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
 
     mockMvc
         .perform(
@@ -605,7 +614,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                12L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), APRIL_CYCLE, Map.of()));
+                12L,
+                112L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -629,7 +643,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                11L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), APRIL_CYCLE, Map.of()));
+                11L,
+                111L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -685,6 +704,7 @@ class TransactionRegistryControllerTest {
         .willReturn(
             new EpisReportIngestionResult(
                 13L,
+                113L,
                 ReportType.R16_FORECASTED_PAYMENTS,
                 LocalDate.parse("2026-06-11"),
                 new PaymentMonth(YearMonth.of(2026, 7)),
@@ -1020,7 +1040,7 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R45, csv, "operator@tuleva.ee"))
         .willReturn(
             new EpisReportIngestionResult(
-                11L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
+                11L, 111L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
 
     mockMvc
         .perform(

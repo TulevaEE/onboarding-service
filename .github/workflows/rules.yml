@@ -38,6 +38,7 @@ env:
     src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/BankReconciliation.java
     src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/SebReconciliator.java
     src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/PriorityPriceProvider.java
+    src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/validation/FundValueIntegrityChecker.java
     src/main/java/ee/tuleva/onboarding/country/EuropeanEconomicArea.java
     src/main/java/ee/tuleva/onboarding/iban/IbanValidator.java
     src/main/java/ee/tuleva/onboarding/investment/CashKnownToArrive.java

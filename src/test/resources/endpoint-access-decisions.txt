@@ -159,6 +159,7 @@ ADMIN_TOKEN_HOLDER POST /admin/transaction-batches/send
 ADMIN_TOKEN_HOLDER POST /admin/transaction-batches/preview
 ADMIN_TOKEN_HOLDER POST /admin/transaction-batches/{id}/discard
 ADMIN_TOKEN_HOLDER POST /admin/transaction-batches/{id}/first-confirmation
+ADMIN_TOKEN_HOLDER POST /admin/transaction-batches/{id}/technical-breaches
 ADMIN_TOKEN_HOLDER POST /admin/transaction-commands
 ADMIN_TOKEN_HOLDER POST /admin/transaction-commands/batch
 ADMIN_TOKEN_HOLDER POST /admin/transaction-orders/{id}/cancel

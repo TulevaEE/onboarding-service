@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.epis;
 
+import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_PAYMENTS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,6 +66,21 @@ class EpisReportIngestionRefusalTest {
             eventPublisher,
             Clock.fixed(Instant.parse("2026-08-14T10:00:00Z"), ZoneId.of("Europe/Tallinn")));
     given(reportRepository.save(any())).willAnswer(returnsFirstArg());
+  }
+
+  @Test
+  void anR16WithNoRecognisedFundRowsIsRefusedWithoutNamingTheRolledBackReport() {
+    String csv =
+        """
+        Kuu: 2026 08;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        ;;Osakud;Summa;Osakud;Summa;
+        EE0000000000;0,80;1000,000;800,00;0;0;EUR
+        """;
+
+    assertThatThrownBy(() -> service.ingestReport(R16_FORECASTED_PAYMENTS, csv, "operator-a"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("R16 report contains no recognized fund rows");
   }
 
   @Test

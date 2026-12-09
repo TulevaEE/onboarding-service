@@ -28,7 +28,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -68,8 +67,9 @@ class SecondPillarRejoinMergeVars {
     var mergeVars = new HashMap<String, Object>();
     var selectedFund = selectedFundOf(mandateBatch);
     var selectedOtherFund = selectedFund.filter(fund -> !fund.isOwnFund());
-    mergeVars.put("selectedTulevaStockFund", selectedFund.filter(isTulevaFund(TUK75)).isPresent());
-    mergeVars.put("selectedTulevaBondFund", selectedFund.filter(isTulevaFund(TUK00)).isPresent());
+    var selectedTulevaFund = selectedFund.flatMap(fund -> TulevaFund.findByIsin(fund.getIsin()));
+    mergeVars.put("selectedTulevaStockFund", selectedTulevaFund.filter(TUK75::equals).isPresent());
+    mergeVars.put("selectedTulevaBondFund", selectedTulevaFund.filter(TUK00::equals).isPresent());
     mergeVars.put("selectedOtherFund", selectedOtherFund.isPresent());
     var keptTulevaFund =
         selectedFund.isPresent() ? Optional.<TulevaFund>empty() : tulevaFundOnFile(user);
@@ -99,10 +99,6 @@ class SecondPillarRejoinMergeVars {
       throw new IllegalStateException("Rejoin selection fund not found: isin=" + isin);
     }
     return fund;
-  }
-
-  private static Predicate<Fund> isTulevaFund(TulevaFund tulevaFund) {
-    return fund -> tulevaFund.getIsin().equals(fund.getIsin());
   }
 
   private Map<String, Object> getRejoinPaymentRateMergeVars(

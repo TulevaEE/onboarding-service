@@ -675,27 +675,31 @@ fun balanceTestClassesAcrossShards(
     recordedTestSeconds: String,
     shards: Int,
 ): Map<String, Int> {
-    val recorded =
+    val groups =
         recordedTestSeconds
             .lineSequence()
             .filter { it.isNotBlank() }
             .map { line ->
-                line.split('\t').let { RecordedTestClass(it[0], it[1].toDouble(), it.getOrElse(2) { _ -> it[0] }) }
-            }.toList()
-    val secondsOfOneShard = recorded.sumOf { it.seconds } / shards
+                line.split('\t').let {
+                    RecordedTestClass(
+                        testClass = it[0],
+                        seconds = it[1].toDouble(),
+                        springContextGroup = it.getOrElse(2) { _ -> it[0] },
+                        contextStartSeconds = it.getOrElse(3) { _ -> "0" }.toDouble(),
+                    )
+                }
+            }.groupBy { it.springContextGroup }
+            .values
+    val secondsOfOneShard = groups.sumOf { it.secondsInOneTestJvm() } / shards
     val shardSeconds = DoubleArray(shards)
-    return recorded
-        .groupBy { it.springContextGroup }
-        .values
+    return groups
         .flatMap { group -> splitIntoShares(group, secondsOfOneShard) }
         .sortedWith(
-            compareByDescending<List<RecordedTestClass>> { group ->
-                group.sumOf { it.seconds }
-            }.thenBy { it.first().testClass },
-        ).flatMap { group ->
+            compareByDescending<List<RecordedTestClass>> { it.secondsInOneTestJvm() }.thenBy { it.first().testClass },
+        ).flatMap { classes ->
             val shard = shardSeconds.indices.minBy { shardSeconds[it] }
-            shardSeconds[shard] += group.sumOf { it.seconds }
-            group.map { it.testClass to shard }
+            shardSeconds[shard] += classes.secondsInOneTestJvm()
+            classes.map { it.testClass to shard }
         }.toMap()
 }
 
@@ -703,7 +707,7 @@ fun splitIntoShares(
     group: List<RecordedTestClass>,
     secondsOfOneShard: Double,
 ): List<List<RecordedTestClass>> {
-    val shares = Math.ceil(group.sumOf { it.seconds } / secondsOfOneShard).toInt().coerceAtLeast(1)
+    val shares = Math.ceil(group.secondsInOneTestJvm() / secondsOfOneShard).toInt().coerceAtLeast(1)
     val shareSeconds = DoubleArray(shares)
     val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
     val longestFirst = compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }
@@ -715,8 +719,11 @@ fun splitIntoShares(
     return classesOfShare.filter { it.isNotEmpty() }
 }
 
+fun List<RecordedTestClass>.secondsInOneTestJvm() = sumOf { it.seconds } + first().contextStartSeconds
+
 data class RecordedTestClass(
     val testClass: String,
     val seconds: Double,
     val springContextGroup: String,
+    val contextStartSeconds: Double,
 )

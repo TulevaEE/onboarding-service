@@ -1385,7 +1385,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF, "LU00FUND", InstrumentType.FUND))
-            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB, "LU00FUND", OrderVenue.FT))
+            .orderVenues(Map.of("IE00ETF", OrderVenue.FT, "LU00FUND", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1420,7 +1420,7 @@ class TransactionPreparationServiceTest {
             .findFirst()
             .orElseThrow();
     assertThat(etfOrder.getInstrumentType()).isEqualTo(InstrumentType.ETF);
-    assertThat(etfOrder.getOrderVenue()).isEqualTo(OrderVenue.SEB);
+    assertThat(etfOrder.getOrderVenue()).isEqualTo(OrderVenue.FT);
 
     var fundOrder =
         result.orders().stream()
@@ -1428,7 +1428,7 @@ class TransactionPreparationServiceTest {
             .findFirst()
             .orElseThrow();
     assertThat(fundOrder.getInstrumentType()).isEqualTo(InstrumentType.FUND);
-    assertThat(fundOrder.getOrderVenue()).isEqualTo(OrderVenue.FT);
+    assertThat(fundOrder.getOrderVenue()).isEqualTo(OrderVenue.SEB);
   }
 
   @Test

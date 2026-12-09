@@ -49,8 +49,7 @@ public class TransactionOrderFactory {
       String isin =
           Objects.requireNonNull(
               trade.isin(), "Trade with non-zero amount is missing isin: fund=" + result.fund());
-      var route = orderRouter.routeOf(input, isin);
-      var instrumentType = route.instrumentType();
+      var instrumentType = orderRouter.instrumentTypeOf(input, isin);
       var transactionType =
           trade.tradeAmount().compareTo(ZERO) > 0 ? TransactionType.BUY : TransactionType.SELL;
       var engineAmount = trade.tradeAmount().abs();
@@ -90,7 +89,7 @@ public class TransactionOrderFactory {
               .orderAmount(orderAmount)
               .orderQuantity(quantity)
               .comment(orderQuantity.stalePriceComment())
-              .orderVenue(route.venue())
+              .orderVenue(orderRouter.venueOf(input, isin, instrumentType))
               .createdAt(createdAt)
               .build());
     }

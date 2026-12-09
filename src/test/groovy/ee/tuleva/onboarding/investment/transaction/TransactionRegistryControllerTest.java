@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.epis.EpisReportRefusedException;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
@@ -688,6 +689,25 @@ class TransactionRegistryControllerTest {
             jsonPath("$.error").value("EPIS report file is empty: type=R16_FORECASTED_PAYMENTS"));
 
     verifyNoInteractions(episReportIngestionService);
+  }
+
+  @Test
+  void importReport_refusedForTheServersCurrentState_returnsConflictWithTheReason()
+      throws Exception {
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, "csv", "shared-admin-token"))
+        .willThrow(
+            new EpisReportRefusedException("No active PEVA/RAVA cycle found: today=2026-06-11"));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R21_RAVA")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content("csv"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("No active PEVA/RAVA cycle found: today=2026-06-11"));
   }
 
   @Test

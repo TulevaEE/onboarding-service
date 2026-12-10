@@ -18,8 +18,8 @@ import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry.CounterPartyDetails;
+import ee.tuleva.onboarding.ledger.BankCharge;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
-import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.LedgerTransaction;
 import ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;

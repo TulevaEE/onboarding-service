@@ -112,6 +112,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-${{ matrix.shard }}
+          overwrite: true
           path: |
             build/jacoco/*.exec
             build/test-results/*/*.xml
@@ -123,6 +124,7 @@ jobs:
           name: main-classes
           path: build/classes/java/main
           if-no-files-found: error
+          overwrite: true
       - name: Upload build reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -203,11 +205,14 @@ jobs:
         with:
           name: test-timings
           path: planned-timings
-      - name: Check that every shard planned from those timings, so each test class ran in exactly one shard
+      - name: Check that every shard planned from those timings and left its coverage, so each test class ran and counts in exactly one shard
         run: |
           planned=$(sha256sum planned-timings/test-timings.tsv | cut -d' ' -f1)
           for shard in build/metrics/test-timings-shard-*.sha256; do
             [ "$(cut -d' ' -f1 "$shard")" = "$planned" ] || { echo "Shard planned from other timings: file=$shard"; exit 1; }
+            number=${shard##*-shard-}
+            number=${number%.sha256}
+            compgen -G "build/jacoco/*-shard-$number.exec" > /dev/null || { echo "Shard left no coverage: shard=$number"; exit 1; }
           done
       - name: Check coverage across all shards
         run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x compileJava -x compileGroovy --stacktrace --build-cache

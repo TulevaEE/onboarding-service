@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -58,12 +59,16 @@ public class R16PhaseCalculator {
         () -> r45ReportService.getLatestRedRowSettlementDates(TUV100));
   }
 
+  public boolean isPaymentWindowOver(YearMonth paymentMonth, LocalDate today) {
+    return today.isAfter(paymentMonth.atDay(PAYMENT_WINDOW_END_DAY));
+  }
+
   private R16Phase phase(
       TulevaFund fund,
       R16PaymentDates dates,
       LocalDate today,
       Supplier<List<LocalDate>> r45RedRowSettlementDates) {
-    if (today.isAfter(dates.paymentMonth().withDayOfMonth(PAYMENT_WINDOW_END_DAY))) {
+    if (isPaymentWindowOver(YearMonth.from(dates.paymentMonth()), today)) {
       return IGNORE;
     }
     if (isSuppressedByR45(fund, dates.paymentMonth(), r45RedRowSettlementDates)) {

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,14 @@ class R16PhaseCalculatorTest {
   private final R45ReportService r45ReportService = mock(R45ReportService.class);
 
   private final R16PhaseCalculator calculator = new R16PhaseCalculator(r45ReportService);
+
+  @Test
+  void thePaymentWindowOfAMonthClosesAfterItsTwentieth() {
+    assertThat(calculator.isPaymentWindowOver(YearMonth.of(2026, 6), LocalDate.of(2026, 6, 20)))
+        .isFalse();
+    assertThat(calculator.isPaymentWindowOver(YearMonth.of(2026, 6), LocalDate.of(2026, 6, 21)))
+        .isTrue();
+  }
 
   @Test
   void ignoreWhenNoR16Data() {

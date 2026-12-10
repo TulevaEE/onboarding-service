@@ -405,7 +405,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.hasActiveHold()).isFalse();
     verify(redemptionStatusService).changeStatus(requestId, VERIFIED);
     verify(notifier).notifyReleased(requestId);
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
   }
 
   @ParameterizedTest
@@ -517,7 +517,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getRequeuedAt()).isNull();
     assertThat(request.getHoldReasons()).containsExactly(PEP);
     verify(redemptionStatusService, never()).changeStatus(any(), any());
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(notifier).notifyReleased(request.getId());
   }
 
@@ -535,7 +535,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now);
     var inOrder = inOrder(payoutService, notifier);
     inOrder.verify(payoutService).claimReleasedPayout(request);
-    inOrder.verify(payoutService).paidOutReleased(request);
+    inOrder.verify(payoutService).trySendReleasedPayout(request);
     inOrder.verify(notifier).notifyReleased(request.getId());
     verify(notifier, never()).notifyPayoutNotCompleted(any());
     verify(redemptionStatusService, never()).changeStatus(any(), any());
@@ -553,7 +553,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getStatus()).isEqualTo(FAILED);
     verify(notifier).notifyPayoutNotCompleted(request.getId());
     verify(notifier, never()).notifyReleased(any());
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(redemptionStatusService, never()).changeStatus(any(), any());
   }
 
@@ -714,7 +714,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.hasActiveHold()).isFalse();
     assertThat(request.getReviewedBy()).isEqualTo(BY);
     assertThat(request.getStatus()).isEqualTo(PAYOUT_HELD);
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(notifier).notifyPayoutNotCompleted(request.getId());
     verify(notifier, never()).notifyReleased(any());
   }
@@ -729,7 +729,7 @@ class RedemptionHoldServiceTest {
     assertThatThrownBy(() -> service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
         .isSameAs(failure);
 
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verifyNoInteractions(notifier);
   }
 
@@ -838,7 +838,7 @@ class RedemptionHoldServiceTest {
   }
 
   private void sendingOnlyOutsideTheReleaseTransaction(RedemptionRequest request, boolean paid) {
-    given(payoutService.paidOutReleased(request))
+    given(payoutService.trySendReleasedPayout(request))
         .willAnswer(
             invocation -> {
               assertThat(inTransaction).isFalse();

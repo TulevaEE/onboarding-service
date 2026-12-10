@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -139,6 +140,32 @@ class FundBankLedgerTest {
     assertThat(deltaSince(clearingBefore, getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75)))
         .isEqualByComparingTo(amount);
     assertThat(deltaSince(interestIncomeBefore, getSystemAccount(INTEREST_INCOME, TUK75))).isZero();
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void recordFormerDepositaryFee_booksTheInvoiceOnTheFormerDepositaryFeeAccountNotAsABankFee() {
+    var cashBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUV100).getBalance();
+    var bankFeeBefore = getSystemAccount(SystemAccount.BANK_FEE, TUV100).getBalance();
+
+    var transaction =
+        fundBankLedger.recordFormerDepositaryFee(
+            TUV100,
+            new BigDecimal("-515.45"),
+            randomUUID(),
+            FUND_INVESTMENT_CASH_CLEARING,
+            BOOKING_DATE,
+            "Arve nr 18-03-2026-1");
+
+    assertThat(transaction.getTransactionType()).isEqualTo(BANK_FEE);
+    assertThat(transaction.getMetadata())
+        .isEqualTo(Map.of("operationType", "BANK_FEE", "description", "Arve nr 18-03-2026-1"));
+    assertThat(getSystemAccount(FORMER_DEPOSITARY_FEE, TUV100).getBalance())
+        .isEqualByComparingTo("515.45");
+    assertThat(deltaSince(cashBefore, getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUV100)))
+        .isEqualByComparingTo("-515.45");
+    assertThat(deltaSince(bankFeeBefore, getSystemAccount(SystemAccount.BANK_FEE, TUV100)))
+        .isZero();
     verifyDoubleEntry(transaction);
   }
 

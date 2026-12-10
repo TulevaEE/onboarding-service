@@ -9,6 +9,7 @@ import ee.tuleva.onboarding.banking.processor.TradeSettlementParser.TradeSettlem
 import ee.tuleva.onboarding.banking.seb.SebAccountConfiguration
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.BankAdjustment
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.BankFee
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.FormerDepositaryFee
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.InterestReceived
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeePayment
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeeRebate
@@ -119,7 +120,7 @@ class PensionFundEntryClassifierSpec extends Specification {
     "subfund redemption settlement"          | entry("REDM", 993343.12, null, null, REDM_SALE)                                    | developedWorldSettlement("DLA0695877", new BigDecimal("59145"), 33.295)
     "own account transfer in"                | entry("ESCT", 1633975.32, "TULEVA MAAILMA AKTSIATE PENSIONIFOND", OWN_ACCOUNT_IBAN, "Ülekanne fondi teisele kontole") | new OwnAccountTransfer()
     "own account transfer out"               | entry("ICDT", -50000.00, "TULEVA MAAILMA AKTSIATE PENSIONIFOND", OWN_ACCOUNT_IBAN, "Ülekanne fondi teisele kontole") | new OwnAccountTransfer()
-    "legacy bank service invoice"            | entry("ESCT", -140.00, "Swedbank AS", BANK_FEE_IBAN, "Arve nr 03-03-2026-3")       | new BankFee()
+    "an invoice of the former depositary bank is no bank fee" | entry("ESCT", -140.00, "Swedbank AS", BANK_FEE_IBAN, "Arve nr 03-03-2026-3") | new FormerDepositaryFee()
     "detailed ADJT from unknown party"       | entry("ADJT", 12.34, "Random Company OU", OTHER_IBAN, "korrektsioon")              | new Unclassified("unknown counterparty")
     "enriched kickback booking"              | entry("BOOK", 4370.58, "BlackRock AM", OTHER_IBAN, "Management fee kickback VP00001") | new ManagementFeeRebate()
     "detail-less kickback debit goes to suspense" | entry("BOOK", -4370.58, null, null, "Management fee kickback VP00001") | new Unclassified("subFamilyCode=BOOK")

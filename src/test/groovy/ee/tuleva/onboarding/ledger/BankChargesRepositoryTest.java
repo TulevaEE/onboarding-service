@@ -86,6 +86,21 @@ class BankChargesRepositoryTest {
   }
 
   @Test
+  void anInvoiceOfTheFormerDepositaryBankIsNoBankChargeOfTheFund() {
+    fundBankLedger.recordFormerDepositaryFee(
+        TUK75,
+        new BigDecimal("-140.00"),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        LocalDate.of(2026, 3, 5),
+        "Arve nr 03-03-2026-3");
+    bankStatementFee(TUK75, "-0.30", MARCH_LAST);
+
+    assertThat(repository.chargedBetween(TUK75, MARCH_FIRST, MARCH_LAST).bankFees())
+        .isEqualByComparingTo("0.30");
+  }
+
+  @Test
   void interestEarnedOfTheSameAmountDoesNotCancelAnOverdraftCharge() {
     bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 2, 27));
     overdraftInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));

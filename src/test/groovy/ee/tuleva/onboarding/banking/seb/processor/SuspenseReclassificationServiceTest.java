@@ -57,7 +57,7 @@ class SuspenseReclassificationServiceTest {
   }
 
   @Test
-  void reclassify_supportsOwnAccountTransfersBankFeesAndManagerRebates() {
+  void reclassify_supportsOwnAccountTransfersFormerDepositaryInvoicesAndManagerRebates() {
     fundBankLedger.recordUnclassifiedBankEntry(
         TUK75,
         new BigDecimal("1633975.32"),
@@ -90,7 +90,9 @@ class SuspenseReclassificationServiceTest {
     assertThat(result).isEqualTo(new SuspenseReclassificationService.ReclassificationResult(3, 0));
     assertThat(balance(SystemAccount.OWN_ACCOUNT_TRANSFER))
         .isEqualByComparingTo(new BigDecimal("-1633975.32"));
-    assertThat(balance(SystemAccount.BANK_FEE)).isEqualByComparingTo(new BigDecimal("140.00"));
+    assertThat(balance(SystemAccount.FORMER_DEPOSITARY_FEE))
+        .isEqualByComparingTo(new BigDecimal("140.00"));
+    assertThat(balance(SystemAccount.BANK_FEE)).isZero();
     assertThat(balance(SystemAccount.MANAGEMENT_FEE_REBATE))
         .isEqualByComparingTo(new BigDecimal("-34720.54"));
     assertThat(balance(UNCLASSIFIED_BANK_ENTRY)).isEqualByComparingTo(BigDecimal.ZERO);

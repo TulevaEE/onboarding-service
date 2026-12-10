@@ -131,6 +131,14 @@ public class PensionFundStatementProcessor {
               account.ledgerAccount(),
               bookingDate,
               entry.remittanceInformation());
+      case PensionFundEntryClassifier.FormerDepositaryFee() ->
+          fundBankLedger.recordFormerDepositaryFee(
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.Reversal() ->
           fundBankLedger.recordReversal(
               fund,

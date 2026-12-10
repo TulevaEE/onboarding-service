@@ -20,7 +20,6 @@ env:
 jobs:
   roll-back-ecs-latest:
     name: roll-back-ecs-latest
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -28,8 +27,26 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
+      - name: Run only from master
+        if: github.ref != 'refs/heads/master'
+        run: |
+          echo "Roll back runs from master only: ref=$GITHUB_REF" >&2
+          exit 1
+      # A master run still in progress would move ecs-latest forward again or displace these jobs
+      # from their concurrency groups.
+      - name: Stop while a master CI run is in progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch master --limit 50 \
+            --json status,url --jq '[.[] | select(.status != "completed") | .url] | join(" ")')
+          if [ -n "$runs" ]; then
+            echo "Cancel these master CI runs or let them finish, then roll back again: runs=$runs" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -65,8 +82,18 @@ jobs:
           role-session-name: onboarding-service-production-${{ github.run_id }}
           aws-region: ${{ env.DEPLOY_REGION }}
       - name: Deploy onboarding-service-production and verify rollout
+        id: deploy
         timeout-minutes: 35
         run: etc/deploy/deploy-ecs-service.sh onboarding-service-production
+      - name: Check that the rollout ran the chosen commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+          DEPLOYED: ${{ steps.deploy.outputs.commit }}
+        run: |
+          if [ "$DEPLOYED" != "$COMMIT" ]; then
+            echo "ecs-latest moved during the rollback: deployed=$DEPLOYED, chosen=$COMMIT" >&2
+            exit 1
+          fi
 
   deploy-ecs-staging:
     name: deploy-ecs-staging
@@ -88,5 +115,15 @@ jobs:
           role-session-name: onboarding-service-staging-${{ github.run_id }}
           aws-region: ${{ env.DEPLOY_REGION }}
       - name: Deploy onboarding-service-staging and verify rollout
+        id: deploy
         timeout-minutes: 35
         run: etc/deploy/deploy-ecs-service.sh onboarding-service-staging
+      - name: Check that the rollout ran the chosen commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+          DEPLOYED: ${{ steps.deploy.outputs.commit }}
+        run: |
+          if [ "$DEPLOYED" != "$COMMIT" ]; then
+            echo "ecs-latest moved during the rollback: deployed=$DEPLOYED, chosen=$COMMIT" >&2
+            exit 1
+          fi

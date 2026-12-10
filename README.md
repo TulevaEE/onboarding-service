@@ -159,7 +159,9 @@ start. Re-running either job redeploys the current image, never an older one.
 
 To roll back, run the **Roll back** workflow on master with the full SHA of the earlier master commit
 to run again: it moves `ecs-latest` back to that commit's image and deploys staging and production.
-The next push to master moves `ecs-latest` forward again, so revert or fix the bad commit as well.
+It refuses to start while a master CI run is in progress, since that run would move `ecs-latest`
+forward again: cancel the run or let it finish first. The next push to master, or a re-run of
+`tag-ecs-latest`, moves `ecs-latest` forward again, so revert or fix the bad commit as well.
 
 ### How to add new pension funds?
 1. Add the new fund to the `funds` database table.

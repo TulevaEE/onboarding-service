@@ -44,6 +44,11 @@ case $operation in
       jq -s --arg digest "$digest" '{imageDetails: [{imageDigest: $digest, imageTags: .}]}'
     ;;
   batch-get-image)
+    if [ ! -f "$FAKE_ECR/tags/$image_tag" ]; then
+      jq -n --arg tag "$image_tag" \
+        '{images: [], failures: [{imageId: {imageTag: $tag}, failureCode: "ImageNotFound"}]}'
+      exit 0
+    fi
     digest=$(cat "$FAKE_ECR/tags/$image_tag")
     jq -n --rawfile manifest "$FAKE_ECR/manifests/$digest" \
       '{images: [{imageManifest: $manifest, imageManifestMediaType: "application/vnd.docker.distribution.manifest.v2+json"}]}'

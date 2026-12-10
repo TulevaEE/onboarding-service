@@ -70,6 +70,7 @@ class TransactionBatchConfirmationIT {
   private static final String PORTFOLIO_MANAGER = "operator-1";
   private static final String FUND_MANAGER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-11-18T09:00:00Z");
+  private static final LocalDate TODAY = LocalDate.of(2026, 11, 18);
   private static final String ISIN = "IE000F60HVH9";
   private static final Map<String, Object> CALCULATED_FOR_TODAY = Map.of(AS_OF_DATE, "2026-11-18");
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
@@ -668,7 +669,7 @@ class TransactionBatchConfirmationIT {
 
   @Test
   void
-      aLaterCalculationThatFoundNoTradesNeeded_requiresARecalculation_whileAnEarlierOneOrAnotherFundsDoesNot() {
+      aLaterCalculationThatFoundNoTradesNeeded_requiresARecalculation_whileAnEarlierOneAnotherFundsOrAnotherDaysDoesNot() {
     Long tuv100Draft =
         draftOrderWithRecordedChecks(
                 TransactionBatch.builder()
@@ -689,8 +690,9 @@ class TransactionBatchConfirmationIT {
                 List.of())
             .getBatch()
             .getId();
-    noTradesFoundAt(TUV100, NOW.minusSeconds(1800));
-    noTradesFoundAt(TUK75, NOW.minusSeconds(300));
+    noTradesFoundAt(TUV100, TODAY, NOW.minusSeconds(1800));
+    noTradesFoundAt(TUV100, TODAY.minusDays(1), NOW.minusSeconds(600));
+    noTradesFoundAt(TUK75, TODAY, NOW.minusSeconds(300));
 
     service.giveFirstConfirmation(tuv100Draft, currentVersion(tuv100Draft), PORTFOLIO_MANAGER);
     assertThatThrownBy(
@@ -935,11 +937,11 @@ class TransactionBatchConfirmationIT {
             .build());
   }
 
-  private void noTradesFoundAt(TulevaFund fund, Instant processedAt) {
+  private void noTradesFoundAt(TulevaFund fund, LocalDate asOfDate, Instant processedAt) {
     commandRepository.save(
         TransactionCommand.builder()
             .fund(fund)
-            .asOfDate(LocalDate.of(2026, 11, 18))
+            .asOfDate(asOfDate)
             .suggestedMode(SuggestedMode.NO_TRADES)
             .status(CommandStatus.CALCULATED)
             .actor(PORTFOLIO_MANAGER)

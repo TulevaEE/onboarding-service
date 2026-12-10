@@ -15,6 +15,10 @@ public interface TransactionCommandRepository extends JpaRepository<TransactionC
 
   long countByFundAndAsOfDateAndStatus(TulevaFund fund, LocalDate asOfDate, CommandStatus status);
 
-  boolean existsByFundAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
-      TulevaFund fund, CommandStatus status, SuggestedMode suggestedMode, Instant processedAfter);
+  boolean existsByFundAndAsOfDateAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      CommandStatus status,
+      SuggestedMode suggestedMode,
+      Instant processedAfter);
 }

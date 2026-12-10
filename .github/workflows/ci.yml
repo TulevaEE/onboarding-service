@@ -19,29 +19,126 @@ defaults:
     shell: bash
 
 jobs:
-  build:
-    name: build
+  plan:
+    name: plan
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    steps:
+      - name: Restore the test class timings of the latest run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-timings.tsv
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-timings-
+      - name: Start from no timings when none were recorded yet
+        run: touch test-timings.tsv
+      - name: Hand the same timings to every shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings
+          path: test-timings.tsv
+          overwrite: true
+
+  test:
+    name: test (${{ matrix.shard }})
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
       TERM: dumb
       SPRING_PROFILES_ACTIVE: ci,test
       GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
-    services:
-      postgres:
-        image: postgres:18-alpine
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: one-gradle-home-for-every-shard
+    steps:
+      - name: Start Postgres for the throwaway test databases, without durability, while the build gets ready
+        run: >-
+          docker run --detach --name postgres --publish 5432:5432
+          --env POSTGRES_DB=testdb --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test
+          postgres:18-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          > /tmp/postgres-start.log 2>&1 &
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' || strategy.job-index != 0 }}
+      - name: Download the timings the plan job hands every shard, once it has uploaded them
         env:
-          POSTGRES_DB: testdb
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d testdb"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 90); do
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name test-timings; then
+              mkdir -p build/metrics
+              sha256sum test-timings.tsv > "build/metrics/test-timings-shard-${{ matrix.shard }}.sha256"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Test
+        run: |
+          timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { cat /tmp/postgres-start.log; docker logs postgres; exit 1; }
+          ./gradlew testShard --stacktrace --build-cache -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
+      - name: Name the shard's coverage and leftover reports after the shard
+        if: always()
+        run: |
+          for report in build/jacoco/*.exec; do
+            [ -f "$report" ] && mv "$report" "${report%.exec}-shard-${{ matrix.shard }}.exec"
+          done
+          for report in build/metrics/db-leftovers/*.jsonl build/metrics/state-leftovers/*.jsonl; do
+            [ -f "$report" ] && mv "$report" "${report%.jsonl}-shard-${{ matrix.shard }}.jsonl"
+          done
+          true
+      - name: Upload heap dump
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: heapdump-${{ matrix.shard }}
+          path: /tmp/heapdump.hprof
+          if-no-files-found: ignore
+      - name: Upload the shard's results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: |
+            build/jacoco/*.exec
+            build/test-results/*/*.xml
+            build/metrics
+      - name: Upload the main classes the coverage was recorded against
+        if: strategy.job-index == 0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: main-classes
+          path: build/classes/java/main
+          if-no-files-found: error
+      - name: Upload build reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.shard }}
+          path: build/reports
+          if-no-files-found: ignore
+
+  build:
+    name: build
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TERM: dumb
+      GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,21 +149,20 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Build
-        run: ./gradlew build --stacktrace --build-cache -DmaxParallelForks=2
-      - name: Upload heap dump
-        if: always()
+      - name: Build without the tests, which run in the shards
+        run: ./gradlew build springContextGroups -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
+      - name: Upload the test classes' Spring context groups for the next run's shard plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: heapdump
-          path: /tmp/heapdump.hprof
-          if-no-files-found: ignore
-      - name: Upload test results
-        if: always()
+          name: spring-context-groups
+          path: build/metrics/spring-context-groups.tsv
+          if-no-files-found: error
+      - name: Upload the PMD report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results
-          path: build/test-results
+          name: pmd-report
+          path: build/reports/pmd/main.xml
+          if-no-files-found: error
       - name: Upload build reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -74,34 +170,74 @@ jobs:
           name: reports
           path: build/reports
           if-no-files-found: ignore
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
-      - name: Upload scorecard inputs
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: scorecard-inputs
-          path: |
-            build/metrics
-            build/reports/pmd/main.xml
-            build/reports/jacoco/test/jacocoTestReport.xml
-            build/test-results/test
-          if-no-files-found: error
 
-  scorecard:
-    name: scorecard
-    needs: build
+  coverage:
+    name: coverage
+    needs: [plan, test, build]
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TERM: dumb
+      GRADLE_OPTS: -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: scorecard-inputs
+          pattern: shard-*
+          merge-multiple: true
           path: build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-classes
+          path: build/classes/java/main
+      - name: Download the timings this run's shard plan used
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-timings
+          path: planned-timings
+      - name: Check that every shard planned from those timings, so each test class ran in exactly one shard
+        run: |
+          planned=$(sha256sum planned-timings/test-timings.tsv | cut -d' ' -f1)
+          for shard in build/metrics/test-timings-shard-*.sha256; do
+            [ "$(cut -d' ' -f1 "$shard")" = "$planned" ] || { echo "Shard planned from other timings: file=$shard"; exit 1; }
+          done
+      - name: Check coverage across all shards
+        run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x compileJava -x compileGroovy --stacktrace --build-cache
+      - name: Download the test classes' Spring context groups
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spring-context-groups
+          path: build/metrics
+      - name: Record how long each test class took and which classes shared a Spring context, for the next run's shard plan
+        run: python3 scripts/record-test-timings.py
+      - name: Save the test class timings
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-timings.tsv
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload coverage reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-reports
+          path: build/reports
+          if-no-files-found: ignore
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pmd-report
+          path: build/reports/pmd
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -122,8 +258,7 @@ jobs:
       - name: Check added lines for personal data
         run: |
           git fetch --no-tags origin master
-          BASE=$(git merge-base FETCH_HEAD HEAD)
-          git diff "$BASE"..HEAD | .githooks/pii-scan
+          .githooks/scan-patch published HEAD --not FETCH_HEAD | .githooks/pii-scan
 
   migration-order:
     name: migration-order

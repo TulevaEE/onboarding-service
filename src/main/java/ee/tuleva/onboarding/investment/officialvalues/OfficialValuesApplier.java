@@ -28,7 +28,7 @@ class OfficialValuesApplier {
     if (hasALaterCheck(check)) {
       return applications.save(OfficialValuesApplication.superseded(check.id(), at)).decision();
     }
-    var outcome = checker.check(check.asRequest());
+    var outcome = checker.checkBeforeApplying(check.asRequest());
     if (!outcome.reasons().isEmpty()) {
       return applications
           .save(OfficialValuesApplication.refused(check.id(), outcome.reasons(), at))

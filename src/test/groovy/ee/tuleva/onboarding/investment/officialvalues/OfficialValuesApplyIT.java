@@ -678,6 +678,39 @@ class OfficialValuesApplyIT {
   }
 
   @Test
+  void aCapRaiseRefusedOverAnotherFundsConflictDoesNotLetTheModelApplyAboveTheStoredCap() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "45", "50");
+    givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");
+    var limits =
+        checkService.check(
+            document(
+                POSITION_LIMIT,
+                PAST_VERSION,
+                positionRow(TUK75, FIRST, PAST_VERSION, "55", "60"),
+                positionRow(TUK75, SECOND, PAST_VERSION, "45", "50"),
+                positionRow(TUK00, THIRD, PAST_VERSION, "18", "20")),
+            WORKFLOW);
+    var model =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "55"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "45")),
+            WORKFLOW);
+    givenPositionLimit(TUK00, THIRD, PAST_VERSION, "17", "20");
+
+    applyService.applyDue();
+
+    assertThat(model.verdict()).isEqualTo(APPLICABLE);
+    assertThat(applications())
+        .containsExactly(
+            new StoredApplication(limits.id(), "REFUSED", 0, 0),
+            new StoredApplication(model.id(), "REFUSED", 0, 0));
+    assertThat(allocations.findByFundAndEffectiveDate(TUK75, PAST_VERSION)).isEmpty();
+  }
+
+  @Test
   void anOlderModelVersionAboveTheHardLimitIsStoredAsAdoptedHistoryWithAWarning() {
     givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "45", "50");
     givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");

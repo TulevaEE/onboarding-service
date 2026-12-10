@@ -41,8 +41,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch master --limit 50 \
-            --json status,url --jq '[.[] | select(.status != "completed") | .url] | join(" ")')
+          runs=$(for status in requested waiting pending queued in_progress; do
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch master --status "$status" \
+              --json url --jq '.[].url'
+          done | paste -sd ' ' -)
           if [ -n "$runs" ]; then
             echo "Cancel these master CI runs or let them finish, then roll back again: runs=$runs" >&2
             exit 1

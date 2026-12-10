@@ -11,6 +11,7 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -72,28 +73,50 @@ class ParameterChanges {
   @Transactional
   ParameterChangeResponse instrumentTradingException(
       InstrumentTradingExceptionRequest request, StatedOperator operator) {
-    requireNotBeforeTheLatestException(request);
+    requireNotBeforeTheLatestException(request.isin(), request.effectiveDate());
     var exception =
         request.keepingWhatItLeavesOutFrom(
             tradingExceptions.inForceOn(request.effectiveDate()).get(request.isin()));
     requireTradableAsNamed(exception);
     var change =
         record(request.scope(), request.effectiveDate(), VERSION, request.evidence(), operator);
-    tradingExceptions.record(exception, change.changeId());
+    tradingExceptions.record(exception.recordedAs(change.changeId()));
     return change;
   }
 
-  private void requireNotBeforeTheLatestException(InstrumentTradingExceptionRequest request) {
+  @Transactional
+  ParameterChangeResponse instrumentTradingExceptionWithdrawal(
+      InstrumentTradingExceptionWithdrawalRequest request, StatedOperator operator) {
+    requireNotBeforeTheLatestException(request.isin(), request.effectiveDate());
+    var inForce =
+        Optional.ofNullable(
+                tradingExceptions.inForceOn(request.effectiveDate()).get(request.isin()))
+            .filter(request::withdrawsOnlySettingsOf)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        BAD_REQUEST,
+                        ("The exception in force names no such setting to withdraw: isin=%s,"
+                                + " effectiveDate=%s, settings=%s")
+                            .formatted(
+                                request.isin(), request.effectiveDate(), request.settings())));
+    var change =
+        record(request.scope(), request.effectiveDate(), WITHDRAWAL, request.evidence(), operator);
+    tradingExceptions.record(request.leaving(inForce, change.changeId()));
+    return change;
+  }
+
+  private void requireNotBeforeTheLatestException(String isin, LocalDate effectiveDate) {
     tradingExceptions
-        .latestEffectiveDateOf(request.isin())
-        .filter(request.effectiveDate()::isBefore)
+        .latestEffectiveDateOf(isin)
+        .filter(effectiveDate::isBefore)
         .ifPresent(
             latest -> {
               throw new ResponseStatusException(
                   CONFLICT,
                   ("An exception for this instrument is already recorded from a later date, date"
                           + " this one on or after it: isin=%s, effectiveDate=%s, latest=%s")
-                      .formatted(request.isin(), request.effectiveDate(), latest));
+                      .formatted(isin, effectiveDate, latest));
             });
   }
 

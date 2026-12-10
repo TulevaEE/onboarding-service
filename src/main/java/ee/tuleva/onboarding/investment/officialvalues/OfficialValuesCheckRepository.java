@@ -37,8 +37,9 @@ interface OfficialValuesCheckRepository extends Repository<OfficialValuesCheck, 
       AND NOT EXISTS (
         SELECT l FROM OfficialValuesCheck l
         WHERE l.document = c.document AND l.version = c.version AND l.kind = c.kind
+        AND l.verdict = ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE
         AND l.id > c.id)
       ORDER BY c.id DESC
       """)
-  List<OfficialValuesCheck> findApplicableLatestOfEachVersion(OfficialValueKind kind);
+  List<OfficialValuesCheck> findLatestApplicableOfEachVersion(OfficialValueKind kind);
 }

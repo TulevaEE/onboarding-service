@@ -26,6 +26,10 @@ public record InstrumentTradingExceptionRequest(
     return orderVenue != null || fastSell != null;
   }
 
+  InstrumentTradingException recordedAs(long changeId) {
+    return new InstrumentTradingException(isin, effectiveDate, orderVenue, fastSell, changeId);
+  }
+
   InstrumentTradingExceptionRequest keepingWhatItLeavesOutFrom(
       @Nullable InstrumentTradingException inForce) {
     if (inForce == null) {

@@ -8,4 +8,9 @@ public record InstrumentTradingException(
     LocalDate effectiveDate,
     @Nullable String orderVenue,
     @Nullable Boolean fastSell,
-    long changeId) {}
+    long changeId) {
+
+  boolean namesASetting() {
+    return orderVenue != null || fastSell != null;
+  }
+}

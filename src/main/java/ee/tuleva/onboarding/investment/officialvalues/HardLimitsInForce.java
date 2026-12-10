@@ -52,7 +52,7 @@ class HardLimitsInForce {
   }
 
   private Optional<List<DocumentLimit>> adoptedInForce(TulevaFund fund, LocalDate date) {
-    return checks.findApplicableLatestOfEachVersion(POSITION_LIMIT).stream()
+    return checks.findLatestApplicableOfEachVersion(POSITION_LIMIT).stream()
         .map(OfficialValuesCheck::stored)
         .map(check -> rowsInForce(check, fund, date))
         .filter(rows -> !rows.isEmpty())

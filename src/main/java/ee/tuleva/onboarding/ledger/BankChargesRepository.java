@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.ledger;
 
+import static ee.tuleva.onboarding.ledger.SavingsFundLedger.MetadataKey.REVERSAL_OF;
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.OVERDRAFT_INTEREST;
 import static ee.tuleva.onboarding.ledger.SystemAccount.UNPAIRED_BANK_REVERSAL;
@@ -45,8 +46,13 @@ public class BankChargesRepository {
               AND a.purpose = 'SYSTEM_ACCOUNT'
               AND t.transaction_date >= :fromInclusive
               AND t.transaction_date < :toExclusive
+              AND NOT EXISTS (
+                SELECT 1 FROM ledger.transaction original
+                WHERE CAST(original.id AS VARCHAR) = jsonb_extract_path_text(t.metadata, :reversalOf)
+                  AND original.transaction_date < :fromInclusive)
             """)
         .param("chargeAccount", chargeAccount.getAccountName(fund))
+        .param("reversalOf", REVERSAL_OF.getKey())
         .param("fromInclusive", from)
         .param("toExclusive", toExclusive)
         .query(BigDecimal.class)

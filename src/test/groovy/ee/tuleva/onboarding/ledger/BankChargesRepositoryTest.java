@@ -125,6 +125,24 @@ class BankChargesRepositoryTest {
   }
 
   @Test
+  void aRefundInTheWindowOfAFeeChargedBeforeItIsNotTakenOffTheWindowsCharges() {
+    bankStatementFee(TKF100, "-50.00", LocalDate.of(2026, 2, 27));
+    reversal(TKF100, "50.00", LocalDate.of(2026, 3, 2));
+    bankStatementFee(TKF100, "-0.12", MARCH_LAST);
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).bankFees())
+        .isEqualByComparingTo("0.12");
+  }
+
+  @Test
+  void aRefundInTheWindowOfAFeeChargedInItNetsOff() {
+    bankStatementFee(TKF100, "-50.00", LocalDate.of(2026, 3, 3));
+    reversal(TKF100, "50.00", LocalDate.of(2026, 3, 5));
+
+    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).bankFees()).isZero();
+  }
+
+  @Test
   void aReversalWithoutItsOriginalInTheWindowIsAnUnpairedReversal() {
     reversal(TKF100, "0.06", LocalDate.of(2026, 3, 12));
 

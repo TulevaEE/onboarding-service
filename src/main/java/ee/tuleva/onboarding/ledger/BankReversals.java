@@ -38,8 +38,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class BankReversals {
 
-  private static final Set<TransactionType> CHARGES_AND_INTEREST_THE_BANK_REVERSES =
-      Set.of(BANK_FEE, INTEREST_RECEIVED);
+  private static final Set<TransactionType> CHARGES_INTEREST_AND_ADJUSTMENTS_THE_BANK_REVERSES =
+      Set.of(BANK_FEE, INTEREST_RECEIVED, BANK_ADJUSTMENT);
   private static final String SEB_REVERSAL_TEXT_SUFFIX = " tagastus";
   private static final Duration ORIGINAL_FOUND_BY_ITS_TEXT_WITHIN = Duration.ofDays(92);
   private static final Duration ORIGINAL_FOUND_BY_ITS_AMOUNT_ALONE_WITHIN = Duration.ofDays(5);
@@ -112,7 +112,7 @@ public class BankReversals {
       LedgerAccount bankAccount, BigDecimal reversedAmount, Instant reversedAt, String text) {
     var nearby =
         ledgerTransactionRepository.findAllOfTypesTouchingAccountSince(
-            CHARGES_AND_INTEREST_THE_BANK_REVERSES,
+            CHARGES_INTEREST_AND_ADJUSTMENTS_THE_BANK_REVERSES,
             Objects.requireNonNull(bankAccount.getId()),
             reversedAt.minus(ORIGINAL_FOUND_BY_ITS_TEXT_WITHIN));
     var candidates = unreversedOriginals(nearby, bankAccount, reversedAmount, reversedAt);

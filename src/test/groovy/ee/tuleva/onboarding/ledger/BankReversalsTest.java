@@ -122,6 +122,18 @@ class BankReversalsTest {
   }
 
   @Test
+  void aReversedAdjustmentIsBookedBackOnTheAdjustmentAccountAndIsNotUnpaired() {
+    fundBankLedger.recordBankAdjustment(
+        TUK75, new BigDecimal("-10.00"), randomUUID(), FUND_INVESTMENT_CASH_CLEARING, JANUARY_21);
+
+    var reversal = reverse(TUK75, "10.00", JANUARY_23, "Korrektsioon tagastus");
+
+    assertThat(reversal.getTransactionType()).isEqualTo(BANK_ADJUSTMENT);
+    assertThat(balance(SystemAccount.BANK_ADJUSTMENT, TUK75)).isZero();
+    assertThat(balance(UNPAIRED_BANK_REVERSAL, TUK75)).isZero();
+  }
+
+  @Test
   void aReversalWithoutAnEarlierOppositeEntryOfTheSameAmountIsBookedAsUnpaired() {
     fee(TKF100, "-0.07", JANUARY_21, "Teenustasu RD313060795");
     fee(TKF100, "0.06", JANUARY_21, "Teenustasu RD313060796");

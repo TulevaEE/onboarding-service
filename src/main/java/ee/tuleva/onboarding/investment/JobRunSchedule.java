@@ -18,6 +18,7 @@ public final class JobRunSchedule {
   public static final String OWNERSHIP_LIMIT_CHECK = "0 45 7 1-14 * *";
 
   public static final String FEE_ACCRUAL_POSITION_BACKFILL = "0 25 7 12 3 *";
+  public static final String COST_BASIS_CARRIED_TOTAL_REBUILD = "0 0 21 10 12 *";
 
   public static final String PEVA_RAVA_PHASE_UPDATE = "0 0 7 * * MON-FRI";
   public static final String PEVA_RAVA_FLOW_RECALC = "0 0 9 * * MON-FRI";

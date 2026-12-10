@@ -74,6 +74,25 @@ class OfficialValuesApplyServiceTest {
   }
 
   @Test
+  void aModelWaitsForTheNextRunWhenALimitCheckDueBeforeItFailsToApply() {
+    var failingLimit = check(1, POSITION_LIMIT);
+    var fundLimit = check(2, FUND_LIMIT);
+    var model = check(3, MODEL_PORTFOLIO);
+    given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY))
+        .willReturn(List.of(model, failingLimit, fundLimit));
+    var failure = new IllegalStateException("database down");
+    given(applier.apply(failingLimit.stored())).willThrow(failure);
+    given(applier.apply(fundLimit.stored())).willReturn(applied(fundLimit.stored()));
+
+    service.applyDue();
+
+    then(applier).should().apply(fundLimit.stored());
+    then(applier).should(never()).apply(model.stored());
+    then(notifier).should().failedToApply(failingLimit.stored(), failure);
+    then(notifier).should(never()).decided(eq(model.stored()), any());
+  }
+
+  @Test
   void theJobAppliesWhatIsDue() {
     var applyService = mock(OfficialValuesApplyService.class);
 

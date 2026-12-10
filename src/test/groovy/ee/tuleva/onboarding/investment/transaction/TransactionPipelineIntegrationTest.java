@@ -2442,61 +2442,11 @@ class TransactionPipelineIntegrationTest {
   }
 
   @Test
-  void aRebalanceSellsAnEtfDroppedFromTheModelOnTheVenueTheModelsEtfsTradeOn() {
-    jdbcClient
-        .sql("UPDATE investment_instrument_trading_exception SET order_venue = NULL")
-        .update();
+  void
+      anEtfDroppedFromTheModelWithoutAVenueException_isSoldOnTheEtfDefaultFt_withoutAC6Warning_andTheDraftPassesTheGate() {
     dropFromTheModel(CANADA_ETF);
 
     var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
-
-    assertThat(result.orders())
-        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
-        .extracting(
-            TransactionOrder::getTransactionType,
-            TransactionOrder::getInstrumentType,
-            TransactionOrder::getOrderVenue)
-        .containsExactly(tuple(SELL, ETF, FT));
-  }
-
-  @Test
-  void anEtfDroppedFromAModelWhoseEtfsTradeOnSebAndFtFailsTheCommandUntilAnOverrideNamesItsVenue() {
-    dropFromTheModel(CANADA_ETF);
-
-    var refused = createCommand(REBALANCE);
-    assertThat(preparationService.processCommand(refused)).isEqualTo(new CommandOutcome.Failed());
-    assertThat(refused.getStatus()).isEqualTo(FAILED);
-    assertThat(refused.getBatchId()).isNull();
-
-    var overridden =
-        commandRepository.save(
-            TransactionCommand.builder()
-                .fund(TKF100)
-                .mode(REBALANCE)
-                .asOfDate(TEST_DATE)
-                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, SEB)))
-                .build());
-    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
-    assertThat(result.orders())
-        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
-        .extracting(TransactionOrder::getInstrumentType, TransactionOrder::getOrderVenue)
-        .containsExactly(tuple(ETF, SEB));
-  }
-
-  @Test
-  void
-      anEtfDroppedFromAModelWhoseEtfsTradeOnSebAndFt_goesToTheVenueAnOverrideNames_withAC6Warning_andTheDraftPassesTheGate() {
-    dropFromTheModel(CANADA_ETF);
-    var overridden =
-        commandRepository.save(
-            TransactionCommand.builder()
-                .fund(TKF100)
-                .mode(REBALANCE)
-                .asOfDate(TEST_DATE)
-                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, FT)))
-                .build());
-
-    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
     entityManager.flush();
 
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
@@ -2509,33 +2459,55 @@ class TransactionPipelineIntegrationTest {
         .containsExactly(tuple(SELL, ETF, FT));
     assertThat(recordedPreTradeFindings(result.batch()))
         .filteredOn(finding -> "C6".equals(finding.get("check")))
-        .extracting(
-            finding -> finding.get("kind"),
-            finding -> finding.get("severity"),
-            finding -> finding.get("isin"),
-            finding -> finding.get("text"))
-        .containsExactly(
-            tuple(
-                "VENUE",
-                "WARNING",
-                CANADA_ETF,
-                "ETF LU0476289540 goes to FT by the run's venue override, the model names no"
-                    + " venue"));
+        .isEmpty();
     assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
         .doesNotThrowAnyException();
   }
 
   @Test
-  void
-      anEtfDroppedFromAModelWhoseEtfsAllTradeOnFt_goesToFt_withAC6WarningNamingThatVenue_andTheDraftPassesTheGate() {
+  void anEtfDroppedFromTheModelIsSoldOnTheVenueItsTradingExceptionNames() {
     jdbcClient
-        .sql("UPDATE investment_instrument_trading_exception SET order_venue = NULL")
+        .sql(
+            "UPDATE investment_instrument_trading_exception SET order_venue = 'SEB' WHERE isin = :isin")
+        .param("isin", CANADA_ETF)
         .update();
     dropFromTheModel(CANADA_ETF);
 
     var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, ETF, SEB));
+  }
+
+  @Test
+  void
+      anEtfDroppedFromTheModelGoesToTheVenueAnOverrideNames_withAC6Warning_andTheDraftPassesTheGate() {
+    dropFromTheModel(CANADA_ETF);
+    var overridden =
+        commandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(REBALANCE)
+                .asOfDate(TEST_DATE)
+                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, SEB)))
+                .build());
+
+    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
     entityManager.flush();
 
+    assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, ETF, SEB));
     assertThat(recordedPreTradeFindings(result.batch()))
         .filteredOn(finding -> "C6".equals(finding.get("check")))
         .extracting(
@@ -2548,8 +2520,7 @@ class TransactionPipelineIntegrationTest {
                 "VENUE",
                 "WARNING",
                 CANADA_ETF,
-                "ETF LU0476289540 goes to FT, the one venue the model's ETFs trade on, the model"
-                    + " names no venue for it"));
+                "ETF LU0476289540 goes to SEB by the run's venue override, the model names FT"));
     assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
         .doesNotThrowAnyException();
   }

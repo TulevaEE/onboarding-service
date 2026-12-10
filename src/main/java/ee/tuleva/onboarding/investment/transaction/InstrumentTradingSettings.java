@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -29,12 +30,18 @@ public class InstrumentTradingSettings {
     return instruments.findByIsin(isin).flatMap(InstrumentTradingSettings::typeOf);
   }
 
-  Settings of(Collection<String> isins, LocalDate asOf) {
+  Settings of(Collection<String> modelIsins, Collection<String> heldIsins, LocalDate asOf) {
     Map<String, InstrumentTradingException> inForce = exceptions.inForceOn(asOf);
     List<Setting> settings =
-        isins.stream()
-            .distinct()
-            .map(isin -> settingOf(instrumentOf(isin), inForce.get(isin)))
+        Stream.concat(
+                modelIsins.stream()
+                    .distinct()
+                    .map(isin -> settingOf(instrumentOf(isin), inForce.get(isin))),
+                heldIsins.stream()
+                    .distinct()
+                    .filter(isin -> !modelIsins.contains(isin))
+                    .flatMap(isin -> typedInstrument(isin).stream())
+                    .map(instrument -> settingOf(instrument, inForce.get(instrument.getIsin()))))
             .toList();
     return new Settings(
         settings.stream().collect(toMap(Setting::isin, Setting::type)),
@@ -49,6 +56,10 @@ public class InstrumentTradingSettings {
         .filter(instrument -> typeOf(instrument).isPresent())
         .map(instrument -> settingOf(instrument, inForce.get(instrument.getIsin())))
         .toList();
+  }
+
+  private Optional<InstrumentReference> typedInstrument(String isin) {
+    return instruments.findByIsin(isin).filter(instrument -> typeOf(instrument).isPresent());
   }
 
   private InstrumentReference instrumentOf(String isin) {

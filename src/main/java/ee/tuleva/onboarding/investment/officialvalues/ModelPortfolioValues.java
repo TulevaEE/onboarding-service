@@ -176,10 +176,25 @@ class ModelPortfolioValues {
       if (documentDate == null
           || inForce.isEmpty()
           || !documentDate.equals(inForce.getFirst().getEffectiveDate())
-          || weightDifferences().findAny().isEmpty()) {
+          || nonZeroWeightsOf(inDocument.stream().map(row -> Map.entry(row.isin(), row.weight())))
+              .equals(
+                  nonZeroWeightsOf(
+                      inForce.stream()
+                          .filter(stored -> stored.getIsin() != null)
+                          .map(stored -> Map.entry(requireIsin(stored), stored.getWeight()))))) {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, null));
+    }
+
+    private static Map<String, BigDecimal> nonZeroWeightsOf(
+        Stream<Map.Entry<String, BigDecimal>> weights) {
+      Map<String, BigDecimal> nonZero =
+          weights
+              .filter(weight -> weight.getValue().signum() != 0)
+              .collect(toMap(Map.Entry::getKey, Map.Entry::getValue, BigDecimal::add));
+      nonZero.replaceAll((isin, weight) -> weight.stripTrailingZeros());
+      return nonZero;
     }
   }
 }

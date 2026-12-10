@@ -12,6 +12,7 @@ import static ee.tuleva.onboarding.investment.transaction.PreTradeFixtures.holdi
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import ee.tuleva.onboarding.investment.check.limit.OwnershipBasis;
 import java.math.BigDecimal;
@@ -48,7 +49,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "The trades take a position over its hard limit: IE00000000A1 10.00% → 16.00% of"
-                    + " the fund's assets (soft 10.00%, hard 15.00%)"));
+                    + " the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -62,7 +63,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "A position is over its soft limit after the trades: IE00000000A1 10.00% → 14.99%"
-                    + " of the fund's assets (soft 10.00%, hard 15.00%)"));
+                    + " of the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -76,7 +77,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "A position stays over its hard limit after the trades: IE00000000A1 20.00% →"
-                    + " 17.00% of the fund's assets (soft 10.00%, hard 15.00%)"));
+                    + " 17.00% of the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -91,7 +92,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_B,
                 "A position stays over its hard limit after the trades: IE00000000B2 9.00% →"
-                    + " 9.00% of the fund's assets (soft 5.00%, hard 8.00%)"));
+                    + " 9.00% of the fund's net assets once trades settle (soft 5.00%, hard 8.00%)"));
   }
 
   @Test
@@ -124,11 +125,12 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_B,
                 "A position is over its soft limit after the trades: IE00000000B2 5.00% → 6.00%"
-                    + " of the fund's assets (soft 5.00%, hard 8.00%)"));
+                    + " of the fund's net assets once trades settle (soft 5.00%, hard 8.00%)"));
   }
 
   @Test
-  void positionsAreWeighedAgainstTheFundsAssets_likeTheEngineCapsThem_notAgainstNetAssets() {
+  void
+      positionsAreWeighedAgainstTheNetAssetsOnceTradesSettle_likeTheEngineCapsThem_notAgainstTheGrossAssets() {
     var input =
         holding(Map.of(FUND_A, "100000"), "900000").liabilities(new BigDecimal("100000")).build();
     var orders = List.of(etf(BUY, FUND_A, "49000").build());
@@ -139,7 +141,7 @@ class ProjectedLimitsCheckTest {
 
     assertThat(findings)
         .extracting(PreTradeFinding::severity)
-        .containsExactly(PreTradeSeverity.WARNING);
+        .containsExactly(PreTradeSeverity.ERROR);
   }
 
   @Test
@@ -229,7 +231,7 @@ class ProjectedLimitsCheckTest {
 
   @Test
   void
-      aHeldPositionOverItsHardLimitOfSecuritiesAndCash_butUnderItOfTheGrossAssetValueWithReceivables_isNoError() {
+      aHeldPositionOverItsHardLimitOfSecuritiesAndCash_butUnderItOfTheNetAssetsWithReceivables_isNoError() {
     var input =
         holding(Map.of(FUND_A, "160000"), "840000").receivables(new BigDecimal("100000")).build();
 
@@ -244,7 +246,7 @@ class ProjectedLimitsCheckTest {
 
   @Test
   void
-      aHeldPositionOverItsHardLimitOfAPortfolioValueAnOverdraftShrinks_butUnderItOfTheGrossAssetValue_isNoError() {
+      aHeldPositionUnderItsHardLimitOfTheGrossAssets_butOverItOfTheNetAssetsAnOverdraftLowers_isAnError() {
     var input =
         holding(Map.of(FUND_A, "140000", FUND_C, "810000"), "-100000")
             .appliedCash(new BigDecimal("-100000"))
@@ -256,7 +258,8 @@ class ProjectedLimitsCheckTest {
                 List.of(),
                 LIMITS_OF_A_AND_B,
                 Optional.empty()))
-        .isEmpty();
+        .extracting(PreTradeFinding::severity, PreTradeFinding::isin)
+        .containsExactly(tuple(PreTradeSeverity.ERROR, FUND_A));
   }
 
   private static List<PreTradeFinding> positionLimits(

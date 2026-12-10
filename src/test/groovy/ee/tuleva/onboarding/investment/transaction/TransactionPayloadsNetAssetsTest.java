@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-class TransactionPayloadsGrossAssetValueTest {
+class TransactionPayloadsNetAssetsTest {
 
   private static final FundTransactionInput INPUT =
       FundTransactionInput.builder()
@@ -35,21 +35,21 @@ class TransactionPayloadsGrossAssetValueTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void theInputRecordsTheGrossAssetValueAndEachPositionsShareOfIt() {
+  void theInputRecordsTheNetAssetsOnceTradesSettleAndEachPositionsShareOfThem() {
     var payload = TransactionInputPayloads.serializeInput(INPUT, Map.of());
 
-    assertThat(payload).containsEntry("grossAssetValue", "1100000");
+    assertThat(payload).containsEntry("netAssetsOnceTradesSettle", "1050000");
     assertThat((List<Map<String, Object>>) payload.get("positions"))
         .extracting(position -> position.get("currentWeight"))
-        .containsExactly("0.500000", "0.400000");
+        .containsExactly("0.523810", "0.419048");
     assertThat((List<Map<String, Object>>) payload.get("excludedPositions"))
         .extracting(position -> position.get("currentWeight"))
-        .containsExactly("0.009091");
+        .containsExactly("0.009524");
   }
 
   @Test
   @SuppressWarnings("unchecked")
-  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheGrossAssetValue() {
+  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheNetAssetsOnceTradesSettle() {
     var trades =
         List.of(
             new TradeCalculation("IE00A", new BigDecimal("-55000"), new BigDecimal("0.450000"), OK),
@@ -64,12 +64,12 @@ class TransactionPayloadsGrossAssetValueTest {
         .satisfiesExactly(
             indexFund ->
                 assertThat(indexFund)
-                    .containsEntry("targetWeight", "0.450000")
-                    .containsEntry("weightBefore", "0.500000"),
+                    .containsEntry("targetWeight", "0.471429")
+                    .containsEntry("weightBefore", "0.523810"),
             otherFund ->
                 assertThat(otherFund)
-                    .containsEntry("targetWeight", "0.450000")
-                    .containsEntry("weightBefore", "0.400000"),
-            excluded -> assertThat(excluded).containsEntry("weightBefore", "0.009091"));
+                    .containsEntry("targetWeight", "0.471429")
+                    .containsEntry("weightBefore", "0.419048"),
+            excluded -> assertThat(excluded).containsEntry("weightBefore", "0.009524"));
   }
 }

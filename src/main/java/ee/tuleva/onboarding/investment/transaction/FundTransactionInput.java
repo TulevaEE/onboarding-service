@@ -73,12 +73,8 @@ public record FundTransactionInput(
         .toList();
   }
 
-  public BigDecimal grossAssetValue() {
-    return grossPortfolioValue.subtract(overdraft()).add(receivables);
-  }
-
-  private BigDecimal overdraft() {
-    return appliedCash == null ? ZERO : appliedCash.min(ZERO);
+  public BigDecimal netAssetsOnceTradesSettle() {
+    return grossPortfolioValue.subtract(liabilities).add(receivables);
   }
 
   public BigDecimal excludedMarketValue() {

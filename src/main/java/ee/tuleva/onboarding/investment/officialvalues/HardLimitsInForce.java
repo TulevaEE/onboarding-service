@@ -46,6 +46,10 @@ class HardLimitsInForce {
     };
   }
 
+  Map<String, BigDecimal> storedOn(TulevaFund fund, LocalDate date) {
+    return byIsinOf(positionLimits.findLatestByFundAsOf(fund, date));
+  }
+
   private static LocalDate adoptedDateOf(List<DocumentLimit> adopted) {
     return adopted.getFirst().effectiveDate();
   }

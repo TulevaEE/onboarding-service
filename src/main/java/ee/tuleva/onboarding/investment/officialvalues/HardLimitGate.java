@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
 
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
@@ -16,6 +17,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -44,10 +46,11 @@ class HardLimitGate {
       TulevaFund fund, List<DocumentAllocation> rows, CheckMoment moment) {
     LocalDate versionDate = rows.getFirst().effectiveDate();
     Standing standing = standingOf(fund, versionDate);
-    Map<String, BigDecimal> limits =
-        hardLimits.on(fund, standing.measuredOn(versionDate, today()), moment);
+    LocalDate measuredOn = standing.measuredOn(versionDate, today());
+    Map<String, BigDecimal> limits = hardLimits.on(fund, measuredOn, moment);
     return new FundBreaches(
         standing,
+        withoutAStoredLimit(fund, rows, measuredOn, moment),
         rows.stream()
             .flatMap(
                 row ->
@@ -56,6 +59,18 @@ class HardLimitGate {
                         .map(limit -> new Breach(row, limit))
                         .stream())
             .toList());
+  }
+
+  private List<Reason> withoutAStoredLimit(
+      TulevaFund fund, List<DocumentAllocation> rows, LocalDate measuredOn, CheckMoment moment) {
+    if (moment != CheckMoment.WHEN_APPLIED) {
+      return List.of();
+    }
+    Set<String> stored = hardLimits.storedOn(fund, measuredOn).keySet();
+    return rows.stream()
+        .filter(row -> row.weightPercent().signum() > 0 && !stored.contains(row.isin()))
+        .map(row -> new Reason(MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT, fund, row.isin()))
+        .toList();
   }
 
   private Standing standingOf(TulevaFund fund, LocalDate versionDate) {
@@ -87,11 +102,12 @@ class HardLimitGate {
     abstract LocalDate measuredOn(LocalDate versionDate, LocalDate today);
   }
 
-  private record FundBreaches(Standing standing, List<Breach> breaches) {
+  private record FundBreaches(
+      Standing standing, List<Reason> withoutAStoredLimit, List<Breach> breaches) {
 
     Stream<Reason> reasons() {
       return standing == Standing.IN_FORCE_TODAY_OR_LATER
-          ? breaches.stream().map(Breach::reason)
+          ? Stream.concat(withoutAStoredLimit.stream(), breaches.stream().map(Breach::reason))
           : Stream.empty();
     }
 

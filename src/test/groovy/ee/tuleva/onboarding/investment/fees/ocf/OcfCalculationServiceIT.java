@@ -250,7 +250,8 @@ class OcfCalculationServiceIT {
         null,
         publishedIn,
         "portfolio-manager",
-        "the KID in force before the monthly calculation");
+        "the KID in force before the monthly calculation",
+        null);
   }
 
   private static Computed tuk75(List<OcfRunOutcome> outcomes) {
@@ -484,7 +485,8 @@ class OcfCalculationServiceIT {
             preview.publishedOcf(),
             PUBLISHED_IN,
             publishedBy,
-            "the monthly estimate"));
+            "the monthly estimate",
+            null));
   }
 
   private OcfSnapshot storedSnapshot(YearMonth month) {

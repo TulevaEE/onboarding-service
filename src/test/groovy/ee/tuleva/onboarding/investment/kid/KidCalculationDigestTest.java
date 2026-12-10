@@ -201,6 +201,21 @@ class KidCalculationDigestTest {
   }
 
   @Test
+  void aCostRateWithTheTransactionCostFigureIsShownToTheOcfsEightDecimals() {
+    var digest =
+        new KidCalculationDigest(
+            TKF100,
+            HOLDING_PERIOD_YEARS,
+            List.of(complete(50, YearMonth.of(2026, 9), "0.00399907676348547717")),
+            Map.of(50L, List.of(printed(5, MODERATE, "11500"))),
+            List.of(),
+            List.of());
+
+    assertThat(digest.text())
+        .contains("✅ 2026-09, arvutus 50: jooksvad tasud 0,399908%; 5 a: Mõõdukas 11500 €");
+  }
+
+  @Test
   void aReminderWithNothingStoredListsOnlyTheMonthsWaitingForPublication() {
     var digest =
         new KidCalculationDigest(
@@ -241,6 +256,27 @@ class KidCalculationDigestTest {
             TKF100 põhiteabe kuu stsenaariumid
             🔴 2026-10, arvutus 51: No prices for the KID series: fund=TKF100
             Next: 2026-10: kontrolli KID-i hinnaseeria voogu""");
+  }
+
+  @Test
+  void aCostRateOutOfRangeAsksToCheckTheFiguresOfTheKidInForce() {
+    var digest =
+        new KidCalculationDigest(
+            TKF100,
+            HOLDING_PERIOD_YEARS,
+            List.of(
+                refused(
+                    52,
+                    YearMonth.of(2026, 10),
+                    KidRefusalCause.ONGOING_CHARGES_OUT_OF_RANGE.reason(
+                        "fund=TKF100, ongoingCharges=0.05000000"))),
+            Map.of(),
+            List.of(),
+            List.of());
+
+    assertThat(digest.text())
+        .endsWith(
+            "Next: 2026-10: kontrolli kehtiva KID-i jooksvate tasude ja tehingukulude näitajat");
   }
 
   @Test

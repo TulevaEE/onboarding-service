@@ -90,7 +90,7 @@ class KidCalculationAdminControllerTest {
                         "publicationId": 3,
                         "validFrom": "2026-01-12",
                         "ongoingCharges": 0.00500000,
-                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12"},
+                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12", "kidTransactionCostId": null},
                         "rateSource": "CALCULATION_UNROUNDED"
                       },
                       "transactionCostSource": "PUBLISHED_OCF",

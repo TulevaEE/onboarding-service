@@ -20,7 +20,8 @@ record OcfPublication(
     @Nullable LocalDate exPostPeriodStart,
     @Nullable LocalDate exPostPeriodEnd,
     String publishedIn,
-    String publishedBy) {
+    String publishedBy,
+    @Nullable Long kidTransactionCostId) {
 
   static OcfPublication notFromACalculation(
       String fundCode,
@@ -46,7 +47,8 @@ record OcfPublication(
         exPostPeriodStart,
         exPostPeriodEnd,
         publishedIn,
-        publishedBy);
+        publishedBy,
+        null);
   }
 
   static OcfPublication fromCalculation(
@@ -64,7 +66,8 @@ record OcfPublication(
         null,
         null,
         request.publishedIn(),
-        request.publishedBy());
+        request.publishedBy(),
+        request.kidTransactionCostId());
   }
 
   static OcfPublication given(OcfGivenPublicationRequest request) {

@@ -63,7 +63,8 @@ class KidComparisonsIT {
             null,
             null,
             "KID 01.05.2026",
-            "portfolio-manager"));
+            "portfolio-manager",
+            null));
     var laterVersion = storedCalculation(TUK75, "0.00450000");
 
     var comparison = kidComparisons.atTheMonthEndOf(TUK75, laterVersion);

@@ -57,6 +57,7 @@ public class PipelineRun {
   }
 
   public void stepStarted(String name) {
+    steps.removeIf(step -> step.name.equals(name));
     steps.add(new StepResult(name, clock().instant()));
   }
 
@@ -78,13 +79,14 @@ public class PipelineRun {
         .forEach(step -> step.fail(clock().instant(), error));
   }
 
-  public void runningStepsAfterFailed(String stepName, @Nullable String error) {
-    findStep(stepName)
-        .ifPresent(
-            step ->
-                steps.subList(steps.indexOf(step) + 1, steps.size()).stream()
-                    .filter(later -> later.status == StepStatus.RUNNING)
-                    .forEach(later -> later.fail(clock().instant(), error)));
+  public boolean runningStepsAfterFailed(String stepName, @Nullable String error) {
+    var leftRunning =
+        findStep(stepName).stream()
+            .flatMap(step -> steps.subList(steps.indexOf(step) + 1, steps.size()).stream())
+            .filter(later -> later.status == StepStatus.RUNNING)
+            .toList();
+    leftRunning.forEach(step -> step.fail(clock().instant(), error));
+    return !leftRunning.isEmpty();
   }
 
   public Duration totalDuration() {

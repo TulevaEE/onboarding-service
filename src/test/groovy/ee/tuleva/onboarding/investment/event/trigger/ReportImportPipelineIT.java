@@ -87,6 +87,7 @@ class ReportImportPipelineIT {
   static class TestSetup {
 
     volatile String positionsFile = HEADER + IMPORTABLE_ROW;
+    volatile Runnable bucketRead = () -> {};
     volatile Runnable feeAccrualSync = () -> {};
 
     @Autowired PipelineTracker pipelineTracker;
@@ -111,6 +112,7 @@ class ReportImportPipelineIT {
 
         @Override
         public Optional<InputStream> fetch(ReportType reportType, LocalDate date) {
+          bucketRead.run();
           return date.equals(YESTERDAY)
               ? Optional.of(new ByteArrayInputStream(positionsFile.getBytes(UTF_8)))
               : Optional.empty();
@@ -159,6 +161,7 @@ class ReportImportPipelineIT {
   void fixTheClock() {
     ClockHolder.setClock(Clock.fixed(NOW, UTC));
     testSetup.positionsFile = HEADER + IMPORTABLE_ROW;
+    testSetup.bucketRead = () -> {};
     testSetup.feeAccrualSync = () -> {};
   }
 
@@ -198,6 +201,21 @@ class ReportImportPipelineIT {
             Fix and re-trigger:
             INSERT INTO investment_job_trigger (job_name) VALUES ('FundPositionImportJob');""",
             INVESTMENT);
+  }
+
+  @Test
+  void aReportImportRerunWhoseReportFailsToImportFailsItsTrigger() {
+    testSetup.bucketRead =
+        () -> {
+          throw new IllegalStateException("S3 unreachable");
+        };
+    triggerRepository.save(JobTrigger.builder().jobName(RERUN).build());
+
+    poller().poll();
+
+    assertThat(triggerRepository.findAll())
+        .extracting(JobTrigger::getJobName, JobTrigger::getStatus)
+        .containsExactly(tuple(RERUN, "FAILED"));
   }
 
   @Test

@@ -5,9 +5,13 @@ import static ee.tuleva.onboarding.investment.report.ReportType.POSITIONS;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.pipeline.PipelineStep.REPORT_IMPORT;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -405,24 +409,51 @@ class ReportImportJobTest {
   }
 
   @Test
-  void aReportWhoseChainThrowsFailsTheStepsTheChainLeftRunning() {
+  void aReportWhoseChainThrowsFailsTheChainsStepsAndStillCompletesTheReportImport() {
     setupReportRepositoryMocks();
     var date = LocalDate.now(FIXED_CLOCK).minusDays(1);
-    when(source.getProvider()).thenReturn(SEB);
-    when(source.getSupportedReportTypes()).thenReturn(List.of(POSITIONS));
-    when(source.fetch(POSITIONS, date))
-        .thenReturn(
-            Optional.of(new ByteArrayInputStream(SAMPLE_CSV.getBytes(StandardCharsets.UTF_8))));
-    when(source.getKey(POSITIONS, date)).thenReturn("seb/" + date + "_positions.csv");
-    when(source.getLastModified(POSITIONS, date)).thenReturn(Optional.empty());
-    when(source.extractCsvMetadata(any())).thenReturn(Map.of());
-    doThrow(new IllegalStateException("sync failed"))
-        .when(eventPublisher)
+    sebBucketHoldsPositionsFor(date);
+    willThrow(new IllegalStateException("sync failed"))
+        .given(eventPublisher)
         .publishEvent(any(Object.class));
+    given(pipelineTracker.runningStepsAfterFailed(eq(REPORT_IMPORT), anyString())).willReturn(true);
+    willAnswer(runsTheChain()).given(pipelineRunner).rerunImport(eq("ReportImportJob"), any());
 
-    job.importForDate(date);
+    job.onReportImportRequested();
 
-    verify(pipelineTracker).runningStepsAfterFailed(REPORT_IMPORT, "sync failed");
+    then(pipelineTracker).should().runningStepsAfterFailed(eq(REPORT_IMPORT), anyString());
+    then(pipelineTracker).should().stepCompleted(REPORT_IMPORT);
+    then(pipelineTracker).should(never()).stepFailed(eq(REPORT_IMPORT), any());
+  }
+
+  @Test
+  void aReportThatFailsToImportFailsTheReportImportStep() {
+    given(reportRepository.findByProviderAndReportTypeAndReportDate(any(), any(), any()))
+        .willReturn(Optional.empty());
+    given(source.getProvider()).willReturn(SEB);
+    given(source.getSupportedReportTypes()).willReturn(List.of(POSITIONS));
+    given(source.fetch(eq(POSITIONS), any())).willThrow(new IllegalStateException("S3 error"));
+    willAnswer(runsTheChain()).given(pipelineRunner).rerunImport(eq("ReportImportJob"), any());
+
+    job.onReportImportRequested();
+
+    then(pipelineTracker).should().stepFailed(eq(REPORT_IMPORT), anyString());
+    then(pipelineTracker).should(never()).stepCompleted(REPORT_IMPORT);
+  }
+
+  private void sebBucketHoldsPositionsFor(LocalDate date) {
+    given(source.getProvider()).willReturn(SEB);
+    given(source.getSupportedReportTypes()).willReturn(List.of(POSITIONS));
+    given(source.fetch(eq(POSITIONS), any()))
+        .willAnswer(
+            fetch ->
+                date.equals(fetch.getArgument(1))
+                    ? Optional.of(
+                        new ByteArrayInputStream(SAMPLE_CSV.getBytes(StandardCharsets.UTF_8)))
+                    : Optional.empty());
+    given(source.getKey(POSITIONS, date)).willReturn("seb/" + date + "_positions.csv");
+    given(source.getLastModified(POSITIONS, date)).willReturn(Optional.empty());
+    given(source.extractCsvMetadata(any())).willReturn(Map.of());
   }
 
   @Test
@@ -431,8 +462,8 @@ class ReportImportJobTest {
 
     job.schedule();
 
-    verify(pipelineTracker).stepStarted(REPORT_IMPORT);
-    verify(pipelineTracker).stepCompleted(REPORT_IMPORT);
+    then(pipelineTracker).should().stepStarted(REPORT_IMPORT);
+    then(pipelineTracker).should().stepCompleted(REPORT_IMPORT);
   }
 
   @Test
@@ -441,8 +472,8 @@ class ReportImportJobTest {
 
     job.onReportImportRequested();
 
-    verify(pipelineTracker).stepStarted(REPORT_IMPORT);
-    verify(pipelineTracker).stepCompleted(REPORT_IMPORT);
+    then(pipelineTracker).should().stepStarted(REPORT_IMPORT);
+    then(pipelineTracker).should().stepCompleted(REPORT_IMPORT);
   }
 
   private static org.mockito.stubbing.Answer<Void> runsTheChain() {

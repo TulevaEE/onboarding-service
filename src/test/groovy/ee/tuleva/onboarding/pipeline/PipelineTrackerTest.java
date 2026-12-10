@@ -58,8 +58,7 @@ class PipelineTrackerTest {
     tracker.stepCompleted("Position Import");
     tracker.stepStarted("Fee Accrual Sync");
 
-    tracker.runningStepsAfterFailed("Report Import", "sync failed");
-
+    assertThat(tracker.runningStepsAfterFailed("Report Import", "sync failed")).isTrue();
     assertThat(tracker.current().getSteps())
         .extracting(
             PipelineRun.StepResult::getName,
@@ -69,6 +68,16 @@ class PipelineTrackerTest {
             tuple("Report Import", PipelineRun.StepStatus.RUNNING, null),
             tuple("Position Import", PipelineRun.StepStatus.COMPLETED, null),
             tuple("Fee Accrual Sync", PipelineRun.StepStatus.FAILED, "sync failed"));
+  }
+
+  @Test
+  void runningStepsAfterFailedSaysWhenNoStepWasLeftRunning() {
+    tracker.start(PipelineRun.PipelineType.IMPORT, "test");
+    tracker.stepStarted("Report Import");
+    tracker.stepStarted("Position Import");
+    tracker.stepCompleted("Position Import");
+
+    assertThat(tracker.runningStepsAfterFailed("Report Import", "fetch failed")).isFalse();
   }
 
   @Test

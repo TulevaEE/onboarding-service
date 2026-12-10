@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-class TransactionPayloadsNetAssetsTest {
+class TransactionPayloadsNetAssetValueTest {
 
   private static final FundTransactionInput INPUT =
       FundTransactionInput.builder()
@@ -38,7 +38,7 @@ class TransactionPayloadsNetAssetsTest {
   void theInputRecordsTheNetAssetsOnceTradesSettleAndEachPositionsShareOfThem() {
     var payload = TransactionInputPayloads.serializeInput(INPUT, Map.of());
 
-    assertThat(payload).containsEntry("netAssetsOnceTradesSettle", "1050000");
+    assertThat(payload).containsEntry("netAssetValue", "1050000");
     assertThat((List<Map<String, Object>>) payload.get("positions"))
         .extracting(position -> position.get("currentWeight"))
         .containsExactly("0.523810", "0.419048");

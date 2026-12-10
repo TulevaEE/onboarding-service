@@ -24,7 +24,7 @@ import java.util.Map;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.Test;
 
-class TradeCalculationEngineNetAssetsTest {
+class TradeCalculationEngineNetAssetValueTest {
 
   private static final String INDEX_FUND = "IE00A";
   private static final String OTHER_FUND = "IE00B";

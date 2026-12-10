@@ -182,7 +182,7 @@ class FundTransactionInputTest {
             .receivables(new BigDecimal("40000"))
             .build();
 
-    assertThat(input.netAssetsOnceTradesSettle()).isEqualByComparingTo("740000");
+    assertThat(input.netAssetValue()).isEqualByComparingTo("740000");
   }
 
   @Test
@@ -196,7 +196,7 @@ class FundTransactionInputTest {
             .receivables(new BigDecimal("800000"))
             .build();
 
-    assertThat(input.netAssetsOnceTradesSettle()).isEqualByComparingTo("840000");
+    assertThat(input.netAssetValue()).isEqualByComparingTo("840000");
   }
 
   private static FundTransactionInput.FundTransactionInputBuilder input() {

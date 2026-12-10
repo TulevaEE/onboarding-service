@@ -73,7 +73,7 @@ public record FundTransactionInput(
         .toList();
   }
 
-  public BigDecimal netAssetsOnceTradesSettle() {
+  public BigDecimal netAssetValue() {
     return grossPortfolioValue.subtract(liabilities).add(receivables);
   }
 

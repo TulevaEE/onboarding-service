@@ -164,7 +164,7 @@ class ModeSuggester {
   }
 
   private static Optional<String> hardLimitBreaches(FundTransactionInput input) {
-    if (input.netAssetsOnceTradesSettle().signum() <= 0) {
+    if (input.netAssetValue().signum() <= 0) {
       return Optional.empty();
     }
     ProjectedPortfolio held = ProjectedPortfolio.of(input, List.of());

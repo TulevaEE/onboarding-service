@@ -69,10 +69,10 @@ public class TradeCalculationEngine {
           "Gross portfolio value cannot be negative: fund=%s, grossPortfolioValue=%s"
               .formatted(input.fund().name(), input.grossPortfolioValue().toPlainString()));
     }
-    if (input.netAssetsOnceTradesSettle().signum() < 0) {
+    if (input.netAssetValue().signum() < 0) {
       throw new IllegalArgumentException(
-          "Net assets once trades settle cannot be negative: fund=%s, netAssetsOnceTradesSettle=%s"
-              .formatted(input.fund().name(), input.netAssetsOnceTradesSettle().toPlainString()));
+          "Net assets once trades settle cannot be negative: fund=%s, netAssetValue=%s"
+              .formatted(input.fund().name(), input.netAssetValue().toPlainString()));
     }
   }
 

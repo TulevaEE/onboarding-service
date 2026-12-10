@@ -32,8 +32,7 @@ class TransactionAuditPayloads {
   static Map<String, Object> serializeModelDrift(
       FundTransactionInput input, FundCalculationResult result) {
     Map<String, BigDecimal> targetWeights =
-        targetWeights(
-            input.modelWeights(), input.netAssetsOnceTradesSettle(), result.netInvestable());
+        targetWeights(input.modelWeights(), input.netAssetValue(), result.netInvestable());
     Map<String, BigDecimal> weightsAfter = new LinkedHashMap<>();
     result.trades().forEach(trade -> weightsAfter.put(trade.isin(), trade.projectedWeight()));
 
@@ -42,7 +41,7 @@ class TransactionAuditPayloads {
     BigDecimal totalAfter = ZERO;
     for (PositionSnapshot position : input.positions()) {
       BigDecimal target = targetWeights.getOrDefault(position.isin(), ZERO);
-      BigDecimal before = currentWeight(position, input.netAssetsOnceTradesSettle());
+      BigDecimal before = currentWeight(position, input.netAssetValue());
       BigDecimal after = weightsAfter.get(position.isin());
       Map<String, Object> map = new LinkedHashMap<>();
       putIfPresent(map, "isin", position.isin());
@@ -63,9 +62,7 @@ class TransactionAuditPayloads {
     }
     input
         .excludedPositions()
-        .forEach(
-            position ->
-                positions.add(excludedPosition(position, input.netAssetsOnceTradesSettle())));
+        .forEach(position -> positions.add(excludedPosition(position, input.netAssetValue())));
 
     Map<String, Object> drift = new LinkedHashMap<>();
     putIfPresent(drift, "totalAbsoluteDriftBefore", plain(totalBefore));

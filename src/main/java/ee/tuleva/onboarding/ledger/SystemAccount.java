@@ -68,6 +68,11 @@ public enum SystemAccount {
   // Fund operations - expenses
   MANAGEMENT_FEE(EXPENSE, EUR, FUND_OPERATIONS, "Management fee payments from fund account"),
   MANAGEMENT_FEE_REBATE(INCOME, EUR, FUND_OPERATIONS, "Management fee rebates from fund providers"),
+  FORMER_DEPOSITARY_FEE(
+      EXPENSE,
+      EUR,
+      FUND_OPERATIONS,
+      "Invoices of the fund's former depositary bank, paid after the move to SEB"),
   UNDERLYING_FUND_MANAGEMENT_FEE(
       EXPENSE,
       EUR,

@@ -31,6 +31,7 @@ public class PensionFundEntryClassifier {
           OverdraftInterest,
           Reversal,
           BankFee,
+          FormerDepositaryFee,
           BankAdjustment,
           ManagementFeeRebate,
           UnrecognisedManagementCompanyCredit,
@@ -50,6 +51,8 @@ public class PensionFundEntryClassifier {
   public record Reversal() implements Classification {}
 
   public record BankFee() implements Classification {}
+
+  public record FormerDepositaryFee() implements Classification {}
 
   public record BankAdjustment() implements Classification {}
 
@@ -84,6 +87,7 @@ public class PensionFundEntryClassifier {
     return classification instanceof InterestReceived
         || classification instanceof OverdraftInterest
         || classification instanceof BankFee
+        || classification instanceof FormerDepositaryFee
         || classification instanceof BankAdjustment;
   }
 
@@ -141,7 +145,7 @@ public class PensionFundEntryClassifier {
       return new OwnAccountTransfer();
     }
     if (sebAccountConfiguration.getBankFeeIbans().contains(details.getIban())) {
-      return new BankFee();
+      return new FormerDepositaryFee();
     }
     return new Unclassified("unknown counterparty");
   }

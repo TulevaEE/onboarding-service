@@ -76,16 +76,71 @@ public class FundBankLedger {
       SystemAccount clearingAccount,
       LocalDate bookingDate,
       String description) {
-    LedgerAccount bankFeeExpenseAccount = getSystemAccount(SystemAccount.BANK_FEE, fund);
-    LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
-
-    return ledgerTransactionService.createTransaction(
+    return recordCharge(
         BANK_FEE,
+        SystemAccount.BANK_FEE,
+        fund,
+        amount,
+        externalReference,
+        clearingAccount,
+        bookingDate,
+        description);
+  }
+
+  @Transactional
+  public LedgerTransaction recordFormerDepositaryFee(
+      TulevaFund fund,
+      BigDecimal amount,
+      UUID externalReference,
+      SystemAccount clearingAccount,
+      LocalDate bookingDate,
+      String description) {
+    return recordCharge(
+        BANK_FEE,
+        SystemAccount.FORMER_DEPOSITARY_FEE,
+        fund,
+        amount,
+        externalReference,
+        clearingAccount,
+        bookingDate,
+        description);
+  }
+
+  @Transactional
+  public LedgerTransaction recordOverdraftInterest(
+      TulevaFund fund,
+      BigDecimal amount,
+      UUID externalReference,
+      SystemAccount clearingAccount,
+      LocalDate bookingDate,
+      String description) {
+    return recordCharge(
+        INTEREST_RECEIVED,
+        SystemAccount.OVERDRAFT_INTEREST,
+        fund,
+        amount,
+        externalReference,
+        clearingAccount,
+        bookingDate,
+        description);
+  }
+
+  private LedgerTransaction recordCharge(
+      TransactionType transactionType,
+      SystemAccount chargeAccount,
+      TulevaFund fund,
+      BigDecimal amount,
+      UUID externalReference,
+      SystemAccount clearingAccount,
+      LocalDate bookingDate,
+      String description) {
+    return ledgerTransactionService.createTransaction(
+        transactionType,
         transactionDate(bookingDate),
         externalReference,
-        describedAs(BANK_FEE, description),
-        entry(bankFeeExpenseAccount, amount.negate()),
-        entry(clearingLedgerAccount, amount));
+        describedAs(transactionType, description),
+        entry(getSystemAccount(chargeAccount, fund), amount.negate()),
+        entry(getSystemAccount(clearingAccount, fund), amount));
   }
 
   @Transactional
@@ -106,27 +161,6 @@ public class FundBankLedger {
         describedAs(INTEREST_RECEIVED, description),
         entry(clearingLedgerAccount, amount),
         entry(interestIncomeAccount, amount.negate()));
-  }
-
-  @Transactional
-  public LedgerTransaction recordOverdraftInterest(
-      TulevaFund fund,
-      BigDecimal amount,
-      UUID externalReference,
-      SystemAccount clearingAccount,
-      LocalDate bookingDate,
-      String description) {
-    LedgerAccount overdraftInterestAccount =
-        getSystemAccount(SystemAccount.OVERDRAFT_INTEREST, fund);
-    LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
-
-    return ledgerTransactionService.createTransaction(
-        INTEREST_RECEIVED,
-        transactionDate(bookingDate),
-        externalReference,
-        describedAs(INTEREST_RECEIVED, description),
-        entry(overdraftInterestAccount, amount.negate()),
-        entry(clearingLedgerAccount, amount));
   }
 
   @Transactional

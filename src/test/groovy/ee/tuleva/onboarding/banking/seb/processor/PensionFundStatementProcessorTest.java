@@ -107,6 +107,25 @@ class PensionFundStatementProcessorTest {
   }
 
   @Test
+  void anInvoiceOfTheFormerDepositary_isBookedAsItsFeeNotAsABankFee() {
+    var entry = entry(new BigDecimal("-140.00"), "Arve nr 03-03-2026-3");
+    when(classifier.classify(entry))
+        .thenReturn(new PensionFundEntryClassifier.FormerDepositaryFee());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordFormerDepositaryFee(
+            eq(TUK75),
+            eq(new BigDecimal("-140.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("Arve nr 03-03-2026-3"));
+    verify(fundBankLedger, never()).recordBankFee(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
   void registrarContribution_isRecordedWithRemittanceInformation() {
     var entry = entry(new BigDecimal("1000000.00"), "osakute laekumine");
     when(classifier.classify(entry))

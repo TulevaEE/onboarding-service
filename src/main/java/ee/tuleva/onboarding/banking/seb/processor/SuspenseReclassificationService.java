@@ -101,6 +101,18 @@ public class SuspenseReclassificationService {
           reclassifyInto(OWN_ACCOUNT_TRANSFER, fund, cashAmount, externalReference, bookingDate);
       case PensionFundEntryClassifier.BankFee() ->
           reclassifyInto(BANK_FEE, fund, cashAmount, externalReference, bookingDate);
+      case PensionFundEntryClassifier.FormerDepositaryFee() ->
+          bookOnce(
+              BANK_FEE,
+              externalReference,
+              () ->
+                  fundBankLedger.recordFormerDepositaryFee(
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
       case PensionFundEntryClassifier.InterestReceived() ->
           bookOnce(
               INTEREST_RECEIVED,

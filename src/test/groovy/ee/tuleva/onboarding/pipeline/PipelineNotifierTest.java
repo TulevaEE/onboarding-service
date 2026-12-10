@@ -176,6 +176,49 @@ class PipelineNotifierTest {
   }
 
   @Test
+  void aFailedStepTheChainCarriedOnFromIsNotReportedAsStoppingTheChain() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted(PipelineStep.POSITION_IMPORT);
+    pipeline.stepFailed(PipelineStep.POSITION_IMPORT, "crashed");
+    pipeline.stepStarted(PipelineStep.HEALTH_CHECK);
+    pipeline.stepCompleted(PipelineStep.HEALTH_CHECK);
+
+    notifier.sendCompleted(pipeline);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            endsWith(
+                """
+                ⏭️ Instrument Fee Accrual (skipped)
+
+                Fix and re-trigger:
+                INSERT INTO investment_job_trigger (job_name) VALUES ('FundPositionImportJob');"""),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aFailedStepNoOtherStepRanAfterIsReportedAsStoppingTheChain() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted(PipelineStep.REPORT_IMPORT);
+    pipeline.stepCompleted(PipelineStep.REPORT_IMPORT);
+    pipeline.stepStarted(PipelineStep.FEE_ACCRUAL_SYNC);
+    pipeline.stepFailed(PipelineStep.FEE_ACCRUAL_SYNC, "crashed");
+
+    notifier.sendCompleted(pipeline);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            endsWith(
+                """
+
+                Chain stopped. Fix and re-trigger:
+                INSERT INTO investment_job_trigger (job_name) VALUES ('FeeAccrualPositionSyncJob');"""),
+            eq(INVESTMENT));
+  }
+
+  @Test
   void totalDurationJustUnderAMinuteIsFormattedInSeconds() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
     var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");

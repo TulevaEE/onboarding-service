@@ -89,10 +89,15 @@ public class PipelineNotifier {
 
     var failed = pipeline.firstFailure().orElseThrow();
     message
-        .append("\n\nChain stopped. ")
+        .append(stoppedTheChain(pipeline, failed) ? "\n\nChain stopped. " : "\n\n")
         .append(RetriggerHint.forFailedStep(pipeline, failed.getName()));
 
     notificationService.sendMessage(message.toString(), INVESTMENT);
+  }
+
+  private static boolean stoppedTheChain(PipelineRun pipeline, PipelineRun.StepResult failed) {
+    var steps = pipeline.getSteps();
+    return steps.indexOf(failed) == steps.size() - 1;
   }
 
   private boolean isDuplicateHealthCheckBlock(PipelineRun pipeline) {

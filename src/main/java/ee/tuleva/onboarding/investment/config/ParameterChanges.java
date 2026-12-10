@@ -72,6 +72,7 @@ class ParameterChanges {
   @Transactional
   ParameterChangeResponse instrumentTradingException(
       InstrumentTradingExceptionRequest request, StatedOperator operator) {
+    requireNotBeforeTheLatestException(request);
     var exception =
         request.keepingWhatItLeavesOutFrom(
             tradingExceptions.inForceOn(request.effectiveDate()).get(request.isin()));
@@ -80,6 +81,20 @@ class ParameterChanges {
         record(request.scope(), request.effectiveDate(), VERSION, request.evidence(), operator);
     tradingExceptions.record(exception, change.changeId());
     return change;
+  }
+
+  private void requireNotBeforeTheLatestException(InstrumentTradingExceptionRequest request) {
+    tradingExceptions
+        .latestEffectiveDateOf(request.isin())
+        .filter(request.effectiveDate()::isBefore)
+        .ifPresent(
+            latest -> {
+              throw new ResponseStatusException(
+                  CONFLICT,
+                  ("An exception for this instrument is already recorded from a later date, date"
+                          + " this one on or after it: isin=%s, effectiveDate=%s, latest=%s")
+                      .formatted(request.isin(), request.effectiveDate(), latest));
+            });
   }
 
   private void requireTradableAsNamed(InstrumentTradingExceptionRequest exception) {

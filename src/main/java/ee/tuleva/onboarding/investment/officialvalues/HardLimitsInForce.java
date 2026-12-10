@@ -9,6 +9,7 @@ import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,29 +24,46 @@ class HardLimitsInForce {
   private final OfficialValuesCheckRepository checks;
 
   Map<String, BigDecimal> on(TulevaFund fund, LocalDate date) {
-    var stored = positionLimits.findLatestByFundAsOf(fund, date);
+    List<PositionLimit> stored = positionLimits.findLatestByFundAsOf(fund, date);
+    Map<String, BigDecimal> storedLimits = byIsinOf(stored);
     Optional<LocalDate> storedDate =
         stored.stream().map(PositionLimit::getEffectiveDate).findFirst();
-    return adoptedButNotYetStored(fund, date, storedDate)
-        .map(HardLimitsInForce::byIsin)
-        .orElseGet(
-            () ->
-                stored.stream()
-                    .collect(
-                        toMap(
-                            PositionLimit::getIsin,
-                            PositionLimit::getHardLimitPercent,
-                            (first, second) -> second)));
+    return adoptedInForce(fund, date)
+        .filter(adopted -> storedDate.filter(adoptedDateOf(adopted)::isBefore).isEmpty())
+        .map(
+            adopted ->
+                storedDate.filter(adoptedDateOf(adopted)::equals).isPresent()
+                    ? stricterOf(storedLimits, byIsin(adopted))
+                    : byIsin(adopted))
+        .orElse(storedLimits);
   }
 
-  private Optional<List<DocumentLimit>> adoptedButNotYetStored(
-      TulevaFund fund, LocalDate date, Optional<LocalDate> storedDate) {
-    return checks.findApplicableNotSetAside(POSITION_LIMIT).stream()
+  private static LocalDate adoptedDateOf(List<DocumentLimit> adopted) {
+    return adopted.getFirst().effectiveDate();
+  }
+
+  private static Map<String, BigDecimal> byIsinOf(List<PositionLimit> stored) {
+    return stored.stream()
+        .collect(
+            toMap(
+                PositionLimit::getIsin,
+                PositionLimit::getHardLimitPercent,
+                (first, second) -> second));
+  }
+
+  private Optional<List<DocumentLimit>> adoptedInForce(TulevaFund fund, LocalDate date) {
+    return checks.findApplicableLatestOfEachVersion(POSITION_LIMIT).stream()
         .map(OfficialValuesCheck::stored)
         .map(check -> rowsInForce(check, fund, date))
         .filter(rows -> !rows.isEmpty())
-        .filter(rows -> storedDate.map(rows.getFirst().effectiveDate()::isAfter).orElse(true))
         .max(comparing(rows -> rows.getFirst().effectiveDate()));
+  }
+
+  private static Map<String, BigDecimal> stricterOf(
+      Map<String, BigDecimal> stored, Map<String, BigDecimal> adopted) {
+    Map<String, BigDecimal> stricter = new HashMap<>(stored);
+    adopted.forEach((isin, limit) -> stricter.merge(isin, limit, BigDecimal::min));
+    return stricter;
   }
 
   private static List<DocumentLimit> rowsInForce(

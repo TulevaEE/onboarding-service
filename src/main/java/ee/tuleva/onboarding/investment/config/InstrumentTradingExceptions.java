@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.toMap;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,6 +43,21 @@ public class InstrumentTradingExceptions {
         .list()
         .stream()
         .collect(toMap(InstrumentTradingException::isin, Function.identity()));
+  }
+
+  Optional<LocalDate> latestEffectiveDateOf(String isin) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT effective_date FROM investment_instrument_trading_exception
+            WHERE isin = :isin
+            ORDER BY effective_date DESC
+            LIMIT 1
+            """)
+        .param("isin", isin)
+        .query(Date.class)
+        .optional()
+        .map(Date::toLocalDate);
   }
 
   void record(InstrumentTradingExceptionRequest request, long changeId) {

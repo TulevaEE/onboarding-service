@@ -22,7 +22,8 @@ class EmailServiceCancelScheduledEmailTest {
   private final EmailService emailService =
       new EmailService(
           new MandrillClient("test-key", restClientBuilder.build(), restClientBuilder.build()),
-          MandrillConfiguration.emailServiceRetryTemplate());
+          MandrillConfiguration.emailServiceRetryTemplate(),
+          MandrillConfiguration.personEmailRetryTemplate());
 
   @Test
   void returnsEmptyWhenMandrillAnswersWithABodyThatCannotBeRead() {

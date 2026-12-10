@@ -17,6 +17,7 @@ import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.retry.RetryException;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.stereotype.Service;
@@ -27,12 +28,15 @@ public class EmailService {
 
   private final @Nullable MandrillClient mandrillClient;
   private final RetryTemplate emailServiceRetryTemplate;
+  private final RetryTemplate personEmailRetryTemplate;
 
   EmailService(
       @Autowired(required = false) @Nullable MandrillClient mandrillClient,
-      RetryTemplate emailServiceRetryTemplate) {
+      @Qualifier("emailServiceRetryTemplate") RetryTemplate emailServiceRetryTemplate,
+      @Qualifier("personEmailRetryTemplate") RetryTemplate personEmailRetryTemplate) {
     this.mandrillClient = mandrillClient;
     this.emailServiceRetryTemplate = emailServiceRetryTemplate;
+    this.personEmailRetryTemplate = personEmailRetryTemplate;
   }
 
   public MandrillMessage newMandrillMessage(
@@ -155,7 +159,8 @@ public class EmailService {
     try {
       log.info("Sending email: sendAt={}, templateName={}", sendAt, templateName);
 
-      MandrillMessageStatus response = delivery.apply(mandrillClient)[0];
+      MandrillMessageStatus response =
+          personEmailRetryTemplate.invoke(() -> delivery.apply(mandrillClient))[0];
       MandrillRecipientStatuses.logStatus(response);
 
       if (MandrillRecipientStatuses.hasFailed(response)) {

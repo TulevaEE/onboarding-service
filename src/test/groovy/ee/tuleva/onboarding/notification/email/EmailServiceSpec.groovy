@@ -25,7 +25,8 @@ class EmailServiceSpec extends Specification {
 
   MandrillClient mandrillClient = Mock()
   RetryTemplate retryTemplate = MandrillConfiguration.emailServiceRetryTemplateWithFirstDelay(Duration.ofMillis(1))
-  EmailService service = new EmailService(mandrillClient, retryTemplate)
+  RetryTemplate personRetryTemplate = MandrillConfiguration.personEmailRetryTemplateWithFirstDelay(Duration.ofMillis(1))
+  EmailService service = new EmailService(mandrillClient, retryTemplate, personRetryTemplate)
   User user = sampleUser().build()
   String templateName = "sample_template"
   MandrillMessage message = service.newMandrillMessage(
@@ -199,7 +200,7 @@ class EmailServiceSpec extends Specification {
 
   def "attemptSendFromBackgroundJob does not send when Mandrill not initialised"() {
     given:
-    def serviceWithoutMandrill = new EmailService(null, retryTemplate)
+    def serviceWithoutMandrill = new EmailService(null, retryTemplate, personRetryTemplate)
 
     when:
     def response = serviceWithoutMandrill.attemptSendFromBackgroundJob(message, templateName)
@@ -221,7 +222,7 @@ class EmailServiceSpec extends Specification {
     scheduledEmailInfo.get() == info
   }
 
-  def "attemptSend returns empty when Mandrill refuses the request"() {
+  def "attemptSend returns empty without retrying when Mandrill refuses the request"() {
     when:
     def response = service.attemptSend(message, templateName)
 
@@ -232,7 +233,7 @@ class EmailServiceSpec extends Specification {
 
   def "attemptSend returns empty when Mandrill not initialised"() {
     given:
-    def serviceWithoutMandrill = new EmailService(null, retryTemplate)
+    def serviceWithoutMandrill = new EmailService(null, retryTemplate, personRetryTemplate)
 
     when:
     def response = serviceWithoutMandrill.attemptSend(message, templateName)
@@ -263,7 +264,7 @@ class EmailServiceSpec extends Specification {
 
   def "cancelling a scheduled email returns empty when Mandrill not initialised"() {
     given:
-    def serviceWithoutMandrill = new EmailService(null, retryTemplate)
+    def serviceWithoutMandrill = new EmailService(null, retryTemplate, personRetryTemplate)
 
     when:
     def scheduledEmailInfo = serviceWithoutMandrill.cancelScheduledEmail("100")
@@ -286,7 +287,7 @@ class EmailServiceSpec extends Specification {
 
   def "sendSystemEmail returns false when Mandrill not initialised"() {
     given:
-    def serviceWithoutMandrill = new EmailService(null, retryTemplate)
+    def serviceWithoutMandrill = new EmailService(null, retryTemplate, personRetryTemplate)
     def systemMessage = new MandrillMessage()
 
     when:

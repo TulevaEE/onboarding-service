@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -142,6 +143,58 @@ class MandrillConfigurationTest {
             1));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresAndPersonEmailAttempts")
+  void personEmailRetryTemplateSendsOnceMoreOnlyWhenReachingMandrillPromptlyFailed(
+      RuntimeException thrown, int expectedAttempts) {
+    RetryTemplate retryTemplate =
+        MandrillConfiguration.personEmailRetryTemplateWithFirstDelay(Duration.ofMillis(1));
+    var attempts = new AtomicInteger();
+
+    assertThatThrownBy(
+            () ->
+                retryTemplate.execute(
+                    () -> {
+                      attempts.incrementAndGet();
+                      throw thrown;
+                    }))
+        .isInstanceOf(RetryException.class);
+    assertThat(attempts.get()).isEqualTo(expectedAttempts);
+  }
+
+  static Stream<Arguments> failuresAndPersonEmailAttempts() {
+    return Stream.of(
+        arguments(named("the connection was refused", neverReachedMandrill()), 2),
+        arguments(named("the host name did not resolve", hostNameDidNotResolve()), 2),
+        arguments(named("the connection timed out", connectionTimedOut()), 1),
+        arguments(
+            named(
+                "Mandrill or its edge answered with an error",
+                new MandrillApiException(
+                    "/messages/send-template.json", new MandrillError(502, null, null, null))),
+            1),
+        arguments(
+            named(
+                "the connection was reset, possibly after Mandrill took the request",
+                new ResourceAccessException("I/O error", new IOException("Connection reset"))),
+            1),
+        arguments(
+            named(
+                "Mandrill did not answer in time",
+                new ResourceAccessException(
+                    "I/O error", new HttpTimeoutException("request timed out"))),
+            1),
+        arguments(
+            named(
+                "the answer stalled or broke off after it began",
+                new RestClientException(
+                    "Error while extracting response", new IOException("closed"))),
+            1),
+        arguments(
+            named("the answer could not be read", new JsonSyntaxException("Expected BEGIN_ARRAY")),
+            1));
+  }
+
   @Test
   void emailServiceRetryTemplateDoesNotRetryUnlistedExceptions() {
     RetryTemplate retryTemplate = MandrillConfiguration.emailServiceRetryTemplate();
@@ -156,6 +209,20 @@ class MandrillConfigurationTest {
                     }))
         .isInstanceOf(IllegalStateException.class);
     assertThat(attempts.get()).isEqualTo(1);
+  }
+
+  private static ResourceAccessException hostNameDidNotResolve() {
+    var unresolved = new ConnectException();
+    unresolved.initCause(new UnresolvedAddressException());
+    var outer = new ConnectException();
+    outer.initCause(unresolved);
+    return new ResourceAccessException("I/O error", outer);
+  }
+
+  private static ResourceAccessException connectionTimedOut() {
+    var timeout = new HttpConnectTimeoutException("HTTP connect timed out");
+    timeout.initCause(new ConnectException("HTTP connect timed out"));
+    return new ResourceAccessException("HTTP connect timed out", timeout);
   }
 
   private static ResourceAccessException neverReachedMandrill() {

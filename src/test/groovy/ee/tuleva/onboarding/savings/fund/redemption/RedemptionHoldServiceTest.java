@@ -43,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
@@ -408,10 +409,20 @@ class RedemptionHoldServiceTest {
   }
 
   @ParameterizedTest
-  @EnumSource(
-      value = RedemptionRequest.Status.class,
-      names = {"RESERVED", "VERIFIED", "PAYOUT_HELD", "FAILED"})
-  void releaseFrozen_refusesAHoldWhichTheAmlAppReleases(RedemptionRequest.Status status) {
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "RESERVED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app once the redemption is verified",
+        "VERIFIED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app",
+        "PAYOUT_HELD | Only a frozen redemption (a sanctions hit) is released here, a held payout"
+            + " is released in the AML app",
+        "FAILED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app"
+      })
+  void releaseFrozen_refusesAHoldWhichTheAmlAppReleases(
+      RedemptionRequest.Status status, String refusal) {
     runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
@@ -426,12 +437,7 @@ class RedemptionHoldServiceTest {
 
     assertThatThrownBy(() -> service.releaseFrozen(requestId, "Ops", "reviewed"))
         .isInstanceOf(RedemptionReleaseRefusedException.class)
-        .hasMessage(
-            "Only a frozen redemption (a sanctions hit) is released here, a held payout is"
-                + " released in the AML app once the redemption is verified: id="
-                + requestId
-                + ", status="
-                + status);
+        .hasMessage(refusal + ": id=" + requestId + ", status=" + status);
 
     assertThat(request.hasActiveHold()).isTrue();
     assertThat(request.getReviewedBy()).isNull();

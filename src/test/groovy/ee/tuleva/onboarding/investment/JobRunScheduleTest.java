@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment;
 
-import static ee.tuleva.onboarding.investment.JobRunSchedule.COST_BASIS_CARRIED_TOTAL_REBUILD;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.RUNS_THE_IMPORT;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.STORES_A_RESULT_DERIVED_FROM_THE_IMPORT;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.STORES_NOTHING_DERIVED_FROM_THE_IMPORT;
@@ -244,22 +243,6 @@ class JobRunScheduleTest {
             });
   }
 
-  @Test
-  void costBasisCarriedTotalRebuild_firesOnlyAtNineInTheEveningOfTheTenthOfDecember() {
-    ZonedDateTime yearStart = LocalDateTime.parse("2026-01-01T00:00:00").atZone(TALLINN);
-
-    assertThat(firesBetween(COST_BASIS_CARRIED_TOTAL_REBUILD, yearStart, yearStart.plusYears(1)))
-        .containsExactly(LocalDateTime.parse("2026-12-10T21:00:00").atZone(TALLINN));
-  }
-
-  @Test
-  void costBasisCarriedTotalRebuild_firesAfterTheEveningFeeAccrualHasStarted() {
-    ZonedDateTime morning = LocalDateTime.parse("2026-12-10T00:00:00").atZone(TALLINN);
-
-    assertThat(CronExpression.parse(COST_BASIS_CARRIED_TOTAL_REBUILD).next(morning))
-        .isAfter(CronExpression.parse(JobRunSchedule.INSTRUMENT_FEE_ACCRUAL).next(morning));
-  }
-
   private enum ScheduledSlot {
     IMPORT_BUSINESS_HOURS(JobRunSchedule.IMPORT_BUSINESS_HOURS, RUNS_THE_IMPORT),
     TRANSACTION_COMMAND(JobRunSchedule.TRANSACTION_COMMAND, STORES_NOTHING_DERIVED_FROM_THE_IMPORT),
@@ -269,8 +252,6 @@ class JobRunScheduleTest {
         JobRunSchedule.TD_ATTRIBUTION_SELF_HEAL, STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),
     FEE_ACCRUAL_POSITION_BACKFILL(
         JobRunSchedule.FEE_ACCRUAL_POSITION_BACKFILL, STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),
-    COST_BASIS_CARRIED_TOTAL_REBUILD(
-        JobRunSchedule.COST_BASIS_CARRIED_TOTAL_REBUILD, STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),
     LIMIT_CHECK_GAP_FILL(
         JobRunSchedule.LIMIT_CHECK_GAP_FILL, STORES_A_RESULT_DERIVED_FROM_THE_IMPORT),
     INSTRUMENT_RETIREMENT(

@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
-import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisCarriedTotalRebuildSlot.REBUILD_ON;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_CLEARED;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_FOUND;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_POSTED;
@@ -26,7 +25,6 @@ import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepositor
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
-import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisCarriedTotalRebuildSlot.FundRowChange;
 import ee.tuleva.onboarding.investment.transaction.portfolio.RecordingNotificationService.Sent;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -254,38 +252,6 @@ class PortfolioCostBasisSelfHealIT {
   }
 
   @Test
-  void theCarriedTotalRebuildSlotRestoresADriftedTotalAndCountsItAsTheFundsOnlyChangedRow() {
-    seedBaseline();
-    LocalDate buyDate = LocalDate.of(2026, 5, 4);
-    seedBuyOnDate(buyDate, "1000.0000", "12.00000000");
-    LocalDate rebuildOn = REBUILD_ON;
-    jobOn(rebuildOn, new RecordingNotificationService()).rebuildFromBaseline();
-    PortfolioCostBasis drifted =
-        costBasisRepository
-            .findByFundIsinAndInstrumentIsinAndAsOfDate(FUND_ISIN, INSTRUMENT_ISIN, buyDate)
-            .orElseThrow();
-    BigDecimal carriedTotal = drifted.getTotalCost();
-    drifted.setTotalCost(carriedTotal.add(new BigDecimal("0.40")));
-    costBasisRepository.saveAndFlush(drifted);
-    int rows = costBasisRepository.findAll().size();
-
-    List<FundRowChange> changes =
-        new CostBasisCarriedTotalRebuildSlot(
-                clockOn(rebuildOn),
-                jobOn(rebuildOn, new RecordingNotificationService()),
-                costBasisRepository)
-            .rebuildFromTheBaselineWithTheCarriedTotal();
-
-    assertThat(changes).containsExactly(new FundRowChange(FUND_ISIN, rows, rows, 1));
-    assertThat(
-            costBasisRepository.findByFundIsinAndInstrumentIsinAndAsOfDate(
-                FUND_ISIN, INSTRUMENT_ISIN, buyDate))
-        .get()
-        .extracting(PortfolioCostBasis::getTotalCost)
-        .isEqualTo(carriedTotal);
-  }
-
-  @Test
   @Transactional(propagation = NOT_SUPPORTED)
   void
       rebuildFromBaselineFailsTheTriggerAndPostsTheOversellWhileTheHistoryLacksTheBuyBehindASell() {
@@ -356,18 +322,14 @@ class PortfolioCostBasisSelfHealIT {
 
   private PortfolioCostBasisSelfHealJob jobOn(
       LocalDate today, RecordingNotificationService notifications) {
-    Clock clock = clockOn(today);
+    ZoneId tallinn = ZoneId.of("Europe/Tallinn");
+    Clock clock = Clock.fixed(today.atStartOfDay(tallinn).toInstant(), tallinn);
     return new PortfolioCostBasisSelfHealJob(
         clock,
         service,
         baselineRepository,
         new CostBasisOversellAlerter(auditEventRepository, notifications, clock),
         LOCKS_ALWAYS_FREE);
-  }
-
-  private static Clock clockOn(LocalDate today) {
-    ZoneId tallinn = ZoneId.of("Europe/Tallinn");
-    return Clock.fixed(today.atStartOfDay(tallinn).toInstant(), tallinn);
   }
 
   private void deleteCommittedRows(LocalDate lastDateRebuilt) {

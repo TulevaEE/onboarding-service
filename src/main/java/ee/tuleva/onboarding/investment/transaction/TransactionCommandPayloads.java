@@ -71,19 +71,19 @@ final class TransactionCommandPayloads {
   }
 
   static Map<String, Object> completed(
-      TransactionCommand command,
       GateCheck gates,
-      FundTransactionInput input,
-      CalculationInputs inputReports,
-      FundCalculationResult result,
-      CalculatedOrders calculated,
+      PreTradeDraft draft,
       PreTradeCheckResult checks,
       List<Map<String, Object>> settlementWarnings,
       @Nullable Map<String, Object> modeSuggestion) {
+    TransactionCommand command = draft.command();
+    FundTransactionInput input = draft.input();
+    FundCalculationResult result = draft.result();
+    CalculatedOrders calculated = draft.calculated();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
-    payload.put(CalculationInputs.KEY, inputReports.payload());
+    payload.put(CalculationInputs.KEY, draft.inputReports().payload());
     putIfPresent(payload, "cashComment", command.getCashComment());
     CashSection cash = input.cashSection();
     if (cash != null) {

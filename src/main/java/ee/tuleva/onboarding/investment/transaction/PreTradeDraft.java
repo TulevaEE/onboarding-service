@@ -9,6 +9,7 @@ record PreTradeDraft(
     TransactionCommand command,
     FundTransactionInput modelInput,
     FundTransactionInput input,
+    CalculationInputs inputReports,
     FundCalculationResult result,
     CalculatedOrders calculated,
     TransactionBatch batch) {

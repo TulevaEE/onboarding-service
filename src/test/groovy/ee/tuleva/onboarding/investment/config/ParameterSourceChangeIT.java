@@ -41,6 +41,7 @@ class ParameterSourceChangeIT {
 
   private static final Instant NOW = Instant.parse("2026-12-04T22:30:00Z");
   private static final String PARAMETER = "NAV_FLOW_CONSISTENCY_THRESHOLD";
+  private static final String CASH_BUFFER_PARAMETER = "CASH_BUFFER_OUTFLOW_PERCENTILE";
   private static final String PROPOSER = "proposer@tuleva.ee";
   private static final String FIRST_APPROVER = "approver1@tuleva.ee";
   private static final String SECOND_APPROVER = "approver2@tuleva.ee";
@@ -133,6 +134,49 @@ class ParameterSourceChangeIT {
     assertThat(sourceChanges())
         .extracting(row -> row.toList().get(2))
         .containsExactly("PORTFOLIO_MANAGER_DECISION", "OPERATIONAL_RULES");
+  }
+
+  @Test
+  void everyCashBufferParameterComesFromTheSisekord() {
+    var cashBufferParameters =
+        Arrays.stream(InvestmentParameter.values())
+            .map(Enum::name)
+            .filter(name -> name.startsWith("CASH_BUFFER_"))
+            .toList();
+
+    assertThat(cashBufferParameters)
+        .hasSize(6)
+        .allSatisfy(
+            parameter ->
+                assertThat(currentSourceOf(parameter))
+                    .isEqualTo(tuple("SISEKORD", "Sisekord 4", null)));
+  }
+
+  @Test
+  void aCashBufferParameterIsNotChangedByItsProposerAlone() throws Exception {
+    versionOf(CASH_BUFFER_PARAMETER).andExpect(status().isForbidden());
+
+    assertThat(parameterChangeCount()).isZero();
+  }
+
+  @Test
+  void aCashBufferParameterChangesOnOneOtherPersonsApproval() throws Exception {
+    versionOf(CASH_BUFFER_PARAMETER, SECOND_APPROVER).andExpect(status().isCreated());
+
+    assertThat(parameterChangeCount()).isOne();
+  }
+
+  @Test
+  void aCashBufferParametersSourceIsNotRenamedOnOneOtherPersonsApproval() throws Exception {
+    setSource(
+            CASH_BUFFER_PARAMETER,
+            "PORTFOLIO_MANAGER_DECISION",
+            "proposal-1",
+            "statement-1",
+            SECOND_APPROVER)
+        .andExpect(status().isForbidden());
+
+    assertThat(sourceChanges()).isEmpty();
   }
 
   @Test
@@ -276,6 +320,22 @@ class ParameterSourceChangeIT {
         statementOf(approvers[approvers.length - 1], statementId));
   }
 
+  private ResultActions versionOf(String parameter, String... approvers) throws Exception {
+    var appliedBy = approvers.length == 0 ? PROPOSER : approvers[approvers.length - 1];
+    return mockMvc.perform(
+        post("/admin/investment-parameters/versions")
+            .requestAttr(StatedOperator.ATTRIBUTE, statementOf(appliedBy, "statement-1"))
+            .contentType(APPLICATION_JSON)
+            .content(
+                """
+                {"parameter": "%s", "effectiveDate": "2026-12-07", "value": 0.9,
+                 "evidence": {"proposalId": "change-1", "reason": "Yearly reserve review",
+                  "changeSource": {"type": "DECISION", "reference": "Reserve review"},
+                  "proposal": {"email": "%s", "name": "Proposer", "at": "2026-12-04T20:00:00Z"},
+                  "approvals": [%s]}}"""
+                    .formatted(parameter, PROPOSER, approvals(approvers))));
+  }
+
   private ResultActions send(String body, String statementId) throws Exception {
     return send(body, statementOf(SECOND_APPROVER, statementId));
   }
@@ -299,19 +359,28 @@ class ParameterSourceChangeIT {
   }
 
   private static String evidence(String proposalId, String... approvers) {
-    var approvals =
-        Arrays.stream(approvers)
-            .map(
-                approver ->
-                    """
-                    {"email": "%s", "name": "Approver", "at": "2026-12-04T21:00:00Z"}"""
-                        .formatted(approver))
-            .collect(Collectors.joining(", "));
     return """
         {"proposalId": "%s",
          "proposal": {"email": "%s", "name": "Proposer", "at": "2026-12-04T20:00:00Z"},
          "approvals": [%s]}"""
-        .formatted(proposalId, PROPOSER, approvals);
+        .formatted(proposalId, PROPOSER, approvals(approvers));
+  }
+
+  private static String approvals(String... approvers) {
+    return Arrays.stream(approvers)
+        .map(
+            approver ->
+                """
+                {"email": "%s", "name": "Approver", "at": "2026-12-04T21:00:00Z"}"""
+                    .formatted(approver))
+        .collect(Collectors.joining(", "));
+  }
+
+  private long parameterChangeCount() {
+    return jdbcClient
+        .sql("SELECT count(*) FROM investment_parameter_change")
+        .query(Long.class)
+        .single();
   }
 
   private Tuple currentSourceOf(String parameter) {

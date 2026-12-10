@@ -182,9 +182,13 @@ public class RedemptionRequest {
 
   public boolean isReleasableAs(@Nullable Instant releasedHoldAt, Set<String> releasedReasons) {
     return hasActiveHold()
-        && STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN.contains(status)
+        && isInAStatusAPayoutHoldIsReleasedIn()
         && Objects.equals(holdAt, releasedHoldAt)
         && holdReasonNames().equals(releasedReasons);
+  }
+
+  boolean isInAStatusAPayoutHoldIsReleasedIn() {
+    return STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN.contains(status);
   }
 
   private Set<String> holdReasonNames() {

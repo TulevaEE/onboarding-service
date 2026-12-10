@@ -5,7 +5,6 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
-import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -37,7 +36,6 @@ class EmailServiceMandrillTimeoutTest {
   private static final String HEADERS_PROMISING_MORE_BODY_THAN_SENT =
       "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n[";
 
-  private final PersonImpl person = new PersonImpl("38888888888", "Test", "Person");
   private final List<Socket> heldConnections = new CopyOnWriteArrayList<>();
   private final AtomicInteger answeredConnections = new AtomicInteger();
   private final CountDownLatch headersAndPartOfTheBodySent = new CountDownLatch(1);
@@ -67,7 +65,7 @@ class EmailServiceMandrillTimeoutTest {
   @Test
   @Timeout(value = 10, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
   void sendGivesUpPromptlyWhenMandrillTakesTheConnectionButNeverAnswers() throws IOException {
-    var result = emailService.send(person, message(), "template");
+    var result = emailService.send(message(), "template");
 
     assertThat(result).isEmpty();
     assertThat(connectionsWaitingToBeAccepted()).isEqualTo(1);
@@ -88,7 +86,7 @@ class EmailServiceMandrillTimeoutTest {
   void sendGivesUpPromptlyWhenMandrillStallsHalfwayThroughItsAnswer() {
     answerWithHeadersAndThenStall();
 
-    var result = emailService.send(person, message(), "template");
+    var result = emailService.send(message(), "template");
 
     assertThat(result).isEmpty();
     assertThat(headersAndPartOfTheBodySent.getCount()).isZero();

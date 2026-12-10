@@ -287,7 +287,7 @@ class ContactChangeHistoryIntegrationTest {
             emailService.newMandrillMessage(
                 eq("old@example.com"), eq("contact_details_changed_en"), any(), any()))
         .willReturn(message);
-    given(emailService.send(any(), eq(message), eq("contact_details_changed_en")))
+    given(emailService.send(eq(message), eq("contact_details_changed_en")))
         .willReturn(Optional.of(accepted()));
 
     userService.changeContactDetails(PERSONAL_CODE, "new@example.com", "+37255555555");

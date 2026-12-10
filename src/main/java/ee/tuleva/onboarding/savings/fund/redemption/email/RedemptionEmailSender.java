@@ -76,7 +76,7 @@ class RedemptionEmailSender {
           emailService.newMandrillMessage(
               requester.getEmail(), templateName, confirmation.mergeVars(), TAGS);
       emailService
-          .send(requester, message, templateName)
+          .send(message, templateName)
           .ifPresent(
               response ->
                   emailPersistenceService.save(

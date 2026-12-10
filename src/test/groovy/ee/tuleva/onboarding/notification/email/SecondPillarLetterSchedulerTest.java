@@ -53,7 +53,7 @@ class SecondPillarLetterSchedulerTest {
     var scheduled = mock(MandrillMessageStatus.class);
     given(scheduled.getId()).willReturn("letter-id");
     given(scheduled.getStatus()).willReturn("scheduled");
-    given(emailService.send(recipient, letter, "third_pillar_suggest_second_et", now.plus(3, DAYS)))
+    given(emailService.send(letter, "third_pillar_suggest_second_et", now.plus(3, DAYS)))
         .willReturn(Optional.of(scheduled));
 
     scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
@@ -79,16 +79,14 @@ class SecondPillarLetterSchedulerTest {
 
     scheduler.schedule(recipient, Locale.ENGLISH, MANDATE);
 
-    verify(emailService)
-        .send(recipient, letter, "third_pillar_suggest_second_en", now.plus(3, DAYS));
+    verify(emailService).send(letter, "third_pillar_suggest_second_en", now.plus(3, DAYS));
   }
 
   @Test
   void writesTheLetterAsAReminderAfterThePaymentArrivedEmail() {
     scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
 
-    verify(emailService)
-        .send(recipient, letter, "third_pillar_suggest_second_et", now.plus(3, DAYS));
+    verify(emailService).send(letter, "third_pillar_suggest_second_et", now.plus(3, DAYS));
   }
 
   @Test
@@ -98,13 +96,13 @@ class SecondPillarLetterSchedulerTest {
 
     scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
 
-    verify(emailService, never()).send(any(), any(), any(), any());
+    verify(emailService, never()).send(any(), any(), any());
     verify(emailPersistenceService, never()).save(any(), any(), any(), any(), any());
   }
 
   @Test
   void recordsNothingWhenMandrillDoesNotAcceptTheLetter() {
-    given(emailService.send(any(), any(), any(), any())).willReturn(Optional.empty());
+    given(emailService.send(any(), any(), any())).willReturn(Optional.empty());
 
     scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
 

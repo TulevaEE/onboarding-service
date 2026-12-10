@@ -9,7 +9,6 @@ import com.microtripit.mandrillapp.lutung.view.MandrillMessage.MessageContent;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage.Recipient;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
 import com.microtripit.mandrillapp.lutung.view.MandrillScheduledMessageInfo;
-import ee.tuleva.onboarding.auth.principal.Person;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -88,9 +87,8 @@ public class EmailService {
     return message;
   }
 
-  public Optional<MandrillMessageStatus> send(
-      Person person, MandrillMessage message, String templateName) {
-    return send(person, message, templateName, null);
+  public Optional<MandrillMessageStatus> send(MandrillMessage message, String templateName) {
+    return send(message, templateName, null);
   }
 
   private static @Nullable String recipientOf(MandrillMessage message) {
@@ -102,26 +100,24 @@ public class EmailService {
   }
 
   public Optional<MandrillMessageStatus> send(
-      Person person, MandrillMessage message, String templateName, @Nullable Instant sendAt) {
-    return attemptSend(person, message, templateName, sendAt)
+      MandrillMessage message, String templateName, @Nullable Instant sendAt) {
+    return attemptSend(message, templateName, sendAt)
         .filter(not(MandrillRecipientStatuses::hasFailed));
   }
 
   public Optional<MandrillMessageStatus> sendFromBackgroundJob(
-      Person person, MandrillMessage message, String templateName) {
-    return attemptSendFromBackgroundJob(person, message, templateName)
+      MandrillMessage message, String templateName) {
+    return attemptSendFromBackgroundJob(message, templateName)
         .filter(not(MandrillRecipientStatuses::hasFailed));
   }
 
-  public Optional<MandrillMessageStatus> attemptSend(
-      Person person, MandrillMessage message, String templateName) {
-    return attemptSend(person, message, templateName, null);
+  public Optional<MandrillMessageStatus> attemptSend(MandrillMessage message, String templateName) {
+    return attemptSend(message, templateName, null);
   }
 
   public Optional<MandrillMessageStatus> attemptSendFromBackgroundJob(
-      Person person, MandrillMessage message, String templateName) {
+      MandrillMessage message, String templateName) {
     return attemptSend(
-        person,
         message,
         templateName,
         null,
@@ -129,9 +125,8 @@ public class EmailService {
   }
 
   private Optional<MandrillMessageStatus> attemptSend(
-      Person person, MandrillMessage message, String templateName, @Nullable Instant sendAt) {
+      MandrillMessage message, String templateName, @Nullable Instant sendAt) {
     return attemptSend(
-        person,
         message,
         templateName,
         sendAt,
@@ -139,7 +134,6 @@ public class EmailService {
   }
 
   private Optional<MandrillMessageStatus> attemptSend(
-      Person person,
       MandrillMessage message,
       String templateName,
       @Nullable Instant sendAt,
@@ -147,35 +141,26 @@ public class EmailService {
     var mandrillClient = this.mandrillClient;
     if (mandrillClient == null) {
       log.warn(
-          "Mandrill not initialised, not sending email for person: personalCode={}, sendAt={}, templateName={}",
-          person.getPersonalCode(),
+          "Mandrill not initialised, not sending email: sendAt={}, templateName={}",
           sendAt,
           templateName);
       return Optional.empty();
     }
 
     if (recipientOf(message) == null) {
-      log.warn(
-          "Message has no recipient, not sending: personalCode={}, templateName={}",
-          person.getPersonalCode(),
-          templateName);
+      log.warn("Message has no recipient, not sending: templateName={}", templateName);
       return Optional.empty();
     }
 
     try {
-      log.info(
-          "Sending email to person: personalCode={}, sendAt={}, templateName={}",
-          person.getPersonalCode(),
-          sendAt,
-          templateName);
+      log.info("Sending email: sendAt={}, templateName={}", sendAt, templateName);
 
       MandrillMessageStatus response = delivery.apply(mandrillClient)[0];
       MandrillRecipientStatuses.logStatus(response);
 
       if (MandrillRecipientStatuses.hasFailed(response)) {
         log.warn(
-            "Mandrill did not deliver email: personalCode={}, templateName={}, status={}, rejectReason={}, id={}",
-            person.getPersonalCode(),
+            "Mandrill did not deliver email: templateName={}, status={}, rejectReason={}, id={}",
             templateName,
             response.getStatus(),
             response.getRejectReason(),
@@ -188,18 +173,13 @@ public class EmailService {
 
     } catch (MandrillApiException e) {
       log.error(
-          "Mandrill refused to send email: personalCode={}, templateName={}, error={}",
-          person.getPersonalCode(),
+          "Mandrill refused to send email: templateName={}, error={}",
           templateName,
           e.getError(),
           e);
       return Optional.empty();
     } catch (Exception e) {
-      log.error(
-          "Failed to send email: personalCode={}, templateName={}",
-          person.getPersonalCode(),
-          templateName,
-          e);
+      log.error("Failed to send email: templateName={}", templateName, e);
       return Optional.empty();
     }
   }

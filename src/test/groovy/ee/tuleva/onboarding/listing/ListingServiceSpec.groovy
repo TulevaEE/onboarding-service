@@ -247,7 +247,7 @@ class ListingServiceSpec extends Specification {
         _
     ) >> mockMessage
     1 * userService.getByIdOrThrow(contacter.getId()) >> contacter
-    1 * emailService.send(listingOwner, mockMessage, LISTING_REPLY_TO_SELLER.getTemplateName(savedListing.language)) >> Optional.of(messageStatus)
+    1 * emailService.send(mockMessage, LISTING_REPLY_TO_SELLER.getTemplateName(savedListing.language)) >> Optional.of(messageStatus)
     1 * emailPersistenceService.save(listingOwner, "ID", LISTING_REPLY_TO_SELLER, "QUEUED") >> Email.builder().id(1).build()
     when:
     def message = service.contactListingOwner(savedListing.id, contactMessageRequest, contacterPerson)

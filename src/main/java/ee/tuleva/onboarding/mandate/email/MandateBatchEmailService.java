@@ -60,7 +60,7 @@ public class MandateBatchEmailService {
             getMandateBatchTags(mandateBatch),
             getAttachments(user, mandateBatch));
     emailService
-        .send(user, mandrillMessage, templateName)
+        .send(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.saveWithMandateBatch(
@@ -92,7 +92,7 @@ public class MandateBatchEmailService {
             getMandateBatchTags(mandateBatch),
             getAttachments(user, mandateBatch));
     emailService
-        .sendFromBackgroundJob(user, mandrillMessage, templateName)
+        .sendFromBackgroundJob(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.saveWithMandateBatch(

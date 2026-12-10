@@ -25,6 +25,9 @@ public class FundPositionImportRerun {
     pipelineTracker.start(IMPORT, JOB_NAME, MANUAL);
     try {
       job.runImportPipeline().failIfAnyDayCrashed();
+    } catch (RuntimeException e) {
+      pipelineTracker.runningStepsFailed(e.getMessage());
+      throw e;
     } finally {
       pipelineNotifier.sendCompleted(pipelineTracker.current());
       pipelineTracker.clear();

@@ -61,7 +61,7 @@ class FundPositionImportRerunTest {
   }
 
   @Test
-  void aRerunWhoseImportPipelineThrowsStillPostsItAndClearsIt() {
+  void aRerunWhoseChainThrowsFailsTheStepsItLeftRunningBeforePostingThem() {
     given(job.runImportPipeline()).willThrow(new IllegalStateException("fee sync failed"));
     given(pipelineTracker.current()).willReturn(rerunPipeline);
 
@@ -69,6 +69,7 @@ class FundPositionImportRerunTest {
         .isInstanceOf(IllegalStateException.class);
 
     var inOrder = inOrder(pipelineNotifier, pipelineTracker);
+    inOrder.verify(pipelineTracker).runningStepsFailed("fee sync failed");
     inOrder.verify(pipelineNotifier).sendCompleted(rerunPipeline);
     inOrder.verify(pipelineTracker).clear();
   }

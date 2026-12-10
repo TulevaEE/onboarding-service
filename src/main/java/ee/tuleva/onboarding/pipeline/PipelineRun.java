@@ -72,6 +72,12 @@ public class PipelineRun {
     findStep(name).ifPresent(step -> step.fail(clock().instant(), error));
   }
 
+  public void runningStepsFailed(@Nullable String error) {
+    steps.stream()
+        .filter(s -> s.status == StepStatus.RUNNING)
+        .forEach(step -> step.fail(clock().instant(), error));
+  }
+
   public Duration totalDuration() {
     return Duration.between(startedAt, clock().instant());
   }

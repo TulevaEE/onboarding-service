@@ -39,7 +39,7 @@ class InstrumentNamesLookupTest {
                 List.of("IE0000000001"), TRADE_DATE))
         .willReturn(List.of(named));
 
-    assertThat(lookup.theDaysNames(List.of(batch()), TRADE_DATE))
+    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE))
         .isEqualTo(
             new InstrumentNames(
                 Map.of("IE0000000001", "Model label"),
@@ -68,7 +68,7 @@ class InstrumentNamesLookupTest {
                     .bloombergTicker("REF GY")
                     .build()));
 
-    assertThat(lookup.theDaysNames(List.of(batch()), TRADE_DATE))
+    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE))
         .isEqualTo(
             new InstrumentNames(
                 Map.of("IE0000000001", "Older label"),
@@ -102,8 +102,35 @@ class InstrumentNamesLookupTest {
                     .yahooTicker("YAHOO2.F")
                     .build()));
 
-    assertThat(lookup.theDaysNames(List.of(batch()), TRADE_DATE).rics())
+    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE).rics())
         .isEqualTo(Map.of("IE0000000001", "RIC.DE"));
+  }
+
+  @Test
+  void anInstrumentTradedOutsideBothModelVersionsIsNamedFromTheInstrumentReference() {
+    var inTheModel = row(3L, CURRENT_VERSION, "IE0000000001", "Model label", "MOD.DE", "MOD GY");
+    given(allocations.findLatestByFundAsOf(TKF100, TRADE_DATE)).willReturn(List.of(inTheModel));
+    given(
+            allocations.findByIsinInAndEffectiveDateLessThanEqual(
+                List.of("IE0000000001", "IE0000000009"), TRADE_DATE))
+        .willReturn(List.of(inTheModel));
+    given(instruments.findByIsin("IE0000000009"))
+        .willReturn(
+            Optional.of(
+                instrument("IE0000000009")
+                    .displayName("Held, not in the model")
+                    .ric("HELD.DE")
+                    .bloombergTicker("HELD GY")
+                    .build()));
+
+    assertThat(
+            lookup.theDaysNames(
+                List.of(batch()), List.of("IE0000000001", "IE0000000009"), TRADE_DATE))
+        .isEqualTo(
+            new InstrumentNames(
+                Map.of("IE0000000001", "Model label", "IE0000000009", "Held, not in the model"),
+                Map.of("IE0000000001", "MOD.DE", "IE0000000009", "HELD.DE"),
+                Map.of("IE0000000001", "MOD GY", "IE0000000009", "HELD GY")));
   }
 
   private static TransactionBatch batch() {

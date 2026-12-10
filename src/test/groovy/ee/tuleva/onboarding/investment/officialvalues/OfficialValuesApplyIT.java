@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.INVALID;
@@ -652,6 +653,28 @@ class OfficialValuesApplyIT {
     assertThat(fundLimits.findLatestByFundAsOf(TUK00, PAST_VERSION))
         .map(FundLimit::getEffectiveDate)
         .contains(IN_FORCE_SINCE);
+  }
+
+  @Test
+  void aPositionLimitVersionWithANegativeLimitIsInvalidAndTheLimitsInForceStay() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "45", "50");
+
+    var check =
+        checkService.check(
+            document(
+                POSITION_LIMIT, PAST_VERSION, positionRow(TUK75, FIRST, PAST_VERSION, "-2", "-1")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(
+            new Reason(
+                NEGATIVE_POSITION_LIMIT, TUK75, FIRST, "softLimitPercent=-2, hardLimitPercent=-1"));
+    assertThat(applications()).isEmpty();
+    assertThat(positionLimits.findLatestByFundAsOf(TUK75, PAST_VERSION))
+        .extracting(PositionLimit::getEffectiveDate)
+        .containsOnly(IN_FORCE_SINCE);
   }
 
   @Test

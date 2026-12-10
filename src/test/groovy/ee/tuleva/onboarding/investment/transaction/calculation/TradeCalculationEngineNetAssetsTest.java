@@ -2,6 +2,8 @@ package ee.tuleva.onboarding.investment.transaction.calculation;
 
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
+import static ee.tuleva.onboarding.investment.transaction.LimitStatus.SOFT_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.SELL;
@@ -10,7 +12,6 @@ import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 
 import ee.tuleva.onboarding.investment.transaction.FundTransactionInput;
 import ee.tuleva.onboarding.investment.transaction.ModelWeight;
@@ -20,6 +21,7 @@ import ee.tuleva.onboarding.investment.transaction.TradeCalculation;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.Test;
 
 class TradeCalculationEngineNetAssetsTest {
@@ -156,8 +158,18 @@ class TradeCalculationEngineNetAssetsTest {
     var trades = engine.calculate(input, SELL).trades();
 
     assertThat(trades)
-        .extracting(TradeCalculation::isin, trade -> trade.tradeAmount().signum())
-        .containsExactlyInAnyOrder(tuple(INDEX_FUND, -1), tuple(OTHER_FUND, -1));
+        .usingRecursiveFieldByFieldElementComparator(
+            RecursiveComparisonConfiguration.builder()
+                .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .build())
+        .containsExactlyInAnyOrder(
+            new TradeCalculation(
+                INDEX_FUND,
+                new BigDecimal("-22727.27"),
+                new BigDecimal("0.577273"),
+                SOFT_LIMIT_EXCEEDED),
+            new TradeCalculation(
+                OTHER_FUND, new BigDecimal("-27272.73"), new BigDecimal("0.182727"), OK));
   }
 
   @Test

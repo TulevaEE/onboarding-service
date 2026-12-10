@@ -855,7 +855,8 @@ class TransactionPreparationServiceTest {
                     new BigDecimal("400"),
                     new BigDecimal("250"),
                     new BigDecimal("650"),
-                    new BigDecimal("450")))
+                    new BigDecimal("450"),
+                    new BigDecimal("700")))
             .reportCash(new BigDecimal("100000"))
             .appliedCash(new BigDecimal("100000"))
             .ledgerCash(new BigDecimal("95000"))

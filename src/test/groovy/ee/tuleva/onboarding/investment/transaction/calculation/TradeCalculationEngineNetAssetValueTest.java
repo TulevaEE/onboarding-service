@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.calculation;
 
+import static ee.tuleva.onboarding.investment.transaction.LiabilityBreakdowns.reservingPayouts;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_CAPPED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.HARD_LIMIT_EXCEEDED;
 import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
@@ -34,7 +35,7 @@ class TradeCalculationEngineNetAssetValueTest {
   private final TradeCalculationEngine engine = new TradeCalculationEngine();
 
   @Test
-  void theHardLimitHeadroomIsMeasuredAgainstTheNetAssetsOnceTradesSettle() {
+  void theHardLimitHeadroomIsMeasuredAgainstTheNetAssetValue() {
     var indexFund = new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"));
     var input =
         FundTransactionInput.builder()
@@ -55,8 +56,7 @@ class TradeCalculationEngineNetAssetValueTest {
   }
 
   @Test
-  void
-      anOverdraftIsPaidOutOfTheAssetsSoItLowersTheNetAssetsTheHardLimitHeadroomIsMeasuredAgainst() {
+  void anOverdraftIsPaidOutOfTheAssetsSoItLowersTheNavTheHardLimitHeadroomIsMeasuredAgainst() {
     var indexFund = new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"));
     var input =
         FundTransactionInput.builder()
@@ -79,7 +79,29 @@ class TradeCalculationEngineNetAssetValueTest {
   }
 
   @Test
-  void aPositionUnderTheHardLimitOfTheGrossAssetsButOverItOfTheNetAssetsIsOverItsHardLimit() {
+  void onAPayoutDayTheHardLimitHeadroomIsOfTheNav_notOfWhatIsLeftOnceTheReservedPayoutsArePaid() {
+    var indexFund = new PositionSnapshot(INDEX_FUND, new BigDecimal("290000"));
+    var reservedPayouts = new BigDecimal("50000");
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of(indexFund))
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(reservedPayouts)
+            .liabilityBreakdown(reservingPayouts(reservedPayouts))
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of(INDEX_FUND, THIRTY_PERCENT_HARD_LIMIT))
+            .build();
+
+    assertThat(HeadroomRedistribution.hardLimitHeadroom(input, indexFund))
+        .isEqualByComparingTo("9900");
+  }
+
+  @Test
+  void aPositionUnderTheHardLimitOfTheGrossAssetsButOverItOfTheNavIsOverItsHardLimit() {
     var input = heldAtModelWeights("310000", "690000");
 
     var indexFundTrade = trade(engine.calculate(input, REBALANCE).trades(), INDEX_FUND);
@@ -93,7 +115,7 @@ class TradeCalculationEngineNetAssetValueTest {
   }
 
   @Test
-  void aSwitchDayBuyIsCutBackToTheHardLimitOfTheNetAssets_soItIsNotOverItOnceThePurchasesArePaid() {
+  void aSwitchDayBuyIsCutBackToTheHardLimitOfTheNav_soItIsNotOverItOnceThePurchasesArePaid() {
     var unpaidPurchases = new BigDecimal("300000");
     var input =
         FundTransactionInput.builder()
@@ -129,7 +151,7 @@ class TradeCalculationEngineNetAssetValueTest {
   }
 
   @Test
-  void aSaleRelievesEveryPositionOverItsSoftLimitOfTheNetAssets_evenOneUnderItOfTheGrossAssets() {
+  void aSaleRelievesEveryPositionOverItsSoftLimitOfTheNav_evenOneUnderItOfTheGrossAssets() {
     var input =
         FundTransactionInput.builder()
             .fund(TUK75)
@@ -173,7 +195,7 @@ class TradeCalculationEngineNetAssetValueTest {
   }
 
   @Test
-  void liabilitiesThatTakeTheNetAssetsBelowZeroAreRejectedRatherThanSkippingTheLimits() {
+  void liabilitiesThatTakeTheNavBelowZeroAreRejectedRatherThanSkippingTheLimits() {
     var input =
         FundTransactionInput.builder()
             .fund(TUK75)
@@ -189,6 +211,28 @@ class TradeCalculationEngineNetAssetValueTest {
             .build();
 
     assertThatThrownBy(() -> engine.calculate(input, BUY))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void reservedPayoutsAboveWhatTheFundHoldsAreRejected_evenThoughTheNavLeavesThemOut() {
+    var reservedPayouts = new BigDecimal("1000001");
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of(new PositionSnapshot(INDEX_FUND, new BigDecimal("300000"))))
+            .modelWeights(List.of(new ModelWeight(INDEX_FUND, ONE)))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(reservedPayouts)
+            .liabilityBreakdown(reservingPayouts(reservedPayouts))
+            .receivables(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of(INDEX_FUND, THIRTY_PERCENT_HARD_LIMIT))
+            .build();
+
+    assertThatThrownBy(() -> engine.calculate(input, SELL))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.LiabilityBreakdowns.reservingPayouts;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -173,7 +174,7 @@ class FundTransactionInputTest {
   }
 
   @Test
-  void theNetAssetsOnceTradesSettleAreTheSecuritiesAndCashPlusTheReceivablesLessTheLiabilities() {
+  void theNetAssetValueIsTheSecuritiesAndCashPlusTheReceivablesLessTheLiabilities() {
     var input =
         input()
             .positions(List.of(HOLDING_A))
@@ -186,7 +187,7 @@ class FundTransactionInputTest {
   }
 
   @Test
-  void anOverdraftIsPaidOutOfTheAssetsSoANegativeBankBalanceLowersTheNetAssetsOnceTradesSettle() {
+  void anOverdraftIsPaidOutOfTheAssetsSoANegativeBankBalanceLowersTheNetAssetValue() {
     var input =
         input()
             .positions(List.of(HOLDING_A))
@@ -197,6 +198,20 @@ class FundTransactionInputTest {
             .build();
 
     assertThat(input.netAssetValue()).isEqualByComparingTo("840000");
+  }
+
+  @Test
+  void thePayoutsTradePrepReservesCashForAreLeftOutOfTheNetAssetValue() {
+    var input =
+        input()
+            .positions(List.of(HOLDING_A))
+            .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
+            .liabilities(new BigDecimal("300000"))
+            .liabilityBreakdown(reservingPayouts(new BigDecimal("200000")))
+            .receivables(new BigDecimal("40000"))
+            .build();
+
+    assertThat(input.netAssetValue()).isEqualByComparingTo("940000");
   }
 
   private static FundTransactionInput.FundTransactionInputBuilder input() {

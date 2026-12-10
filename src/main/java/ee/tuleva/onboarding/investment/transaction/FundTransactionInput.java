@@ -74,7 +74,15 @@ public record FundTransactionInput(
   }
 
   public BigDecimal netAssetValue() {
+    return assetsLeftAfterTheReservedPayouts().add(reservedPayouts());
+  }
+
+  public BigDecimal assetsLeftAfterTheReservedPayouts() {
     return grossPortfolioValue.subtract(liabilities).add(receivables);
+  }
+
+  private BigDecimal reservedPayouts() {
+    return liabilityBreakdown == null ? ZERO : liabilityBreakdown.reservedPayouts();
   }
 
   public BigDecimal excludedMarketValue() {

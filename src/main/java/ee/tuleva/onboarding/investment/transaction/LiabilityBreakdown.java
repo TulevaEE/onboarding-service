@@ -17,4 +17,5 @@ public record LiabilityBreakdown(
     BigDecimal incomingPaymentsClearing,
     BigDecimal unitReceivable,
     BigDecimal unitReceivableReported,
-    BigDecimal unitReceivableReceived) {}
+    BigDecimal unitReceivableReceived,
+    BigDecimal reservedPayouts) {}

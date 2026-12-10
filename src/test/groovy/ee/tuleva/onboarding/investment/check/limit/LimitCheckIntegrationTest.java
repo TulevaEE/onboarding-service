@@ -458,7 +458,7 @@ class LimitCheckIntegrationTest {
     "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10_registry.sql"
   })
   void
-      onASwitchDayABuyIsCappedAtTheHardLimitOfTheNetAssetsOnceTradesSettle_whileTheDailyCheckOnTheGrossAssetValueFindsNoBreach() {
+      onASwitchDayABuyIsCappedAtTheHardLimitOfTheNav_whileTheDailyCheckOnTheGrossAssetValueFindsNoBreach() {
     ClockHolder.setClock(SWITCH_DAY_MORNING);
     var navOnceTheTradesSettle = givenASwitchDayWhosePurchasesAreStillUnpaid();
     var command =

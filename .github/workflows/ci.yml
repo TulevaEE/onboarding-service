@@ -72,7 +72,7 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/master' || strategy.job-index != 0 }}
+          cache-read-only: ${{ (github.ref != 'refs/heads/master' && github.ref != 'refs/heads/gha-sharded-tests') || strategy.job-index != 0 }}
       - name: Download the timings the plan job hands every shard, once it has uploaded them
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,6 +149,8 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/gha-sharded-tests' }}
       - name: Build without the tests, which run in the shards
         run: ./gradlew build springContextGroups architectureTest -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
       - name: Upload the test classes' Spring context groups for the next run's shard plan
@@ -192,6 +194,8 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/gha-sharded-tests' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: shard-*

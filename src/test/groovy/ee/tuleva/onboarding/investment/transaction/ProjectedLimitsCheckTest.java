@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.LiabilityBreakdowns.reservingPayouts;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.LIMITS;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.OWNERSHIP_LIMIT;
 import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.OWNERSHIP_NOT_CHECKED;
@@ -49,7 +50,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "The trades take a position over its hard limit: IE00000000A1 10.00% → 16.00% of"
-                    + " the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
+                    + " the fund's NAV (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -63,7 +64,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "A position is over its soft limit after the trades: IE00000000A1 10.00% → 14.99%"
-                    + " of the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
+                    + " of the fund's NAV (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -77,7 +78,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_A,
                 "A position stays over its hard limit after the trades: IE00000000A1 20.00% →"
-                    + " 17.00% of the fund's net assets once trades settle (soft 10.00%, hard 15.00%)"));
+                    + " 17.00% of the fund's NAV (soft 10.00%, hard 15.00%)"));
   }
 
   @Test
@@ -92,7 +93,7 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_B,
                 "A position stays over its hard limit after the trades: IE00000000B2 9.00% →"
-                    + " 9.00% of the fund's net assets once trades settle (soft 5.00%, hard 8.00%)"));
+                    + " 9.00% of the fund's NAV (soft 5.00%, hard 8.00%)"));
   }
 
   @Test
@@ -125,12 +126,11 @@ class ProjectedLimitsCheckTest {
                 POSITION_LIMIT,
                 FUND_B,
                 "A position is over its soft limit after the trades: IE00000000B2 5.00% → 6.00%"
-                    + " of the fund's net assets once trades settle (soft 5.00%, hard 8.00%)"));
+                    + " of the fund's NAV (soft 5.00%, hard 8.00%)"));
   }
 
   @Test
-  void
-      positionsAreWeighedAgainstTheNetAssetsOnceTradesSettle_likeTheEngineCapsThem_notAgainstTheGrossAssets() {
+  void positionsAreWeighedAgainstTheNav_likeTheEngineCapsThem_notAgainstTheGrossAssets() {
     var input =
         holding(Map.of(FUND_A, "100000"), "900000").liabilities(new BigDecimal("100000")).build();
     var orders = List.of(etf(BUY, FUND_A, "49000").build());
@@ -231,7 +231,7 @@ class ProjectedLimitsCheckTest {
 
   @Test
   void
-      aHeldPositionOverItsHardLimitOfSecuritiesAndCash_butUnderItOfTheNetAssetsWithReceivables_isNoError() {
+      aHeldPositionOverItsHardLimitOfSecuritiesAndCash_butUnderItOfTheNavWithReceivables_isNoError() {
     var input =
         holding(Map.of(FUND_A, "160000"), "840000").receivables(new BigDecimal("100000")).build();
 
@@ -246,7 +246,7 @@ class ProjectedLimitsCheckTest {
 
   @Test
   void
-      aHeldPositionUnderItsHardLimitOfTheGrossAssets_butOverItOfTheNetAssetsAnOverdraftLowers_isAnError() {
+      aHeldPositionUnderItsHardLimitOfTheGrossAssets_butOverItOfTheNavAnOverdraftLowers_isAnError() {
     var input =
         holding(Map.of(FUND_A, "140000", FUND_C, "810000"), "-100000")
             .appliedCash(new BigDecimal("-100000"))
@@ -260,6 +260,26 @@ class ProjectedLimitsCheckTest {
                 Optional.empty()))
         .extracting(PreTradeFinding::severity, PreTradeFinding::isin)
         .containsExactly(tuple(PreTradeSeverity.ERROR, FUND_A));
+  }
+
+  @Test
+  void onAPayoutDayAHoldingWithinItsHardLimitOfTheNav_isNoError_evenWhenThePayoutWouldTakeItOver() {
+    var reservedPayouts = new BigDecimal("20000");
+    var input =
+        holding(Map.of(FUND_A, "297000", FUND_C, "703000"), "0")
+            .liabilities(reservedPayouts)
+            .liabilityBreakdown(reservingPayouts(reservedPayouts))
+            .build();
+
+    assertThat(
+            ProjectedLimitsCheck.check(
+                ProjectedPortfolio.of(input, List.of()),
+                List.of(),
+                Map.of(
+                    FUND_A,
+                    new PositionLimitSnapshot(new BigDecimal("0.2965"), new BigDecimal("0.30"))),
+                Optional.empty()))
+        .isEmpty();
   }
 
   private static List<PreTradeFinding> positionLimits(

@@ -164,7 +164,9 @@ public class TransactionInputService {
     BigDecimal r45Used = r45OnTheBalance.map(NettedForecast::after).orElse(r45Reserved);
     liabilities = liabilities.add(r45Used);
 
-    liabilities = liabilities.add(getAdjustment(manualAdjustments, "additionalLiabilities"));
+    BigDecimal additionalLiabilities = getAdjustment(manualAdjustments, "additionalLiabilities");
+    liabilities = liabilities.add(additionalLiabilities);
+    BigDecimal reservedPayouts = pevaRava.add(r16).add(r45Used).add(additionalLiabilities);
     receivables = receivables.add(getAdjustment(manualAdjustments, "additionalReceivables"));
 
     UnsettledTrades reportedTrades = unsettledTradeReader.read(fund, positionDate);
@@ -203,7 +205,8 @@ public class TransactionInputService {
             registerCash.incomingPaymentsClearing(),
             unitReceivableDue,
             unitReceivable.reported(),
-            unitReceivable.receivedSinceReport());
+            unitReceivable.receivedSinceReport(),
+            reservedPayouts);
 
     return FundTransactionInput.builder()
         .fund(fund)

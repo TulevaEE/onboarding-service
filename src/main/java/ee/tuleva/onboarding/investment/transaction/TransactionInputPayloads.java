@@ -81,6 +81,7 @@ final class TransactionInputPayloads {
     putIfPresent(map, "unitReceivable", plain(breakdown.unitReceivable()));
     putIfPresent(map, "unitReceivableReported", plain(breakdown.unitReceivableReported()));
     putIfPresent(map, "unitReceivableReceived", plain(breakdown.unitReceivableReceived()));
+    putIfPresent(map, "reservedPayouts", plain(breakdown.reservedPayouts()));
     return map;
   }
 

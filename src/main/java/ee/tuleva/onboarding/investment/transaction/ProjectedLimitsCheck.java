@@ -61,10 +61,10 @@ final class ProjectedLimitsCheck {
     if (limit == null) {
       return Optional.empty();
     }
-    BigDecimal before = portfolio.weightBefore(isin);
-    BigDecimal after = portfolio.weightAfter(isin);
+    BigDecimal before = portfolio.navShareBefore(isin);
+    BigDecimal after = portfolio.navShareAfter(isin);
     String reading =
-        "%s %s → %s of the fund's net assets once trades settle (soft %s, hard %s)"
+        "%s %s → %s of the fund's NAV (soft %s, hard %s)"
             .formatted(
                 isin,
                 percent(before),

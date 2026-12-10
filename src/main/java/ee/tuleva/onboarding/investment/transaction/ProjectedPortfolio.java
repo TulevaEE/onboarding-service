@@ -19,7 +19,8 @@ record ProjectedPortfolio(
     Map<String, BigDecimal> valuesAfter,
     BigDecimal cashBefore,
     BigDecimal cashAfter,
-    BigDecimal netAssets) {
+    BigDecimal netAssets,
+    BigDecimal netAssetValue) {
 
   private static final int WEIGHT_SCALE = 10;
 
@@ -48,7 +49,12 @@ record ProjectedPortfolio(
     BigDecimal traded =
         orders.stream().map(ProjectedPortfolio::signed).reduce(ZERO, BigDecimal::add);
     return new ProjectedPortfolio(
-        Map.copyOf(before), Map.copyOf(after), cash, cash.subtract(traded), securities.add(cash));
+        Map.copyOf(before),
+        Map.copyOf(after),
+        cash,
+        cash.subtract(traded),
+        securities.add(cash),
+        input.netAssetValue());
   }
 
   private static BigDecimal signed(TransactionOrder order) {
@@ -70,6 +76,14 @@ record ProjectedPortfolio(
 
   BigDecimal valueAfter(String isin) {
     return valuesAfter.getOrDefault(isin, ZERO);
+  }
+
+  BigDecimal navShareBefore(String isin) {
+    return valuesBefore.getOrDefault(isin, ZERO).divide(netAssetValue, WEIGHT_SCALE, HALF_UP);
+  }
+
+  BigDecimal navShareAfter(String isin) {
+    return valuesAfter.getOrDefault(isin, ZERO).divide(netAssetValue, WEIGHT_SCALE, HALF_UP);
   }
 
   BigDecimal cashWeightBefore() {

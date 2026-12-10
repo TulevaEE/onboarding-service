@@ -35,7 +35,7 @@ class TransactionPayloadsNetAssetValueTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void theInputRecordsTheNetAssetsOnceTradesSettleAndEachPositionsShareOfThem() {
+  void theInputRecordsTheNetAssetValueAndEachPositionsShareOfIt() {
     var payload = TransactionInputPayloads.serializeInput(INPUT, Map.of());
 
     assertThat(payload).containsEntry("netAssetValue", "1050000");
@@ -49,7 +49,7 @@ class TransactionPayloadsNetAssetValueTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheNetAssetsOnceTradesSettle() {
+  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheNetAssetValue() {
     var trades =
         List.of(
             new TradeCalculation("IE00A", new BigDecimal("-55000"), new BigDecimal("0.450000"), OK),
@@ -75,7 +75,7 @@ class TransactionPayloadsNetAssetValueTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void netAssetsBelowZeroRecordNoShares_ratherThanNegativeWeights() {
+  void aNetAssetValueBelowZeroRecordsNoShares_ratherThanNegativeWeights() {
     var liabilitiesAboveTheAssets =
         FundTransactionInput.builder()
             .fund(TUK75)

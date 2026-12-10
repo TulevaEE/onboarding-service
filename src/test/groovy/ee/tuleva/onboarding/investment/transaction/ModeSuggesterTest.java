@@ -206,7 +206,7 @@ class ModeSuggesterTest {
         .isEqualTo(
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
-                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's net assets once trades settle, hard limit"
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit"
                     + " 12.00%"));
   }
 
@@ -236,7 +236,7 @@ class ModeSuggesterTest {
             new ModeSuggestion(
                 SuggestedMode.SELL,
                 "Free cash EUR -1.00 is below zero; IE00BFG1TM61 is over its hard limit: 12.50%"
-                    + " of the fund's net assets once trades settle, hard limit 12.00%"));
+                    + " of the fund's NAV, hard limit 12.00%"));
   }
 
   @Test
@@ -250,7 +250,7 @@ class ModeSuggesterTest {
                 SuggestedMode.SELL_FAST,
                 "Free cash EUR -1.00 is below zero, and an index fund sale placed today settles on"
                     + " 14.12.2026, after the PEVA/RAVA execution on 10.12.2026; IE00BFG1TM61 is"
-                    + " over its hard limit: 12.50% of the fund's net assets once trades settle, hard limit 12.00%"));
+                    + " over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%"));
   }
 
   @Test
@@ -264,7 +264,7 @@ class ModeSuggesterTest {
                 SuggestedMode.REBALANCE,
                 "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
                     + " were sent: deadline 02.02.2027; IE00BFG1TM61 is over its hard limit:"
-                    + " 12.50% of the fund's net assets once trades settle, hard limit 12.00%"));
+                    + " 12.50% of the fund's NAV, hard limit 12.00%"));
   }
 
   @Test
@@ -276,8 +276,7 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void
-      aPositionUnderItsHardLimitOfTheGrossAssetsButOverItOfTheNetAssetsOnceTradesSettle_suggestsRebalance() {
+  void aPositionUnderItsHardLimitOfTheGrossAssetsButOverItOfTheNav_suggestsRebalance() {
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
     var unpaidPurchases = new BigDecimal("200000");
     var input =
@@ -301,13 +300,11 @@ class ModeSuggesterTest {
         .isEqualTo(
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
-                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's net assets once trades"
-                    + " settle, hard limit 12.00%"));
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%"));
   }
 
   @Test
-  void
-      aFundWhoseOverdraftCancelsItsPortfolioValue_isStillCheckedForHardLimitBreaches_onItsNetAssetsOnceTradesSettle() {
+  void aFundWhoseOverdraftCancelsItsPortfolioValue_isStillCheckedForHardLimitBreaches_onItsNav() {
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
     var input =
         FundTransactionInput.builder()

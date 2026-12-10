@@ -172,14 +172,13 @@ class ModeSuggester {
         input.positionLimits().entrySet().stream()
             .sorted(Map.Entry.comparingByKey())
             .filter(
-                limit -> isOverItsHardLimit(held.weightBefore(limit.getKey()), limit.getValue()))
+                limit -> isOverItsHardLimit(held.navShareBefore(limit.getKey()), limit.getValue()))
             .map(
                 limit ->
-                    ("%s is over its hard limit: %s of the fund's net assets once trades settle,"
-                            + " hard limit %s")
+                    "%s is over its hard limit: %s of the fund's NAV, hard limit %s"
                         .formatted(
                             limit.getKey(),
-                            percent(held.weightBefore(limit.getKey())),
+                            percent(held.navShareBefore(limit.getKey())),
                             percent(limit.getValue().hardLimit())))
             .toList();
     return breaches.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", breaches));

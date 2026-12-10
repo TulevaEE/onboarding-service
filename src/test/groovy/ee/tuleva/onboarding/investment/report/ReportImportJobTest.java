@@ -3,13 +3,15 @@ package ee.tuleva.onboarding.investment.report;
 import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportType.POSITIONS;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.pipeline.PipelineStep.REPORT_IMPORT;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.pipeline.PipelineNotifier;
+import ee.tuleva.onboarding.pipeline.PipelineRunner;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +37,7 @@ class ReportImportJobTest {
   @Mock private InvestmentReportRepository reportRepository;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private PipelineTracker pipelineTracker;
-  @Mock private PipelineNotifier pipelineNotifier;
+  @Mock private PipelineRunner pipelineRunner;
   @Mock private OperationsNotificationService notificationService;
 
   private InvestmentReportService reportService;
@@ -57,7 +59,7 @@ class ReportImportJobTest {
             FIXED_CLOCK,
             eventPublisher,
             pipelineTracker,
-            pipelineNotifier,
+            pipelineRunner,
             notificationService);
   }
 
@@ -400,6 +402,54 @@ class ReportImportJobTest {
     job.importForDate(date);
 
     verify(reportRepository).save(any(InvestmentReport.class));
+  }
+
+  @Test
+  void aReportWhoseChainThrowsFailsTheStepsTheChainLeftRunning() {
+    setupReportRepositoryMocks();
+    var date = LocalDate.now(FIXED_CLOCK).minusDays(1);
+    when(source.getProvider()).thenReturn(SEB);
+    when(source.getSupportedReportTypes()).thenReturn(List.of(POSITIONS));
+    when(source.fetch(POSITIONS, date))
+        .thenReturn(
+            Optional.of(new ByteArrayInputStream(SAMPLE_CSV.getBytes(StandardCharsets.UTF_8))));
+    when(source.getKey(POSITIONS, date)).thenReturn("seb/" + date + "_positions.csv");
+    when(source.getLastModified(POSITIONS, date)).thenReturn(Optional.empty());
+    when(source.extractCsvMetadata(any())).thenReturn(Map.of());
+    doThrow(new IllegalStateException("sync failed"))
+        .when(eventPublisher)
+        .publishEvent(any(Object.class));
+
+    job.importForDate(date);
+
+    verify(pipelineTracker).runningStepsAfterFailed(REPORT_IMPORT, "sync failed");
+  }
+
+  @Test
+  void theScheduledRunImportsTheReportsUnderAScheduledImportPipeline() {
+    willAnswer(runsTheChain()).given(pipelineRunner).runScheduledImport(eq("cron:12:00"), any());
+
+    job.schedule();
+
+    verify(pipelineTracker).stepStarted(REPORT_IMPORT);
+    verify(pipelineTracker).stepCompleted(REPORT_IMPORT);
+  }
+
+  @Test
+  void aRerunImportsTheReportsUnderAManualImportPipeline() {
+    willAnswer(runsTheChain()).given(pipelineRunner).rerunImport(eq("ReportImportJob"), any());
+
+    job.onReportImportRequested();
+
+    verify(pipelineTracker).stepStarted(REPORT_IMPORT);
+    verify(pipelineTracker).stepCompleted(REPORT_IMPORT);
+  }
+
+  private static org.mockito.stubbing.Answer<Void> runsTheChain() {
+    return invocation -> {
+      invocation.<Runnable>getArgument(1).run();
+      return null;
+    };
   }
 
   @Test

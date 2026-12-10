@@ -27,6 +27,7 @@ import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.report.SebReportAsOfDate;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.pipeline.PipelineNotifier;
+import ee.tuleva.onboarding.pipeline.PipelineRunner;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.time.Clock;
@@ -58,6 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
   CsvToJsonConverter.class,
   PipelineTracker.class,
   PipelineNotifier.class,
+  PipelineRunner.class,
   JobRunRecording.class,
   FundPositionImportRerunIT.FixedClock.class
 })

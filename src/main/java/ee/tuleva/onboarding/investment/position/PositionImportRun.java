@@ -41,12 +41,6 @@ class PositionImportRun {
     }
   }
 
-  void failIfAnyDayCrashed() {
-    if (!crashedDates.isEmpty()) {
-      throw new IllegalStateException(crashDetail());
-    }
-  }
-
   private String crashDetail() {
     var crash =
         "Position import crashed, cause in the application log: provider=%s, dates=%s, error=%s"

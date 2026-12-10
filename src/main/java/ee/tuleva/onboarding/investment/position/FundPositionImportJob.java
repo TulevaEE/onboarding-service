@@ -71,10 +71,9 @@ public class FundPositionImportJob {
         .isPresent();
   }
 
-  PositionImportRun runImportPipeline() {
+  void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
-    var run = runImport();
-    run.reportTo(pipelineTracker);
+    runImport().reportTo(pipelineTracker);
 
     pipelineTracker.stepStarted(HEALTH_CHECK);
     if (healthCheckFailed) {
@@ -86,7 +85,6 @@ public class FundPositionImportJob {
     }
 
     eventPublisher.publishEvent(new FundPositionsImported());
-    return run;
   }
 
   private boolean healthCheckFailed;

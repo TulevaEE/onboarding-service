@@ -7,8 +7,7 @@ import static ee.tuleva.onboarding.pipeline.PipelineStep.REPORT_IMPORT;
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
 import ee.tuleva.onboarding.investment.event.RunReportImportRequested;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.pipeline.PipelineNotifier;
-import ee.tuleva.onboarding.pipeline.PipelineRun;
+import ee.tuleva.onboarding.pipeline.PipelineRunner;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -50,7 +49,7 @@ public class ReportImportJob {
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final PipelineTracker pipelineTracker;
-  private final PipelineNotifier pipelineNotifier;
+  private final PipelineRunner pipelineRunner;
   private final OperationsNotificationService notificationService;
 
   @Scheduled(cron = IMPORT_BUSINESS_HOURS, zone = TIMEZONE)
@@ -60,17 +59,15 @@ public class ReportImportJob {
         "cron:"
             + LocalTime.now(clock.withZone(ESTONIAN_ZONE))
                 .truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
-    pipelineTracker.start(PipelineRun.PipelineType.IMPORT, trigger);
-    try {
-      eventPublisher.publishEvent(new RunReportImportRequested());
-    } finally {
-      pipelineNotifier.sendCompleted(pipelineTracker.current());
-      pipelineTracker.clear();
-    }
+    pipelineRunner.runScheduledImport(trigger, this::importReports);
   }
 
   @EventListener(RunReportImportRequested.class)
   public void onReportImportRequested() {
+    pipelineRunner.rerunImport(JOB_NAME, this::importReports);
+  }
+
+  private void importReports() {
     pipelineTracker.stepStarted(REPORT_IMPORT);
     runImport();
     pipelineTracker.stepCompleted(REPORT_IMPORT);
@@ -112,6 +109,7 @@ public class ReportImportJob {
           reportType,
           date,
           e);
+      pipelineTracker.runningStepsAfterFailed(REPORT_IMPORT, e.getMessage());
     }
   }
 

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.pipeline;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.time.Clock;
@@ -15,6 +16,40 @@ class PipelineRunTest {
   @AfterEach
   void resetClock() {
     ClockHolder.setDefaultClock();
+  }
+
+  @Test
+  void runningStepsFailedFailsEveryStepStillRunning() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted("Report Import");
+    pipeline.stepStarted("Position Import");
+    pipeline.stepCompleted("Position Import");
+    pipeline.stepStarted("Fee Accrual Sync");
+
+    pipeline.runningStepsFailed("sync failed");
+
+    assertThat(pipeline.getSteps())
+        .extracting(PipelineRun.StepResult::getName, PipelineRun.StepResult::getStatus)
+        .containsExactly(
+            tuple("Report Import", PipelineRun.StepStatus.FAILED),
+            tuple("Position Import", PipelineRun.StepStatus.COMPLETED),
+            tuple("Fee Accrual Sync", PipelineRun.StepStatus.FAILED));
+  }
+
+  @Test
+  void firstFailureOtherThanAStepLooksPastThatStepsFailure() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted("Health Check");
+    pipeline.stepFailed("Health Check", "Import blocked");
+    pipeline.stepStarted("Fee Accrual Sync");
+    pipeline.stepFailed("Fee Accrual Sync", "sync failed");
+
+    assertThat(pipeline.firstFailureOtherThan("Health Check"))
+        .map(PipelineRun.StepResult::getName)
+        .contains("Fee Accrual Sync");
+    assertThat(pipeline.firstFailureOtherThan("Fee Accrual Sync"))
+        .map(PipelineRun.StepResult::getName)
+        .contains("Health Check");
   }
 
   @Test

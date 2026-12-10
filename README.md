@@ -155,7 +155,11 @@ The image is pushed with the commit SHA as its only tag. `tag-ecs-latest` then m
 (which the ECS task definitions run) and `latest` to master's newest commit that has an image, one run
 at a time and never backwards, so an older commit whose build finishes last cannot replace a newer
 one. `deploy-ecs-staging` and `deploy-ecs-production` deploy whatever `ecs-latest` holds when they
-start. Re-running either job redeploys the current image; to roll back, revert the commit on master.
+start. Re-running either job redeploys the current image, never an older one.
+
+To roll back, run the **Roll back** workflow on master with the full SHA of the earlier master commit
+to run again: it moves `ecs-latest` back to that commit's image and deploys staging and production.
+The next push to master moves `ecs-latest` forward again, so revert or fix the bad commit as well.
 
 ### How to add new pension funds?
 1. Add the new fund to the `funds` database table.

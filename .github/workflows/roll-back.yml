@@ -1,0 +1,92 @@
+name: Roll back
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of the earlier master commit to run again
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEPLOY_ROLE_ARN: arn:aws:iam::641866833894:role/github-actions-onboarding-service
+  DEPLOY_REGION: eu-central-1
+  ECR_REPOSITORY: onboarding-service
+  ECS_CLUSTER: onboarding-service-cluster
+
+jobs:
+  roll-back-ecs-latest:
+    name: roll-back-ecs-latest
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: tag-ecs-latest
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-roll-back-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - name: Move ecs-latest back to the commit's image
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: etc/deploy/roll-back-ecs-latest.sh "$COMMIT"
+
+  deploy-ecs-production:
+    name: deploy-ecs-production
+    needs: roll-back-ecs-latest
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-ecs-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-production-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - name: Deploy onboarding-service-production and verify rollout
+        timeout-minutes: 35
+        run: etc/deploy/deploy-ecs-service.sh onboarding-service-production
+
+  deploy-ecs-staging:
+    name: deploy-ecs-staging
+    needs: roll-back-ecs-latest
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-ecs-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-staging-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - name: Deploy onboarding-service-staging and verify rollout
+        timeout-minutes: 35
+        run: etc/deploy/deploy-ecs-service.sh onboarding-service-staging

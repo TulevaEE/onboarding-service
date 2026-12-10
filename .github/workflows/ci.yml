@@ -571,7 +571,12 @@ jobs:
       - name: Send master's dependency tree to Snyk
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: npx --yes snyk@1.1309.1 monitor --org=tuleva
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "SNYK_TOKEN is not set in the production environment" >&2
+            exit 1
+          fi
+          npx --yes snyk@1.1309.1 monitor --org=tuleva
 
   flag-for-additional-review:
     name: flag-for-additional-review

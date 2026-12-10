@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Moves `latest` and `ecs-latest` back to an earlier master commit's image. tag-ecs-latest moves
-# them forward again on the next push to master, so a rollback lasts until the fix or revert lands.
+# them forward again whenever it next runs on master, after a new push or a re-run, so a rollback
+# lasts until the fix or revert lands.
 
 set -euo pipefail
 

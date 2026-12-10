@@ -23,7 +23,7 @@ class HardLimitsInForce {
   private final PositionLimitRepository positionLimits;
   private final OfficialValuesCheckRepository checks;
 
-  Map<String, BigDecimal> on(TulevaFund fund, LocalDate date) {
+  Map<String, BigDecimal> on(TulevaFund fund, LocalDate date, CheckMoment moment) {
     List<PositionLimit> stored = positionLimits.findLatestByFundAsOf(fund, date);
     Map<String, BigDecimal> storedLimits = byIsinOf(stored);
     Optional<LocalDate> storedDate =
@@ -32,10 +32,18 @@ class HardLimitsInForce {
         .filter(adopted -> storedDate.filter(adoptedDateOf(adopted)::isBefore).isEmpty())
         .map(
             adopted ->
-                storedDate.filter(adoptedDateOf(adopted)::equals).isPresent()
-                    ? stricterOf(storedLimits, byIsin(adopted))
-                    : byIsin(adopted))
+                replacesTheStoredVersion(moment, adoptedDateOf(adopted), storedDate)
+                    ? byIsin(adopted)
+                    : stricterOf(storedLimits, byIsin(adopted)))
         .orElse(storedLimits);
+  }
+
+  private static boolean replacesTheStoredVersion(
+      CheckMoment moment, LocalDate adoptedDate, Optional<LocalDate> storedDate) {
+    return switch (moment) {
+      case WHEN_CHECKED -> storedDate.filter(adoptedDate::equals).isEmpty();
+      case WHEN_APPLIED -> storedDate.isEmpty();
+    };
   }
 
   private static LocalDate adoptedDateOf(List<DocumentLimit> adopted) {

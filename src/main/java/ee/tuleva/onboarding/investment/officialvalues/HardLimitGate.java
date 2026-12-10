@@ -30,20 +30,22 @@ class HardLimitGate {
   private final ModelPortfolioAllocationRepository allocations;
   private final Clock clock;
 
-  Outcome check(List<DocumentAllocation> rows) {
+  Outcome check(List<DocumentAllocation> rows, CheckMoment moment) {
     var funds =
         DocumentRows.byFund(rows).entrySet().stream()
-            .map(fund -> breachesOf(fund.getKey(), fund.getValue()))
+            .map(fund -> breachesOf(fund.getKey(), fund.getValue(), moment))
             .toList();
     return new Outcome(
         funds.stream().flatMap(FundBreaches::reasons).toList(),
         funds.stream().flatMap(FundBreaches::warnings).toList());
   }
 
-  private FundBreaches breachesOf(TulevaFund fund, List<DocumentAllocation> rows) {
+  private FundBreaches breachesOf(
+      TulevaFund fund, List<DocumentAllocation> rows, CheckMoment moment) {
     LocalDate versionDate = rows.getFirst().effectiveDate();
     Standing standing = standingOf(fund, versionDate);
-    Map<String, BigDecimal> limits = hardLimits.on(fund, standing.measuredOn(versionDate, today()));
+    Map<String, BigDecimal> limits =
+        hardLimits.on(fund, standing.measuredOn(versionDate, today()), moment);
     return new FundBreaches(
         standing,
         rows.stream()

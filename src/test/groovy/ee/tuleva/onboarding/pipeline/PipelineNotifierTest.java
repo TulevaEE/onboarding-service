@@ -219,6 +219,87 @@ class PipelineNotifierTest {
   }
 
   @Test
+  void aLaterStepAnExceptionLeftRunningIsReportedAsStoppingTheChain() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted(PipelineStep.POSITION_IMPORT);
+    pipeline.stepFailed(PipelineStep.POSITION_IMPORT, "crashed");
+    pipeline.stepStarted(PipelineStep.HEALTH_CHECK);
+    pipeline.stepCompleted(PipelineStep.HEALTH_CHECK);
+    pipeline.stepStarted(PipelineStep.FEE_ACCRUAL_SYNC);
+
+    notifier.sendCompleted(pipeline);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            endsWith(
+                """
+
+                Chain stopped. Fix and re-trigger:
+                INSERT INTO investment_job_trigger (job_name) VALUES ('FundPositionImportJob');"""),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aFailureOfThePipelinesLastStepIsNotReportedAsStoppingTheChain() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted(PipelineStep.FEE_ACCRUAL_SYNC);
+    pipeline.stepCompleted(PipelineStep.FEE_ACCRUAL_SYNC);
+    pipeline.stepStarted(PipelineStep.INSTRUMENT_FEE_ACCRUAL);
+    pipeline.stepFailed(PipelineStep.INSTRUMENT_FEE_ACCRUAL, "crashed");
+
+    notifier.sendCompleted(pipeline);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            endsWith(
+                """
+                     crashed
+
+                Fix and re-trigger:
+                INSERT INTO investment_job_trigger (job_name) VALUES ('InstrumentFeeAccrualJob');"""),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void aPipelineStartedPartWayListsOnlyTheStepsAfterItsStartAsSkipped() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+    var pipeline =
+        new PipelineRun(
+            PipelineRun.PipelineType.IMPORT,
+            "FundPositionImportJob",
+            PipelineRun.TriggerSource.MANUAL);
+    pipeline.stepStarted(PipelineStep.POSITION_IMPORT);
+    pipeline.stepFailed(PipelineStep.POSITION_IMPORT, "crashed");
+    pipeline.stepStarted(PipelineStep.HEALTH_CHECK);
+    pipeline.stepCompleted(PipelineStep.HEALTH_CHECK);
+    pipeline.stepStarted(PipelineStep.FEE_ACCRUAL_SYNC);
+    pipeline.stepCompleted(PipelineStep.FEE_ACCRUAL_SYNC);
+    pipeline.stepStarted(PipelineStep.INSTRUMENT_FEE_ACCRUAL);
+    pipeline.stepCompleted(PipelineStep.INSTRUMENT_FEE_ACCRUAL);
+
+    notifier.sendCompleted(pipeline);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ Import PIPELINE [manual] FAILED
+
+            ❌ Position Import FAILED (0s)
+                 crashed
+            ✅ Health Check (0s)
+            ✅ Fee Accrual Sync (0s)
+            ✅ Instrument Fee Accrual (0s)
+            ⏭\uFE0F Execution Matching (skipped)
+
+            Fix and re-trigger:
+            INSERT INTO investment_job_trigger (job_name) VALUES ('FundPositionImportJob');""",
+            INVESTMENT);
+  }
+
+  @Test
   void totalDurationJustUnderAMinuteIsFormattedInSeconds() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
     var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");

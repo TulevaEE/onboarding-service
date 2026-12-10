@@ -121,7 +121,6 @@ class FundPositionImportRerunIT {
             ❌ Position Import FAILED (0s)
                  Position import crashed, cause in the application log: provider=SEB, dates=[2026-12-03], error=DataIntegrityViolationException
             ✅ Health Check (0s)
-            ⏭️ Report Import (skipped)
             ⏭️ Execution Matching (skipped)
             ⏭️ Fee Accrual Sync (skipped)
             ⏭️ Instrument Fee Accrual (skipped)

@@ -7,7 +7,7 @@ import static ee.tuleva.onboarding.investment.fees.ocf.UnderlyingWeightBasis.MON
 import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
-import static ee.tuleva.onboarding.ledger.SystemAccount.INTEREST_INCOME;
+import static ee.tuleva.onboarding.ledger.SystemAccount.OVERDRAFT_INTEREST;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -144,7 +144,11 @@ class OcfCalculationServiceIT {
     var ledger = new BankStatementLedgerLines(jdbcClient);
     ledger.book(TUK75, "BANK_FEE", LocalDateTime.of(2026, 9, 15, 8, 0), BANK_FEE, "0.18");
     ledger.book(
-        TUK75, "INTEREST_RECEIVED", LocalDateTime.of(2026, 9, 30, 8, 0), INTEREST_INCOME, "4.20");
+        TUK75,
+        "INTEREST_RECEIVED",
+        LocalDateTime.of(2026, 9, 30, 8, 0),
+        OVERDRAFT_INTEREST,
+        "4.20");
 
     service.calculateOcf(TUK75, SEPTEMBER);
 

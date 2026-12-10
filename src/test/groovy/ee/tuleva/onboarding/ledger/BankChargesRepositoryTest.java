@@ -45,7 +45,7 @@ class BankChargesRepositoryTest {
   void addsUpTheBankFeesNetOfRefundsAndTheOverdraftInterestTheFundPaid() {
     bankStatementFee(TKF100, "-0.18", LocalDate.of(2026, 3, 5));
     bankStatementFee(TKF100, "0.06", LocalDate.of(2026, 3, 20));
-    bankStatementInterest(TKF100, "-4.20", MARCH_LAST);
+    overdraftInterest(TKF100, "-4.20", MARCH_LAST);
 
     assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST))
         .usingRecursiveComparison()
@@ -84,59 +84,24 @@ class BankChargesRepositoryTest {
   }
 
   @Test
-  void anEarnedInterestLineAndItsReversalCancelOut() {
-    bankStatementInterest(TKF100, "10.00", LocalDate.of(2026, 3, 5));
-    bankStatementInterest(TKF100, "-10.00", LocalDate.of(2026, 3, 6));
-
-    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
-        .isEqualByComparingTo(BigDecimal.ZERO);
-  }
-
-  @Test
-  void theReversalOfInterestEarnedBeforeTheWindowIsNotOverdraftInterest() {
-    bankStatementInterest(TKF100, "10.00", LocalDate.of(2026, 2, 27));
-    bankStatementInterest(TKF100, "-10.00", LocalDate.of(2026, 3, 3));
-
-    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
-        .isEqualByComparingTo(BigDecimal.ZERO);
-  }
-
-  @Test
-  void overdraftInterestRefundedInsideTheWindowCancelsOut() {
-    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
+  void interestEarnedOfTheSameAmountDoesNotCancelAnOverdraftCharge() {
+    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 2, 27));
+    overdraftInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
     bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 3, 20));
-
-    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
-        .isEqualByComparingTo(BigDecimal.ZERO);
-  }
-
-  @Test
-  void overdraftInterestRefundedAfterTheWindowStillCountsInIt() {
-    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
-    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 4, 2));
 
     assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
         .isEqualByComparingTo("5.00");
   }
 
   @Test
-  void aRefundCancelsOneOfTwoEqualOverdraftInterestLinesAndLeavesTheOther() {
-    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
-    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 17));
-    bankStatementInterest(TKF100, "5.00", LocalDate.of(2026, 3, 20));
-    bankStatementInterest(TKF100, "-0.70", LocalDate.of(2026, 3, 31));
+  void countsOnlyTheFundsOwnOverdraftInterestBookedOnTheDaysOfTheWindow() {
+    overdraftInterest(TUK75, "-5.00", LocalDate.of(2026, 3, 5));
+    overdraftInterest(TKF100, "-1.00", LocalDate.of(2026, 2, 28));
+    overdraftInterest(TKF100, "-0.70", MARCH_LAST);
+    overdraftInterest(TKF100, "-2.00", LocalDate.of(2026, 4, 1));
 
     assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
-        .isEqualByComparingTo("5.70");
-  }
-
-  @Test
-  void anotherFundsInterestLineDoesNotCancelThisFundsOverdraftInterest() {
-    bankStatementInterest(TUK75, "5.00", LocalDate.of(2026, 3, 5));
-    bankStatementInterest(TKF100, "-5.00", LocalDate.of(2026, 3, 10));
-
-    assertThat(repository.chargedBetween(TKF100, MARCH_FIRST, MARCH_LAST).overdraftInterest())
-        .isEqualByComparingTo("5.00");
+        .isEqualByComparingTo("0.70");
   }
 
   @Test
@@ -223,6 +188,16 @@ class BankChargesRepositoryTest {
         randomUUID(),
         FUND_INVESTMENT_CASH_CLEARING,
         bookingDate);
+  }
+
+  private void overdraftInterest(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
+    fundBankLedger.recordOverdraftInterest(
+        fund,
+        new BigDecimal(statementAmount),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        bookingDate,
+        "arvelduskrediidi intress");
   }
 
   private void registrarContribution(TulevaFund fund, LocalDate bookingDate) {

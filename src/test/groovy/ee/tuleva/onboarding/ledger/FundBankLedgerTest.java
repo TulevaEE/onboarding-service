@@ -106,6 +106,36 @@ class FundBankLedgerTest {
   }
 
   @Test
+  void
+      recordOverdraftInterest_chargesTheInterestTheBankDebitedToTheFundsOverdraftInterestAccount() {
+    var amount = new BigDecimal("-1.25");
+    var externalReference = randomUUID();
+    var clearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
+    var interestIncomeBefore = getSystemAccount(INTEREST_INCOME, TUK75).getBalance();
+
+    var transaction =
+        fundBankLedger.recordOverdraftInterest(
+            TUK75,
+            amount,
+            externalReference,
+            FUND_INVESTMENT_CASH_CLEARING,
+            BOOKING_DATE,
+            "arvelduskrediidi intress");
+
+    assertThat(transaction.getMetadata())
+        .isEqualTo(
+            Map.of(
+                "operationType", "INTEREST_RECEIVED", "description", "arvelduskrediidi intress"));
+    assertThat(transaction.getExternalReference()).isEqualTo(externalReference);
+    assertThat(getSystemAccount(OVERDRAFT_INTEREST, TUK75).getBalance())
+        .isEqualByComparingTo("1.25");
+    assertThat(deltaSince(clearingBefore, getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75)))
+        .isEqualByComparingTo(amount);
+    assertThat(deltaSince(interestIncomeBefore, getSystemAccount(INTEREST_INCOME, TUK75))).isZero();
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
   void recordManagementFeeRebate_createsCorrectLedgerEntries() {
     var amount = new BigDecimal("4370.58");
     var externalReference = randomUUID();

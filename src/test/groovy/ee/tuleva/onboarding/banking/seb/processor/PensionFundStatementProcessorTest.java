@@ -72,6 +72,23 @@ class PensionFundStatementProcessorTest {
   }
 
   @Test
+  void overdraftInterest_isChargedToTheStatementFund() {
+    var entry = entry(new BigDecimal("-1.25"), "arvelduskrediidi intress");
+    when(classifier.classify(entry)).thenReturn(new PensionFundEntryClassifier.OverdraftInterest());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordOverdraftInterest(
+            eq(TUK75),
+            eq(new BigDecimal("-1.25")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("arvelduskrediidi intress"));
+  }
+
+  @Test
   void registrarContribution_isRecordedWithRemittanceInformation() {
     var entry = entry(new BigDecimal("1000000.00"), "osakute laekumine");
     when(classifier.classify(entry))

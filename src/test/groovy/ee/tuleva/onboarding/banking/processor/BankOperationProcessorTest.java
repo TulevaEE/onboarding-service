@@ -73,6 +73,24 @@ class BankOperationProcessorTest {
   }
 
   @Test
+  void processBankOperation_recordsInterestTheBankDebitsAsOverdraftInterest() {
+    var amount = new BigDecimal("-1.25");
+    var entry = createBankOperationEntry("INTR", amount, "arvelduskrediidi intress");
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordOverdraftInterest(
+            eq(TKF100),
+            eq(amount),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("arvelduskrediidi intress"));
+    verify(fundBankLedger, never()).recordInterestReceived(any(), any(), any(), any(), any());
+  }
+
+  @Test
   void processBankOperation_recordsBankFeeWithBookingDate() {
     var amount = new BigDecimal("-1.00");
     var entry = createBankOperationEntry("FEES", amount);

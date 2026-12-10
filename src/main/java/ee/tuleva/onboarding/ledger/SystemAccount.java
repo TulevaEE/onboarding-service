@@ -77,6 +77,11 @@ public enum SystemAccount {
   // Bank operations
   BANK_FEE(EXPENSE, EUR, BANK_RECONCILIATION, "Bank transaction fees"),
   INTEREST_INCOME(INCOME, EUR, BANK_RECONCILIATION, "Interest income from bank accounts"),
+  OVERDRAFT_INTEREST(
+      EXPENSE,
+      EUR,
+      BANK_RECONCILIATION,
+      "Overdraft interest the bank charged on the fund's accounts"),
   BANK_ADJUSTMENT(EXPENSE, EUR, BANK_RECONCILIATION, "Bank adjustments"),
 
   TRADE_CASH_SETTLEMENT(ASSET, EUR, BANK_RECONCILIATION, "Trade cash settlements"),

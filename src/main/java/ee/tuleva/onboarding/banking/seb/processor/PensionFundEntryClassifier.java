@@ -28,6 +28,7 @@ public class PensionFundEntryClassifier {
 
   public sealed interface Classification
       permits InterestReceived,
+          OverdraftInterest,
           BankFee,
           BankAdjustment,
           ManagementFeeRebate,
@@ -42,6 +43,8 @@ public class PensionFundEntryClassifier {
           Unclassified {}
 
   public record InterestReceived() implements Classification {}
+
+  public record OverdraftInterest() implements Classification {}
 
   public record BankFee() implements Classification {}
 
@@ -81,7 +84,7 @@ public class PensionFundEntryClassifier {
   private Optional<Classification> classifyByCode(BankStatementEntry entry, String code) {
     switch (code) {
       case "INTR" -> {
-        return Optional.of(new InterestReceived());
+        return Optional.of(interest(entry));
       }
       case "FEES", "COMM" -> {
         return Optional.of(new BankFee());
@@ -98,6 +101,10 @@ public class PensionFundEntryClassifier {
       return Optional.of(new ManagementFeeRebate());
     }
     return Optional.empty();
+  }
+
+  private static Classification interest(BankStatementEntry entry) {
+    return entry.amount().signum() < 0 ? new OverdraftInterest() : new InterestReceived();
   }
 
   private Classification classifyByCounterparty(BankStatementEntry entry, @Nullable String code) {

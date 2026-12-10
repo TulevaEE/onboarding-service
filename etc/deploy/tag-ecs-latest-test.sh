@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Self-test for tag-ecs-latest.sh against a throwaway master and a fake ECR. The fake keeps each
+# Self-test for tag-ecs-latest.sh and roll-back-ecs-latest.sh against a throwaway master and a fake ECR. The fake keeps each
 # image's manifest bytes, so a retag that alters them fails the same way ECR's digest check would.
 
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tag-ecs-latest.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$HERE/tag-ecs-latest.sh"
+ROLLBACK="$HERE/roll-back-ecs-latest.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -72,6 +74,9 @@ setup() {
       commit --quiet --allow-empty -m "c$n"
     commits[n]=$(git -C "$TMP/repo" rev-parse HEAD)
   done
+  commits[5]=$(git -C "$TMP/repo" -c user.email=t@example.com -c user.name=Test \
+    commit-tree -p "${commits[2]}" -m "off master" "$(git -C "$TMP/repo" rev-parse 'HEAD^{tree}')")
+  command=("$SCRIPT" master)
 }
 
 commit() { echo "${commits[$1]}"; }
@@ -91,7 +96,7 @@ holds() { cmp -s "$TMP/ecr/tags/$1" "$TMP/ecr/tags/$(commit "$2")"; }
 
 run() {
   (cd "$TMP/repo" && PATH="$TMP/bin:$PATH" FAKE_ECR="$TMP/ecr" ECR_REPOSITORY=onboarding-service \
-    "$SCRIPT" master >"$TMP/out" 2>&1)
+    "${command[@]}" >"$TMP/out" 2>&1)
 }
 
 # check <description> <succeeds|fails> <commit ecs-latest holds after> <commit latest holds after>
@@ -142,6 +147,26 @@ FAKE_ECR_FAILING_TAG=ecs-latest check "a registry error reading ecs-latest fails
 setup
 push_image 1 && push_image 3 && push_image 4 && point ecs-latest 1 && point latest 1
 FAKE_ECR_FAILING_TAG=$(commit 4) check "a registry error looking up a newer commit fails the run rather than passing over it" fails 1 1
+
+setup
+push_image 1 && push_image 2 && push_image 3 && point ecs-latest 3 && point latest 3
+command=("$ROLLBACK" "$(commit 1)")
+check "a rollback moves ecs-latest and latest back to an earlier master commit's image" succeeds 1 1
+
+setup
+push_image 2 && push_image 3 && push_image 5 && point ecs-latest 3 && point latest 3
+command=("$ROLLBACK" "$(commit 5)")
+check "a rollback to a commit that is not on master moves nothing" fails 3 3
+
+setup
+push_image 2 && push_image 3 && point ecs-latest 3 && point latest 3
+command=("$ROLLBACK" "$(commit 2 | cut -c1-9)")
+check "a rollback to an abbreviated commit moves nothing" fails 3 3
+
+setup
+push_image 3 && point ecs-latest 3 && point latest 3
+command=("$ROLLBACK" "$(commit 2)")
+check "a rollback to a commit without an image fails and moves nothing" fails 3 3
 
 echo
 echo "$passed passed, $failed failed"

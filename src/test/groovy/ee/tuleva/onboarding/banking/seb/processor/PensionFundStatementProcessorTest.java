@@ -68,7 +68,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -86,6 +87,23 @@ class PensionFundStatementProcessorTest {
             eq(FUND_INVESTMENT_CASH_CLEARING),
             eq(LocalDate.of(2025, 10, 1)),
             eq("arvelduskrediidi intress"));
+  }
+
+  @Test
+  void aReversal_isBookedAgainstItsOriginal() {
+    var entry = entry(new BigDecimal("0.06"), "Teenustasu RD313060795 tagastus");
+    when(classifier.classify(entry)).thenReturn(new PensionFundEntryClassifier.Reversal());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordReversal(
+            eq(TUK75),
+            eq(new BigDecimal("0.06")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("Teenustasu RD313060795 tagastus"));
   }
 
   @Test
@@ -327,7 +345,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("-5.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -426,7 +445,8 @@ class PensionFundStatementProcessorTest {
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
-    verify(fundBankLedger, never()).recordInterestReceived(any(), any(), any(), any(), any());
+    verify(fundBankLedger, never())
+        .recordInterestReceived(any(), any(), any(), any(), any(), any());
     verifyNoInteractions(classifier);
   }
 
@@ -586,7 +606,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -623,7 +644,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test

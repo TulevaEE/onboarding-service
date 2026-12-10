@@ -65,7 +65,8 @@ class TradeSettlementBookingsTest {
         new BigDecimal("-5.00"),
         randomUUID(),
         FUND_INVESTMENT_CASH_CLEARING,
-        LocalDate.of(2026, 5, 2));
+        LocalDate.of(2026, 5, 2),
+        "Teenustasu");
 
     assertThat(tradeSettlementBookings.bookedSince(LocalDate.of(2026, 5, 1)))
         .extracting(TradeSettlementBooking::brokerReference)

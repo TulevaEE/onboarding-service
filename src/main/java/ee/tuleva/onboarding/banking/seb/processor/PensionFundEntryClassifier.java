@@ -29,6 +29,7 @@ public class PensionFundEntryClassifier {
   public sealed interface Classification
       permits InterestReceived,
           OverdraftInterest,
+          Reversal,
           BankFee,
           BankAdjustment,
           ManagementFeeRebate,
@@ -45,6 +46,8 @@ public class PensionFundEntryClassifier {
   public record InterestReceived() implements Classification {}
 
   public record OverdraftInterest() implements Classification {}
+
+  public record Reversal() implements Classification {}
 
   public record BankFee() implements Classification {}
 
@@ -71,6 +74,20 @@ public class PensionFundEntryClassifier {
   public record Unclassified(String reason) implements Classification {}
 
   public Classification classify(BankStatementEntry entry) {
+    var classification = classifyAsBooked(entry);
+    return entry.isReversal() && isAChargeOrInterestTheBankReverses(classification)
+        ? new Reversal()
+        : classification;
+  }
+
+  private static boolean isAChargeOrInterestTheBankReverses(Classification classification) {
+    return classification instanceof InterestReceived
+        || classification instanceof OverdraftInterest
+        || classification instanceof BankFee
+        || classification instanceof BankAdjustment;
+  }
+
+  private Classification classifyAsBooked(BankStatementEntry entry) {
     var code = entry.subFamilyCode();
     if (code != null) {
       var byCode = classifyByCode(entry, code);

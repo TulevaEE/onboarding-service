@@ -195,7 +195,8 @@ class SuspenseReclassificationServiceUnitTest {
             new BigDecimal("2.00"),
             transaction.getExternalReference(),
             SystemAccount.UNCLASSIFIED_BANK_ENTRY,
-            BOOKING_DATE);
+            BOOKING_DATE,
+            "Intress");
   }
 
   @Test

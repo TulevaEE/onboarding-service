@@ -45,6 +45,7 @@ public class FundBankLedger {
 
   private final LedgerAccountService ledgerAccountService;
   private final LedgerTransactionService ledgerTransactionService;
+  private final ReversedBankEntries reversedBankEntries;
   private final Clock clock;
 
   @Transactional
@@ -73,17 +74,16 @@ public class FundBankLedger {
       BigDecimal amount,
       UUID externalReference,
       SystemAccount clearingAccount,
-      LocalDate bookingDate) {
+      LocalDate bookingDate,
+      String description) {
     LedgerAccount bankFeeExpenseAccount = getSystemAccount(SystemAccount.BANK_FEE, fund);
     LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
-
-    Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), BANK_FEE.name());
 
     return ledgerTransactionService.createTransaction(
         BANK_FEE,
         transactionDate(bookingDate),
         externalReference,
-        metadata,
+        describedAs(BANK_FEE, description),
         entry(bankFeeExpenseAccount, amount.negate()),
         entry(clearingLedgerAccount, amount));
   }
@@ -94,17 +94,16 @@ public class FundBankLedger {
       BigDecimal amount,
       UUID externalReference,
       SystemAccount clearingAccount,
-      LocalDate bookingDate) {
+      LocalDate bookingDate,
+      String description) {
     LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
     LedgerAccount interestIncomeAccount = getSystemAccount(SystemAccount.INTEREST_INCOME, fund);
-
-    Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), INTEREST_RECEIVED.name());
 
     return ledgerTransactionService.createTransaction(
         INTEREST_RECEIVED,
         transactionDate(bookingDate),
         externalReference,
-        metadata,
+        describedAs(INTEREST_RECEIVED, description),
         entry(clearingLedgerAccount, amount),
         entry(interestIncomeAccount, amount.negate()));
   }
@@ -128,6 +127,59 @@ public class FundBankLedger {
         describedAs(INTEREST_RECEIVED, description),
         entry(overdraftInterestAccount, amount.negate()),
         entry(clearingLedgerAccount, amount));
+  }
+
+  @Transactional
+  public LedgerTransaction recordReversal(
+      TulevaFund fund,
+      BigDecimal amount,
+      UUID externalReference,
+      SystemAccount clearingAccount,
+      LocalDate bookingDate,
+      String description) {
+    LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
+    Instant bookedAt = transactionDate(bookingDate);
+
+    return reversedBankEntries
+        .originalChargeOf(clearingLedgerAccount, amount, bookedAt, description)
+        .map(
+            original ->
+                ledgerTransactionService.createTransaction(
+                    original.getTransaction().getTransactionType(),
+                    bookedAt,
+                    externalReference,
+                    reversing(original.getTransaction(), description),
+                    entry(original.getAccount(), amount.negate()),
+                    entry(clearingLedgerAccount, amount)))
+        .orElseGet(
+            () -> {
+              log.warn(
+                  "Reversal without its original entry in the ledger: fund={}, amount={},"
+                      + " externalRef={}, description={}",
+                  fund,
+                  amount,
+                  externalReference,
+                  description);
+              return ledgerTransactionService.createTransaction(
+                  BANK_ADJUSTMENT,
+                  bookedAt,
+                  externalReference,
+                  describedAs(BANK_ADJUSTMENT, description),
+                  entry(
+                      getSystemAccount(SystemAccount.UNPAIRED_BANK_REVERSAL, fund),
+                      amount.negate()),
+                  entry(clearingLedgerAccount, amount));
+            });
+  }
+
+  private static Map<String, Object> reversing(LedgerTransaction original, String description) {
+    return Map.of(
+        OPERATION_TYPE.getKey(),
+        original.getTransactionType().name(),
+        DESCRIPTION.getKey(),
+        description,
+        REVERSAL_OF.getKey(),
+        original.getId().toString());
   }
 
   @Transactional

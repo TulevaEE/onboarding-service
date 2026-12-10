@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLE
 import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INTEREST_INCOME;
 import static ee.tuleva.onboarding.ledger.SystemAccount.PAYOUTS_CASH_CLEARING;
+import static ee.tuleva.onboarding.ledger.SystemAccount.UNPAIRED_BANK_REVERSAL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.UUID.randomUUID;
@@ -27,6 +28,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
   LedgerTransactionService.class,
   UserUnitBalanceGuard.class,
   FundBankLedger.class,
+  ReversedBankEntries.class,
   BankChargesRepository.class,
   ClockConfig.class
 })
@@ -105,6 +107,44 @@ class BankChargesRepositoryTest {
   }
 
   @Test
+  void aReversalWithoutItsOriginalInTheWindowIsAnUnpairedReversal() {
+    reversal(TKF100, "0.06", LocalDate.of(2026, 3, 12));
+
+    assertThat(repository.hasUnpairedReversalBetween(TKF100, MARCH_FIRST, MARCH_LAST)).isTrue();
+  }
+
+  @Test
+  void aReversalPairedWithItsOriginalIsNoUnpairedReversal() {
+    bankStatementFee(TKF100, "-0.06", LocalDate.of(2026, 3, 10));
+    reversal(TKF100, "0.06", LocalDate.of(2026, 3, 12));
+
+    assertThat(repository.hasUnpairedReversalBetween(TKF100, MARCH_FIRST, MARCH_LAST)).isFalse();
+  }
+
+  @Test
+  void anUnpairedReversalOutsideTheWindowOrOfAnotherFundIsNotThisWindows() {
+    reversal(TKF100, "0.06", LocalDate.of(2026, 2, 27));
+    reversal(TKF100, "0.06", LocalDate.of(2026, 4, 1));
+    reversal(TUK75, "0.06", LocalDate.of(2026, 3, 12));
+
+    assertThat(repository.hasUnpairedReversalBetween(TKF100, MARCH_FIRST, MARCH_LAST)).isFalse();
+  }
+
+  @Test
+  void anUnpairedReversalClearsOnceAJournalEntryMovesItToItsOriginalsAccount() {
+    reversal(TKF100, "0.06", LocalDate.of(2026, 3, 12));
+    new BankStatementLedgerLines(jdbcClient)
+        .book(
+            TKF100,
+            "JOURNAL_ENTRY",
+            LocalDateTime.of(2026, 12, 10, 8, 0),
+            UNPAIRED_BANK_REVERSAL,
+            "0.06");
+
+    assertThat(repository.hasUnpairedReversalBetween(TKF100, MARCH_FIRST, MARCH_LAST)).isFalse();
+  }
+
+  @Test
   void theLedgerHoldsAFundsBankStatementsFromTheMonthOfTheFirstLineOnItsSebAccount() {
     registrarContribution(TUK75, LocalDate.of(2026, 1, 20));
     bankStatementInterest(TUK75, "0.50", LocalDate.of(2026, 2, 27));
@@ -139,7 +179,8 @@ class BankChargesRepositoryTest {
         new BigDecimal("-0.06"),
         randomUUID(),
         INCOMING_PAYMENTS_CLEARING,
-        LocalDate.of(2026, 2, 10));
+        LocalDate.of(2026, 2, 10),
+        "Teenustasu");
     registrarContribution(TKF100, LocalDate.of(2026, 3, 4));
 
     assertThat(repository.statementsInLedgerFrom(TKF100, SEB_ACCOUNTS))
@@ -177,7 +218,8 @@ class BankChargesRepositoryTest {
         new BigDecimal(statementAmount),
         randomUUID(),
         FUND_INVESTMENT_CASH_CLEARING,
-        bookingDate);
+        bookingDate,
+        "Teenustasu");
   }
 
   private void bankStatementInterest(
@@ -187,7 +229,8 @@ class BankChargesRepositoryTest {
         new BigDecimal(statementAmount),
         randomUUID(),
         FUND_INVESTMENT_CASH_CLEARING,
-        bookingDate);
+        bookingDate,
+        "Intress");
   }
 
   private void overdraftInterest(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
@@ -198,6 +241,16 @@ class BankChargesRepositoryTest {
         FUND_INVESTMENT_CASH_CLEARING,
         bookingDate,
         "arvelduskrediidi intress");
+  }
+
+  private void reversal(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
+    fundBankLedger.recordReversal(
+        fund,
+        new BigDecimal(statementAmount),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        bookingDate,
+        "Teenustasu tagastus");
   }
 
   private void registrarContribution(TulevaFund fund, LocalDate bookingDate) {

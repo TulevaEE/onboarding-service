@@ -43,6 +43,18 @@ interface LedgerTransactionRepository extends JpaRepository<LedgerTransaction, U
       findAllByTransactionTypeInAndTransactionDateGreaterThanEqualAndTransactionDateLessThan(
           Collection<TransactionType> transactionTypes, Instant from, Instant to);
 
+  @Query(
+      """
+      select distinct t from LedgerTransaction t join t.entries e
+      where t.transactionType in :transactionTypes
+        and e.account.id = :accountId
+        and t.transactionDate >= :fromInclusive
+      """)
+  List<LedgerTransaction> findAllOfTypesTouchingAccountSince(
+      @Param("transactionTypes") Collection<TransactionType> transactionTypes,
+      @Param("accountId") UUID accountId,
+      @Param("fromInclusive") Instant fromInclusive);
+
   @Query("select count(e) from LedgerEntry e where e.account.name = :accountName")
   long countEntriesForAccountName(@Param("accountName") String accountName);
 

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -18,5 +19,23 @@ public record InstrumentTradingExceptionRequest(
 
   ParameterScope scope() {
     return new ParameterScope(INSTRUMENT_TRADING_EXCEPTION, null, isin);
+  }
+
+  @AssertTrue
+  boolean isNamingAVenueOrFastSell() {
+    return orderVenue != null || fastSell != null;
+  }
+
+  InstrumentTradingExceptionRequest keepingWhatItLeavesOutFrom(
+      @Nullable InstrumentTradingException inForce) {
+    if (inForce == null) {
+      return this;
+    }
+    return new InstrumentTradingExceptionRequest(
+        isin,
+        effectiveDate,
+        orderVenue == null ? inForce.orderVenue() : orderVenue,
+        fastSell == null ? inForce.fastSell() : fastSell,
+        evidence);
   }
 }

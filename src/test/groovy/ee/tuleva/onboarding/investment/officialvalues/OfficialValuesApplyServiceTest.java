@@ -5,6 +5,8 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.M
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.APPLIED;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.SUPERSEDED;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.WARNING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -59,7 +61,8 @@ class OfficialValuesApplyServiceTest {
     var failing = check(1, POSITION_LIMIT);
     var next = check(2, POSITION_LIMIT);
     given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY)).willReturn(List.of(failing, next));
-    given(applier.apply(failing.stored())).willThrow(new IllegalStateException("database down"));
+    var failure = new IllegalStateException("database down");
+    given(applier.apply(failing.stored())).willThrow(failure);
     var decision = applied(next.stored());
     given(applier.apply(next.stored())).willReturn(decision);
 
@@ -67,6 +70,7 @@ class OfficialValuesApplyServiceTest {
 
     then(notifier).should().decided(next.stored(), decision);
     then(notifier).should(never()).decided(eq(failing.stored()), any());
+    then(notifier).should().failedToApply(failing.stored(), failure);
   }
 
   @Test
@@ -92,6 +96,25 @@ class OfficialValuesApplyServiceTest {
         .sendMessage(any(), any(), any());
     realNotifier.decided(stored, applied(stored));
     then(notifications).should().sendMessage(any(), any(), any());
+  }
+
+  @Test
+  void aFailedApplyIsPostedWithItsCauseAndWhoActsUntilItApplies() {
+    var notifications = mock(OperationsNotificationService.class);
+    var stored = check(4, MODEL_PORTFOLIO).stored();
+
+    new OfficialValuesCheckNotifier(notifications)
+        .failedToApply(stored, new IllegalStateException("database down"));
+
+    then(notifications)
+        .should()
+        .sendMessage(
+            """
+            Official values NOT applied, the apply job failed: knowledge/example.md MODEL_PORTFOLIO version 01.12.2026, effective 2026-12-01
+            Cause: IllegalStateException: database down
+            Action: IT to read the log for check 4; the job retries at :50 every hour and posts this until it applies (https://example.org/pull/1)""",
+            INVESTMENT,
+            WARNING);
   }
 
   private static Decision applied(StoredCheck check) {

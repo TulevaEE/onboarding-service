@@ -83,6 +83,11 @@ public enum SystemAccount {
       BANK_RECONCILIATION,
       "Overdraft interest the bank charged on the fund's accounts"),
   BANK_ADJUSTMENT(EXPENSE, EUR, BANK_RECONCILIATION, "Bank adjustments"),
+  UNPAIRED_BANK_REVERSAL(
+      EXPENSE,
+      EUR,
+      BANK_RECONCILIATION,
+      "Reversals by the bank whose original entry was not found in the ledger"),
 
   TRADE_CASH_SETTLEMENT(ASSET, EUR, BANK_RECONCILIATION, "Trade cash settlements"),
   TRADE_UNIT_SETTLEMENT(ASSET, FUND_UNIT, BANK_RECONCILIATION, "Trade unit settlements"),

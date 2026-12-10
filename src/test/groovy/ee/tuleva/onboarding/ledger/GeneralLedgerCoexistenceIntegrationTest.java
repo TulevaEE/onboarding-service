@@ -85,7 +85,12 @@ class GeneralLedgerCoexistenceIntegrationTest {
 
     assertThat(fundBankLedger.existsForExternalReference(bankEntryReference)).isFalse();
     fundBankLedger.recordBankFee(
-        TKF100, new BigDecimal("1.50"), bankEntryReference, FUND_INVESTMENT_CASH_CLEARING, DATE);
+        TKF100,
+        new BigDecimal("1.50"),
+        bankEntryReference,
+        FUND_INVESTMENT_CASH_CLEARING,
+        DATE,
+        "Teenustasu");
     assertThat(fundBankLedger.existsForExternalReference(bankEntryReference)).isTrue();
   }
 

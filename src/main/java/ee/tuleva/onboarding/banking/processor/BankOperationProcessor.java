@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,8 @@ public class BankOperationProcessor {
   private static final String SUBS = "SUBS";
   private static final String REDM = "REDM";
   private static final String BOOK = "BOOK";
+  private static final Set<String> CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST =
+      Set.of(INTR, FEES, COMM, ADJT, OTHR);
 
   private final FundBankLedger fundBankLedger;
   private final PaymentCheckService paymentCheckService;
@@ -63,6 +66,18 @@ public class BankOperationProcessor {
 
     var bookingDate = bookingDate(entry);
 
+    if (entry.isReversal()
+        && CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST.contains(subFamilyCode)) {
+      fundBankLedger.recordReversal(
+          account.fund(),
+          amount,
+          externalReference,
+          clearingAccount,
+          bookingDate,
+          entry.remittanceInformation());
+      return;
+    }
+
     switch (subFamilyCode) {
       case INTR -> recordInterest(entry, account, amount, externalReference, bookingDate);
       case FEES, COMM -> {
@@ -73,7 +88,12 @@ public class BankOperationProcessor {
             account,
             entry.remittanceInformation());
         fundBankLedger.recordBankFee(
-            account.fund(), amount, externalReference, clearingAccount, bookingDate);
+            account.fund(),
+            amount,
+            externalReference,
+            clearingAccount,
+            bookingDate,
+            entry.remittanceInformation());
       }
       case ADJT, OTHR -> {
         log.info(
@@ -158,7 +178,12 @@ public class BankOperationProcessor {
       return;
     }
     fundBankLedger.recordInterestReceived(
-        account.fund(), amount, externalReference, account.ledgerAccount(), bookingDate);
+        account.fund(),
+        amount,
+        externalReference,
+        account.ledgerAccount(),
+        bookingDate,
+        entry.remittanceInformation());
   }
 
   private static boolean isManagementFeeRebate(@Nullable String remittanceInformation) {

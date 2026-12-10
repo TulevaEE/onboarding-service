@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.banking.seb.processor
 
 import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.REVERSAL
 
 import ee.tuleva.onboarding.banking.ManagementCompanies
 import ee.tuleva.onboarding.banking.processor.TradeSettlementParser
@@ -15,6 +16,7 @@ import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Ove
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.OwnAccountTransfer
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarContribution
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarPayout
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Reversal
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.TradeSettlement
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Unclassified
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.UnderlyingFundManagementFeePayment
@@ -72,6 +74,12 @@ class PensionFundEntryClassifierSpec extends Specification {
     description                              | entry                                                                              | expected
     "detail-less interest"                   | entry("INTR", 2.00, null, null, "intress")                                         | new InterestReceived()
     "interest the bank debits is overdraft interest" | entry("INTR", -1.25, null, null, "arvelduskrediidi intress")              | new OverdraftInterest()
+    "a reversed service fee"                 | reversal("ADJT", 0.06, null, null, "Teenustasu RD313060795 tagastus")             | new Reversal()
+    "a reversed fee under its own code"      | reversal("FEES", 0.06, null, null, "Teenustasu tagastus")                         | new Reversal()
+    "a reversal of earned interest is no overdraft interest" | reversal("INTR", -5.00, null, null, "Intress tagastus")   | new Reversal()
+    "a reversed overdraft charge"            | reversal("INTR", 1.25, null, null, "Arvelduskrediidi intress tagastus")           | new Reversal()
+    "a reversed registrar payment stays the registrar's" | reversal("RCDT", 100.00, "AS Pensionikeskus", REGISTRAR_IBAN, "laekumine") | new RegistrarContribution()
+    "a reversed trade settlement stays a trade" | reversal("SUBS", 1071209.00, null, null, SUBS_BUY)                             | developedWorldSettlement("DLA0544429", 31426.66, 34.085995776)
     "detail-less bank fee"                   | entry("FEES", -5.00, null, null, "teenustasu")                                     | new BankFee()
     "commission as bank fee"                 | entry("COMM", -0.48, null, null, "komisjonitasu")                                  | new BankFee()
     "detail-less adjustment"                 | entry("ADJT", 0.50, null, null, "korrektsioon")                                    | new BankAdjustment()
@@ -126,6 +134,16 @@ class PensionFundEntryClassifierSpec extends Specification {
   static TradeSettlement developedWorldSettlement(
       String brokerReference, BigDecimal units, BigDecimal price) {
     new TradeSettlement(new TradeSettlementInfo(new TradeSettlementDetails(brokerReference, "IE00BFG1TM61", "BDWTEIA", "iShares Developed World Screened Index Fund", price), units))
+  }
+
+  static BankStatementEntry reversal(
+      String subFamilyCode, BigDecimal amount, String counterpartyName, String counterpartyIban,
+      String remittanceInformation) {
+    def original = entry(subFamilyCode, amount, counterpartyName, counterpartyIban, remittanceInformation)
+    new BankStatementEntry(
+        original.details(), original.amount(), original.currencyCode(), original.transactionType(),
+        original.remittanceInformation(), original.externalId(), original.endToEndId(),
+        original.subFamilyCode(), original.receivedBefore(), original.booked(), REVERSAL)
   }
 
   static BankStatementEntry entry(

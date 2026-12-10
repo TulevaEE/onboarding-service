@@ -4,6 +4,7 @@ import ee.tuleva.onboarding.ledger.BankCharges;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -13,6 +14,11 @@ record BankChargesCost(
     @Nullable LocalDate windowStart,
     @Nullable BankCharges charges,
     List<OcfGap> gaps) {
+
+  BankChargesCost withGap(OcfGap gap) {
+    return new BankChargesCost(
+        rate, windowStart, charges, Stream.concat(gaps.stream(), Stream.of(gap)).toList());
+  }
 
   @Nullable BigDecimal bankFees() {
     return charges == null ? null : charges.bankFees();

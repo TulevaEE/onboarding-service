@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.fees.ocf;
 
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfCalculationService.SCALE;
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_NOT_IN_LEDGER;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_UNPAIRED_REVERSAL;
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_WITHOUT_AVERAGE_AUM;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
@@ -55,12 +56,28 @@ class BankChargesCalculator {
       return new BankChargesCost(ZERO, null, null, List.of(BANK_CHARGES_NOT_IN_LEDGER));
     }
     var start = coveredFrom.get();
+    var cost = costOfTheCharges(fund, transactionWindow, start);
+    if (bankChargesRepository.hasUnpairedReversalBetween(fund, start, windowEnd)) {
+      log.warn(
+          "A reversal without its original in the bank charges window: fund={}, windowStart={},"
+              + " windowEnd={}",
+          fund.getCode(),
+          start,
+          windowEnd);
+      return cost.withGap(BANK_CHARGES_UNPAIRED_REVERSAL);
+    }
+    return cost;
+  }
+
+  private BankChargesCost costOfTheCharges(
+      TulevaFund fund, TransactionCost transactionWindow, LocalDate start) {
+    var windowEnd = transactionWindow.windowEnd();
     var charges = bankChargesRepository.chargedBetween(fund, start, windowEnd);
     if (charges.total().signum() == 0) {
       return new BankChargesCost(ZERO, start, charges, List.of());
     }
     var averageAum =
-        start.equals(windowStart)
+        start.equals(transactionWindow.windowStart())
             ? transactionWindow.averageAum()
             : averageAumFrom(fund, start, transactionWindow.navDates());
     if (averageAum.signum() <= 0) {

@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.fees.rate.RateBasis.AGREEMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.OVERDRAFT_INTEREST;
+import static ee.tuleva.onboarding.ledger.SystemAccount.UNPAIRED_BANK_REVERSAL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -182,6 +183,34 @@ class OcfCalculationServiceIT {
     assertThat(stored.audit().bankChargesWindowStart()).isEqualTo(LocalDate.of(2026, 1, 1));
     assertThat(stored.audit().bankFees()).isEqualByComparingTo("0");
     assertThat(stored.audit().overdraftInterest()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void aReversalWithoutItsOriginalLeavesTheMonthIncompleteUntilAJournalEntryBooksItAway() {
+    publishedNav(TUESDAY_SEPTEMBER_29);
+    publishedNav(WEDNESDAY_SEPTEMBER_30);
+    var ledger = new BankStatementLedgerLines(jdbcClient);
+    ledger.book(
+        TUK75,
+        "BANK_ADJUSTMENT",
+        LocalDateTime.of(2026, 9, 15, 8, 0),
+        UNPAIRED_BANK_REVERSAL,
+        "-0.06");
+
+    service.calculateOcf(TUK75, SEPTEMBER);
+    assertThat(storedSnapshot(SEPTEMBER).complete()).isFalse();
+    assertThat(storedSnapshot(SEPTEMBER).checks()).contains("BANK_CHARGES_UNPAIRED_REVERSAL");
+
+    ledger.book(
+        TUK75,
+        "JOURNAL_ENTRY",
+        LocalDateTime.of(2026, 10, 2, 8, 0),
+        UNPAIRED_BANK_REVERSAL,
+        "0.06");
+    service.calculateOcf(TUK75, SEPTEMBER);
+
+    assertThat(storedSnapshot(SEPTEMBER).complete()).isTrue();
+    assertThat(storedSnapshot(SEPTEMBER).checks()).doesNotContain("BANK_CHARGES_UNPAIRED_REVERSAL");
   }
 
   @Test

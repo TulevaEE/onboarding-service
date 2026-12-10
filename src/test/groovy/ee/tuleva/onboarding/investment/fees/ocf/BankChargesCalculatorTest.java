@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.fees.ocf;
 
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_NOT_IN_LEDGER;
+import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_UNPAIRED_REVERSAL;
 import static ee.tuleva.onboarding.investment.fees.ocf.OcfGap.BANK_CHARGES_WITHOUT_AVERAGE_AUM;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
@@ -93,6 +94,45 @@ class BankChargesCalculatorTest {
                 SEB_DEPOT_START,
                 new BankCharges(new BigDecimal("55"), ZERO),
                 List.of()));
+  }
+
+  @Test
+  void aReversalWithoutItsOriginalInTheWindowLeavesTheChargesIncompleteBesideTheirRate() {
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
+        .willReturn(Optional.of(LocalDate.of(2025, 6, 1)));
+    given(bankChargesRepository.chargedBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
+        .willReturn(new BankCharges(new BigDecimal("100"), new BigDecimal("20")));
+    given(bankChargesRepository.hasUnpairedReversalBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
+        .willReturn(true);
+
+    var cost =
+        calculator.costOver(TUK75, transactionWindow(TRAILING_YEAR_START, MONTH_END, List.of()));
+
+    assertThat(cost)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new BankChargesCost(
+                new BigDecimal("0.00012"),
+                TRAILING_YEAR_START,
+                new BankCharges(new BigDecimal("100"), new BigDecimal("20")),
+                List.of(BANK_CHARGES_UNPAIRED_REVERSAL)));
+  }
+
+  @Test
+  void aReversalWithoutItsOriginalInAWindowWithoutChargesStillLeavesItIncomplete() {
+    given(bankChargesRepository.statementsInLedgerFrom(TUK75, ACCOUNTS_BANK_STATEMENTS_BOOK_TO))
+        .willReturn(Optional.of(LocalDate.of(2025, 6, 1)));
+    given(bankChargesRepository.chargedBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
+        .willReturn(new BankCharges(ZERO, ZERO));
+    given(bankChargesRepository.hasUnpairedReversalBetween(TUK75, TRAILING_YEAR_START, MONTH_END))
+        .willReturn(true);
+
+    var cost =
+        calculator.costOver(TUK75, transactionWindow(TRAILING_YEAR_START, MONTH_END, List.of()));
+
+    assertThat(cost.gaps()).containsExactly(BANK_CHARGES_UNPAIRED_REVERSAL);
+    assertThat(cost.rate()).isZero();
   }
 
   @Test

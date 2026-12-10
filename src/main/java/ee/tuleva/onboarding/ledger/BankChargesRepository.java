@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.ledger;
 
 import static ee.tuleva.onboarding.ledger.SystemAccount.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.OVERDRAFT_INTEREST;
+import static ee.tuleva.onboarding.ledger.SystemAccount.UNPAIRED_BANK_REVERSAL;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -50,6 +51,30 @@ public class BankChargesRepository {
         .param("toExclusive", toExclusive)
         .query(BigDecimal.class)
         .single();
+  }
+
+  public boolean hasUnpairedReversalBetween(
+      TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
+    return jdbcClient
+            .sql(
+                """
+                SELECT COUNT(*)
+                FROM ledger.entry e
+                JOIN ledger.account a ON e.account_id = a.id
+                JOIN ledger.transaction t ON e.transaction_id = t.id
+                WHERE a.name = :unpairedReversalAccount
+                  AND a.purpose = 'SYSTEM_ACCOUNT'
+                  AND t.transaction_date >= :fromInclusive
+                  AND t.transaction_date < :toExclusive
+                  AND (SELECT SUM(balance.amount) FROM ledger.entry balance
+                       WHERE balance.account_id = a.id) <> 0
+                """)
+            .param("unpairedReversalAccount", UNPAIRED_BANK_REVERSAL.getAccountName(fund))
+            .param("fromInclusive", startOf(fromInclusive))
+            .param("toExclusive", startOf(toInclusive.plusDays(1)))
+            .query(Long.class)
+            .single()
+        > 0;
   }
 
   public Optional<LocalDate> statementsInLedgerFrom(

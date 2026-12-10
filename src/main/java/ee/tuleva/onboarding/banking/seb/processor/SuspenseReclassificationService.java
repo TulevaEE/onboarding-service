@@ -107,7 +107,12 @@ public class SuspenseReclassificationService {
               externalReference,
               () ->
                   fundBankLedger.recordInterestReceived(
-                      fund, cashAmount, externalReference, UNCLASSIFIED_BANK_ENTRY, bookingDate));
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
       case PensionFundEntryClassifier.OverdraftInterest() ->
           bookOnce(
               INTEREST_RECEIVED,
@@ -142,6 +147,7 @@ public class SuspenseReclassificationService {
                       bookingDate));
       case PensionFundEntryClassifier.UnrecognisedManagementCompanyCredit(),
           PensionFundEntryClassifier.UnrecognisedManagementCompanyDebit(),
+          PensionFundEntryClassifier.Reversal(),
           PensionFundEntryClassifier.Unclassified _ ->
           null;
     };

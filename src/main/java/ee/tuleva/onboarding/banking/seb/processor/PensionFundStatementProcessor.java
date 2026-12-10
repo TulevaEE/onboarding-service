@@ -109,7 +109,12 @@ public class PensionFundStatementProcessor {
     switch (classifier.classify(entry)) {
       case PensionFundEntryClassifier.InterestReceived() ->
           fundBankLedger.recordInterestReceived(
-              fund, amount, externalReference, account.ledgerAccount(), bookingDate);
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.OverdraftInterest() ->
           fundBankLedger.recordOverdraftInterest(
               fund,
@@ -120,7 +125,20 @@ public class PensionFundStatementProcessor {
               entry.remittanceInformation());
       case PensionFundEntryClassifier.BankFee() ->
           fundBankLedger.recordBankFee(
-              fund, amount, externalReference, account.ledgerAccount(), bookingDate);
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
+      case PensionFundEntryClassifier.Reversal() ->
+          fundBankLedger.recordReversal(
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.BankAdjustment() ->
           fundBankLedger.recordBankAdjustment(
               fund, amount, externalReference, account.ledgerAccount(), bookingDate);

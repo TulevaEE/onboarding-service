@@ -386,7 +386,7 @@ class FundPositionImportJobTest {
     given(reportService.getReport(SEB, POSITIONS, crashedDate))
         .willThrow(new IllegalStateException("unparseable row"));
 
-    job.onFundPositionImportRequested();
+    job.runImportPipeline();
 
     verify(pipelineTracker)
         .stepFailed(
@@ -411,7 +411,7 @@ class FundPositionImportJobTest {
     given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
         .willReturn(Optional.empty());
 
-    job.onFundPositionImportRequested();
+    job.runImportPipeline();
 
     verify(pipelineTracker)
         .stepFailed(
@@ -430,7 +430,7 @@ class FundPositionImportJobTest {
     given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
         .willReturn(Optional.empty());
 
-    job.onFundPositionImportRequested();
+    job.runImportPipeline();
 
     verify(pipelineTracker).stepCompleted(POSITION_IMPORT, "3 new, 0 updated");
     verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
@@ -440,7 +440,7 @@ class FundPositionImportJobTest {
   void completesThePositionImportStepWhenNoDayCrashes() {
     given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
 
-    job.onFundPositionImportRequested();
+    job.runImportPipeline();
 
     verify(pipelineTracker).stepCompleted(POSITION_IMPORT);
     verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());

@@ -51,7 +51,10 @@ class EmailServiceMandrillTimeoutTest {
         MandrillHttp.restClient(mandrillUri(), SHORT_CONNECT_TIMEOUT, SHORT_ANSWER_TIMEOUT);
     var mandrillClient = new MandrillClient("test-mandrill-key", shortTimeouts, shortTimeouts);
     emailService =
-        new EmailService(mandrillClient, MandrillConfiguration.emailServiceRetryTemplate());
+        new EmailService(
+            mandrillClient,
+            MandrillConfiguration.emailServiceRetryTemplate(),
+            MandrillConfiguration.personEmailRetryTemplate());
   }
 
   @AfterEach

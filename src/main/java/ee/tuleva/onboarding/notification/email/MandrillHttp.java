@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -50,6 +51,11 @@ final class MandrillHttp {
 
   static boolean neverReachedMandrill(Throwable failure) {
     return causes(failure).anyMatch(MandrillHttp::isFailureBeforeReachingMandrill);
+  }
+
+  static boolean promptlyFailedToReachMandrill(Throwable failure) {
+    return causes(failure).anyMatch(ConnectException.class::isInstance)
+        && causes(failure).noneMatch(HttpTimeoutException.class::isInstance);
   }
 
   static boolean isFailureBeforeReachingMandrill(Throwable cause) {

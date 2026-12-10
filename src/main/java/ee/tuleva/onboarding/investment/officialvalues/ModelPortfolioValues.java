@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.WEIGHTS_DO_NOT_SUM_TO_ONE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.EFFECTIVE_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT;
@@ -56,6 +57,7 @@ class ModelPortfolioValues {
         Stream.of(
                 DocumentRows.shapeReasons(rows),
                 DocumentRows.isinsNotIn(instruments, rows),
+                negativeWeights(rows),
                 weightsNotSummingToOne(rows),
                 comparisons.stream().flatMap(Comparison::overwrite),
                 gate.reasons().stream())
@@ -76,6 +78,18 @@ class ModelPortfolioValues {
         inDocument.stream().map(DocumentAllocation::effectiveDate).min(LocalDate::compareTo);
     var inForce = allocations.findLatestByFundAsOf(fund, documentDate.orElse(versionEffectiveFrom));
     return new Comparison(fund, documentDate.orElse(null), inDocument, inForce);
+  }
+
+  private static Stream<Reason> negativeWeights(List<DocumentAllocation> rows) {
+    return rows.stream()
+        .filter(row -> row.weightPercent().signum() < 0)
+        .map(
+            row ->
+                new Reason(
+                    NEGATIVE_MODEL_WEIGHT,
+                    row.fund(),
+                    row.isin(),
+                    row.weightPercent().toPlainString()));
   }
 
   private static Stream<Reason> weightsNotSummingToOne(List<DocumentAllocation> rows) {

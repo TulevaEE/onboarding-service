@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.M
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.INVALID;
@@ -555,6 +556,31 @@ class OfficialValuesApplyIT {
             WORKFLOW);
 
     assertThat(model.verdict()).isEqualTo(APPLICABLE);
+  }
+
+  @Test
+  void aModelVersionWithANegativeWeightIsInvalidAndTheModelInForceStays() {
+    givenAllocation(TUK75, FIRST, IN_FORCE_SINCE, "0.5");
+    givenAllocation(TUK75, SECOND, IN_FORCE_SINCE, "0.5");
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "-10"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "55"),
+                modelRow(TUK75, THIRD, PAST_VERSION, "55")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(new Reason(NEGATIVE_MODEL_WEIGHT, TUK75, FIRST, "-10"));
+    assertThat(applications()).isEmpty();
+    assertThat(allocations.findLatestByFundAsOf(TUK75, PAST_VERSION))
+        .extracting(ModelPortfolioAllocation::getEffectiveDate)
+        .containsOnly(IN_FORCE_SINCE);
   }
 
   @Test

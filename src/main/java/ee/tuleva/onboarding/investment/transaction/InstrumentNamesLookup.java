@@ -72,7 +72,7 @@ class InstrumentNamesLookup {
             lookupMap(mergedAllocations, ModelPortfolioAllocation::getTicker),
             newestFirst,
             ModelPortfolioAllocation::getTicker,
-            InstrumentReference::getYahooTicker),
+            InstrumentReference::getRic),
         named(
             isins,
             lookupMap(mergedAllocations, ModelPortfolioAllocation::getBbgTicker),

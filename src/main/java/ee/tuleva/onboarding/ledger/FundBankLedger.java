@@ -45,7 +45,6 @@ public class FundBankLedger {
 
   private final LedgerAccountService ledgerAccountService;
   private final LedgerTransactionService ledgerTransactionService;
-  private final ReversedBankEntries reversedBankEntries;
   private final Clock clock;
 
   @Transactional
@@ -68,66 +67,28 @@ public class FundBankLedger {
         entry(clearingAccount, amount.negate()));
   }
 
-  @Transactional
-  public LedgerTransaction recordBankFee(
-      TulevaFund fund,
-      BigDecimal amount,
-      UUID externalReference,
-      SystemAccount clearingAccount,
-      LocalDate bookingDate,
-      String description) {
-    return recordCharge(
-        BANK_FEE,
-        SystemAccount.BANK_FEE,
-        fund,
-        amount,
-        externalReference,
-        clearingAccount,
-        bookingDate,
-        description);
+  @RequiredArgsConstructor
+  public enum BankCharge {
+    BANK_FEE(SystemAccount.BANK_FEE),
+    FORMER_DEPOSITARY_FEE(SystemAccount.FORMER_DEPOSITARY_FEE),
+    OVERDRAFT_INTEREST(SystemAccount.OVERDRAFT_INTEREST);
+
+    private final SystemAccount chargeAccount;
+
+    TransactionType bookedAs() {
+      return chargeAccount == SystemAccount.OVERDRAFT_INTEREST
+          ? INTEREST_RECEIVED
+          : TransactionType.BANK_FEE;
+    }
+
+    SystemAccount chargeAccount() {
+      return chargeAccount;
+    }
   }
 
   @Transactional
-  public LedgerTransaction recordFormerDepositaryFee(
-      TulevaFund fund,
-      BigDecimal amount,
-      UUID externalReference,
-      SystemAccount clearingAccount,
-      LocalDate bookingDate,
-      String description) {
-    return recordCharge(
-        BANK_FEE,
-        SystemAccount.FORMER_DEPOSITARY_FEE,
-        fund,
-        amount,
-        externalReference,
-        clearingAccount,
-        bookingDate,
-        description);
-  }
-
-  @Transactional
-  public LedgerTransaction recordOverdraftInterest(
-      TulevaFund fund,
-      BigDecimal amount,
-      UUID externalReference,
-      SystemAccount clearingAccount,
-      LocalDate bookingDate,
-      String description) {
-    return recordCharge(
-        INTEREST_RECEIVED,
-        SystemAccount.OVERDRAFT_INTEREST,
-        fund,
-        amount,
-        externalReference,
-        clearingAccount,
-        bookingDate,
-        description);
-  }
-
-  private LedgerTransaction recordCharge(
-      TransactionType transactionType,
-      SystemAccount chargeAccount,
+  public LedgerTransaction recordCharge(
+      BankCharge charge,
       TulevaFund fund,
       BigDecimal amount,
       UUID externalReference,
@@ -135,11 +96,11 @@ public class FundBankLedger {
       LocalDate bookingDate,
       String description) {
     return ledgerTransactionService.createTransaction(
-        transactionType,
+        charge.bookedAs(),
         transactionDate(bookingDate),
         externalReference,
-        describedAs(transactionType, description),
-        entry(getSystemAccount(chargeAccount, fund), amount.negate()),
+        describedAs(charge.bookedAs(), description),
+        entry(getSystemAccount(charge.chargeAccount(), fund), amount.negate()),
         entry(getSystemAccount(clearingAccount, fund), amount));
   }
 
@@ -161,59 +122,6 @@ public class FundBankLedger {
         describedAs(INTEREST_RECEIVED, description),
         entry(clearingLedgerAccount, amount),
         entry(interestIncomeAccount, amount.negate()));
-  }
-
-  @Transactional
-  public LedgerTransaction recordReversal(
-      TulevaFund fund,
-      BigDecimal amount,
-      UUID externalReference,
-      SystemAccount clearingAccount,
-      LocalDate bookingDate,
-      String description) {
-    LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
-    Instant bookedAt = transactionDate(bookingDate);
-
-    return reversedBankEntries
-        .originalChargeOf(clearingLedgerAccount, amount, bookedAt, description)
-        .map(
-            original ->
-                ledgerTransactionService.createTransaction(
-                    original.getTransaction().getTransactionType(),
-                    bookedAt,
-                    externalReference,
-                    reversing(original.getTransaction(), description),
-                    entry(original.getAccount(), amount.negate()),
-                    entry(clearingLedgerAccount, amount)))
-        .orElseGet(
-            () -> {
-              log.warn(
-                  "Reversal without its original entry in the ledger: fund={}, amount={},"
-                      + " externalRef={}, description={}",
-                  fund,
-                  amount,
-                  externalReference,
-                  description);
-              return ledgerTransactionService.createTransaction(
-                  BANK_ADJUSTMENT,
-                  bookedAt,
-                  externalReference,
-                  describedAs(BANK_ADJUSTMENT, description),
-                  entry(
-                      getSystemAccount(SystemAccount.UNPAIRED_BANK_REVERSAL, fund),
-                      amount.negate()),
-                  entry(clearingLedgerAccount, amount));
-            });
-  }
-
-  private static Map<String, Object> reversing(LedgerTransaction original, String description) {
-    return Map.of(
-        OPERATION_TYPE.getKey(),
-        original.getTransactionType().name(),
-        DESCRIPTION.getKey(),
-        description,
-        REVERSAL_OF.getKey(),
-        original.getId().toString());
   }
 
   @Transactional

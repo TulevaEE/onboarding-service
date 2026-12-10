@@ -21,7 +21,9 @@ import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator;
 import ee.tuleva.onboarding.banking.statement.TransactionType;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.TradeSettlementDetails;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import java.math.BigDecimal;
@@ -44,6 +46,7 @@ class BankOperationProcessorTest {
       new BankAccount("EE123456789012345678", FUND_INVESTMENT_EUR, TKF100, "gw-test");
 
   @Mock FundBankLedger fundBankLedger;
+  @Mock BankReversals bankReversals;
   @Mock TradeSettlementParser tradeSettlementParser;
 
   @Mock PaymentCheckService paymentCheckService;
@@ -84,7 +87,8 @@ class BankOperationProcessorTest {
     processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordOverdraftInterest(
+        .recordCharge(
+            eq(BankCharge.OVERDRAFT_INTEREST),
             eq(TKF100),
             eq(amount),
             any(UUID.class),
@@ -103,7 +107,7 @@ class BankOperationProcessorTest {
 
     processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
 
-    verify(fundBankLedger)
+    verify(bankReversals)
         .recordReversal(
             TKF100,
             amount,
@@ -128,7 +132,7 @@ class BankOperationProcessorTest {
             eq(FUND_INVESTMENT_CASH_CLEARING),
             eq(LocalDate.of(2025, 10, 1)),
             eq(new UnclassifiedEntryDetails(null, null, "tagastus", "UNKN")));
-    verify(fundBankLedger, never()).recordReversal(any(), any(), any(), any(), any(), any());
+    verify(bankReversals, never()).recordReversal(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -139,7 +143,8 @@ class BankOperationProcessorTest {
     processor.processBankOperation(entry, DEPOSIT_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TKF100),
             eq(amount),
             any(UUID.class),
@@ -282,7 +287,8 @@ class BankOperationProcessorTest {
     processor.processBankOperation(entry, DEPOSIT_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TKF100),
             eq(amount),
             any(UUID.class),

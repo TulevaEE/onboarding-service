@@ -7,7 +7,9 @@ import ee.tuleva.onboarding.banking.BankAccount;
 import ee.tuleva.onboarding.banking.BankEntryReference;
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,6 +40,7 @@ public class BankOperationProcessor {
       Set.of(INTR, FEES, COMM, ADJT, OTHR);
 
   private final FundBankLedger fundBankLedger;
+  private final BankReversals bankReversals;
   private final PaymentCheckService paymentCheckService;
   private final TradeSettlementParser tradeSettlementParser;
 
@@ -68,7 +71,7 @@ public class BankOperationProcessor {
 
     if (entry.isReversal()
         && CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST.contains(subFamilyCode)) {
-      fundBankLedger.recordReversal(
+      bankReversals.recordReversal(
           account.fund(),
           amount,
           externalReference,
@@ -87,7 +90,8 @@ public class BankOperationProcessor {
             externalReference,
             account,
             entry.remittanceInformation());
-        fundBankLedger.recordBankFee(
+        fundBankLedger.recordCharge(
+            BankCharge.BANK_FEE,
             account.fund(),
             amount,
             externalReference,
@@ -168,7 +172,8 @@ public class BankOperationProcessor {
         account,
         entry.remittanceInformation());
     if (amount.signum() < 0) {
-      fundBankLedger.recordOverdraftInterest(
+      fundBankLedger.recordCharge(
+          BankCharge.OVERDRAFT_INTEREST,
           account.fund(),
           amount,
           externalReference,

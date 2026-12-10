@@ -12,6 +12,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.LedgerAccount.AccountType;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -84,7 +85,8 @@ class GeneralLedgerCoexistenceIntegrationTest {
     var bankEntryReference = UUID.nameUUIDFromBytes("TEST-ACCOUNT:entry-1".getBytes(UTF_8));
 
     assertThat(fundBankLedger.existsForExternalReference(bankEntryReference)).isFalse();
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("1.50"),
         bankEntryReference,

@@ -13,7 +13,9 @@ import ee.tuleva.onboarding.banking.check.payment.PaymentCheckType;
 import ee.tuleva.onboarding.banking.statement.BankStatement;
 import ee.tuleva.onboarding.banking.statement.BankStatementBalance;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -34,6 +36,7 @@ public class PensionFundStatementProcessor {
 
   private final PensionFundEntryClassifier classifier;
   private final FundBankLedger fundBankLedger;
+  private final BankReversals bankReversals;
   private final PaymentCheckService paymentCheckService;
 
   public void process(BankStatement statement, BankAccount account) {
@@ -116,7 +119,8 @@ public class PensionFundStatementProcessor {
               bookingDate,
               entry.remittanceInformation());
       case PensionFundEntryClassifier.OverdraftInterest() ->
-          fundBankLedger.recordOverdraftInterest(
+          fundBankLedger.recordCharge(
+              BankCharge.OVERDRAFT_INTEREST,
               fund,
               amount,
               externalReference,
@@ -124,7 +128,8 @@ public class PensionFundStatementProcessor {
               bookingDate,
               entry.remittanceInformation());
       case PensionFundEntryClassifier.BankFee() ->
-          fundBankLedger.recordBankFee(
+          fundBankLedger.recordCharge(
+              BankCharge.BANK_FEE,
               fund,
               amount,
               externalReference,
@@ -132,7 +137,8 @@ public class PensionFundStatementProcessor {
               bookingDate,
               entry.remittanceInformation());
       case PensionFundEntryClassifier.FormerDepositaryFee() ->
-          fundBankLedger.recordFormerDepositaryFee(
+          fundBankLedger.recordCharge(
+              BankCharge.FORMER_DEPOSITARY_FEE,
               fund,
               amount,
               externalReference,
@@ -140,7 +146,7 @@ public class PensionFundStatementProcessor {
               bookingDate,
               entry.remittanceInformation());
       case PensionFundEntryClassifier.Reversal() ->
-          fundBankLedger.recordReversal(
+          bankReversals.recordReversal(
               fund,
               amount,
               externalReference,

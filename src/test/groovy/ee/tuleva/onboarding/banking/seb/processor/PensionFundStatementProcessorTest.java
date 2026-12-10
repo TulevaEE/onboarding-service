@@ -25,7 +25,9 @@ import ee.tuleva.onboarding.banking.statement.BankStatementBalance;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.StatementPeriod;
 import ee.tuleva.onboarding.banking.statement.TransactionType;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.TradeSettlementDetails;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import java.math.BigDecimal;
@@ -51,6 +53,7 @@ class PensionFundStatementProcessorTest {
 
   @Mock private PensionFundEntryClassifier classifier;
   @Mock private FundBankLedger fundBankLedger;
+  @Mock private BankReversals bankReversals;
   @Mock private PaymentCheckService paymentCheckService;
 
   @InjectMocks private PensionFundStatementProcessor processor;
@@ -80,7 +83,8 @@ class PensionFundStatementProcessorTest {
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordOverdraftInterest(
+        .recordCharge(
+            eq(BankCharge.OVERDRAFT_INTEREST),
             eq(TUK75),
             eq(new BigDecimal("-1.25")),
             any(UUID.class),
@@ -96,7 +100,7 @@ class PensionFundStatementProcessorTest {
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
-    verify(fundBankLedger)
+    verify(bankReversals)
         .recordReversal(
             eq(TUK75),
             eq(new BigDecimal("0.06")),
@@ -115,14 +119,14 @@ class PensionFundStatementProcessorTest {
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordFormerDepositaryFee(
+        .recordCharge(
+            eq(BankCharge.FORMER_DEPOSITARY_FEE),
             eq(TUK75),
             eq(new BigDecimal("-140.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
             eq(LocalDate.of(2025, 10, 1)),
             eq("Arve nr 03-03-2026-3"));
-    verify(fundBankLedger, never()).recordBankFee(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -359,7 +363,8 @@ class PensionFundStatementProcessorTest {
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TUK75),
             eq(new BigDecimal("-5.00")),
             any(UUID.class),

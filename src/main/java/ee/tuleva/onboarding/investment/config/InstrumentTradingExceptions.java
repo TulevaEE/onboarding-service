@@ -42,6 +42,7 @@ public class InstrumentTradingExceptions {
                     rs.getLong("change_id")))
         .list()
         .stream()
+        .filter(InstrumentTradingException::namesASetting)
         .collect(toMap(InstrumentTradingException::isin, Function.identity()));
   }
 
@@ -60,7 +61,7 @@ public class InstrumentTradingExceptions {
         .map(Date::toLocalDate);
   }
 
-  void record(InstrumentTradingExceptionRequest request, long changeId) {
+  void record(InstrumentTradingException exception) {
     jdbcClient
         .sql(
             """
@@ -68,11 +69,11 @@ public class InstrumentTradingExceptions {
               (isin, effective_date, order_venue, fast_sell, change_id)
             VALUES (:isin, :effectiveDate, :orderVenue, :fastSell, :changeId)
             """)
-        .param("isin", request.isin())
-        .param("effectiveDate", Date.valueOf(request.effectiveDate()))
-        .param("orderVenue", request.orderVenue())
-        .param("fastSell", request.fastSell())
-        .param("changeId", changeId)
+        .param("isin", exception.isin())
+        .param("effectiveDate", Date.valueOf(exception.effectiveDate()))
+        .param("orderVenue", exception.orderVenue())
+        .param("fastSell", exception.fastSell())
+        .param("changeId", exception.changeId())
         .update();
   }
 }

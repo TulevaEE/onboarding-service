@@ -242,3 +242,4 @@ ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/withdrawals
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/unit-reconciliation-thresholds/versions
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/sources
 ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/instrument-trading-exceptions/versions
+ADMIN_TOKEN_HOLDER POST /admin/investment-parameters/instrument-trading-exceptions/withdrawals

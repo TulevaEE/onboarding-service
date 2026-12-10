@@ -184,11 +184,12 @@ class UnderlyingFeeCapCheckIT {
             NET,
             ZERO,
             ZERO,
+            ZERO,
             true,
             null,
             new OcfAudit(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null)),
+                null, null, null, null)),
         List.of(),
         List.of(holdings),
         new KidComparison(PublishedPrecision.forANewKid(), null, null, false));

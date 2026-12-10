@@ -166,7 +166,7 @@ final class SellPath {
     if (limits == null) {
       return true;
     }
-    BigDecimal netAssets = input.netAssetsOnceTradesSettle();
+    BigDecimal netAssets = input.netAssetValue();
     BigDecimal currentWeight =
         netAssets.compareTo(ZERO) > 0 ? position.marketValue().divide(netAssets, 6, HALF_UP) : ZERO;
     return currentWeight.compareTo(limits.softLimit()) > 0;

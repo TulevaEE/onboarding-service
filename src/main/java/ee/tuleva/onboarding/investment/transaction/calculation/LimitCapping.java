@@ -65,7 +65,7 @@ final class LimitCapping {
 
   private static BigDecimal projectedWeight(
       FundTransactionInput input, PositionSnapshot position, BigDecimal tradeAmount) {
-    BigDecimal netAssets = input.netAssetsOnceTradesSettle();
+    BigDecimal netAssets = input.netAssetValue();
     if (netAssets.compareTo(ZERO) <= 0) {
       return ZERO;
     }

@@ -18,13 +18,13 @@ final class TransactionInputPayloads {
         result,
         "positions",
         input.positions().stream()
-            .map(position -> serializePosition(position, input.netAssetsOnceTradesSettle()))
+            .map(position -> serializePosition(position, input.netAssetValue()))
             .toList());
     if (!input.excludedPositions().isEmpty()) {
       result.put(
           "excludedPositions",
           input.excludedPositions().stream()
-              .map(position -> serializePosition(position, input.netAssetsOnceTradesSettle()))
+              .map(position -> serializePosition(position, input.netAssetValue()))
               .toList());
     }
     result.putAll(input.positionAdjustments().payload());
@@ -33,7 +33,7 @@ final class TransactionInputPayloads {
         "modelWeights",
         input.modelWeights().stream().map(TransactionInputPayloads::serializeModelWeight).toList());
     putIfPresent(result, "grossPortfolioValue", plain(input.grossPortfolioValue()));
-    putIfPresent(result, "netAssetsOnceTradesSettle", plain(input.netAssetsOnceTradesSettle()));
+    putIfPresent(result, "netAssetValue", plain(input.netAssetValue()));
     putIfPresent(result, "cashBuffer", plain(input.cashBuffer()));
     putIfPresent(result, "liabilities", plain(input.liabilities()));
     putIfPresent(result, "receivables", plain(input.receivables()));

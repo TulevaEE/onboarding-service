@@ -20,6 +20,7 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.instrument.SettlementTerms;
 import ee.tuleva.onboarding.investment.calendar.DomicileCalendar;
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPeriod;
@@ -52,7 +53,11 @@ import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 @DataJpaTest
-@Import(TransactionParameterLoader.class)
+@Import({
+  TransactionParameterLoader.class,
+  InstrumentTradingSettings.class,
+  InstrumentTradingExceptions.class
+})
 class Tuk00ModelInstrumentTypeIT {
 
   private static final String MIGRATION_SCRIPT =
@@ -85,6 +90,7 @@ class Tuk00ModelInstrumentTypeIT {
   @Autowired DataSource dataSource;
   @Autowired TransactionParameterLoader parameterLoader;
   @Autowired ModelPortfolioAllocationRepository allocationRepository;
+  @Autowired InstrumentTradingSettings instrumentTradingSettings;
 
   private JdbcClient jdbcClient;
 
@@ -94,11 +100,9 @@ class Tuk00ModelInstrumentTypeIT {
   }
 
   @Test
-  void tuk00BuysAreSebIndexFundOrdersOnceTheModelRowsNameTheirTypeAndVenue() {
+  void tuk00BuysAreSebIndexFundOrdersBecauseInstrumentReferenceTypesItsInstrumentsAsFunds() {
     givenTheTuk00ModelAsProductionStoresIt();
     givenAFundLimit();
-
-    runTheMigration();
 
     var orders = buyEveryModelInstrument(parameterLoader.load(TUK00, TRADE_DAY));
     assertThat(orders)
@@ -168,8 +172,6 @@ class Tuk00ModelInstrumentTypeIT {
       aTuk00SalePlacedInItsActiveWindowMissesTheExecutionButRaisesNoRebalanceGapSinceItsModelHoldsNoEtf() {
     givenTheTuk00ModelAsProductionStoresIt();
 
-    runTheMigration();
-
     assertThat(settlementWarningsForATuk00SaleSettlingAfterAFridayExecution())
         .extracting(SettlementTimingWarning::type, SettlementTimingWarning::sellSettlementDate)
         .containsExactly(
@@ -180,14 +182,6 @@ class Tuk00ModelInstrumentTypeIT {
   void aTuk00ModelThatAlsoHoldsAnEtfRaisesTheRebalanceGapWhenItsFundSaleSettlesAfterTheEtfBuy() {
     givenTheTuk00ModelAsProductionStoresIt();
     givenModelRow("TUK00", ADOPTED_MODEL_VERSION, AN_ETF, "0");
-    jdbcClient
-        .sql(
-            "UPDATE investment_model_portfolio_allocation SET instrument_type = 'ETF'"
-                + " WHERE isin = :isin")
-        .param("isin", AN_ETF)
-        .update();
-
-    runTheMigration();
 
     assertThat(settlementWarningsForATuk00SaleSettlingAfterAFridayExecution())
         .extracting(SettlementTimingWarning::type, SettlementTimingWarning::sellSettlementDate)
@@ -226,6 +220,7 @@ class Tuk00ModelInstrumentTypeIT {
                 allocationRepository,
                 instrumentReferenceService),
             allocationRepository,
+            instrumentTradingSettings,
             Clock.fixed(A_WEDNESDAY_SALE, TALLINN))
         .activeWarnings(TUK00);
   }

@@ -22,6 +22,7 @@ class ParameterChanges {
 
   private final ParameterChangeStore store;
   private final ParameterSourceStore sources;
+  private final InstrumentTradingExceptions tradingExceptions;
   private final Clock clock;
 
   @Transactional
@@ -58,6 +59,15 @@ class ParameterChanges {
         request.warningUnits(),
         request.failUnits(),
         change.changeId());
+    return change;
+  }
+
+  @Transactional
+  ParameterChangeResponse instrumentTradingException(
+      InstrumentTradingExceptionRequest request, StatedOperator operator) {
+    var change =
+        record(request.scope(), request.effectiveDate(), VERSION, request.evidence(), operator);
+    tradingExceptions.record(request, change.changeId());
     return change;
   }
 

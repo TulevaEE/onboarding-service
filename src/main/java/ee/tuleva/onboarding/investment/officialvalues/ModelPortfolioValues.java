@@ -35,10 +35,11 @@ import org.springframework.stereotype.Component;
 class ModelPortfolioValues {
 
   static final BigDecimal WHOLE_PORTFOLIO_PERCENT = new BigDecimal("100");
-  static final BigDecimal REFERENCE_DATA_WEIGHT_SUM_TOLERANCE_PERCENT = new BigDecimal("0.1");
+  static final BigDecimal TRADE_PREP_WEIGHT_SUM_TOLERANCE_PERCENT = new BigDecimal("0.01");
 
   private final ModelPortfolioAllocationRepository allocations;
   private final InstrumentReferenceRepository instruments;
+  private final HardLimitGate hardLimitGate;
 
   Outcome check(OfficialValuesCheckRequest request) {
     var read = DocumentRows.read(request.rows(), DocumentAllocation::of);
@@ -50,17 +51,19 @@ class ModelPortfolioValues {
         Arrays.stream(TulevaFund.values())
             .map(fund -> compared(fund, rows, request.requireEffectiveFrom()))
             .toList();
+    var gate = hardLimitGate.check(rows);
     var reasons =
         Stream.of(
                 DocumentRows.shapeReasons(rows),
                 DocumentRows.isinsNotIn(instruments, rows),
                 weightsNotSummingToOne(rows),
-                comparisons.stream().flatMap(Comparison::overwrite))
+                comparisons.stream().flatMap(Comparison::overwrite),
+                gate.reasons().stream())
             .flatMap(identity())
             .toList();
     var differences =
-        comparisons.stream()
-            .flatMap(Comparison::differences)
+        Stream.concat(
+                comparisons.stream().flatMap(Comparison::differences), gate.differences().stream())
             .sorted(IN_FUND_ISIN_AND_FIELD_ORDER)
             .toList();
     return new Outcome(reasons, differences);
@@ -89,7 +92,7 @@ class ModelPortfolioValues {
                 sum.getValue()
                         .subtract(WHOLE_PORTFOLIO_PERCENT)
                         .abs()
-                        .compareTo(REFERENCE_DATA_WEIGHT_SUM_TOLERANCE_PERCENT)
+                        .compareTo(TRADE_PREP_WEIGHT_SUM_TOLERANCE_PERCENT)
                     > 0)
         .map(
             sum ->
@@ -177,16 +180,6 @@ class ModelPortfolioValues {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, null));
-    }
-  }
-
-  private record DocumentAllocation(
-      TulevaFund fund, String isin, LocalDate effectiveDate, BigDecimal weightPercent)
-      implements IsinRow {
-
-    static DocumentAllocation of(DocumentRow row) {
-      return new DocumentAllocation(
-          row.fund(), row.isin(), row.effectiveDate(), row.decimal("weightPercent"));
     }
   }
 }

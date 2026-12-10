@@ -136,6 +136,23 @@ class BankOperationProcessorTest {
   }
 
   @Test
+  void processBankOperation_parksAReversalWithoutATransactionCodeInSuspense() {
+    var entry = createBankOperationEntry(null, new BigDecimal("10.00"), "tagastus", REVERSAL);
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordUnclassifiedBankEntry(
+            eq(TKF100),
+            eq(new BigDecimal("10.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq(new UnclassifiedEntryDetails(null, null, "tagastus", null)));
+    verifyNoInteractions(bankReversals);
+  }
+
+  @Test
   void processBankOperation_recordsBankFeeWithBookingDate() {
     var amount = new BigDecimal("-1.00");
     var entry = createBankOperationEntry("FEES", amount);

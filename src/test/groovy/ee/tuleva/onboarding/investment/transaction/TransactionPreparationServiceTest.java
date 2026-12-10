@@ -73,17 +73,16 @@ class TransactionPreparationServiceTest {
     service =
         new TransactionPreparationService(
             inputService,
-            calculationEngine,
             batchRepository,
             orderRepository,
             auditEventRepository,
             commandRepository,
-            orderFactory,
             settlementTimingWarningService,
             inputGates,
-            calculationInputReader,
             preTradeChecks,
             modeSuggester,
+            new DraftBatchCalculator(
+                calculationInputReader, calculationEngine, orderFactory, clock),
             clock);
     lenient()
         .when(calculationInputReader.read(any(), any(), any()))

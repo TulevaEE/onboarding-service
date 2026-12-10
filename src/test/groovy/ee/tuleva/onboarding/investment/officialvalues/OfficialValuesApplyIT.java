@@ -488,6 +488,45 @@ class OfficialValuesApplyIT {
   }
 
   @Test
+  void aRefusedLimitVersionStillBindsAModelCheckedAfterAnUnchangedRecheckCameBackInvalid() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "55", "60");
+    givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");
+    var adoptedLimits =
+        document(
+            POSITION_LIMIT,
+            PAST_VERSION,
+            positionRow(TUK75, FIRST, PAST_VERSION, "45", "50"),
+            positionRow(TUK75, SECOND, PAST_VERSION, "45", "50"));
+    var refused = checkService.check(adoptedLimits, WORKFLOW);
+    givenPositionLimit(TUK75, FIRST, PAST_VERSION, "55", "60");
+    applyService.applyDue();
+    var recheck = checkService.check(adoptedLimits, WORKFLOW);
+
+    var model =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "55"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "45")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(recheck.verdict()).isEqualTo(INVALID);
+    assertThat(model.verdict()).isEqualTo(INVALID);
+    assertThat(model.reasons())
+        .containsExactly(
+            new Reason(
+                MODEL_WEIGHT_ABOVE_HARD_LIMIT,
+                TUK75,
+                FIRST,
+                "weightPercent=55, hardLimitPercent=50"));
+    assertThat(applications())
+        .containsExactly(new StoredApplication(refused.id(), "REFUSED", 0, 0));
+    assertThat(allocations.findByFundAndEffectiveDate(TUK75, PAST_VERSION)).isEmpty();
+  }
+
+  @Test
   void aLimitVersionCheckedAgainAfterARefusalHoldsTheModelToItsLatestValuesOnly() {
     givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "45", "50");
     givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");

@@ -40,7 +40,7 @@ class PaymentEmailServiceIntSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", _, _, _) >> message
-    1 * emailService.send(user, message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, EmailType.THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, decision.tag())
 
     when:
@@ -48,7 +48,7 @@ class PaymentEmailServiceIntSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_et", _, _, _) >> message
-    1 * emailService.send(user, message, "third_pillar_payment_success_mandate_et") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "third_pillar_payment_success_mandate_et") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, EmailType.THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, decision.tag())
   }
 }

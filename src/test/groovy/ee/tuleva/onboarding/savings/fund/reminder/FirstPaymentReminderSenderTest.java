@@ -75,7 +75,7 @@ class FirstPaymentReminderSenderTest {
     var response = mandrillResponse("message-id", "sent");
     given(
             emailService.attemptSendFromBackgroundJob(
-                estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
+                message, "savings_fund_first_payment_reminder_person_et"))
         .willReturn(Optional.of(response));
 
     sender.send(estonianSaver);
@@ -90,7 +90,7 @@ class FirstPaymentReminderSenderTest {
     var response = mandrillResponse("message-id", "sent");
     given(
             emailService.attemptSendFromBackgroundJob(
-                englishSpeakingSaver, message, "savings_fund_first_payment_reminder_person_en"))
+                message, "savings_fund_first_payment_reminder_person_en"))
         .willReturn(Optional.of(response));
 
     sender.send(englishSpeakingSaver);
@@ -106,7 +106,7 @@ class FirstPaymentReminderSenderTest {
     var response = mandrillResponse("message-id", "sent");
     given(
             emailService.attemptSendFromBackgroundJob(
-                childAccount, message, "savings_fund_first_payment_reminder_child_et"))
+                message, "savings_fund_first_payment_reminder_child_et"))
         .willReturn(Optional.of(response));
 
     sender.send(childAccount);
@@ -121,7 +121,7 @@ class FirstPaymentReminderSenderTest {
     var response = mandrillResponse("message-id", "rejected");
     given(
             emailService.attemptSendFromBackgroundJob(
-                estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
+                message, "savings_fund_first_payment_reminder_person_et"))
         .willReturn(Optional.of(response));
 
     sender.send(estonianSaver);
@@ -135,7 +135,7 @@ class FirstPaymentReminderSenderTest {
     var message = messageFor(estonianSaver, "savings_fund_first_payment_reminder_person_et");
     given(
             emailService.attemptSendFromBackgroundJob(
-                estonianSaver, message, "savings_fund_first_payment_reminder_person_et"))
+                message, "savings_fund_first_payment_reminder_person_et"))
         .willReturn(Optional.empty());
 
     sender.send(estonianSaver);

@@ -60,11 +60,11 @@ class HackathonEmailServiceTest {
                 Map.of("fname", user.getFirstName(), "lname", user.getLastName()),
                 List.of("hackathon")))
         .willReturn(message);
-    given(emailService.send(user, message, "hackathon_registration_et")).willReturn(empty());
+    given(emailService.send(message, "hackathon_registration_et")).willReturn(empty());
 
     hackathonEmailService.sendRegistrationConfirmation(user, registration, Locale.of("et"));
 
-    verify(emailService).send(user, message, "hackathon_registration_et");
+    verify(emailService).send(message, "hackathon_registration_et");
     verifyNoInteractions(emailPersistenceService);
   }
 
@@ -79,11 +79,11 @@ class HackathonEmailServiceTest {
                 Map.of("fname", user.getFirstName(), "lname", user.getLastName()),
                 List.of("hackathon")))
         .willReturn(message);
-    given(emailService.send(user, message, "hackathon_registration_et")).willReturn(empty());
+    given(emailService.send(message, "hackathon_registration_et")).willReturn(empty());
 
     hackathonEmailService.sendRegistrationConfirmation(user, registration, Locale.of("et"));
 
-    verify(emailService).send(user, message, "hackathon_registration_et");
+    verify(emailService).send(message, "hackathon_registration_et");
     verifyNoInteractions(emailPersistenceService);
   }
 }

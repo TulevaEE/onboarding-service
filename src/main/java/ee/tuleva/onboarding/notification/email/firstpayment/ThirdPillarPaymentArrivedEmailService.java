@@ -59,7 +59,7 @@ public class ThirdPillarPaymentArrivedEmailService {
                 .toList());
 
     return emailService
-        .sendFromBackgroundJob(payment, message, templateName)
+        .sendFromBackgroundJob(message, templateName)
         .map(
             response -> {
               emailPersistenceService.save(

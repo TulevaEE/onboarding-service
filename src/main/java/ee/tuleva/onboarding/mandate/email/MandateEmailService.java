@@ -80,7 +80,7 @@ public class MandateEmailService {
             decision.emailTags("mandate", "pillar_2"),
             getAttachments(user, mandate));
     emailService
-        .send(user, mandrillMessage, templateName)
+        .send(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.saveWithMandate(
@@ -219,7 +219,7 @@ public class MandateEmailService {
             getAttachments(user, mandate));
 
     emailService
-        .send(user, message, templateName, sendAt)
+        .send(message, templateName, sendAt)
         .ifPresent(
             response ->
                 emailPersistenceService.saveWithMandate(

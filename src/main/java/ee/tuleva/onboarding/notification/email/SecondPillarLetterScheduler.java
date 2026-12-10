@@ -49,7 +49,7 @@ public class SecondPillarLetterScheduler {
             mergeVars(recipient, trigger),
             List.of("pillar_3.1", "suggest_2", trigger.getTag()));
     emailService
-        .send(recipient, message, templateName, Instant.now(clock).plus(3, DAYS))
+        .send(message, templateName, Instant.now(clock).plus(3, DAYS))
         .ifPresentOrElse(
             response ->
                 emailPersistenceService.save(

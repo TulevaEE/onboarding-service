@@ -29,7 +29,7 @@ class PersonOnboardingAbandonmentReminderSender {
         emailService.newMandrillMessage(reminder.email(), templateName, mergeVars(reminder), TAGS);
 
     emailService
-        .attemptSendFromBackgroundJob(reminder.person(), message, templateName)
+        .attemptSendFromBackgroundJob(message, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

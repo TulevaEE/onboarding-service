@@ -111,7 +111,7 @@ public class LegalEntityApplicantEmailSender {
         emailService.newMandrillMessage(applicant.getEmail(), templateName, mergeVars, TAGS);
 
     emailService
-        .sendFromBackgroundJob(applicant, message, templateName)
+        .sendFromBackgroundJob(message, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

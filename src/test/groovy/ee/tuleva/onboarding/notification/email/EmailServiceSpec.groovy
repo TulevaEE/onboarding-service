@@ -41,7 +41,7 @@ class EmailServiceSpec extends Specification {
 
   def "Can send email with template"() {
     when:
-    def response = service.send(user, message, templateName)
+    def response = service.send(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [mandrillMessageStatus]
@@ -53,7 +53,7 @@ class EmailServiceSpec extends Specification {
     Instant sendAt = Instant.now()
 
     when:
-    def response = service.send(user, message, templateName, sendAt)
+    def response = service.send(message, templateName, sendAt)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, sendAt) >> [mandrillMessageStatus]
@@ -66,7 +66,7 @@ class EmailServiceSpec extends Specification {
     rejectedStatus.status = "rejected"
 
     when:
-    def response = service.send(user, message, templateName)
+    def response = service.send(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [rejectedStatus]
@@ -79,7 +79,7 @@ class EmailServiceSpec extends Specification {
     invalidStatus.status = "invalid"
 
     when:
-    def response = service.send(user, message, templateName)
+    def response = service.send(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [invalidStatus]
@@ -93,7 +93,7 @@ class EmailServiceSpec extends Specification {
     refusal.reject_reason = rejectReason
 
     when:
-    def response = service.attemptSend(user, message, templateName)
+    def response = service.attemptSend(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [refusal]
@@ -116,7 +116,7 @@ class EmailServiceSpec extends Specification {
     refusal.reject_reason = rejectReason
 
     when:
-    def response = service.attemptSend(user, message, templateName)
+    def response = service.attemptSend(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [refusal]
@@ -128,7 +128,7 @@ class EmailServiceSpec extends Specification {
 
   def "attemptSend returns empty when Mandrill never answers"() {
     when:
-    def response = service.attemptSend(user, message, templateName)
+    def response = service.attemptSend(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> { throw new ResourceAccessException("connection reset") }
@@ -137,7 +137,7 @@ class EmailServiceSpec extends Specification {
 
   def "sendFromBackgroundJob sends the template through the client for background jobs"() {
     when:
-    def response = service.sendFromBackgroundJob(user, message, templateName)
+    def response = service.sendFromBackgroundJob(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplateFromBackgroundJob(templateName, message) >> [mandrillMessageStatus]
@@ -147,7 +147,7 @@ class EmailServiceSpec extends Specification {
 
   def "send sends the template through the client for a waiting user"() {
     when:
-    def response = service.send(user, message, templateName)
+    def response = service.send(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> [mandrillMessageStatus]
@@ -163,7 +163,7 @@ class EmailServiceSpec extends Specification {
     }
 
     when:
-    def response = service.sendFromBackgroundJob(user, message, templateName)
+    def response = service.sendFromBackgroundJob(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplateFromBackgroundJob(templateName, message) >> [refusal]
@@ -178,7 +178,7 @@ class EmailServiceSpec extends Specification {
     }
 
     when:
-    def response = service.attemptSendFromBackgroundJob(user, message, templateName)
+    def response = service.attemptSendFromBackgroundJob(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplateFromBackgroundJob(templateName, message) >> [refusal]
@@ -188,7 +188,7 @@ class EmailServiceSpec extends Specification {
 
   def "attemptSendFromBackgroundJob returns empty when Mandrill does not answer in time"() {
     when:
-    def response = service.attemptSendFromBackgroundJob(user, message, templateName)
+    def response = service.attemptSendFromBackgroundJob(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplateFromBackgroundJob(templateName, message) >> {
@@ -202,7 +202,7 @@ class EmailServiceSpec extends Specification {
     def serviceWithoutMandrill = new EmailService(null, retryTemplate)
 
     when:
-    def response = serviceWithoutMandrill.attemptSendFromBackgroundJob(user, message, templateName)
+    def response = serviceWithoutMandrill.attemptSendFromBackgroundJob(message, templateName)
 
     then:
     response == Optional.empty()
@@ -223,7 +223,7 @@ class EmailServiceSpec extends Specification {
 
   def "attemptSend returns empty when Mandrill refuses the request"() {
     when:
-    def response = service.attemptSend(user, message, templateName)
+    def response = service.attemptSend(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> { throw mandrillError("Invalid_Key") }
@@ -235,7 +235,7 @@ class EmailServiceSpec extends Specification {
     def serviceWithoutMandrill = new EmailService(null, retryTemplate)
 
     when:
-    def response = serviceWithoutMandrill.attemptSend(user, message, templateName)
+    def response = serviceWithoutMandrill.attemptSend(message, templateName)
 
     then:
     response == Optional.empty()
@@ -499,28 +499,16 @@ class EmailServiceSpec extends Specification {
         null, templateName, [:], ["test"], null)
 
     when:
-    def response = service.send(user, messageWithoutRecipient, templateName)
+    def response = service.send(messageWithoutRecipient, templateName)
 
     then:
     response == Optional.empty()
     0 * mandrillClient._
   }
 
-  def "sends to the message recipient even when the user profile has no email"() {
-    given:
-    def userWithoutEmail = sampleUser().email(null).build()
-
-    when:
-    def response = service.send(userWithoutEmail, message, templateName)
-
-    then:
-    1 * mandrillClient.sendTemplate(templateName, message, null) >> [mandrillMessageStatus]
-    response == Optional.of(mandrillMessageStatus)
-  }
-
   def "returns empty when Mandrill returns empty response"() {
     when:
-    def response = service.send(user, message, templateName)
+    def response = service.send(message, templateName)
 
     then:
     1 * mandrillClient.sendTemplate(templateName, message, null) >> new MandrillMessageStatus[0]
@@ -584,7 +572,7 @@ class EmailServiceSpec extends Specification {
     def messageWithoutTo = new MandrillMessage()
 
     when:
-    def response = service.send(user, messageWithoutTo, templateName)
+    def response = service.send(messageWithoutTo, templateName)
 
     then:
     response == Optional.empty()

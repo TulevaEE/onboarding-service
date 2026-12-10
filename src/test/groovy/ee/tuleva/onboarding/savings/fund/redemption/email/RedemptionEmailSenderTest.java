@@ -69,8 +69,7 @@ class RedemptionEmailSenderTest {
   @Test
   void confirmsTheRequestAtTheRequestersCurrentAddressInTheirLanguageAndRecordsIt() {
     var message = givenAConfirmationFor(requester);
-    given(emailService.send(requester, message, TEMPLATE))
-        .willReturn(Optional.of(accepted("confirmation")));
+    given(emailService.send(message, TEMPLATE)).willReturn(Optional.of(accepted("confirmation")));
 
     sender.onRedemptionRequested(event);
 
@@ -82,8 +81,7 @@ class RedemptionEmailSenderTest {
   @Test
   void aConfirmationThatIsSentButCannotBeRecordedDoesNotFailTheRedemption() {
     var message = givenAConfirmationFor(requester);
-    given(emailService.send(requester, message, TEMPLATE))
-        .willReturn(Optional.of(accepted("confirmation")));
+    given(emailService.send(message, TEMPLATE)).willReturn(Optional.of(accepted("confirmation")));
     willThrow(new IllegalStateException())
         .given(emailPersistenceService)
         .save(requester, "confirmation", SAVINGS_FUND_REDEMPTION_PERSON, "sent");
@@ -96,7 +94,7 @@ class RedemptionEmailSenderTest {
   @Test
   void aConfirmationMandrillDidNotAcceptIsNotRecorded() {
     var message = givenAConfirmationFor(requester);
-    given(emailService.send(requester, message, TEMPLATE)).willReturn(Optional.empty());
+    given(emailService.send(message, TEMPLATE)).willReturn(Optional.empty());
 
     sender.onRedemptionRequested(event);
 
@@ -122,7 +120,7 @@ class RedemptionEmailSenderTest {
     then(previousContactNotices)
         .should(inOrder)
         .sendActivityNotice(requester, ENGLISH, REQUESTED_AT);
-    then(emailService).should(inOrder).send(requester, message, TEMPLATE);
+    then(emailService).should(inOrder).send(message, TEMPLATE);
   }
 
   @Test
@@ -146,7 +144,7 @@ class RedemptionEmailSenderTest {
 
     assertThatCode(() -> sender.onRedemptionRequested(event)).doesNotThrowAnyException();
 
-    then(emailService).should().send(requester, message, TEMPLATE);
+    then(emailService).should().send(message, TEMPLATE);
   }
 
   @Test

@@ -104,7 +104,7 @@ public class ListingService {
             List.of());
 
     return emailService
-        .send(listingOwner, message, templateName)
+        .send(message, templateName)
         .map(
             response -> {
               Email saved =

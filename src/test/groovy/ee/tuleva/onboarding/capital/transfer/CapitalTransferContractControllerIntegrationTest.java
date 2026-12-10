@@ -296,11 +296,9 @@ class CapitalTransferContractControllerIntegrationTest {
 
     when(contactDetailsService.getContactDetails(any())).thenReturn(contactDetailsFixture());
 
-    when(emailService.send(
-            any(User.class), any(MandrillMessage.class), eq("capital_transfer_seller_signed_et")))
+    when(emailService.send(any(MandrillMessage.class), eq("capital_transfer_seller_signed_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
-    when(emailService.send(
-            any(User.class), any(MandrillMessage.class), eq("capital_transfer_buyer_to_sign_et")))
+    when(emailService.send(any(MandrillMessage.class), eq("capital_transfer_buyer_to_sign_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
 
     // when
@@ -359,9 +357,7 @@ class CapitalTransferContractControllerIntegrationTest {
     confirmPaymentCommand.setState(CapitalTransferContractState.PAYMENT_CONFIRMED_BY_BUYER);
 
     when(emailService.send(
-            any(User.class),
-            any(MandrillMessage.class),
-            eq("capital_transfer_confirmed_by_buyer_et")))
+            any(MandrillMessage.class), eq("capital_transfer_confirmed_by_buyer_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
 
     // when

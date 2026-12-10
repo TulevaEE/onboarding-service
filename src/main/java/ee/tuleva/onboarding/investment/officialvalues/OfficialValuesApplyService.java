@@ -44,6 +44,7 @@ class OfficialValuesApplyService {
           check.document(),
           check.kind(),
           e);
+      notifier.failedToApply(check, e);
     }
   }
 }

@@ -246,7 +246,16 @@ class OfficialValuesApplyIT {
   }
 
   @Test
-  void aFundLimitVersionIsStoredAndLinkedToItsCheck() {
+  void aFundLimitVersionIsStoredLinkedToItsCheckAndKeepsTheMaxFreeCashTheDocumentDoesNotState() {
+    fundLimits.save(
+        FundLimit.builder()
+            .fund(TUK00)
+            .effectiveDate(IN_FORCE_SINCE)
+            .reserveSoft(new BigDecimal("200000"))
+            .reserveHard(new BigDecimal("100000"))
+            .minTransaction(new BigDecimal("50000"))
+            .maxFreeCash(new BigDecimal("900000"))
+            .build());
     var check =
         checkService.check(
             document(FUND_LIMIT, PAST_VERSION, fundRow(TUK00, PAST_VERSION, "40000")), WORKFLOW);
@@ -257,8 +266,9 @@ class OfficialValuesApplyIT {
         .get()
         .extracting(
             limit -> limit.getMinTransaction().stripTrailingZeros().toPlainString(),
+            limit -> limit.getMaxFreeCash().stripTrailingZeros().toPlainString(),
             FundLimit::getOfficialValuesCheckId)
-        .containsExactly("40000", check.id());
+        .containsExactly("40000", "900000", check.id());
     assertThat(applications()).containsExactly(new StoredApplication(check.id(), "APPLIED", 1, 0));
   }
 

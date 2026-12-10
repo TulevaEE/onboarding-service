@@ -7,7 +7,9 @@ import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.math.RoundingMode.HALF_UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -17,8 +19,12 @@ import ee.tuleva.onboarding.investment.check.limit.LimitCheckRun.UnfilledGap;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
+import ee.tuleva.onboarding.investment.transaction.TransactionCommand;
+import ee.tuleva.onboarding.investment.transaction.TransactionCommandRepository;
+import ee.tuleva.onboarding.investment.transaction.TransactionMode;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
+import ee.tuleva.onboarding.investment.transaction.TransactionPreparationService;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -41,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -52,6 +59,13 @@ class LimitCheckIntegrationTest {
   private static final Instant PUBLISHED_AT = Instant.parse("2026-03-02T14:00:00Z");
   private static final String INDEX_FUND = "IE00BFG1TM61";
   private static final String OTHER_FUND = "IE00BKPTWY98";
+  private static final LocalDate SWITCH_DAY = LocalDate.of(2026, 2, 10);
+  private static final Clock SWITCH_DAY_MORNING =
+      Clock.fixed(Instant.parse("2026-02-09T23:00:00Z"), ZoneId.of("Europe/Tallinn"));
+  private static final BigDecimal DEVELOPED_WORLD_HELD = new BigDecimal("900000");
+  private static final BigDecimal DEVELOPED_WORLD_HARD_LIMIT = new BigDecimal("0.16");
+  private static final long CASH_WITH_THE_SWITCHED_IN_MONEY = 2_950_000;
+  private static final long UNPAID_SWITCH_DAY_PURCHASES = -1_800_000;
   private static final Clock FIXED_CLOCK =
       Clock.fixed(Instant.parse("2026-03-03T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
 
@@ -61,6 +75,8 @@ class LimitCheckIntegrationTest {
   @Autowired private LimitCheckEventRepository limitCheckEventRepository;
   @Autowired private JdbcClient jdbcClient;
   @Autowired private EntityManager entityManager;
+  @Autowired private TransactionPreparationService transactionPreparationService;
+  @Autowired private TransactionCommandRepository transactionCommandRepository;
 
   @BeforeEach
   void setUp() {
@@ -436,6 +452,112 @@ class LimitCheckIntegrationTest {
     assertThat(limitCheckService.gapDates(lookback)).doesNotContainKey(TUK75);
   }
 
+  @Test
+  @Sql({
+    "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10.sql",
+    "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10_registry.sql"
+  })
+  void
+      onASwitchDayABuyIsCappedAtTheHardLimitOfTheNetAssetsOnceTradesSettle_whileTheDailyCheckOnTheGrossAssetValueFindsNoBreach() {
+    ClockHolder.setClock(SWITCH_DAY_MORNING);
+    var navOnceTheTradesSettle = givenASwitchDayWhosePurchasesAreStillUnpaid();
+    var command =
+        transactionCommandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(TransactionMode.BUY)
+                .asOfDate(SWITCH_DAY)
+                .build());
+
+    transactionPreparationService.processCommand(command);
+
+    var developedWorldBuy =
+        transactionOrderRepository.findByBatchId(command.getBatchId()).stream()
+            .filter(order -> order.getInstrumentIsin().equals(INDEX_FUND))
+            .map(TransactionOrder::getOrderAmount)
+            .findFirst()
+            .orElseThrow();
+    assertThat(
+            DEVELOPED_WORLD_HELD.add(developedWorldBuy).divide(navOnceTheTradesSettle, 6, HALF_UP))
+        .isLessThanOrEqualTo(DEVELOPED_WORLD_HARD_LIMIT)
+        .isGreaterThan(new BigDecimal("0.1598"));
+    var dailyCheck = limitCheckService.checkFund(TKF100, SWITCH_DAY).positionBreaches();
+    assertThat(dailyCheck).extracting(PositionBreach::severity).containsOnly(OK);
+    assertThat(dailyCheck)
+        .filteredOn(breach -> breach.isin().equals(INDEX_FUND))
+        .singleElement()
+        .extracting(PositionBreach::actualPercent)
+        .satisfies(percent -> assertThat(percent).isEqualByComparingTo("11.3208"));
+  }
+
+  private BigDecimal givenASwitchDayWhosePurchasesAreStillUnpaid() {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_fund_position SET market_value = :cash
+            WHERE fund_code = 'TKF100' AND nav_date = :navDate AND account_type = 'CASH'
+            """)
+        .param("cash", BigDecimal.valueOf(CASH_WITH_THE_SWITCHED_IN_MONEY))
+        .param("navDate", SWITCH_DAY)
+        .update();
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_fund_position
+            (nav_date, fund_code, account_type, account_name, market_value, currency, created_at)
+            VALUES (:navDate, 'TKF100', 'LIABILITY', 'Total payables of unsettled transactions',
+             :payable, 'EUR', CURRENT_TIMESTAMP)
+            """)
+        .param("navDate", SWITCH_DAY)
+        .param("payable", BigDecimal.valueOf(UNPAID_SWITCH_DAY_PURCHASES))
+        .update();
+    jdbcClient
+        .sql("UPDATE investment_position_limit SET label = isin WHERE fund_code = 'TKF100'")
+        .update();
+    insertPositionLimit(
+        "TKF100",
+        INDEX_FUND,
+        "Developed World lowered under its model weight",
+        14.0,
+        16.0,
+        SWITCH_DAY);
+    var published = UUID.randomUUID();
+    var securities =
+        jdbcClient
+            .sql(
+                """
+                SELECT account_id, market_value FROM investment_fund_position
+                WHERE fund_code = 'TKF100' AND nav_date = :navDate AND account_type = 'SECURITY'
+                """)
+            .param("navDate", SWITCH_DAY)
+            .query((rs, rowNum) -> Map.entry(rs.getString(1), rs.getBigDecimal(2)))
+            .list();
+    securities.forEach(
+        security ->
+            insertNavReportRow(
+                TKF100,
+                SWITCH_DAY,
+                published,
+                PUBLISHED_AT,
+                "SECURITY",
+                security.getKey(),
+                security.getValue().longValueExact()));
+    insertNavReportRow(
+        TKF100, SWITCH_DAY, published, PUBLISHED_AT, "CASH", null, CASH_WITH_THE_SWITCHED_IN_MONEY);
+    insertNavReportRow(
+        TKF100,
+        SWITCH_DAY,
+        published,
+        PUBLISHED_AT,
+        "LIABILITY",
+        null,
+        UNPAID_SWITCH_DAY_PURCHASES);
+    return securities.stream()
+        .map(Map.Entry::getValue)
+        .reduce(BigDecimal.valueOf(CASH_WITH_THE_SWITCHED_IN_MONEY), BigDecimal::add)
+        .add(BigDecimal.valueOf(UNPAID_SWITCH_DAY_PURCHASES));
+  }
+
   private void publish(UUID calculationId) {
     jdbcClient
         .sql("UPDATE nav_report SET published_at = :publishedAt WHERE calculation_id = :id")
@@ -573,6 +695,16 @@ class LimitCheckIntegrationTest {
 
   private void insertPositionLimit(
       String fund, String isin, String label, double softPercent, double hardPercent) {
+    insertPositionLimit(fund, isin, label, softPercent, hardPercent, LocalDate.of(2025, 6, 30));
+  }
+
+  private void insertPositionLimit(
+      String fund,
+      String isin,
+      String label,
+      double softPercent,
+      double hardPercent,
+      LocalDate effectiveDate) {
     jdbcClient
         .sql(
             """
@@ -580,7 +712,7 @@ class LimitCheckIntegrationTest {
             (effective_date, fund_code, isin, label, soft_limit_percent, hard_limit_percent)
             VALUES (:effectiveDate, :fund, :isin, :label, :soft, :hard)
             """)
-        .param("effectiveDate", LocalDate.of(2025, 6, 30))
+        .param("effectiveDate", effectiveDate)
         .param("fund", fund)
         .param("isin", isin)
         .param("label", label)
@@ -612,16 +744,29 @@ class LimitCheckIntegrationTest {
       String accountType,
       @Nullable String accountId,
       long marketValue) {
+    insertNavReportRow(
+        TUK75, NAV_DATE, calculationId, publishedAt, accountType, accountId, marketValue);
+  }
+
+  private void insertNavReportRow(
+      TulevaFund fund,
+      LocalDate navDate,
+      UUID calculationId,
+      @Nullable Instant publishedAt,
+      String accountType,
+      @Nullable String accountId,
+      long marketValue) {
     jdbcClient
         .sql(
             """
             INSERT INTO nav_report
             (nav_date, fund_code, account_type, account_name, account_id, market_value,
              calculation_id, published_at)
-            VALUES (:navDate, 'TUK75', :accountType, :accountName, :accountId, :marketValue,
+            VALUES (:navDate, :fundCode, :accountType, :accountName, :accountId, :marketValue,
              :calculationId, :publishedAt)
             """)
-        .param("navDate", NAV_DATE)
+        .param("navDate", navDate)
+        .param("fundCode", fund.getCode())
         .param("accountType", accountType)
         .param(
             "accountName", accountType.equals("UNITS") ? "Total outstanding units:" : accountType)

@@ -108,7 +108,9 @@ final class HeadroomRedistribution {
       return null;
     }
     BigDecimal maxAllowedMarketValue =
-        input.grossAssetValue().multiply(limits.hardLimit().subtract(new BigDecimal("0.0001")));
+        input
+            .netAssetsOnceTradesSettle()
+            .multiply(limits.hardLimit().subtract(new BigDecimal("0.0001")));
     return maxAllowedMarketValue.subtract(position.marketValue()).max(ZERO);
   }
 }

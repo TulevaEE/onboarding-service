@@ -173,7 +173,7 @@ class FundTransactionInputTest {
   }
 
   @Test
-  void theGrossAssetValueIsTheSecuritiesAndCashPlusTheReceivablesWithTheLiabilitiesLeftIn() {
+  void theNetAssetsOnceTradesSettleAreTheSecuritiesAndCashPlusTheReceivablesLessTheLiabilities() {
     var input =
         input()
             .positions(List.of(HOLDING_A))
@@ -182,11 +182,11 @@ class FundTransactionInputTest {
             .receivables(new BigDecimal("40000"))
             .build();
 
-    assertThat(input.grossAssetValue()).isEqualByComparingTo("1040000");
+    assertThat(input.netAssetsOnceTradesSettle()).isEqualByComparingTo("740000");
   }
 
   @Test
-  void anOverdraftIsALiabilitySoANegativeBankBalanceDoesNotLowerTheGrossAssetValue() {
+  void anOverdraftIsPaidOutOfTheAssetsSoANegativeBankBalanceLowersTheNetAssetsOnceTradesSettle() {
     var input =
         input()
             .positions(List.of(HOLDING_A))
@@ -196,7 +196,7 @@ class FundTransactionInputTest {
             .receivables(new BigDecimal("800000"))
             .build();
 
-    assertThat(input.grossAssetValue()).isEqualByComparingTo("1340000");
+    assertThat(input.netAssetsOnceTradesSettle()).isEqualByComparingTo("840000");
   }
 
   private static FundTransactionInput.FundTransactionInputBuilder input() {

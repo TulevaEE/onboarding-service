@@ -240,10 +240,7 @@ public class ApplicationService {
     applicationBuilder.details(
         WithdrawalApplicationDetails.builder()
             .type(applicationSnapshot.getType())
-            .depositAccountIBAN(
-                requireNonNull(
-                    applicationSnapshot.getBankAccount(),
-                    "Bank account missing: applicationId=" + applicationSnapshot.getId()))
+            .depositAccountIBAN(applicationSnapshot.getBankAccount())
             .fulfillmentDate(deadlines.getFulfillmentDate(applicationSnapshot.getType()))
             .cancellationDeadline(deadlines.getCancellationDeadline(applicationSnapshot.getType()))
             .build());
@@ -297,9 +294,7 @@ public class ApplicationService {
     final var deadlines = mandateDeadlinesService.getDeadlines(applicationSnapshot.getDate());
     applicationBuilder.details(
         new FundPensionOpeningApplicationDetails(
-            requireNonNull(
-                applicationSnapshot.getBankAccount(),
-                "Bank account missing: applicationId=" + applicationSnapshot.getId()),
+            applicationSnapshot.getBankAccount(),
             deadlines.getCancellationDeadline(applicationSnapshot.getType()),
             deadlines.getFulfillmentDate(applicationSnapshot.getType()),
             applicationSnapshot.getType(),

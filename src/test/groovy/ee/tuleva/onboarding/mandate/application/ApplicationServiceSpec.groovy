@@ -651,4 +651,81 @@ class ApplicationServiceSpec extends Specification {
     applicationService.hasPendingWithdrawals(person, SECOND)
     !applicationService.hasPendingWithdrawals(person, THIRD)
   }
+
+  def "a completed early withdrawal Pensionikeskus lists without a bank account is no pending withdrawal"() {
+    given:
+    def person = samplePerson()
+    mandateGateway.getApplications(person) >> [earlyWithdrawalWithoutBankAccount()]
+    mandateDeadlinesService.getDeadlines(_ as Instant) >> sampleDeadlines()
+
+    expect:
+    !applicationService.hasPendingWithdrawals(person, SECOND)
+  }
+
+  def "lists an early withdrawal Pensionikeskus sent without a bank account, with no deposit account"() {
+    given:
+    def person = sampleAuthenticatedPersonAndMember().build()
+    def deadlines = sampleDeadlines()
+    mandateGateway.getApplications(person) >> [earlyWithdrawalWithoutBankAccount()]
+    mandateDeadlinesService.getDeadlines(_ as Instant) >> deadlines
+    paymentApplicationService.getPaymentApplications(person) >> []
+    savingsApplications.getApplications(person) >> []
+
+    expect:
+    applicationService.getAllApplications(person) == [
+        Application.builder()
+            .id(123L)
+            .creationTime(TestClockHolder.now)
+            .status(COMPLETE)
+            .details(new WithdrawalApplicationDetails(
+                null,
+                deadlines.getCancellationDeadline(EARLY_WITHDRAWAL),
+                deadlines.getFulfillmentDate(EARLY_WITHDRAWAL),
+                EARLY_WITHDRAWAL))
+            .build()
+    ]
+  }
+
+  def "lists a fund pension opening Pensionikeskus sent without a bank account, with no deposit account"() {
+    given:
+    def person = sampleAuthenticatedPersonAndMember().build()
+    def deadlines = sampleDeadlines()
+    def fundPensionDetails = new ApplicationSnapshot.FundPensionDetails(20, 12)
+    mandateGateway.getApplications(person) >> [
+        ApplicationSnapshot.builder()
+            .id(123L)
+            .date(TestClockHolder.now)
+            .type(FUND_PENSION_OPENING)
+            .status(PENDING)
+            .fundPensionDetails(fundPensionDetails)
+            .build()
+    ]
+    mandateDeadlinesService.getDeadlines(_ as Instant) >> deadlines
+    paymentApplicationService.getPaymentApplications(person) >> []
+    savingsApplications.getApplications(person) >> []
+
+    expect:
+    applicationService.getAllApplications(person) == [
+        Application.builder()
+            .id(123L)
+            .creationTime(TestClockHolder.now)
+            .status(PENDING)
+            .details(new FundPensionOpeningApplicationDetails(
+                null,
+                deadlines.getCancellationDeadline(FUND_PENSION_OPENING),
+                deadlines.getFulfillmentDate(FUND_PENSION_OPENING),
+                FUND_PENSION_OPENING,
+                fundPensionDetails))
+            .build()
+    ]
+  }
+
+  private static ApplicationSnapshot earlyWithdrawalWithoutBankAccount() {
+    return ApplicationSnapshot.builder()
+        .id(123L)
+        .date(TestClockHolder.now)
+        .type(EARLY_WITHDRAWAL)
+        .status(COMPLETE)
+        .build()
+  }
 }

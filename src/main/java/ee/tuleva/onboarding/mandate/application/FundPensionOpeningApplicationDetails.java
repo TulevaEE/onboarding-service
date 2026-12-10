@@ -9,18 +9,19 @@ import ee.tuleva.onboarding.pillar.Pillar;
 import java.time.Instant;
 import java.time.LocalDate;
 import lombok.Data;
+import org.jspecify.annotations.Nullable;
 
 @Data
 public class FundPensionOpeningApplicationDetails implements ApplicationDetails {
 
-  private final String depositAccountIBAN;
+  private final @Nullable String depositAccountIBAN;
   private final Instant cancellationDeadline;
   private final LocalDate fulfillmentDate;
   private final ApplicationType type;
   private final FundPensionDetails fundPensionDetails;
 
   public FundPensionOpeningApplicationDetails(
-      String depositAccountIBAN,
+      @Nullable String depositAccountIBAN,
       Instant cancellationDeadline,
       LocalDate fulfillmentDate,
       ApplicationType type,

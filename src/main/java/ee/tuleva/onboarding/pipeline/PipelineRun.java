@@ -78,6 +78,15 @@ public class PipelineRun {
         .forEach(step -> step.fail(clock().instant(), error));
   }
 
+  public void runningStepsAfterFailed(String stepName, @Nullable String error) {
+    findStep(stepName)
+        .ifPresent(
+            step ->
+                steps.subList(steps.indexOf(step) + 1, steps.size()).stream()
+                    .filter(later -> later.status == StepStatus.RUNNING)
+                    .forEach(later -> later.fail(clock().instant(), error)));
+  }
+
   public Duration totalDuration() {
     return Duration.between(startedAt, clock().instant());
   }
@@ -88,6 +97,12 @@ public class PipelineRun {
 
   public Optional<StepResult> firstFailure() {
     return steps.stream().filter(s -> s.status == StepStatus.FAILED).findFirst();
+  }
+
+  public Optional<StepResult> firstFailureOtherThan(String stepName) {
+    return steps.stream()
+        .filter(s -> s.status == StepStatus.FAILED && !s.name.equals(stepName))
+        .findFirst();
   }
 
   private Optional<StepResult> findStep(String name) {

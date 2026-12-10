@@ -51,13 +51,14 @@ class PipelineTrackerTest {
   }
 
   @Test
-  void runningStepsFailedFailsOnlyTheStepsAnExceptionLeftRunning() {
+  void runningStepsAfterFailedFailsOnlyTheRunningStepsStartedAfterThatStep() {
     tracker.start(PipelineRun.PipelineType.IMPORT, "test");
-    tracker.stepStarted("Step A");
-    tracker.stepCompleted("Step A");
-    tracker.stepStarted("Step B");
+    tracker.stepStarted("Report Import");
+    tracker.stepStarted("Position Import");
+    tracker.stepCompleted("Position Import");
+    tracker.stepStarted("Fee Accrual Sync");
 
-    tracker.runningStepsFailed("sync failed");
+    tracker.runningStepsAfterFailed("Report Import", "sync failed");
 
     assertThat(tracker.current().getSteps())
         .extracting(
@@ -65,8 +66,9 @@ class PipelineTrackerTest {
             PipelineRun.StepResult::getStatus,
             PipelineRun.StepResult::getError)
         .containsExactly(
-            tuple("Step A", PipelineRun.StepStatus.COMPLETED, null),
-            tuple("Step B", PipelineRun.StepStatus.FAILED, "sync failed"));
+            tuple("Report Import", PipelineRun.StepStatus.RUNNING, null),
+            tuple("Position Import", PipelineRun.StepStatus.COMPLETED, null),
+            tuple("Fee Accrual Sync", PipelineRun.StepStatus.FAILED, "sync failed"));
   }
 
   @Test
@@ -149,7 +151,7 @@ class PipelineTrackerTest {
     tracker.stepStarted("Step A");
     tracker.stepCompleted("Step A");
     tracker.stepFailed("Step B", "error");
-    tracker.runningStepsFailed("error");
+    tracker.runningStepsAfterFailed("Step A", "error");
 
     assertThat(tracker.current()).isNull();
   }

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.banking.seb.processor;
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.banking.statement.TransactionType.CREDIT;
 import static ee.tuleva.onboarding.banking.statement.TransactionType.DEBIT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.BANK_ADJUSTMENT;
@@ -177,7 +178,8 @@ public class SuspenseReclassificationService {
         null,
         (String) metadata.get("subFamilyCode"),
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private static @Nullable CounterPartyDetails counterpartyDetails(Map<String, Object> metadata) {

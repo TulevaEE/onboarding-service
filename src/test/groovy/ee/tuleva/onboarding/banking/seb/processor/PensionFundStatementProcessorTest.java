@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WA
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_CREDIT;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_DEBIT;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -393,7 +394,8 @@ class PensionFundStatementProcessorTest {
             null,
             "INTR",
             null,
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.process(statementWith(entry), TUK75_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -424,7 +426,8 @@ class PensionFundStatementProcessorTest {
             null,
             "OTHR",
             Instant.parse("2025-10-01T20:59:59.999999Z"),
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.process(statementWith(entry), TUK75_ACCOUNT))
         .isInstanceOf(IllegalStateException.class);
@@ -653,7 +656,8 @@ class PensionFundStatementProcessorTest {
         null,
         null,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        false);
+        false,
+        ORIGINAL);
   }
 
   private BankStatement statementWith(BankStatementEntry... entries) {
@@ -676,7 +680,8 @@ class PensionFundStatementProcessorTest {
         null,
         null,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry entryWithCounterparty(
@@ -695,6 +700,7 @@ class PensionFundStatementProcessorTest {
         null,
         subFamilyCode,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        ORIGINAL);
   }
 }

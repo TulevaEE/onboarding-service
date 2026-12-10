@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.banking.iso20022.camt052.EntryStatus2Code.PDN
 import static ee.tuleva.onboarding.banking.statement.BankStatement.BankStatementType.HISTORIC_STATEMENT;
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.CLOSE;
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.OPEN;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static java.time.temporal.ChronoUnit.MICROS;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -164,7 +165,8 @@ class DayClosingBalanceTest {
         null,
         null,
         bookedBy,
-        status == BOOK);
+        status == BOOK,
+        ORIGINAL);
   }
 
   private static Instant endOf(LocalDate day) {

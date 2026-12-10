@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.banking.BankAccountType.DEPOSIT_EUR;
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
@@ -484,7 +485,8 @@ class BankOperationProcessorTest {
             null,
             "OTHR",
             Instant.parse("2025-10-01T20:59:59.999999Z"),
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.processBankOperation(entry, DEPOSIT_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -505,7 +507,8 @@ class BankOperationProcessorTest {
             null,
             "INTR",
             null,
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.processBankOperation(entry, DEPOSIT_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -524,7 +527,8 @@ class BankOperationProcessorTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry createBankOperationEntry(String subFamilyCode, BigDecimal amount) {
@@ -543,6 +547,7 @@ class BankOperationProcessorTest {
         null,
         subFamilyCode,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        ORIGINAL);
   }
 }

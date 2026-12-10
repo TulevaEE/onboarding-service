@@ -85,7 +85,7 @@ class DeutscheBoerseClient {
 
   private static String chartHistoryUri(String isin, LocalDate startDate, LocalDate endDate) {
     return UriComponentsBuilder.fromUriString(
-            "https://api.live.deutsche-boerse.com/v1/tradingview/history")
+            "https://mobile-api.live.deutsche-boerse.com/v1/tradingview/history")
         .queryParam("symbol", XETRA_MARKET_IDENTIFIER_CODE + ":" + isin)
         .queryParam("resolution", "1D")
         .queryParam("from", startDate.atStartOfDay(XETRA_TIMEZONE).toEpochSecond())

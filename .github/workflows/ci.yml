@@ -152,12 +152,15 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Build without the tests, which run in the shards
-        run: ./gradlew build springContextGroups -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
+        run: ./gradlew build springContextGroups architectureTest -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
       - name: Upload the test classes' Spring context groups for the next run's shard plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spring-context-groups
-          path: build/metrics/spring-context-groups.tsv
+          path: |
+            build/metrics/spring-context-groups.tsv
+            build/metrics/modulith.json
+            build/metrics/modulith-violations.txt
           if-no-files-found: error
       - name: Upload the PMD report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

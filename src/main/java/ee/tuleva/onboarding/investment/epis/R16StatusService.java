@@ -1,8 +1,12 @@
 package ee.tuleva.onboarding.investment.epis;
 
+import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
+
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -20,12 +24,39 @@ public class R16StatusService {
   private final Clock clock;
 
   public List<R16FundStatus> status() {
-    LocalDate today = LocalDate.now(clock);
-    return R16_FUNDS.stream().map(fund -> fundStatus(fund, today)).toList();
+    LocalDate today = today();
+    YearMonth paymentMonth = paymentMonthShownOn(today);
+    return R16_FUNDS.stream().map(fund -> fundStatus(fund, paymentMonth, today)).toList();
   }
 
-  private R16FundStatus fundStatus(TulevaFund fund, LocalDate today) {
-    Optional<R16FundFlow> flow = flowCalculationService.calculateFlows(fund, today);
+  public Optional<MissingThisMonthsR16> missingThisMonthsR16() {
+    LocalDate today = today();
+    YearMonth thisMonth = YearMonth.from(today);
+    if (phaseCalculator.isPaymentWindowOver(thisMonth, today)
+        || flowCalculationService.isLoaded(thisMonth)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        flowCalculationService
+            .newestLoadedPaymentMonth()
+            .map(newest -> new MissingThisMonthsR16(thisMonth, newest))
+            .orElseGet(() -> new MissingThisMonthsR16(thisMonth)));
+  }
+
+  private YearMonth paymentMonthShownOn(LocalDate today) {
+    YearMonth thisMonth = YearMonth.from(today);
+    return phaseCalculator.isPaymentWindowOver(thisMonth, today)
+        ? thisMonth.plusMonths(1)
+        : thisMonth;
+  }
+
+  private LocalDate today() {
+    return LocalDate.now(clock.withZone(ZoneId.of(TIMEZONE)));
+  }
+
+  private R16FundStatus fundStatus(TulevaFund fund, YearMonth paymentMonth, LocalDate today) {
+    Optional<R16FundFlow> flow =
+        flowCalculationService.calculateMonthsFlows(fund, paymentMonth, today);
     R16Phase phase = phaseCalculator.phaseFor(flow.orElse(null), today);
     return flow.map(fundFlow -> toStatus(fundFlow, phase))
         .orElseGet(() -> new R16FundStatus(fund, phase, null, null, null, null, null, null, false));

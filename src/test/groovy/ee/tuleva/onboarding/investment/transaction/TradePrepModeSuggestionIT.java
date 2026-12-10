@@ -204,6 +204,53 @@ class TradePrepModeSuggestionIT {
   }
 
   @Test
+  void aRunTheDashboardStarted_postsNoSummary_sinceTheDashboardPostsOneForTheWholeVersion() {
+    TransactionCommand command = givenACalculationOf(TUV100, TRADE_DATE);
+    TransactionBatch batch =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUV100)
+                .createdBy("operator")
+                .status(BatchStatus.DRAFT)
+                .metadata(Map.of("mode", "BUY"))
+                .build());
+
+    summaryNotifier.notifyReady(
+        List.of(new PreparedFund(command, new ProcessCommandResult(batch, List.of()))),
+        new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aRunAnAdminTokenStarted_stillPostsItsSummary() {
+    TransactionCommand command = givenACalculationOf(TUV100, TRADE_DATE);
+    command.setSuggestedMode(SuggestedMode.BUY);
+    TransactionBatch batch =
+        batchRepository.save(
+            TransactionBatch.builder()
+                .fund(TUV100)
+                .createdBy("operator")
+                .status(BatchStatus.DRAFT)
+                .metadata(Map.of("mode", "BUY"))
+                .build());
+
+    summaryNotifier.notifyReady(
+        List.of(new PreparedFund(command, new ProcessCommandResult(batch, List.of()))),
+        new Actor.TokenOperator("operator-7"));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            Trades 09.12 · version 1 is ready
+            TUV100 Buy · no trades
+            Inputs: all present. Checks: no errors, no warnings. Not recorded for TUV100.
+            Open the confirmation page: https://ops.example/trades""",
+            INVESTMENT);
+  }
+
+  @Test
   void aRunWhereEveryCalculationFailed_postsASummarySayingSo_withEachFundsStoredReason() {
     TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
     TransactionCommand tuk00 = givenAFailedCalculationOf(TUK00, "Fund limit missing: fund=TUK00");

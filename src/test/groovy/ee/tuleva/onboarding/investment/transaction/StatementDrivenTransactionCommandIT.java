@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -29,7 +28,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -43,8 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
   AdminTokenAuthenticator.class,
   StatementDrivenTransactionCommandIT.Tokens.class
 })
-@TestPropertySource(
-    properties = "investment-operations.trade-page-url=https://trade-page.invalid/trades")
 @Transactional(propagation = NOT_SUPPORTED)
 class StatementDrivenTransactionCommandIT {
 
@@ -87,8 +83,9 @@ class StatementDrivenTransactionCommandIT {
   }
 
   @Test
-  void aCalculationThePersonTheDashboardStatedRanIsRecordedAsThemAndNamesThemOnTheGateStop()
-      throws Exception {
+  void
+      aCalculationThePersonTheDashboardStatedRanIsRecordedAsThem_andItsGateStopIsLeftToTheDashboard()
+          throws Exception {
     mockMvc
         .perform(
             post("/admin/transaction-commands")
@@ -101,17 +98,7 @@ class StatementDrivenTransactionCommandIT {
         .andExpect(status().isOk());
 
     assertThat(commands()).containsExactly(tuple("TUK75", "operator@tuleva.ee"));
-    then(notificationService)
-        .should()
-        .sendMessage(
-            """
-            🔴 TUK75 tehingute mustandit ei tehtud (2026-12-04). Käivita ettevalmistus uuesti, kui sisend on korras:
-            %s
-            Käivitas: Test Operator
-            Tehingukorraldused: https://trade-page.invalid/trades\
-            """
-                .formatted(new NoR45Loaded(AS_OF_DATE).slackLine()),
-            INVESTMENT);
+    then(notificationService).shouldHaveNoInteractions();
   }
 
   @Test

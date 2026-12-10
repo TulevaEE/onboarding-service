@@ -66,7 +66,6 @@ class TradePrepSummaryTest {
                     new ModeSuggestion(
                         SuggestedMode.NO_TRADES,
                         "Free cash EUR 10.00 is below the minimum transaction EUR 50.00"))),
-            Optional.empty(),
             Optional.of(PAGE));
 
     assertThat(summary.text())
@@ -90,7 +89,6 @@ class TradePrepSummaryTest {
             2,
             List.of(
                 drafted(TUK75, REBALANCE, SuggestedMode.BUY, "0.06", "0.01", List.of(), "100.00")),
-            Optional.of("Test Operator"),
             Optional.empty());
 
     assertThat(summary.text())
@@ -98,8 +96,7 @@ class TradePrepSummaryTest {
             """
             Trades 02.11 · version 2 is ready
             TUK75 Rebalance (suggested Buy) · 1 order · ≈ EUR 100.00 · distance from model 6.00 → 1.00 pp
-            Inputs: all present. Checks: no errors, no warnings.
-            Started by: Test Operator""");
+            Inputs: all present. Checks: no errors, no warnings.""");
   }
 
   @Test
@@ -136,7 +133,6 @@ class TradePrepSummaryTest {
                     Optional.empty()),
                 new Stopped(TUK00),
                 new Failed(TKF100, "Price missing: isin=IE00BFG1TM61")),
-            Optional.empty(),
             Optional.of(" "));
 
     assertThat(summary.text())
@@ -162,7 +158,6 @@ class TradePrepSummaryTest {
             List.of(
                 drafted(TUK75, BUY, SuggestedMode.BUY, "0.02", "0.02", List.of()),
                 drafted(TUV100, BUY, SuggestedMode.BUY, "0.03", "0.01", List.of(), "60000.00")),
-            Optional.empty(),
             Optional.empty());
 
     assertThat(summary.text())
@@ -182,7 +177,6 @@ class TradePrepSummaryTest {
             1,
             List.of(
                 new Failed(TUK75, "Price missing: isin=IE00BFG1TM61"), new Failed(TUV100, null)),
-            Optional.of("Test Operator"),
             Optional.of("https://ops.example/trades"));
 
     assertThat(summary.text())
@@ -191,8 +185,7 @@ class TradePrepSummaryTest {
             Trades 02.11 · calculation failed, nothing is ready
             TUK75 · calculation failed: Price missing: isin=IE00BFG1TM61
             TUV100 · calculation failed
-            Inputs: all present.
-            Started by: Test Operator""");
+            Inputs: all present.""");
   }
 
   @Test
@@ -213,7 +206,7 @@ class TradePrepSummaryTest {
   }
 
   private static TradePrepSummary summaryOf(TradePrepSummary.FundReport... funds) {
-    return new TradePrepSummary(TRADE_DATE, 1, List.of(funds), Optional.empty(), Optional.empty());
+    return new TradePrepSummary(TRADE_DATE, 1, List.of(funds), Optional.empty());
   }
 
   private static Drafted drafted(

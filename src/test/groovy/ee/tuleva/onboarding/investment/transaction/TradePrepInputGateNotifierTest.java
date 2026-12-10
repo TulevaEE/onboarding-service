@@ -180,23 +180,16 @@ class TradePrepInputGateNotifierTest {
   }
 
   @Test
-  void aStopFromARunThePersonTheDashboardStatedStartedNamesThatPerson() {
+  void aStopFromARunTheDashboardStartedPostsNothing_sinceTheDashboardShowsItOnItsPage() {
     notifier.notifyStopped(
         List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
         new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
 
-    verify(notificationService)
-        .sendMessage(
-            """
-            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
-            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist
-            Käivitas: Test Operator\
-            """,
-            INVESTMENT);
+    verifyNoInteractions(notificationService);
   }
 
   @Test
-  void aStopFromARunATokenHolderStartedNamesNobody() {
+  void aStopFromARunATokenHolderStartedIsPosted() {
     notifier.notifyStopped(
         List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
         new TokenOperator("operator-7"));
@@ -206,26 +199,6 @@ class TradePrepInputGateNotifierTest {
             """
             🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
             R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist\
-            """,
-            INVESTMENT);
-  }
-
-  @Test
-  void withTheTradePageConfiguredAStopLinksToItBelowThePersonWhoStartedTheRun() {
-    var linkingNotifier =
-        new TradePrepInputGateNotifier(notificationService, "https://trade-page.invalid/trades");
-
-    linkingNotifier.notifyStopped(
-        List.of(new StoppedByInputGates(TUK00, LocalDate.of(2026, 11, 18), List.of(missingR16))),
-        new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
-
-    verify(notificationService)
-        .sendMessage(
-            """
-            🔴 TUK00 tehingute mustandit ei tehtud (2026-11-18). Käivita ettevalmistus uuesti, kui sisend on korras:
-            R16 2026-11 puudub (väljamaksed 2026-11-16, arvesse alates 2026-11-09): lae R16 EPIS-ist
-            Käivitas: Test Operator
-            Tehingukorraldused: https://trade-page.invalid/trades\
             """,
             INVESTMENT);
   }

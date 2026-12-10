@@ -67,6 +67,8 @@ public class ModelPortfolioAllocation {
 
   @Builder.Default private boolean fastSell = false;
 
+  @Nullable private Long officialValuesCheckId;
+
   private Instant createdAt;
 
   @PrePersist

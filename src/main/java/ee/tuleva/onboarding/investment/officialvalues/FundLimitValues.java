@@ -15,7 +15,6 @@ import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -104,29 +103,6 @@ class FundLimitValues {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, null));
-    }
-  }
-
-  private record DocumentFundLimit(
-      TulevaFund fund,
-      LocalDate effectiveDate,
-      BigDecimal reserveSoft,
-      BigDecimal reserveHard,
-      BigDecimal minTransaction)
-      implements FundRow {
-
-    static DocumentFundLimit of(DocumentRow row) {
-      return new DocumentFundLimit(
-          row.fund(),
-          row.effectiveDate(),
-          row.decimal("reserveSoft"),
-          row.decimal("reserveHard"),
-          row.decimal("minTransaction"));
-    }
-
-    @Override
-    public RowKey key() {
-      return new RowKey(fund, null);
     }
   }
 }

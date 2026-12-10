@@ -1,0 +1,108 @@
+package ee.tuleva.onboarding.investment.officialvalues;
+
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
+
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcome;
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
+import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
+import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+class HardLimitGate {
+
+  private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+
+  private final HardLimitsInForce hardLimits;
+  private final ModelPortfolioAllocationRepository allocations;
+  private final Clock clock;
+
+  Outcome check(List<DocumentAllocation> rows) {
+    var funds =
+        DocumentRows.byFund(rows).entrySet().stream()
+            .map(fund -> breachesOf(fund.getKey(), fund.getValue()))
+            .toList();
+    return new Outcome(
+        funds.stream().flatMap(FundBreaches::reasons).toList(),
+        funds.stream().flatMap(FundBreaches::warnings).toList());
+  }
+
+  private FundBreaches breachesOf(TulevaFund fund, List<DocumentAllocation> rows) {
+    LocalDate versionDate = rows.getFirst().effectiveDate();
+    Map<String, BigDecimal> limits = hardLimits.on(fund, versionDate);
+    return new FundBreaches(
+        standingOf(fund, versionDate),
+        rows.stream()
+            .flatMap(
+                row ->
+                    Optional.ofNullable(limits.get(row.isin()))
+                        .filter(limit -> row.weightPercent().compareTo(limit) > 0)
+                        .map(limit -> new Breach(row, limit))
+                        .stream())
+            .toList());
+  }
+
+  private Standing standingOf(TulevaFund fund, LocalDate versionDate) {
+    return allocations.findLatestByFundAsOf(fund, LocalDate.now(clock.withZone(TALLINN))).stream()
+            .map(ModelPortfolioAllocation::getEffectiveDate)
+            .anyMatch(versionDate::isBefore)
+        ? Standing.REPLACED_BY_A_NEWER_VERSION_IN_FORCE
+        : Standing.IN_FORCE_TODAY_OR_LATER;
+  }
+
+  private enum Standing {
+    IN_FORCE_TODAY_OR_LATER,
+    REPLACED_BY_A_NEWER_VERSION_IN_FORCE
+  }
+
+  private record FundBreaches(Standing standing, List<Breach> breaches) {
+
+    Stream<Reason> reasons() {
+      return standing == Standing.IN_FORCE_TODAY_OR_LATER
+          ? breaches.stream().map(Breach::reason)
+          : Stream.empty();
+    }
+
+    Stream<Difference> warnings() {
+      return standing == Standing.IN_FORCE_TODAY_OR_LATER
+          ? Stream.empty()
+          : breaches.stream().map(Breach::warning);
+    }
+  }
+
+  private record Breach(DocumentAllocation row, BigDecimal hardLimit) {
+
+    Reason reason() {
+      return new Reason(
+          MODEL_WEIGHT_ABOVE_HARD_LIMIT,
+          row.fund(),
+          row.isin(),
+          "weightPercent=%s, hardLimitPercent=%s"
+              .formatted(
+                  row.weightPercent().toPlainString(),
+                  hardLimit.stripTrailingZeros().toPlainString()));
+    }
+
+    Difference warning() {
+      return new Difference(
+          row.fund(),
+          row.isin(),
+          WEIGHT_PERCENT_ABOVE_HARD_LIMIT,
+          row.weightPercent().toPlainString(),
+          hardLimit.stripTrailingZeros().toPlainString());
+    }
+  }
+}

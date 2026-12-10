@@ -49,6 +49,8 @@ public class FundLimit {
 
   @Nullable private BigDecimal maxFreeCash;
 
+  @Nullable private Long officialValuesCheckId;
+
   private Instant createdAt;
 
   @PrePersist

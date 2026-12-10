@@ -27,6 +27,7 @@ import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -48,7 +49,15 @@ class OfficialValuesCheckerTest {
       new OfficialValuesChecker(
           new PositionLimitValues(mock(PositionLimitRepository.class), instruments),
           new FundLimitValues(mock(FundLimitRepository.class)),
-          new ModelPortfolioValues(mock(ModelPortfolioAllocationRepository.class), instruments));
+          new ModelPortfolioValues(
+              mock(ModelPortfolioAllocationRepository.class),
+              instruments,
+              new HardLimitGate(
+                  new HardLimitsInForce(
+                      mock(PositionLimitRepository.class),
+                      mock(OfficialValuesCheckRepository.class)),
+                  mock(ModelPortfolioAllocationRepository.class),
+                  Clock.systemUTC())));
 
   @BeforeEach
   void everyIsinIsAKnownInstrument() {
@@ -141,14 +150,27 @@ class OfficialValuesCheckerTest {
   }
 
   @Test
-  void modelWeightsWithinAThousandthOfTheWholeFromRoundingCanBeApplied() {
+  void modelWeightsWithinTheTenThousandthOfTheWholeTradePrepAllowsCanBeApplied() {
+    var outcome =
+        checker.check(
+            request(
+                MODEL_PORTFOLIO,
+                List.of(
+                    allocation(TUK75, ISIN, "60.00"), allocation(TUK75, OTHER_ISIN, "39.995"))));
+
+    assertThat(outcome.reasons()).isEmpty();
+  }
+
+  @Test
+  void modelWeightsFurtherFromTheWholeThanTradePrepAllowsCannotBeAppliedThoughWithinRounding() {
     var outcome =
         checker.check(
             request(
                 MODEL_PORTFOLIO,
                 List.of(allocation(TUK75, ISIN, "60.00"), allocation(TUK75, OTHER_ISIN, "39.91"))));
 
-    assertThat(outcome.reasons()).isEmpty();
+    assertThat(outcome.reasons())
+        .containsExactly(new Reason(WEIGHTS_DO_NOT_SUM_TO_ONE, TUK75, null, "99.91"));
   }
 
   @Test

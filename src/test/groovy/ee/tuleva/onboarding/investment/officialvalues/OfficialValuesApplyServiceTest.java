@@ -1,0 +1,120 @@
+package ee.tuleva.onboarding.investment.officialvalues;
+
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.FUND_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.MODEL_PORTFOLIO;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.APPLIED;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.SUPERSEDED;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+
+import ee.tuleva.onboarding.admin.StatedMachine;
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.Decision;
+import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcome;
+import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class OfficialValuesApplyServiceTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-04T22:50:00Z");
+  private static final LocalDate TALLINN_TODAY = LocalDate.of(2026, 12, 5);
+
+  private final OfficialValuesCheckRepository checks = mock(OfficialValuesCheckRepository.class);
+  private final OfficialValuesApplier applier = mock(OfficialValuesApplier.class);
+  private final OfficialValuesCheckNotifier notifier = mock(OfficialValuesCheckNotifier.class);
+  private final OfficialValuesApplyService service =
+      new OfficialValuesApplyService(checks, applier, notifier, Clock.fixed(NOW, ZoneOffset.UTC));
+
+  @Test
+  void theChecksDueOnTheTallinnDayAreAppliedLisa2BeforeLisa1WhateverOrderTheyWereCheckedIn() {
+    var model = check(1, MODEL_PORTFOLIO);
+    var fundLimit = check(2, FUND_LIMIT);
+    var positionLimit = check(3, POSITION_LIMIT);
+    given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY))
+        .willReturn(List.of(model, fundLimit, positionLimit));
+    given(applier.apply(any())).willAnswer(invocation -> applied(invocation.getArgument(0)));
+
+    service.applyDue();
+
+    var order = inOrder(applier);
+    order.verify(applier).apply(positionLimit.stored());
+    order.verify(applier).apply(fundLimit.stored());
+    order.verify(applier).apply(model.stored());
+  }
+
+  @Test
+  void aCheckThatFailsToApplyIsLeftUndecidedForTheNextRunAndTheOthersAreStillApplied() {
+    var failing = check(1, POSITION_LIMIT);
+    var next = check(2, POSITION_LIMIT);
+    given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY)).willReturn(List.of(failing, next));
+    given(applier.apply(failing.stored())).willThrow(new IllegalStateException("database down"));
+    var decision = applied(next.stored());
+    given(applier.apply(next.stored())).willReturn(decision);
+
+    service.applyDue();
+
+    then(notifier).should().decided(next.stored(), decision);
+    then(notifier).should(never()).decided(eq(failing.stored()), any());
+  }
+
+  @Test
+  void theJobAppliesWhatIsDue() {
+    var applyService = mock(OfficialValuesApplyService.class);
+
+    new OfficialValuesApplyJob(applyService).applyDue();
+
+    then(applyService).should().applyDue();
+  }
+
+  @Test
+  void aSupersededCheckIsNotPostedAndAFailedPostDoesNotThrow() {
+    var notifications = mock(OperationsNotificationService.class);
+    var realNotifier = new OfficialValuesCheckNotifier(notifications);
+    var stored = check(1, POSITION_LIMIT).stored();
+
+    realNotifier.decided(stored, new Decision(stored.id(), SUPERSEDED, List.of(), List.of(), 0, 0));
+    then(notifications).shouldHaveNoInteractions();
+
+    willThrow(new IllegalStateException("Slack down"))
+        .given(notifications)
+        .sendMessage(any(), any(), any());
+    realNotifier.decided(stored, applied(stored));
+    then(notifications).should().sendMessage(any(), any(), any());
+  }
+
+  private static Decision applied(StoredCheck check) {
+    return new Decision(check.id(), APPLIED, List.of(), List.of(), 1, 0);
+  }
+
+  private static OfficialValuesCheck check(long id, OfficialValueKind kind) {
+    var check =
+        OfficialValuesCheck.of(
+            new OfficialValuesCheckRequest(
+                "knowledge/example.md",
+                "0123456789abcdef0123456789abcdef01234567",
+                "01.12.2026",
+                LocalDate.of(2026, 12, 1),
+                "https://example.org/pull/1",
+                "https://example.org/decision/1",
+                kind,
+                List.of(),
+                null),
+            new Outcome(List.of(), List.of()),
+            new StatedMachine("key", "officialvaluestest", "jti-" + id),
+            NOW);
+    ReflectionTestUtils.setField(check, "id", id);
+    return check;
+  }
+}

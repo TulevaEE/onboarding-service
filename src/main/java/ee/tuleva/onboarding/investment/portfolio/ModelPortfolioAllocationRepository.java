@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.portfolio;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,9 @@ public interface ModelPortfolioAllocationRepository
   List<ModelPortfolioAllocation> findByFundAndEffectiveDate(
       TulevaFund fund, LocalDate effectiveDate);
 
+  List<ModelPortfolioAllocation> findByIsinInAndEffectiveDateLessThanEqual(
+      Collection<String> isins, LocalDate effectiveDate);
+
   List<ModelPortfolioAllocation> findByFundAndEffectiveDateLessThanEqual(
       TulevaFund fund, LocalDate effectiveDate);
 
@@ -22,7 +26,7 @@ public interface ModelPortfolioAllocationRepository
 
   // Snapshot semantics: a model portfolio is versioned as a whole, so all allocations on a given
   // effective date form one indivisible version. Returns every row from the single newest
-  // effectiveDate <= :asOf. Contrast with PositionLimit, where each ISIN versions independently.
+  // effectiveDate <= :asOf. Position and fund limits are versioned the same way.
   @Query(
       """
       SELECT m FROM ModelPortfolioAllocation m

@@ -18,7 +18,6 @@ public interface PositionLimitRepository extends JpaRepository<PositionLimit, Lo
         SELECT MAX(p2.effectiveDate)
         FROM PositionLimit p2
         WHERE p2.fund = :fund
-        AND p2.isin = p.isin
         AND p2.effectiveDate <= :asOf
       )
       """)

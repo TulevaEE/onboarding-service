@@ -57,6 +57,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
   PositionLimitValues.class,
   FundLimitValues.class,
   ModelPortfolioValues.class,
+  HardLimitGate.class,
+  HardLimitsInForce.class,
   OfficialValuesCheckIT.FixedClock.class
 })
 class OfficialValuesCheckIT {

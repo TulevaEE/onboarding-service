@@ -16,7 +16,6 @@ import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -76,8 +75,11 @@ class PositionLimitValues {
             .collect(toMap(PositionLimit::getIsin, identity(), (first, second) -> second));
     var isins = new TreeSet<>(inDocument.keySet());
     isins.addAll(inForce.keySet());
+    var documentDate = inDocument.isEmpty() ? null : asOf;
     return isins.stream()
-        .map(isin -> new Comparison(fund, isin, inDocument.get(isin), inForce.get(isin)));
+        .map(
+            isin ->
+                new Comparison(fund, isin, documentDate, inDocument.get(isin), inForce.get(isin)));
   }
 
   private static Stream<Reason> monitoringThresholdsNotBelowLimit(List<DocumentLimit> limits) {
@@ -89,6 +91,7 @@ class PositionLimitValues {
   private record Comparison(
       TulevaFund fund,
       String isin,
+      @Nullable LocalDate documentDate,
       @Nullable DocumentLimit inDocument,
       @Nullable PositionLimit inForce) {
 
@@ -110,27 +113,12 @@ class PositionLimitValues {
     }
 
     Stream<Reason> overwrite() {
-      if (inDocument == null
-          || inForce == null
-          || !inDocument.effectiveDate().equals(inForce.getEffectiveDate())
+      if (inForce == null
+          || !inForce.getEffectiveDate().equals(documentDate)
           || differences().findAny().isEmpty()) {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, isin));
-    }
-  }
-
-  private record DocumentLimit(
-      TulevaFund fund, String isin, LocalDate effectiveDate, BigDecimal soft, BigDecimal hard)
-      implements IsinRow {
-
-    static DocumentLimit of(DocumentRow row) {
-      return new DocumentLimit(
-          row.fund(),
-          row.isin(),
-          row.effectiveDate(),
-          row.decimal("softLimitPercent"),
-          row.decimal("hardLimitPercent"));
     }
   }
 }

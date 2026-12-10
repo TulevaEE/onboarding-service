@@ -12,6 +12,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -22,6 +23,7 @@ import ee.tuleva.onboarding.investment.calendar.DomicileCalendar;
 import ee.tuleva.onboarding.investment.calendar.Target2Calendar;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -33,7 +35,9 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -50,12 +54,21 @@ class SettlementTimingWarningServiceTest {
       mock(SettlementDateCalculator.class);
   private final ModelPortfolioAllocationRepository allocationRepository =
       mock(ModelPortfolioAllocationRepository.class);
+  private final InstrumentTradingSettings tradingSettings = mock(InstrumentTradingSettings.class);
+  private final Map<String, InstrumentType> instrumentTypes = new HashMap<>();
+
+  {
+    given(tradingSettings.knownTypeOf(anyString()))
+        .willAnswer(
+            invocation -> Optional.ofNullable(instrumentTypes.get(invocation.getArgument(0))));
+  }
+
   private static final Instant NOW = TODAY.atStartOfDay(TALLINN).toInstant();
   private final Clock clock = Clock.fixed(NOW, TALLINN);
 
   private final SettlementTimingWarningService service =
       new SettlementTimingWarningService(
-          periodService, settlementDateCalculator, allocationRepository, clock);
+          periodService, settlementDateCalculator, allocationRepository, tradingSettings, clock);
 
   @Test
   void noWarningsWhenNoCurrentPeriod() {
@@ -77,7 +90,11 @@ class SettlementTimingWarningServiceTest {
     Clock afterExec = Clock.fixed(EXEC_DATE.plusDays(1).atStartOfDay(TALLINN).toInstant(), TALLINN);
     SettlementTimingWarningService service =
         new SettlementTimingWarningService(
-            periodService, settlementDateCalculator, allocationRepository, afterExec);
+            periodService,
+            settlementDateCalculator,
+            allocationRepository,
+            tradingSettings,
+            afterExec);
     given(periodService.getCurrentPeriod(EXEC_DATE.plusDays(1)))
         .willReturn(Optional.of(period(ACTIVE, dActive(), dActive())));
 
@@ -138,6 +155,7 @@ class SettlementTimingWarningServiceTest {
             periodService,
             settlementDateCalculator,
             allocationRepository,
+            tradingSettings,
             Clock.fixed(halfPastMidnightInTallinn, ZoneOffset.UTC));
     given(periodService.getCurrentPeriod(any(LocalDate.class)))
         .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
@@ -163,6 +181,7 @@ class SettlementTimingWarningServiceTest {
             periodService,
             settlementDateCalculator,
             allocationRepository,
+            tradingSettings,
             Clock.fixed(halfPastMidnightInTallinn, ZoneOffset.UTC));
     given(periodService.getCurrentPeriod(TODAY))
         .willReturn(Optional.of(period(TUK00_ACTIVE, notDActive(), dActive())));
@@ -292,6 +311,7 @@ class SettlementTimingWarningServiceTest {
                 allocationRepository,
                 instrumentReferenceService),
             allocationRepository,
+            tradingSettings,
             Clock.fixed(mondayAfterTheCutoff, TALLINN));
     given(periodService.getCurrentPeriod(LocalDate.of(2026, 10, 5)))
         .willReturn(
@@ -432,12 +452,14 @@ class SettlementTimingWarningServiceTest {
     return new FundCycleTimeline(TODAY.plusDays(2), EXEC_DATE.minusDays(5), false, false);
   }
 
-  private static ModelPortfolioAllocation allocation(
+  private ModelPortfolioAllocation allocation(
       TulevaFund fund, @Nullable String isin, InstrumentType instrumentType) {
+    if (isin != null) {
+      instrumentTypes.put(isin, instrumentType);
+    }
     return ModelPortfolioAllocation.builder()
         .fund(fund)
         .isin(isin)
-        .instrumentType(instrumentType)
         .weight(BigDecimal.ONE)
         .effectiveDate(LocalDate.of(2026, 1, 1))
         .build();

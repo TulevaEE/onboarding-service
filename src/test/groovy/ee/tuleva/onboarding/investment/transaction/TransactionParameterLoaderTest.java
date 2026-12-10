@@ -1,11 +1,19 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
+import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
+import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
+import static ee.tuleva.onboarding.investment.transaction.OrderVenue.FT;
+import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingException;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
@@ -16,10 +24,12 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -31,8 +41,20 @@ class TransactionParameterLoaderTest {
   @Mock private ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
   @Mock private FundLimitRepository fundLimitRepository;
   @Mock private PositionLimitRepository positionLimitRepository;
+  @Mock private InstrumentReferenceRepository instruments;
+  @Mock private InstrumentTradingExceptions exceptions;
 
-  @InjectMocks private TransactionParameterLoader loader;
+  private TransactionParameterLoader loader;
+
+  @BeforeEach
+  void setUp() {
+    loader =
+        new TransactionParameterLoader(
+            modelPortfolioAllocationRepository,
+            fundLimitRepository,
+            positionLimitRepository,
+            new InstrumentTradingSettings(instruments, exceptions));
+  }
 
   @Test
   void load_rejectsModelWeightsThatDoNotSumToOne() {
@@ -73,102 +95,12 @@ class TransactionParameterLoaderTest {
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(List.of(limit));
+    givenTheInstrument("IE00LIMIT", "ETF");
 
     var result = loader.load(TUV100, AS_OF_DATE);
 
     assertThat(result.positionLimits().get("IE00LIMIT").softLimit()).isEqualByComparingTo("0.1965");
     assertThat(result.positionLimits().get("IE00LIMIT").hardLimit()).isEqualByComparingTo("0.2000");
-  }
-
-  @Test
-  void load_withFastSellAllocations_returnsFastSellIsins() {
-    var fastAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00FAST")
-            .weight(new BigDecimal("0.50"))
-            .fastSell(true)
-            .build();
-    var normalAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00SLOW")
-            .weight(new BigDecimal("0.50"))
-            .fastSell(false)
-            .build();
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(fastAllocation, normalAllocation));
-    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-
-    var result = loader.load(TUV100, AS_OF_DATE);
-
-    assertThat(result.fastSellIsins()).containsExactly("IE00FAST");
-  }
-
-  @Test
-  void load_mergesFastSellFromPreviousAllocations() {
-    var currentAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00NEW")
-            .weight(new BigDecimal("1.00"))
-            .fastSell(false)
-            .build();
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(currentAllocation));
-
-    var previousAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00OLD")
-            .weight(new BigDecimal("1.00"))
-            .fastSell(true)
-            .build();
-    given(modelPortfolioAllocationRepository.findPreviousByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(previousAllocation));
-
-    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-
-    var result = loader.load(TUV100, AS_OF_DATE);
-
-    assertThat(result.fastSellIsins()).containsExactly("IE00OLD");
-  }
-
-  @Test
-  void load_withInstrumentTypeAndVenue_populatesModelWeights() {
-    var etfAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00ETF")
-            .weight(new BigDecimal("0.60"))
-            .instrumentType(InstrumentType.ETF)
-            .orderVenue(OrderVenue.SEB)
-            .build();
-    var fundAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("LU00FUND")
-            .weight(new BigDecimal("0.40"))
-            .instrumentType(InstrumentType.FUND)
-            .orderVenue(OrderVenue.FT)
-            .build();
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(etfAllocation, fundAllocation));
-    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-
-    var result = loader.load(TUV100, AS_OF_DATE);
-
-    assertThat(result.modelWeights()).hasSize(2);
-    assertThat(result.instrumentTypes()).containsEntry("IE00ETF", InstrumentType.ETF);
-    assertThat(result.instrumentTypes()).containsEntry("LU00FUND", InstrumentType.FUND);
-    assertThat(result.orderVenues()).containsEntry("IE00ETF", OrderVenue.SEB);
-    assertThat(result.orderVenues()).containsEntry("LU00FUND", OrderVenue.FT);
   }
 
   @Test
@@ -215,78 +147,6 @@ class TransactionParameterLoaderTest {
   }
 
   @Test
-  void load_includesInRunoffInstrumentTypesAndOrderVenues() {
-    var currentAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00NEW")
-            .weight(new BigDecimal("1.00"))
-            .instrumentType(InstrumentType.ETF)
-            .orderVenue(OrderVenue.SEB)
-            .build();
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(currentAllocation));
-
-    var previousAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00OLD")
-            .weight(new BigDecimal("1.00"))
-            .instrumentType(InstrumentType.FUND)
-            .orderVenue(OrderVenue.FT)
-            .build();
-    given(modelPortfolioAllocationRepository.findPreviousByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(previousAllocation));
-
-    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-
-    var result = loader.load(TUV100, AS_OF_DATE);
-
-    assertThat(result.instrumentTypes())
-        .containsEntry("IE00NEW", InstrumentType.ETF)
-        .containsEntry("IE00OLD", InstrumentType.FUND);
-    assertThat(result.orderVenues())
-        .containsEntry("IE00NEW", OrderVenue.SEB)
-        .containsEntry("IE00OLD", OrderVenue.FT);
-  }
-
-  @Test
-  void load_currentAllocationOverridesPreviousInstrumentTypeAndVenue() {
-    var currentAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00SAME")
-            .weight(new BigDecimal("1.00"))
-            .instrumentType(InstrumentType.ETF)
-            .orderVenue(OrderVenue.SEB)
-            .build();
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(currentAllocation));
-
-    var previousAllocation =
-        ModelPortfolioAllocation.builder()
-            .fund(TUV100)
-            .isin("IE00SAME")
-            .weight(new BigDecimal("1.00"))
-            .instrumentType(InstrumentType.FUND)
-            .orderVenue(OrderVenue.FT)
-            .build();
-    given(modelPortfolioAllocationRepository.findPreviousByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(List.of(previousAllocation));
-
-    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
-        .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-
-    var result = loader.load(TUV100, AS_OF_DATE);
-
-    assertThat(result.instrumentTypes()).containsEntry("IE00SAME", InstrumentType.ETF);
-    assertThat(result.orderVenues()).containsEntry("IE00SAME", OrderVenue.SEB);
-  }
-
-  @Test
   void load_withNullIsinAllocations_filtersThemOut() {
     var allocationWithIsin =
         ModelPortfolioAllocation.builder()
@@ -302,6 +162,7 @@ class TransactionParameterLoaderTest {
             .build();
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(List.of(allocationWithIsin, allocationWithoutIsin));
+    givenTheInstrument("IE00A", "ETF");
 
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
@@ -311,6 +172,121 @@ class TransactionParameterLoaderTest {
 
     assertThat(result.modelWeights())
         .isEqualTo(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))));
+  }
+
+  @Test
+  void anEtfTradesOnFtAndSellsFastAndAFundTradesThroughSebWithoutFastSellByDefault() {
+    givenTheModel(row("IE00ETF", "0.60"), row("LU00FUND", "0.40"));
+    givenTheInstrument("IE00ETF", "ETF");
+    givenTheInstrument("LU00FUND", "FUND");
+
+    var result = loader.load(TUV100, AS_OF_DATE);
+
+    assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00ETF", ETF, "LU00FUND", FUND));
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00ETF", FT, "LU00FUND", SEB));
+    assertThat(result.fastSellIsins()).isEqualTo(Set.of("IE00ETF"));
+  }
+
+  @Test
+  void theTypeVenueAndFastSellOnTheModelRowsNoLongerDecideHowAnInstrumentTrades() {
+    givenTheModel(
+        ModelPortfolioAllocation.builder()
+            .fund(TUV100)
+            .isin("IE00ETF")
+            .weight(new BigDecimal("1.00"))
+            .instrumentType(FUND)
+            .orderVenue(SEB)
+            .fastSell(false)
+            .build());
+    givenTheInstrument("IE00ETF", "ETF");
+
+    var result = loader.load(TUV100, AS_OF_DATE);
+
+    assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00ETF", ETF));
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00ETF", FT));
+    assertThat(result.fastSellIsins()).isEqualTo(Set.of("IE00ETF"));
+  }
+
+  @Test
+  void anExceptionInForceSetsTheVenueAndFastSellItNamesAndLeavesTheRestToTheDefault() {
+    givenTheModel(row("IE00SEB", "0.50"), row("IE00SLOW", "0.50"));
+    givenTheInstrument("IE00SEB", "ETF");
+    givenTheInstrument("IE00SLOW", "ETF");
+    given(exceptions.inForceOn(AS_OF_DATE))
+        .willReturn(
+            Map.of(
+                "IE00SEB",
+                new InstrumentTradingException("IE00SEB", AS_OF_DATE, "SEB", null, 1L),
+                "IE00SLOW",
+                new InstrumentTradingException("IE00SLOW", AS_OF_DATE, null, false, 2L)));
+
+    var result = loader.load(TUV100, AS_OF_DATE);
+
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00SEB", SEB, "IE00SLOW", FT));
+    assertThat(result.fastSellIsins()).isEqualTo(Set.of("IE00SEB"));
+  }
+
+  @Test
+  void anInstrumentOnlyThePreviousModelVersionHoldsIsTradedByItsOwnSettingsWhileItRunsOff() {
+    givenTheModel(row("IE00NEW", "1.00"));
+    given(modelPortfolioAllocationRepository.findPreviousByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of(row("LU00OLD", "1.00")));
+    givenTheInstrument("IE00NEW", "ETF");
+    givenTheInstrument("LU00OLD", "FUND");
+
+    var result = loader.load(TUV100, AS_OF_DATE);
+
+    assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00NEW", ETF, "LU00OLD", FUND));
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00NEW", FT, "LU00OLD", SEB));
+  }
+
+  @Test
+  void anInstrumentMissingFromTheInstrumentReferenceStopsTradePrepInsteadOfGuessingItsVenue() {
+    givenTheModel(row("IE00GONE", "1.00"));
+    given(instruments.findByIsin("IE00GONE")).willReturn(Optional.empty());
+
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void anInstrumentWhoseTypeIsNeitherEtfNorFundStopsTradePrepInsteadOfGuessingItsVenue() {
+    givenTheModel(row("XS00BOND", "1.00"));
+    givenTheInstrument("XS00BOND", "BOND");
+
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void anInstrumentWithoutATypeStopsTradePrepInsteadOfGuessingItsVenue() {
+    givenTheModel(row("IE00NOTYPE", "1.00"));
+    given(instruments.findByIsin("IE00NOTYPE"))
+        .willReturn(Optional.of(instrument("IE00NOTYPE").build()));
+
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  private void givenTheModel(ModelPortfolioAllocation... rows) {
+    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of(rows));
+    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(Optional.of(zeroFundLimit(TUV100)));
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
+  }
+
+  private void givenTheInstrument(String isin, String type) {
+    given(instruments.findByIsin(isin))
+        .willReturn(Optional.of(instrument(isin).instrumentType(type).build()));
+  }
+
+  private static ModelPortfolioAllocation row(String isin, String weight) {
+    return ModelPortfolioAllocation.builder()
+        .fund(TUV100)
+        .isin(isin)
+        .weight(new BigDecimal(weight))
+        .build();
   }
 
   private static FundLimit zeroFundLimit(TulevaFund fund) {

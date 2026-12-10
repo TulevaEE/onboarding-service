@@ -1,6 +1,6 @@
 # Onboarding-service
 
-[![CircleCI](https://circleci.com/gh/TulevaEE/onboarding-service/tree/master.svg?style=shield)](https://circleci.com/gh/TulevaEE/onboarding-service/tree/master)
+[![CI](https://github.com/TulevaEE/onboarding-service/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/TulevaEE/onboarding-service/actions/workflows/ci.yml?query=branch%3Amaster)
 [![Known Vulnerabilities](https://snyk.io/test/github/TulevaEE/onboarding-service/badge.svg)](https://snyk.io/test/github/TulevaEE/onboarding-service)
 [![codecov](https://codecov.io/gh/TulevaEE/onboarding-service/branch/master/graph/badge.svg)](https://codecov.io/gh/TulevaEE/onboarding-service)
 
@@ -44,8 +44,8 @@ flowchart TB
     Svc --> Integrations
 
     subgraph DevOps["🔧 Dev / Ops"]
-        GitHub["GitHub"] -- push --> CircleCI
-        CircleCI -- push --> ECR["Elastic Container Registry"] -- deploy --> Svc & Epis
+        GitHub["GitHub"] -- push --> Actions["GitHub Actions"]
+        Actions -- push --> ECR["Elastic Container Registry"] -- deploy --> Svc & Epis
     end
 
     Epis -- HTTPS / VPN --> PK["Pensionikeskus · EPIS"]
@@ -131,7 +131,7 @@ Terraform configurations are stored in S3, not committed to Git. See [Infrastruc
 
 **Continuous Integration**
 
-CircleCI
+GitHub Actions (`.github/workflows/ci.yml`)
 
 **Production Logs**
 
@@ -149,7 +149,13 @@ Authentication: oAuth2 with Mobile-ID, ID-card and Smart-ID
 ### Build pipeline
 
 **Production:**
-Merge GitHub pull request to master -> build in CircleCI -> auto-redeploy (if build is green)
+Merge GitHub pull request to master -> build in GitHub Actions -> auto-redeploy (if build is green)
+
+The image is pushed with the commit SHA as its only tag. `tag-ecs-latest` then moves `ecs-latest`
+(which the ECS task definitions run) and `latest` to master's newest commit that has an image, one run
+at a time and never backwards, so an older commit whose build finishes last cannot replace a newer
+one. `deploy-ecs-staging` and `deploy-ecs-production` deploy whatever `ecs-latest` holds when they
+start. Re-running either job redeploys the current image; to roll back, revert the commit on master.
 
 ### How to add new pension funds?
 1. Add the new fund to the `funds` database table.
@@ -298,7 +304,7 @@ What a browser remembers lives server-side next to it:
    * If there are errors with multiple certificates, either remove or split them by opening the `.pem` file with a text editor.
      * For example a root cert might be added (unnecessarily for our use case) to the cert you are trying to add to the truststore
    * When changing `staging` certs, also add them to `src/test_keys/truststore.jks` for your local `dev` environment.
-4. **For ECS (primary)**: Truststore is downloaded from S3 during container startup via entrypoint script. Redeploy via CircleCI or force new deployment.
+4. **For ECS (primary)**: Truststore is downloaded from S3 during container startup via entrypoint script. Redeploy by re-running `deploy-ecs-production` (or `deploy-ecs-staging`) in GitHub Actions, or force a new deployment.
 5. **For Beanstalk (legacy)**: Do a clean deploy to ensure that new EC2 instance is spun up, and S3 files defined in `.ebextensions/keystore.config` are copied over.
 
 
@@ -430,7 +436,7 @@ The application uses CloudFlare Workers to route traffic between S3 (static asse
 - `cloudflare-worker-staging.js` - Staging worker for `staging.tuleva.ee`
 
 **Deployment**:
-Workers are deployed manually via CloudFlare Dashboard (not automated in CircleCI). 
+Workers are deployed manually via CloudFlare Dashboard (not automated in CI).
 
 **Architecture**:
 - Visitors access: `https://pension.tuleva.ee` (HTTPS via CloudFlare)

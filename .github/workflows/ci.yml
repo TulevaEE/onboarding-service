@@ -18,6 +18,12 @@ defaults:
   run:
     shell: bash
 
+env:
+  DEPLOY_ROLE_ARN: arn:aws:iam::641866833894:role/github-actions-onboarding-service
+  DEPLOY_REGION: eu-central-1
+  ECR_REPOSITORY: onboarding-service
+  ECS_CLUSTER: onboarding-service-cluster
+
 jobs:
   plan:
     name: plan
@@ -146,6 +152,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test the ecs-latest tagging
+        run: etc/deploy/tag-ecs-latest-test.sh
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -168,6 +176,19 @@ jobs:
           name: pmd-report
           path: build/reports/pmd/main.xml
           if-no-files-found: error
+      # A tar, as artifacts keep no file modes.
+      - name: Pack the image context
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: tar -cf docker-context.tar -C build docker
+      - name: Upload the image context
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-context
+          path: docker-context.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Upload build reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -257,12 +278,42 @@ jobs:
           name: coverage-reports
           path: build/reports
           if-no-files-found: ignore
-      - name: Check the refactoring ratchets against the committed scorecard
-        run: python3 scripts/scorecard.py
+      - name: Hand the reports to the scorecard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-inputs
+          path: |
+            build/metrics
+            build/reports/pmd/main.xml
+            build/reports/jacoco/test/jacocoTestReport.xml
+            build/test-results
+          if-no-files-found: error
+          overwrite: true
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  # Its own job, so a ratchet regression goes red without holding back the deploy.
+  scorecard:
+    name: scorecard
+    if: github.event_name != 'merge_group'
+    needs: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scorecard-inputs
+          path: build
+      - name: Check the refactoring ratchets against the committed scorecard
+        run: python3 scripts/scorecard.py
 
   pii-scan:
     name: pii-scan
@@ -333,3 +384,298 @@ jobs:
           cache-dependency-path: appscripts/seb-position-uploader/package-lock.json
       - run: npm ci
       - run: npm test
+
+  build_and_push_image:
+    name: build_and_push_image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build, test, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-context
+      - name: Unpack the image context
+        run: mkdir -p build && tar -xf docker-context.tar -C build
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-image-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+      # Only the commit's own tag: tag-ecs-latest moves ecs-latest and latest. One plain manifest
+      # (--provenance=false), the kind AWS documents retagging for.
+      - name: Build and push the image unless the commit's tag exists
+        env:
+          COMMIT: ${{ github.sha }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          errors=$(mktemp)
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$COMMIT" > /dev/null 2> "$errors"; then
+            echo "$ECR_REPOSITORY:$COMMIT exists: building nothing"
+            exit 0
+          fi
+          if ! grep -q ImageNotFoundException "$errors"; then
+            cat "$errors"
+            exit 1
+          fi
+          image="$REGISTRY/$ECR_REPOSITORY:$COMMIT"
+          docker build --pull --platform linux/amd64 --provenance=false --tag "$image" build/docker
+          docker push "$image"
+
+  tag-ecs-latest:
+    name: tag-ecs-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build_and_push_image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: tag-ecs-latest
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-tag-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      # checkout leaves origin/master at this run's commit when master has moved on since.
+      - name: Move ecs-latest to master's newest commit with an image
+        run: |
+          git fetch --no-tags origin master
+          etc/deploy/tag-ecs-latest.sh FETCH_HEAD
+
+  deploy-ecs-staging:
+    name: deploy-ecs-staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: tag-ecs-latest
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-ecs-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-staging-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - name: Deploy onboarding-service-staging and verify rollout
+        timeout-minutes: 35
+        run: etc/deploy/deploy-ecs-service.sh onboarding-service-staging
+
+  deploy-ecs-production:
+    name: deploy-ecs-production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: tag-ecs-latest
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-ecs-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      commit: ${{ steps.deploy.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: onboarding-service-production-${{ github.run_id }}
+          aws-region: ${{ env.DEPLOY_REGION }}
+      - name: Deploy onboarding-service-production and verify rollout
+        id: deploy
+        timeout-minutes: 35
+        run: etc/deploy/deploy-ecs-service.sh onboarding-service-production
+
+  notify-sentry-deploy:
+    name: notify-sentry-deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: deploy-ecs-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      SENTRY_CLI_VERSION: "4.6.0"
+      SENTRY_RELEASE: tuleva/${{ needs.deploy-ecs-production.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.deploy-ecs-production.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/sentry
+          key: sentry-cli-${{ env.SENTRY_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install Sentry CLI if not cached
+        run: |
+          [ -x ~/.local/bin/sentry ] || curl -fsSL https://cli.sentry.dev/install |
+            SENTRY_INSTALL_DIR="$HOME/.local/bin" bash -s -- --version "$SENTRY_CLI_VERSION" \
+              --no-modify-path --no-completions --no-agent-skills
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Create release and notify Sentry of deploy
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          sentry release view "$SENTRY_RELEASE" > /dev/null 2>&1 ||
+            sentry release create "$SENTRY_RELEASE" --project onboarding-service
+          sentry release set-commits "$SENTRY_RELEASE" --auto
+          sentry release finalize "$SENTRY_RELEASE"
+          sentry release deploy "$SENTRY_RELEASE" production
+
+  flag-for-additional-review:
+    name: flag-for-additional-review
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for changes in monitored files on master branch
+        env:
+          BEFORE: ${{ github.event.before }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          SLACK_REVIEW_CHANGES_WEBHOOK_URL: ${{ secrets.SLACK_REVIEW_CHANGES_WEBHOOK_URL }}
+        run: |
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE=HEAD~1
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- \
+            src/main/resources/templates \
+            src/main/java/ee/tuleva/onboarding/payment/recurring)
+          if [ -z "$changed" ]; then
+            echo "No files requiring additional review changed in this push"
+            exit 0
+          fi
+          message=$(printf '%s\n' \
+            "Additional review requested for changes in monitored paths on the master branch." \
+            "Details: Branch: $GITHUB_REF_NAME, Commit: ${GITHUB_SHA:0:7}, Triggered by: $GITHUB_ACTOR." \
+            "Files:" \
+            "$changed" \
+            "GitHub Actions run: $RUN_URL" \
+            "Please review GitHub Commit: $COMMIT_URL")
+          echo "$message"
+          jq -nc --arg text "$message" '{text: $text, channel: "review-changes"}' |
+            curl --fail-with-body --silent --show-error -H 'Content-type: application/json' \
+              --data-binary @- "$SLACK_REVIEW_CHANGES_WEBHOOK_URL"
+
+  emails-publish:
+    name: emails-publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: emails-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: emails-publish
+      cancel-in-progress: false
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: emails
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: emails/package-lock.json
+      - run: npm ci
+      - name: Publish changed templates to Mandrill
+        env:
+          MANDRILL_API_KEY: ${{ secrets.MANDRILL_API_KEY }}
+        run: |
+          head=$(git ls-remote origin refs/heads/master | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "master has moved on to $head: its run publishes the templates"
+            exit 0
+          fi
+          npm run publish-templates
+
+  appscript-deploy:
+    name: appscript-deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: appscript-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: appscripts/seb-position-uploader
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A rebase merge lands several commits in one push: compare with master before the push, or
+      # with the parent when this clone lacks that commit.
+      - name: Skip if the push changed nothing under appscripts/
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE=HEAD~1
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- :/appscripts)
+          if [ -z "$changed" ]; then
+            echo "No appscript changes in this push: skipping deploy."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: appscripts/seb-position-uploader/package-lock.json
+      - if: steps.changes.outputs.changed == 'true'
+        run: npm ci
+      - name: Restore clasp credentials
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+      - if: steps.changes.outputs.changed == 'true'
+        run: npx clasp push --force

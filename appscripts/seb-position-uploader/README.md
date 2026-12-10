@@ -41,7 +41,7 @@ Tests are pure-Jest — no Apps Script runtime needed. The `module.exports` bloc
 
 ## Deploying
 
-CircleCI deploys the script; merging to `master` is the deploy. `appscript-test` runs `npm test` on every branch. On `master`, `appscript-deploy` then runs `npx clasp push --force` with the shared `funds@tuleva.ee` account's clasp login, stored as `CLASPRC_JSON` in the `appscript` CircleCI context. A `master` pipeline whose commits since the previous `master` pipeline change nothing under `appscripts/` skips the deploy. It compares against that pipeline's revision, not only the last commit, because a pull request merged by rebase lands as several commits and only the last one gets a pipeline.
+GitHub Actions deploys the script; merging to `master` is the deploy. `appscript-test` runs `npm test` on every branch. On `master`, `appscript-deploy` then runs `npx clasp push --force` with the shared `funds@tuleva.ee` account's clasp login, stored as the `CLASPRC_JSON` secret of the repository's `production` environment. A push to `master` whose commits change nothing under `appscripts/` skips the deploy. It compares against master as it was before the push, not only the last commit, because a pull request merged by rebase lands as several commits and only the last one gets a run.
 
 ### Changing `oauthScopes`
 
@@ -49,7 +49,7 @@ Adding a scope to `src/appsscript.json` needs a new authorization from `funds@tu
 
 ### Manual deploy (fallback)
 
-Only when the CircleCI deploy can't run, for example because the stored clasp login has expired. Afterwards, merge the same code to `master` so the repo stays the source of truth, and update `CLASPRC_JSON` if the login had expired. Always sign in to the shared `funds@tuleva.ee` account first:
+Only when the GitHub Actions deploy can't run, for example because the stored clasp login has expired. Afterwards, merge the same code to `master` so the repo stays the source of truth, and update `CLASPRC_JSON` if the login had expired. Always sign in to the shared `funds@tuleva.ee` account first:
 
 1. Sign out of any personal Google session in your browser (or use a fresh profile).
 2. Sign in to `funds@tuleva.ee` using credentials from the team password manager.

@@ -1,0 +1,47 @@
+name: Mandrill key expiry
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+env:
+  MANDRILL_KEY_EXPIRES: "2027-10-29"
+
+jobs:
+  mandrill-key-expiry:
+    name: mandrill-key-expiry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open an issue when the template-publish key expires within 30 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Rotate the Mandrill template-publish key
+        run: |
+          days_left=$(( ($(date -u -d "$MANDRILL_KEY_EXPIRES" +%s) - $(date -u +%s)) / 86400 ))
+          echo "The Mandrill key expires on $MANDRILL_KEY_EXPIRES, in $days_left days"
+          if [ "$days_left" -gt 30 ]; then
+            exit 0
+          fi
+          open_titles=$(gh issue list --state open --search "\"$TITLE\" in:title" --json title --jq '.[].title')
+          if grep -qxF "$TITLE" <<< "$open_titles"; then
+            echo "An open issue already asks for the rotation"
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --body-file - <<EOF
+          The Mandrill API key that \`emails-publish\` publishes templates with expires on $MANDRILL_KEY_EXPIRES. Mandrill has no API to rotate keys, so rotate it by hand:
+
+          1. In Mandrill, create a new API key limited to \`templates/info\`, \`templates/add\` and \`templates/update\`.
+          2. Paste it into the 1Password item "GitHub Actions CI secrets", field \`MANDRILL_API_KEY\`.
+          3. Copy it into the \`production\` environment secret:
+             \`\`\`
+             op read --no-newline "op://Employee/GitHub Actions CI secrets/MANDRILL_API_KEY" | gh secret set MANDRILL_API_KEY --env production -R TulevaEE/onboarding-service
+             \`\`\`
+          4. Set \`MANDRILL_KEY_EXPIRES\` in \`.github/workflows/mandrill-key-expiry.yml\` to the new key's expiry date.
+          5. Delete the old key in Mandrill.
+          EOF

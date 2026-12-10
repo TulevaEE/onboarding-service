@@ -52,7 +52,12 @@ The template only starts sending once something in `onboarding-service` referenc
 `emails-publish` runs on every master build, whatever the build changed: it rebuilds `dist/` and
 updates+publishes exactly the templates in `manifest.json` whose content or subject differs from
 what is live in Mandrill; unchanged templates are untouched. Content is compared the way Mandrill stores it: whitespace
-runs collapsed and no space before `>` or `/>`. It needs the `MANDRILL_API_KEY` environment variable in
-CircleCI project settings.
+runs collapsed and no space before `>` or `/>`. A run whose commit is no longer master's head publishes
+nothing: the newer commit's run publishes every template, and an older run finishing after it would put
+back what the newer commit changed.
+
+`emails-publish` reads `MANDRILL_API_KEY` from the GitHub `production` environment's secrets. The key
+is limited to `templates/info`, `templates/add` and `templates/update` and expires a year after it is
+created; in its last month the `mandrill-key-expiry` workflow opens an issue with the rotation steps.
 
 Rollback = revert the commit; CI republishes the previous version.

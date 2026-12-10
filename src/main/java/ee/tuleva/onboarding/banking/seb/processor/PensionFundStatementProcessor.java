@@ -110,6 +110,14 @@ public class PensionFundStatementProcessor {
       case PensionFundEntryClassifier.InterestReceived() ->
           fundBankLedger.recordInterestReceived(
               fund, amount, externalReference, account.ledgerAccount(), bookingDate);
+      case PensionFundEntryClassifier.OverdraftInterest() ->
+          fundBankLedger.recordOverdraftInterest(
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.BankFee() ->
           fundBankLedger.recordBankFee(
               fund, amount, externalReference, account.ledgerAccount(), bookingDate);

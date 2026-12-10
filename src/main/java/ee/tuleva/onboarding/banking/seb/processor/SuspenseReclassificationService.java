@@ -79,7 +79,9 @@ public class SuspenseReclassificationService {
             suspense.getExternalReference(), "Suspense transaction missing external reference");
     var bookingDate = suspense.getTransactionDate().atZone(ESTONIAN_ZONE).toLocalDate();
 
-    return switch (classifier.classify(syntheticEntry(suspense, cashAmount))) {
+    var entry = syntheticEntry(suspense, cashAmount);
+
+    return switch (classifier.classify(entry)) {
       case PensionFundEntryClassifier.RegistrarContribution() ->
           reclassifyInto(REGISTRAR_CONTRIBUTION, fund, cashAmount, externalReference, bookingDate);
       case PensionFundEntryClassifier.RegistrarPayout() ->
@@ -106,6 +108,18 @@ public class SuspenseReclassificationService {
               () ->
                   fundBankLedger.recordInterestReceived(
                       fund, cashAmount, externalReference, UNCLASSIFIED_BANK_ENTRY, bookingDate));
+      case PensionFundEntryClassifier.OverdraftInterest() ->
+          bookOnce(
+              INTEREST_RECEIVED,
+              externalReference,
+              () ->
+                  fundBankLedger.recordOverdraftInterest(
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
       case PensionFundEntryClassifier.BankAdjustment() ->
           bookOnce(
               BANK_ADJUSTMENT,

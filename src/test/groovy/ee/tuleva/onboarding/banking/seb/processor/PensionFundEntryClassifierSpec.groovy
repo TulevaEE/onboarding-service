@@ -11,6 +11,7 @@ import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Ban
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.InterestReceived
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeePayment
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeeRebate
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.OverdraftInterest
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.OwnAccountTransfer
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarContribution
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarPayout
@@ -70,6 +71,7 @@ class PensionFundEntryClassifierSpec extends Specification {
     where:
     description                              | entry                                                                              | expected
     "detail-less interest"                   | entry("INTR", 2.00, null, null, "intress")                                         | new InterestReceived()
+    "interest the bank debits is overdraft interest" | entry("INTR", -1.25, null, null, "arvelduskrediidi intress")              | new OverdraftInterest()
     "detail-less bank fee"                   | entry("FEES", -5.00, null, null, "teenustasu")                                     | new BankFee()
     "commission as bank fee"                 | entry("COMM", -0.48, null, null, "komisjonitasu")                                  | new BankFee()
     "detail-less adjustment"                 | entry("ADJT", 0.50, null, null, "korrektsioon")                                    | new BankAdjustment()

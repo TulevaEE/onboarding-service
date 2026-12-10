@@ -64,16 +64,7 @@ public class BankOperationProcessor {
     var bookingDate = bookingDate(entry);
 
     switch (subFamilyCode) {
-      case INTR -> {
-        log.info(
-            "Bank interest received: amount={}, externalRef={}, account={}, description={}",
-            amount,
-            externalReference,
-            account,
-            entry.remittanceInformation());
-        fundBankLedger.recordInterestReceived(
-            account.fund(), amount, externalReference, clearingAccount, bookingDate);
-      }
+      case INTR -> recordInterest(entry, account, amount, externalReference, bookingDate);
       case FEES, COMM -> {
         log.info(
             "Bank fee charged: amount={}, externalRef={}, account={}, description={}",
@@ -142,6 +133,32 @@ public class BankOperationProcessor {
       case null, default ->
           parkInSuspense(entry, account, externalReference, amount, "unknown subFamilyCode");
     }
+  }
+
+  private void recordInterest(
+      BankStatementEntry entry,
+      BankAccount account,
+      BigDecimal amount,
+      UUID externalReference,
+      LocalDate bookingDate) {
+    log.info(
+        "Bank interest: amount={}, externalRef={}, account={}, description={}",
+        amount,
+        externalReference,
+        account,
+        entry.remittanceInformation());
+    if (amount.signum() < 0) {
+      fundBankLedger.recordOverdraftInterest(
+          account.fund(),
+          amount,
+          externalReference,
+          account.ledgerAccount(),
+          bookingDate,
+          entry.remittanceInformation());
+      return;
+    }
+    fundBankLedger.recordInterestReceived(
+        account.fund(), amount, externalReference, account.ledgerAccount(), bookingDate);
   }
 
   private static boolean isManagementFeeRebate(@Nullable String remittanceInformation) {

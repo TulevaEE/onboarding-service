@@ -34,7 +34,6 @@ import org.springframework.context.annotation.Import;
   LedgerTransactionService.class,
   UserUnitBalanceGuard.class,
   FundBankLedger.class,
-  ReversedBankEntries.class,
   UnderlyingFundFeeMoves.class,
   ClockConfig.class
 })

@@ -12,6 +12,7 @@ import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -74,7 +75,8 @@ class FundBankLedgerTest {
     var clearingBefore = getSystemAccount(INCOMING_PAYMENTS_CLEARING, TKF100).getBalance();
 
     var transaction =
-        fundBankLedger.recordBankFee(
+        fundBankLedger.recordCharge(
+            BankCharge.BANK_FEE,
             TKF100,
             amount,
             externalReference,
@@ -122,7 +124,8 @@ class FundBankLedgerTest {
     var interestIncomeBefore = getSystemAccount(INTEREST_INCOME, TUK75).getBalance();
 
     var transaction =
-        fundBankLedger.recordOverdraftInterest(
+        fundBankLedger.recordCharge(
+            BankCharge.OVERDRAFT_INTEREST,
             TUK75,
             amount,
             externalReference,
@@ -149,7 +152,8 @@ class FundBankLedgerTest {
     var bankFeeBefore = getSystemAccount(SystemAccount.BANK_FEE, TUV100).getBalance();
 
     var transaction =
-        fundBankLedger.recordFormerDepositaryFee(
+        fundBankLedger.recordCharge(
+            BankCharge.FORMER_DEPOSITARY_FEE,
             TUV100,
             new BigDecimal("-515.45"),
             randomUUID(),
@@ -343,7 +347,8 @@ class FundBankLedgerTest {
     var cashClearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
     var bankFeeTkf100Before = getSystemAccount(SystemAccount.BANK_FEE, TKF100).getBalance();
 
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TUK75,
         new BigDecimal("-2.50"),
         randomUUID(),
@@ -382,7 +387,8 @@ class FundBankLedgerTest {
   @Test
   void hasLedgerEntry_checksReferenceAndTransactionType() {
     var externalReference = randomUUID();
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-1.50"),
         externalReference,
@@ -611,7 +617,8 @@ class FundBankLedgerTest {
   void seedOpeningBalanceIfFirstStatement_skipsWhenTheCashAccountAlreadyHasEntries() {
     var cashClearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
 
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TUK75,
         new BigDecimal("-1.00"),
         randomUUID(),
@@ -631,7 +638,8 @@ class FundBankLedgerTest {
   void hasBankEntries_turnsTrueWithTheCashAccountsFirstEntry() {
     assertThat(fundBankLedger.hasBankEntries(TUK75)).isFalse();
 
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TUK75,
         new BigDecimal("-1.00"),
         randomUUID(),

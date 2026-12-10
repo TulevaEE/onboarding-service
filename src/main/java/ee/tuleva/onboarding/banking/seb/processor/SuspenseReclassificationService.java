@@ -19,6 +19,7 @@ import static java.util.Objects.requireNonNull;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry.CounterPartyDetails;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.LedgerTransaction;
 import ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -106,7 +107,8 @@ public class SuspenseReclassificationService {
               BANK_FEE,
               externalReference,
               () ->
-                  fundBankLedger.recordFormerDepositaryFee(
+                  fundBankLedger.recordCharge(
+                      BankCharge.FORMER_DEPOSITARY_FEE,
                       fund,
                       cashAmount,
                       externalReference,
@@ -130,7 +132,8 @@ public class SuspenseReclassificationService {
               INTEREST_RECEIVED,
               externalReference,
               () ->
-                  fundBankLedger.recordOverdraftInterest(
+                  fundBankLedger.recordCharge(
+                      BankCharge.OVERDRAFT_INTEREST,
                       fund,
                       cashAmount,
                       externalReference,

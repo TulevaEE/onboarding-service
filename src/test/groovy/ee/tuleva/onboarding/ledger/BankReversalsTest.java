@@ -13,6 +13,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,12 +25,13 @@ import org.springframework.context.annotation.Import;
 
 @DataJpaTest
 @Import(LedgerJpaTestConfiguration.class)
-class FundBankLedgerReversalTest {
+class BankReversalsTest {
 
   private static final LocalDate JANUARY_21 = LocalDate.of(2026, 1, 21);
   private static final LocalDate JANUARY_23 = LocalDate.of(2026, 1, 23);
 
   @Autowired FundBankLedger fundBankLedger;
+  @Autowired BankReversals bankReversals;
   @Autowired LedgerService ledgerService;
 
   @Test
@@ -134,7 +136,8 @@ class FundBankLedgerReversalTest {
 
   @Test
   void aChargeOnAnotherOfTheFundsAccountsIsNotTheOriginal() {
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-0.06"),
         randomUUID(),
@@ -167,7 +170,8 @@ class FundBankLedgerReversalTest {
 
   private LedgerTransaction fee(
       TulevaFund fund, String amount, LocalDate bookingDate, String remittance) {
-    return fundBankLedger.recordBankFee(
+    return fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         fund,
         new BigDecimal(amount),
         randomUUID(),
@@ -178,7 +182,8 @@ class FundBankLedgerReversalTest {
 
   private void overdraftInterest(
       TulevaFund fund, String amount, LocalDate bookingDate, String remittance) {
-    fundBankLedger.recordOverdraftInterest(
+    fundBankLedger.recordCharge(
+        BankCharge.OVERDRAFT_INTEREST,
         fund,
         new BigDecimal(amount),
         randomUUID(),
@@ -200,7 +205,7 @@ class FundBankLedgerReversalTest {
 
   private LedgerTransaction reverse(
       TulevaFund fund, String amount, LocalDate bookingDate, String remittance) {
-    return fundBankLedger.recordReversal(
+    return bankReversals.recordReversal(
         fund,
         new BigDecimal(amount),
         randomUUID(),

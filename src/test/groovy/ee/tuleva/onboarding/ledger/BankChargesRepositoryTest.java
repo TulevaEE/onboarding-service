@@ -10,6 +10,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
@@ -28,7 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
   LedgerTransactionService.class,
   UserUnitBalanceGuard.class,
   FundBankLedger.class,
-  ReversedBankEntries.class,
+  BankReversals.class,
   BankChargesRepository.class,
   ClockConfig.class
 })
@@ -40,6 +41,7 @@ class BankChargesRepositoryTest {
       List.of(INCOMING_PAYMENTS_CLEARING, PAYOUTS_CASH_CLEARING, FUND_INVESTMENT_CASH_CLEARING);
 
   @Autowired FundBankLedger fundBankLedger;
+  @Autowired BankReversals bankReversals;
   @Autowired BankChargesRepository repository;
   @Autowired JdbcClient jdbcClient;
 
@@ -87,7 +89,8 @@ class BankChargesRepositoryTest {
 
   @Test
   void anInvoiceOfTheFormerDepositaryBankIsNoBankChargeOfTheFund() {
-    fundBankLedger.recordFormerDepositaryFee(
+    fundBankLedger.recordCharge(
+        BankCharge.FORMER_DEPOSITARY_FEE,
         TUK75,
         new BigDecimal("-140.00"),
         randomUUID(),
@@ -189,7 +192,8 @@ class BankChargesRepositoryTest {
 
   @Test
   void aFeeOnTheDepositAccountBeforeTheFirstInvestmentAccountLinePutsTheFundInTheLedger() {
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-0.06"),
         randomUUID(),
@@ -228,7 +232,8 @@ class BankChargesRepositoryTest {
   }
 
   private void bankStatementFee(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         fund,
         new BigDecimal(statementAmount),
         randomUUID(),
@@ -249,7 +254,8 @@ class BankChargesRepositoryTest {
   }
 
   private void overdraftInterest(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
-    fundBankLedger.recordOverdraftInterest(
+    fundBankLedger.recordCharge(
+        BankCharge.OVERDRAFT_INTEREST,
         fund,
         new BigDecimal(statementAmount),
         randomUUID(),
@@ -259,7 +265,7 @@ class BankChargesRepositoryTest {
   }
 
   private void reversal(TulevaFund fund, String statementAmount, LocalDate bookingDate) {
-    fundBankLedger.recordReversal(
+    bankReversals.recordReversal(
         fund,
         new BigDecimal(statementAmount),
         randomUUID(),

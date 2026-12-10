@@ -13,6 +13,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.ledger.FundBankLedger.BankCharge;
 import ee.tuleva.onboarding.ledger.LedgerTransactionService.LedgerEntryDto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -60,7 +61,8 @@ class TradeSettlementBookingsTest {
   void bookedSince_leavesOutTradesBookedBeforeTheDayAndBookingsOfOtherKinds() {
     bookTrade("DLA0553690", new BigDecimal("-209025.86"), LocalDate.of(2026, 4, 30), randomUUID());
     bookTrade("DLA0553685", new BigDecimal("-995377.50"), LocalDate.of(2026, 5, 1), randomUUID());
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-5.00"),
         randomUUID(),

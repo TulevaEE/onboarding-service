@@ -87,7 +87,7 @@ class TransactionAuditPayloads {
 
   private static Map<String, BigDecimal> targetWeights(
       List<ModelWeight> modelWeights, BigDecimal netAssets, BigDecimal netInvestable) {
-    if (netAssets.signum() == 0) {
+    if (netAssets.signum() <= 0) {
       return Map.of();
     }
     BigDecimal totalWeight =
@@ -188,7 +188,7 @@ class TransactionAuditPayloads {
 
   @Nullable
   private static BigDecimal currentWeight(PositionSnapshot position, BigDecimal netAssets) {
-    if (netAssets.signum() == 0 || position.marketValue() == null) {
+    if (netAssets.signum() <= 0 || position.marketValue() == null) {
       return null;
     }
     return position.marketValue().divide(netAssets, 6, RoundingMode.HALF_UP);

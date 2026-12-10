@@ -72,4 +72,39 @@ class TransactionPayloadsNetAssetsTest {
                     .containsEntry("weightBefore", "0.419048"),
             excluded -> assertThat(excluded).containsEntry("weightBefore", "0.009524"));
   }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void netAssetsBelowZeroRecordNoShares_ratherThanNegativeWeights() {
+    var liabilitiesAboveTheAssets =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(INPUT.positions())
+            .excludedPositions(INPUT.excludedPositions())
+            .modelWeights(INPUT.modelWeights())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(new BigDecimal("1200000"))
+            .receivables(new BigDecimal("100000"))
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .build();
+    var result =
+        new FundCalculationResult(
+            TUK75,
+            REBALANCE,
+            liabilitiesAboveTheAssets,
+            List.of(),
+            new BigDecimal("-110000"),
+            null,
+            List.of());
+
+    var payload = TransactionInputPayloads.serializeInput(liabilitiesAboveTheAssets, Map.of());
+    var drift = TransactionAuditPayloads.serializeModelDrift(liabilitiesAboveTheAssets, result);
+
+    assertThat((List<Map<String, Object>>) payload.get("positions"))
+        .allSatisfy(position -> assertThat(position).doesNotContainKey("currentWeight"));
+    assertThat((List<Map<String, Object>>) drift.get("positions"))
+        .allSatisfy(position -> assertThat(position).doesNotContainKey("weightBefore"));
+  }
 }

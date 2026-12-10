@@ -78,6 +78,26 @@ class PipelineRunnerTest {
   }
 
   @Test
+  void aRerunFailedByAStepLeavesTheOtherRunningStepsAsTheyWere() {
+    assertThatThrownBy(
+            () ->
+                runner()
+                    .rerunImport(
+                        "ReportImportJob",
+                        () -> {
+                          stepStarts(PipelineStep.REPORT_IMPORT);
+                          stepFails(PipelineStep.POSITION_IMPORT);
+                        }))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(running.getSteps())
+        .extracting(PipelineRun.StepResult::getName, PipelineRun.StepResult::getStatus)
+        .containsExactly(
+            tuple(PipelineStep.REPORT_IMPORT, PipelineRun.StepStatus.RUNNING),
+            tuple(PipelineStep.POSITION_IMPORT, PipelineRun.StepStatus.FAILED));
+  }
+
+  @Test
   void aRerunWhoseOnlyFailureIsAHealthCheckBlockCompletes() {
     runner().rerunImport("FundPositionImportJob", () -> stepFails(PipelineStep.HEALTH_CHECK));
 

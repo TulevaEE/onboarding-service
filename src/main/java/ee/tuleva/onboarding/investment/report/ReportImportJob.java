@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.report;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.*;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.pipeline.PipelineStep.REPORT_IMPORT;
+import static java.util.Objects.requireNonNullElse;
 
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
 import ee.tuleva.onboarding.investment.event.RunReportImportRequested;
@@ -69,36 +70,42 @@ public class ReportImportJob {
 
   private void importReports() {
     pipelineTracker.stepStarted(REPORT_IMPORT);
-    runImport();
-    pipelineTracker.stepCompleted(REPORT_IMPORT);
+    runImport().reportTo(pipelineTracker);
   }
 
-  public void runImport() {
+  ReportImportRun runImport() {
+    var run = new ReportImportRun();
     LocalDate today = LocalDate.now(clock);
     IntStream.rangeClosed(1, LOOKBACK_DAYS)
         .mapToObj(today::minusDays)
         .forEach(
             date -> {
               try {
-                importForDate(date);
+                importForDate(date, run);
               } catch (Exception e) {
                 log.error("Report import failed, continuing with next date: date={}", date, e);
+                run.failed("date=" + date);
               }
             });
+    return run;
   }
 
   public void importForDate(LocalDate date) {
+    importForDate(date, new ReportImportRun());
+  }
+
+  private void importForDate(LocalDate date, ReportImportRun run) {
     log.info("Starting report import: date={}", date);
 
     for (ReportSource source : sources) {
       for (ReportType reportType : source.getSupportedReportTypes()) {
-        importReportWithoutStoppingTheOthers(source, reportType, date);
+        importReportWithoutStoppingTheOthers(source, reportType, date, run);
       }
     }
   }
 
   private void importReportWithoutStoppingTheOthers(
-      ReportSource source, ReportType reportType, LocalDate date) {
+      ReportSource source, ReportType reportType, LocalDate date, ReportImportRun run) {
     try {
       importReport(source, reportType, date);
     } catch (RuntimeException e) {
@@ -109,7 +116,12 @@ public class ReportImportJob {
           reportType,
           date,
           e);
-      pipelineTracker.runningStepsAfterFailed(REPORT_IMPORT, e.getMessage());
+      if (!pipelineTracker.runningStepsAfterFailed(
+          REPORT_IMPORT, requireNonNullElse(e.getMessage(), e.toString()))) {
+        run.failed(
+            "provider=%s, reportType=%s, date=%s"
+                .formatted(source.getProvider(), reportType, date));
+      }
     }
   }
 

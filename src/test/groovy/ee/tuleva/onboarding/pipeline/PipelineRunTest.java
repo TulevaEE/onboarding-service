@@ -19,6 +19,24 @@ class PipelineRunTest {
   }
 
   @Test
+  void aStepStartedAgainReplacesItsEarlierRunAsTheLatestStep() {
+    var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
+    pipeline.stepStarted("Position Import");
+    pipeline.stepFailed("Position Import", "crashed");
+    pipeline.stepStarted("Health Check");
+    pipeline.stepCompleted("Health Check");
+
+    pipeline.stepStarted("Position Import");
+    pipeline.stepCompleted("Position Import");
+
+    assertThat(pipeline.getSteps())
+        .extracting(PipelineRun.StepResult::getName, PipelineRun.StepResult::getStatus)
+        .containsExactly(
+            tuple("Health Check", PipelineRun.StepStatus.COMPLETED),
+            tuple("Position Import", PipelineRun.StepStatus.COMPLETED));
+  }
+
+  @Test
   void runningStepsFailedFailsEveryStepStillRunning() {
     var pipeline = new PipelineRun(PipelineRun.PipelineType.IMPORT, "cron:15:00");
     pipeline.stepStarted("Report Import");

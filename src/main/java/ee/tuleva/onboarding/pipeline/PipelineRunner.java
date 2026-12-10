@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.pipeline.PipelineRun.PipelineType.IMPORT;
 import static ee.tuleva.onboarding.pipeline.PipelineRun.TriggerSource.MANUAL;
 import static ee.tuleva.onboarding.pipeline.PipelineRun.TriggerSource.SCHEDULED;
 
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,19 +21,15 @@ public class PipelineRunner {
 
   public void rerunImport(String jobName, Runnable chain) {
     var pipeline = tracker.start(IMPORT, jobName, MANUAL);
-    run(
-        pipeline,
-        () -> {
-          chain.run();
-          failIfAStepOtherThanTheHealthCheckFailed(pipeline);
-        });
+    run(pipeline, chain);
+    failIfAStepOtherThanTheHealthCheckFailed(pipeline);
   }
 
   private void run(PipelineRun pipeline, Runnable chain) {
     try {
       chain.run();
     } catch (RuntimeException e) {
-      pipeline.runningStepsFailed(e.getMessage());
+      pipeline.runningStepsFailed(Objects.requireNonNullElse(e.getMessage(), e.toString()));
       throw e;
     } finally {
       notifier.sendCompleted(pipeline);

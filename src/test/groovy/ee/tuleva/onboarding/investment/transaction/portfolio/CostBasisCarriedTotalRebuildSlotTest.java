@@ -116,6 +116,35 @@ class CostBasisCarriedTotalRebuildSlotTest {
     verify(repository, times(2)).findAll();
   }
 
+  @Test
+  void aFailedRebuild_keepsItsOwnErrorWhenTheLedgerCannotBeReadAfterwards() {
+    IllegalStateException rebuildFailure =
+        new IllegalStateException("Cost-basis rebuild from baseline failed");
+    IllegalStateException readFailure = new IllegalStateException("Ledger read failed");
+    given(repository.findAll()).willReturn(List.of()).willThrow(readFailure);
+    willThrow(rebuildFailure).given(selfHealJob).rebuildFromBaseline();
+
+    assertThatThrownBy(
+            () ->
+                slotAt(NINE_IN_THE_EVENING_IN_TALLINN_ON_THE_TENTH)
+                    .rebuildFromTheBaselineWithTheCarriedTotal())
+        .isSameAs(rebuildFailure)
+        .hasSuppressedException(readFailure);
+  }
+
+  @Test
+  void rebuild_countsARowWhoseDeltaQuantityAloneChangedAsChanged() {
+    PortfolioCostBasis before = row(TUK75, "IE000QWCYQT0", DAY_ONE, "1000.00");
+    PortfolioCostBasis after = row(TUK75, "IE000QWCYQT0", DAY_ONE, "1000.00");
+    after.setDeltaQuantity(new BigDecimal("5.0000"));
+    given(repository.findAll()).willReturn(List.of(before), List.of(after));
+
+    assertThat(
+            slotAt(NINE_IN_THE_EVENING_IN_TALLINN_ON_THE_TENTH)
+                .rebuildFromTheBaselineWithTheCarriedTotal())
+        .containsExactly(new FundRowChange(TUK75.getIsin(), 1, 1, 1));
+  }
+
   private CostBasisCarriedTotalRebuildSlot slotAt(String instant) {
     return new CostBasisCarriedTotalRebuildSlot(
         Clock.fixed(Instant.parse(instant), ZoneOffset.UTC), selfHealJob, repository);

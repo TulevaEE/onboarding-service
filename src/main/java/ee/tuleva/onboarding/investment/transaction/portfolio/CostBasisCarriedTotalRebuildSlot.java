@@ -40,7 +40,8 @@ class CostBasisCarriedTotalRebuildSlot {
       LocalDate asOfDate,
       BigDecimal quantity,
       BigDecimal avgUnitCost,
-      BigDecimal totalCost) {
+      BigDecimal totalCost,
+      BigDecimal deltaQuantity) {
 
     static LedgerRow of(PortfolioCostBasis row) {
       return new LedgerRow(
@@ -48,7 +49,8 @@ class CostBasisCarriedTotalRebuildSlot {
           row.getAsOfDate(),
           row.getQuantity().stripTrailingZeros(),
           row.getAvgUnitCost().stripTrailingZeros(),
-          row.getTotalCost().stripTrailingZeros());
+          row.getTotalCost().stripTrailingZeros(),
+          row.getDeltaQuantity().stripTrailingZeros());
     }
   }
 
@@ -67,9 +69,14 @@ class CostBasisCarriedTotalRebuildSlot {
     Map<String, Set<LedgerRow>> before = ledgerRowsByFund();
     try {
       selfHealJob.rebuildFromBaseline();
-    } catch (RuntimeException e) {
-      logChangesSince(before);
-      throw e;
+    } catch (RuntimeException rebuildFailure) {
+      log.error("Cost-basis carried-total rebuild failed: error={}", rebuildFailure.getMessage());
+      try {
+        logChangesSince(before);
+      } catch (RuntimeException readFailure) {
+        rebuildFailure.addSuppressed(readFailure);
+      }
+      throw rebuildFailure;
     }
     return logChangesSince(before);
   }

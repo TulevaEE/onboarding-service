@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisCarriedTotalRebuildSlot.REBUILD_ON;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_CLEARED;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_FOUND;
 import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisOversellEvents.OVERSELL_POSTED;
@@ -257,7 +258,7 @@ class PortfolioCostBasisSelfHealIT {
     seedBaseline();
     LocalDate buyDate = LocalDate.of(2026, 5, 4);
     seedBuyOnDate(buyDate, "1000.0000", "12.00000000");
-    LocalDate rebuildOn = CostBasisCarriedTotalRebuildSlot.REBUILD_ON;
+    LocalDate rebuildOn = REBUILD_ON;
     jobOn(rebuildOn, new RecordingNotificationService()).rebuildFromBaseline();
     PortfolioCostBasis drifted =
         costBasisRepository

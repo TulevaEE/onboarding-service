@@ -104,7 +104,7 @@ class Tuk00ModelInstrumentTypeIT {
     givenTheTuk00ModelAsProductionStoresIt();
     givenAFundLimit();
 
-    var orders = buyEveryModelInstrument(parameterLoader.load(TUK00, TRADE_DAY));
+    var orders = buyEveryModelInstrument(parameterLoader.load(TUK00, TRADE_DAY, List.of()));
     assertThat(orders)
         .extracting(
             TransactionOrder::getInstrumentIsin,

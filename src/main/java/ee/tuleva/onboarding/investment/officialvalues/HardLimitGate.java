@@ -42,9 +42,10 @@ class HardLimitGate {
 
   private FundBreaches breachesOf(TulevaFund fund, List<DocumentAllocation> rows) {
     LocalDate versionDate = rows.getFirst().effectiveDate();
-    Map<String, BigDecimal> limits = hardLimits.on(fund, versionDate);
+    Standing standing = standingOf(fund, versionDate);
+    Map<String, BigDecimal> limits = hardLimits.on(fund, standing.measuredOn(versionDate, today()));
     return new FundBreaches(
-        standingOf(fund, versionDate),
+        standing,
         rows.stream()
             .flatMap(
                 row ->
@@ -56,16 +57,32 @@ class HardLimitGate {
   }
 
   private Standing standingOf(TulevaFund fund, LocalDate versionDate) {
-    return allocations.findLatestByFundAsOf(fund, LocalDate.now(clock.withZone(TALLINN))).stream()
+    return allocations.findLatestByFundAsOf(fund, today()).stream()
             .map(ModelPortfolioAllocation::getEffectiveDate)
             .anyMatch(versionDate::isBefore)
         ? Standing.REPLACED_BY_A_NEWER_VERSION_IN_FORCE
         : Standing.IN_FORCE_TODAY_OR_LATER;
   }
 
+  private LocalDate today() {
+    return LocalDate.now(clock.withZone(TALLINN));
+  }
+
   private enum Standing {
-    IN_FORCE_TODAY_OR_LATER,
-    REPLACED_BY_A_NEWER_VERSION_IN_FORCE
+    IN_FORCE_TODAY_OR_LATER {
+      @Override
+      LocalDate measuredOn(LocalDate versionDate, LocalDate today) {
+        return versionDate.isAfter(today) ? versionDate : today;
+      }
+    },
+    REPLACED_BY_A_NEWER_VERSION_IN_FORCE {
+      @Override
+      LocalDate measuredOn(LocalDate versionDate, LocalDate today) {
+        return versionDate;
+      }
+    };
+
+    abstract LocalDate measuredOn(LocalDate versionDate, LocalDate today);
   }
 
   private record FundBreaches(Standing standing, List<Breach> breaches) {

@@ -384,6 +384,77 @@ class OfficialValuesApplyIT {
   }
 
   @Test
+  void aModelVersionStillInForceIsMeasuredAgainstTheHardLimitsInForceTodayNotOnItsOwnDate() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "55", "60");
+    givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");
+    givenPositionLimit(TUK75, FIRST, PAST_VERSION, "45", "50");
+    givenPositionLimit(TUK75, SECOND, PAST_VERSION, "45", "50");
+    var modelDate = LocalDate.of(2026, 6, 1);
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                modelDate,
+                modelRow(TUK75, FIRST, modelDate, "55"),
+                modelRow(TUK75, SECOND, modelDate, "45")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(
+            new Reason(
+                MODEL_WEIGHT_ABOVE_HARD_LIMIT,
+                TUK75,
+                FIRST,
+                "weightPercent=55, hardLimitPercent=50"));
+    assertThat(allocations.findByFundAndEffectiveDate(TUK75, modelDate)).isEmpty();
+  }
+
+  @Test
+  void aModelStoredOnTheVersionDateThatDiffersOnlyWithinTheDocumentsRoundingIsRefusedNotLinked() {
+    givenAllocation(TUK75, FIRST, PAST_VERSION, "0.5549");
+    givenAllocation(TUK75, SECOND, PAST_VERSION, "0.4451");
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "55.5"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "44.5")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, TUK75, null));
+    assertThat(applications()).isEmpty();
+    assertThat(allocations.findByFundAndEffectiveDate(TUK75, PAST_VERSION))
+        .allSatisfy(stored -> assertThat(stored.getOfficialValuesCheckId()).isNull());
+  }
+
+  @Test
+  void aModelStoredOnTheVersionDateWithExactlyTheDocumentsWeightsIsLinked() {
+    givenAllocation(TUK75, FIRST, PAST_VERSION, "0.555");
+    givenAllocation(TUK75, SECOND, PAST_VERSION, "0.445");
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "55.5"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "44.5")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(APPLICABLE);
+    assertThat(applications()).containsExactly(new StoredApplication(check.id(), "APPLIED", 0, 2));
+  }
+
+  @Test
   void anOlderModelVersionAboveTheHardLimitIsStoredAsAdoptedHistoryWithAWarning() {
     givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "45", "50");
     givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");

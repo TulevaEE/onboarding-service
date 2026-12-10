@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.INSTRUMENT_WITHOUT_TRADING_TYPE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.WEIGHTS_DO_NOT_SUM_TO_ONE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.EFFECTIVE_DATE;
@@ -18,6 +19,7 @@ import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcom
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -41,6 +43,7 @@ class ModelPortfolioValues {
   private final ModelPortfolioAllocationRepository allocations;
   private final InstrumentReferenceRepository instruments;
   private final HardLimitGate hardLimitGate;
+  private final InstrumentTradingSettings tradingSettings;
 
   Outcome check(OfficialValuesCheckRequest request) {
     var read = DocumentRows.read(request.rows(), DocumentAllocation::of);
@@ -57,6 +60,7 @@ class ModelPortfolioValues {
         Stream.of(
                 DocumentRows.shapeReasons(rows),
                 DocumentRows.isinsNotIn(instruments, rows),
+                instrumentsWithoutATradingType(rows),
                 negativeWeights(rows),
                 weightsNotSummingToOne(rows),
                 comparisons.stream().flatMap(Comparison::overwrite),
@@ -78,6 +82,13 @@ class ModelPortfolioValues {
         inDocument.stream().map(DocumentAllocation::effectiveDate).min(LocalDate::compareTo);
     var inForce = allocations.findLatestByFundAsOf(fund, documentDate.orElse(versionEffectiveFrom));
     return new Comparison(fund, documentDate.orElse(null), inDocument, inForce);
+  }
+
+  private Stream<Reason> instrumentsWithoutATradingType(List<DocumentAllocation> rows) {
+    return rows.stream()
+        .filter(row -> instruments.findByIsin(row.isin()).isPresent())
+        .filter(row -> tradingSettings.knownTypeOf(row.isin()).isEmpty())
+        .map(row -> new Reason(INSTRUMENT_WITHOUT_TRADING_TYPE, row.fund(), row.isin()));
   }
 
   private static Stream<Reason> negativeWeights(List<DocumentAllocation> rows) {

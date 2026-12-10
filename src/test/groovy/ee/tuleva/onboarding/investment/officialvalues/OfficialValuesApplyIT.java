@@ -4,7 +4,9 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.F
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.INSTRUMENT_WITHOUT_TRADING_TYPE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE;
@@ -19,6 +21,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.admin.StatedMachine;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
@@ -27,6 +30,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
@@ -57,6 +61,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
   ModelPortfolioValues.class,
   HardLimitGate.class,
   HardLimitsInForce.class,
+  InstrumentTradingSettings.class,
+  InstrumentTradingExceptions.class,
   OfficialValuesApplier.class,
   OfficialValuesApplyService.class,
   PositionLimitWriter.class,
@@ -581,6 +587,71 @@ class OfficialValuesApplyIT {
     assertThat(allocations.findLatestByFundAsOf(TUK75, PAST_VERSION))
         .extracting(ModelPortfolioAllocation::getEffectiveDate)
         .containsOnly(IN_FORCE_SINCE);
+  }
+
+  @Test
+  void aModelNamingAnInstrumentWithoutAnEtfOrFundTypeIsInvalidEvenAtZeroWeight() {
+    givenAllocation(TUK75, FIRST, IN_FORCE_SINCE, "0.5");
+    givenAllocation(TUK75, SECOND, IN_FORCE_SINCE, "0.5");
+    jdbcClient
+        .sql("UPDATE instrument_reference SET instrument_type = NULL WHERE isin = :isin")
+        .param("isin", THIRD)
+        .update();
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "50"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "50"),
+                modelRow(TUK75, THIRD, PAST_VERSION, "0")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(new Reason(INSTRUMENT_WITHOUT_TRADING_TYPE, TUK75, THIRD));
+    assertThat(applications()).isEmpty();
+    assertThat(allocations.findLatestByFundAsOf(TUK75, PAST_VERSION))
+        .extracting(ModelPortfolioAllocation::getEffectiveDate)
+        .containsOnly(IN_FORCE_SINCE);
+  }
+
+  @Test
+  void aFundLimitVersionWithANegativeReserveIsInvalidAndTheLimitsInForceStay() {
+    fundLimits.save(
+        FundLimit.builder()
+            .fund(TUK00)
+            .effectiveDate(IN_FORCE_SINCE)
+            .reserveSoft(new BigDecimal("200000"))
+            .reserveHard(new BigDecimal("100000"))
+            .minTransaction(new BigDecimal("30000"))
+            .build());
+
+    var check =
+        checkService.check(
+            document(
+                FUND_LIMIT,
+                PAST_VERSION,
+                Map.of(
+                    "fund", TUK00.name(),
+                    "effectiveDate", PAST_VERSION.toString(),
+                    "reserveSoft", "-100000",
+                    "reserveHard", "-200000",
+                    "minTransaction", "30000")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(INVALID);
+    assertThat(check.reasons())
+        .containsExactly(
+            new Reason(NEGATIVE_FUND_LIMIT, TUK00, null, "RESERVE_SOFT=-100000"),
+            new Reason(NEGATIVE_FUND_LIMIT, TUK00, null, "RESERVE_HARD=-200000"));
+    assertThat(applications()).isEmpty();
+    assertThat(fundLimits.findLatestByFundAsOf(TUK00, PAST_VERSION))
+        .map(FundLimit::getEffectiveDate)
+        .contains(IN_FORCE_SINCE);
   }
 
   @Test

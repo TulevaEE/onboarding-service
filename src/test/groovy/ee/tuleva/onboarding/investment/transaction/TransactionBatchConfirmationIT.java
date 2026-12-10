@@ -31,11 +31,13 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +71,9 @@ class TransactionBatchConfirmationIT {
   private static final String PORTFOLIO_MANAGER = "operator-1";
   private static final String FUND_MANAGER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-11-18T09:00:00Z");
+  private static final LocalDate TODAY = LocalDate.of(2026, 11, 18);
+  private static final UnaryOperator<TransactionCommand.TransactionCommandBuilder>
+      NO_TRADES_SUGGESTED = builder -> builder.suggestedMode(SuggestedMode.NO_TRADES);
   private static final String ISIN = "IE000F60HVH9";
   private static final Map<String, Object> CALCULATED_FOR_TODAY = Map.of(AS_OF_DATE, "2026-11-18");
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
@@ -79,6 +84,7 @@ class TransactionBatchConfirmationIT {
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
   @Autowired private TransactionExecutionRepository executionRepository;
+  @Autowired private TransactionCommandRepository commandRepository;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private TransactionPreparationService preparationService;
@@ -111,6 +117,7 @@ class TransactionBatchConfirmationIT {
 
   @AfterEach
   void cleanUp() {
+    commandRepository.deleteAll();
     auditEventRepository.deleteAll();
     executionRepository.deleteAll();
     orderRepository.deleteAll();
@@ -664,6 +671,53 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void
+      aLaterCalculationThatFoundNoTradesNeeded_supersedesTheDraft_whileAnEarlierOneAnotherFundsAnotherDaysAChosenModesAFailedOneOrAnotherSuggestionDoesNot() {
+    Long tuv100Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUV100)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    Long tuk75Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    calculatedAt(TUV100, TODAY, NO_TRADES_SUGGESTED, NOW.minusSeconds(1800));
+    calculatedAt(TUV100, TODAY.minusDays(1), NO_TRADES_SUGGESTED, NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100,
+        TODAY,
+        builder -> builder.suggestedMode(SuggestedMode.NO_TRADES).mode(TransactionMode.REBALANCE),
+        NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100,
+        TODAY,
+        builder -> builder.suggestedMode(SuggestedMode.NO_TRADES).status(CommandStatus.FAILED),
+        NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100, TODAY, builder -> builder.suggestedMode(SuggestedMode.BUY), NOW.minusSeconds(600));
+    calculatedAt(TUK75, TODAY, NO_TRADES_SUGGESTED, NOW.minusSeconds(300));
+
+    service.giveFirstConfirmation(tuv100Draft, currentVersion(tuv100Draft), PORTFOLIO_MANAGER);
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    tuk75Draft, currentVersion(tuk75Draft), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
   void aSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
     TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
     Long batchId = sale.getBatch().getId();
@@ -894,6 +948,24 @@ class TransactionBatchConfirmationIT {
             .instrumentIsin("IE00BFG1TM61")
             .orderStatus(OrderStatus.SENT)
             .orderTimestamp(NOW.minusSeconds(7000))
+            .build());
+  }
+
+  private void calculatedAt(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      UnaryOperator<TransactionCommand.TransactionCommandBuilder> outcome,
+      Instant processedAt) {
+    commandRepository.save(
+        outcome
+            .apply(
+                TransactionCommand.builder()
+                    .fund(fund)
+                    .asOfDate(asOfDate)
+                    .status(CommandStatus.CALCULATED)
+                    .actor(PORTFOLIO_MANAGER)
+                    .createdAt(processedAt.minusSeconds(60))
+                    .processedAt(processedAt))
             .build());
   }
 

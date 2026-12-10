@@ -125,6 +125,18 @@ class PreTradeCheckGate {
     if (executionRepository.existsForFundUpdatedSince(batch.getFund(), calculatedAt)) {
       throw recalculate(batch, "executions of the fund were booked after it was calculated");
     }
+    if (commandRepository
+        .existsByFundAndAsOfDateAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
+            batch.getFund(),
+            LocalDate.now(clock.withZone(TALLINN)),
+            CommandStatus.CALCULATED,
+            SuggestedMode.NO_TRADES,
+            calculatedAt)) {
+      throw new TransactionBatchRefusedException(
+          ("Discard the batch, a later calculation of the fund found that no trades are needed"
+                  + " (recalculate if the inputs have changed since): batchId=%s, fund=%s")
+              .formatted(batch.getId(), batch.getFund()));
+    }
   }
 
   private static TransactionBatchRefusedException recalculate(

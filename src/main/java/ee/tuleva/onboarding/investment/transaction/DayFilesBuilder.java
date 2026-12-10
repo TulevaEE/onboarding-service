@@ -31,12 +31,16 @@ class DayFilesBuilder {
     LocalDate tradeDate = sentAt.atZone(TALLINN).toLocalDate();
     List<SendingBatch> sendingBatches =
         batches.stream().map(batch -> sendingBatch(batch, sentAt)).toList();
-    InstrumentNames theDaysNames = instrumentNamesLookup.theDaysNames(batches, tradeDate);
     List<TransactionOrder> theDaysOrdersAsSent =
         sendingBatches.stream()
             .map(sending -> sending.ordersAsSentAt(sentAt))
             .flatMap(List::stream)
             .toList();
+    InstrumentNames theDaysNames =
+        instrumentNamesLookup.theDaysNames(
+            batches,
+            theDaysOrdersAsSent.stream().map(TransactionOrder::getInstrumentIsin).toList(),
+            tradeDate);
     Map<ExportFile, byte[]> brokerFiles =
         brokerFileGenerator.generate(
             theDaysOrdersAsSent,

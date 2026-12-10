@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -129,5 +130,27 @@ class InstrumentTradingSettingsControllerTest {
                     [{"isin": "LU0000000001", "orderVenue": "SEB", "fastSell": true}]
                     """,
                     JsonCompareMode.LENIENT));
+  }
+
+  @Test
+  void aRequestWithoutATokenOrOperatorStatementIsRefusedBeforeAnythingIsRead() throws Exception {
+    mockMvc
+        .perform(get("/admin/investment-parameters/instrument-trading-settings"))
+        .andExpect(status().isUnauthorized());
+
+    then(instruments).shouldHaveNoInteractions();
+    then(exceptions).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aRequestWithAnInvalidTokenIsRefusedBeforeAnythingIsRead() throws Exception {
+    mockMvc
+        .perform(
+            get("/admin/investment-parameters/instrument-trading-settings")
+                .header("X-Admin-Token", "wrong-token"))
+        .andExpect(status().isUnauthorized());
+
+    then(instruments).shouldHaveNoInteractions();
+    then(exceptions).shouldHaveNoInteractions();
   }
 }

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment;
 
+import static ee.tuleva.onboarding.investment.JobRunSchedule.COST_BASIS_CARRIED_TOTAL_REBUILD;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.RUNS_THE_IMPORT;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.STORES_A_RESULT_DERIVED_FROM_THE_IMPORT;
 import static ee.tuleva.onboarding.investment.JobRunScheduleTest.ImportedDataUse.STORES_NOTHING_DERIVED_FROM_THE_IMPORT;
@@ -247,9 +248,7 @@ class JobRunScheduleTest {
   void costBasisCarriedTotalRebuild_firesOnlyAtNineInTheEveningOfTheTenthOfDecember() {
     ZonedDateTime yearStart = LocalDateTime.parse("2026-01-01T00:00:00").atZone(TALLINN);
 
-    assertThat(
-            firesBetween(
-                JobRunSchedule.COST_BASIS_CARRIED_TOTAL_REBUILD, yearStart, yearStart.plusYears(1)))
+    assertThat(firesBetween(COST_BASIS_CARRIED_TOTAL_REBUILD, yearStart, yearStart.plusYears(1)))
         .containsExactly(LocalDateTime.parse("2026-12-10T21:00:00").atZone(TALLINN));
   }
 
@@ -257,7 +256,7 @@ class JobRunScheduleTest {
   void costBasisCarriedTotalRebuild_firesAfterTheEveningFeeAccrualHasStarted() {
     ZonedDateTime morning = LocalDateTime.parse("2026-12-10T00:00:00").atZone(TALLINN);
 
-    assertThat(CronExpression.parse(JobRunSchedule.COST_BASIS_CARRIED_TOTAL_REBUILD).next(morning))
+    assertThat(CronExpression.parse(COST_BASIS_CARRIED_TOTAL_REBUILD).next(morning))
         .isAfter(CronExpression.parse(JobRunSchedule.INSTRUMENT_FEE_ACCRUAL).next(morning));
   }
 

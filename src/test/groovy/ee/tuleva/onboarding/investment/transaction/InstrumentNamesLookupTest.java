@@ -64,7 +64,7 @@ class InstrumentNamesLookupTest {
             Optional.of(
                 instrument("IE0000000001")
                     .displayName("Reference name")
-                    .yahooTicker("REF.DE")
+                    .ric("REF.DE")
                     .bloombergTicker("REF GY")
                     .build()));
 
@@ -74,6 +74,36 @@ class InstrumentNamesLookupTest {
                 Map.of("IE0000000001", "Older label"),
                 Map.of("IE0000000001", "OLD.DE"),
                 Map.of("IE0000000001", "REF GY")));
+  }
+
+  @Test
+  void anInstrumentNoModelRowEverNamedTakesItsRicFromTheReferencesRicFieldNotItsYahooTicker() {
+    var withRic = row(3L, CURRENT_VERSION, "IE0000000001", null, null, null);
+    var withYahooOnly = row(4L, CURRENT_VERSION, "IE0000000002", null, null, null);
+    given(allocations.findLatestByFundAsOf(TKF100, TRADE_DATE))
+        .willReturn(List.of(withRic, withYahooOnly));
+    given(
+            allocations.findByIsinInAndEffectiveDateLessThanEqual(
+                List.of("IE0000000001", "IE0000000002"), TRADE_DATE))
+        .willReturn(List.of(withRic, withYahooOnly));
+    given(instruments.findByIsin("IE0000000001"))
+        .willReturn(
+            Optional.of(
+                instrument("IE0000000001")
+                    .displayName("With a RIC")
+                    .ric("RIC.DE")
+                    .yahooTicker("YAHOO.F")
+                    .build()));
+    given(instruments.findByIsin("IE0000000002"))
+        .willReturn(
+            Optional.of(
+                instrument("IE0000000002")
+                    .displayName("Yahoo only")
+                    .yahooTicker("YAHOO2.F")
+                    .build()));
+
+    assertThat(lookup.theDaysNames(List.of(batch()), TRADE_DATE).rics())
+        .isEqualTo(Map.of("IE0000000001", "RIC.DE"));
   }
 
   private static TransactionBatch batch() {

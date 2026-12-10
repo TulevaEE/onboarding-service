@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.OPTIMAL_RESERVE_NOT_ABOVE_MINIMUM;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.MIN_TRANSACTION;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.RESERVE_HARD;
@@ -18,6 +19,7 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +45,7 @@ class FundLimitValues {
     var reasons =
         Stream.of(
                 DocumentRows.shapeReasons(limits),
+                negativeLimits(limits),
                 optimalReservesNotAboveMinimum(limits),
                 comparisons.stream().flatMap(Comparison::overwrite))
             .flatMap(identity())
@@ -61,6 +64,25 @@ class FundLimitValues {
     var asOf = inDocument.map(DocumentFundLimit::effectiveDate).orElse(versionEffectiveFrom);
     return new Comparison(
         fund, inDocument.orElse(null), fundLimits.findLatestByFundAsOf(fund, asOf).orElse(null));
+  }
+
+  private static Stream<Reason> negativeLimits(List<DocumentFundLimit> limits) {
+    return limits.stream()
+        .flatMap(
+            limit ->
+                Stream.of(
+                        Map.entry(RESERVE_SOFT, limit.reserveSoft()),
+                        Map.entry(RESERVE_HARD, limit.reserveHard()),
+                        Map.entry(MIN_TRANSACTION, limit.minTransaction()))
+                    .filter(value -> value.getValue().signum() < 0)
+                    .map(
+                        value ->
+                            new Reason(
+                                NEGATIVE_FUND_LIMIT,
+                                limit.fund(),
+                                null,
+                                "%s=%s"
+                                    .formatted(value.getKey(), value.getValue().toPlainString()))));
   }
 
   private static Stream<Reason> optimalReservesNotAboveMinimum(List<DocumentFundLimit> limits) {

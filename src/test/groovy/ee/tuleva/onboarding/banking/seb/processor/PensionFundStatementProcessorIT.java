@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.banking.seb.processor;
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_DEBIT;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.MANAGEMENT_FEE;
 import static ee.tuleva.onboarding.ledger.SystemAccount.UNCLASSIFIED_BANK_ENTRY;
@@ -113,6 +114,7 @@ class PensionFundStatementProcessorIT {
         null,
         "ICDT",
         PAYMENT_BOOKED,
-        true);
+        true,
+        ORIGINAL);
   }
 }

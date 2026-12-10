@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund;
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -144,7 +145,8 @@ class SavingFundPaymentExtractorTest {
             null,
             null,
             null,
-            true);
+            true,
+            ORIGINAL);
 
     var statement = createBankStatement(account, List.of(usdEntry));
 
@@ -253,7 +255,8 @@ class SavingFundPaymentExtractorTest {
             null,
             "FEES",
             null,
-            true);
+            true,
+            ORIGINAL);
 
     var statement = createBankStatement(account, List.of(paymentEntry, bankOperationEntry));
 
@@ -298,7 +301,8 @@ class SavingFundPaymentExtractorTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry createCreditEntryWithReceivedBefore(
@@ -321,7 +325,8 @@ class SavingFundPaymentExtractorTest {
         null,
         null,
         receivedBefore,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry createDebitEntry(
@@ -343,7 +348,8 @@ class SavingFundPaymentExtractorTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry.CounterPartyDetails createCounterPartyDetails(

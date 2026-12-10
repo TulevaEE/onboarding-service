@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.banking.seb.processor
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL
+
 import ee.tuleva.onboarding.banking.ManagementCompanies
 import ee.tuleva.onboarding.banking.processor.TradeSettlementParser
 import ee.tuleva.onboarding.banking.processor.TradeSettlementParser.TradeSettlementInfo
@@ -139,6 +141,6 @@ class PensionFundEntryClassifierSpec extends Specification {
         "entry-ref",
         null,
         subFamilyCode,
-        null, true)
+        null, true, ORIGINAL)
   }
 }

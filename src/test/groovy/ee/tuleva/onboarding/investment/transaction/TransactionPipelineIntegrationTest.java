@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
+import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
@@ -30,7 +31,9 @@ import static java.util.UUID.randomUUID;
 import static java.util.stream.Collectors.toMap;
 import static org.apache.poi.ss.usermodel.CellType.NUMERIC;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
@@ -40,6 +43,11 @@ import ee.tuleva.onboarding.banking.BankAccounts;
 import ee.tuleva.onboarding.banking.BankEntryReference;
 import ee.tuleva.onboarding.banking.processor.BankMessageDelegator;
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.report.InvestmentReport;
+import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.ReportProvider;
+import ee.tuleva.onboarding.investment.report.ReportType;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.PartyRef;
@@ -57,6 +65,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -107,6 +116,9 @@ class TransactionPipelineIntegrationTest {
   private static final BigDecimal SNAPSHOT_RESERVED_UNITS = new BigDecimal("500.90162");
   private static final BigDecimal SNAPSHOT_TKF100_NAV = new BigDecimal("1.00320");
   private static final String EXCLUDED_ISIN = "LU1291099718";
+  private static final String DEVELOPED_WORLD_INDEX_FUND = "IE00BFG1TM61";
+  private static final String CANADA_ETF = "LU0476289540";
+  private static final String WEIGHT_RECEIVER = "IE000O58J820";
   private static final int SEB_ETF_ISIN_COLUMN = 2;
   private static final int FT_ETF_ISIN_COLUMN = 6;
 
@@ -126,11 +138,14 @@ class TransactionPipelineIntegrationTest {
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
+  @Autowired private PreTradeCheckGate preTradeCheckGate;
   @Autowired private EntityManager entityManager;
   @Autowired private TransactionInputService transactionInputService;
   @Autowired private SavingsFundLedger savingsFundLedger;
   @Autowired private TransactionCommandRunner commandRunner;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private EpisReportIngestionService episReportIngestionService;
+  @Autowired private InvestmentReportRepository investmentReportRepository;
   @Autowired private BankAccounts bankAccounts;
   @Autowired private FundBankLedger fundBankLedger;
   @Autowired private TransactionExecutionRepository executionRepository;
@@ -183,6 +198,114 @@ class TransactionPipelineIntegrationTest {
     assertThat(auditEvents)
         .extracting(TransactionAuditEvent::getEventType)
         .contains("CALCULATION_COMPLETED");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void processCommand_recordsTheDraftsPreTradeChecks_fromTheFundLimitAndTheParametersOnRecord() {
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    var snapshot =
+        auditEventRepository.findByBatchIdOrderByCreatedAt(result.batch().getId()).stream()
+            .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+            .findFirst()
+            .orElseThrow()
+            .getPayload();
+    var checks = (Map<String, Object>) snapshot.get("preTradeChecks");
+
+    assertThat(checks).containsKeys("distanceFromModel", "cashAfterTrades");
+    assertThat((List<Map<String, Object>>) checks.get("findings"))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"))
+        .containsExactly(
+            tuple("C1", "MODEL_DISTANCE", "PASS"), tuple("C3", "CASH_AFTER_TRADES", "PASS"));
+  }
+
+  @Test
+  void aDraftWithEveryPositionWithinItsLimitsAndCashAboveReserveHard_passesTheGate() {
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void
+      aHeldInstrumentOverItsHardLimitThatTheTradesLeaveAlone_isAnError_thatRefusesTheConfirmation() {
+    positionLimit("LU0476289540", "0.30", "0.40");
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThat(result.orders())
+        .extracting(TransactionOrder::getInstrumentIsin)
+        .doesNotContain("LU0476289540");
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"))
+        .contains(tuple("C2", "POSITION_LIMIT", "ERROR", "LU0476289540"));
+    assertThatThrownBy(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void salesThatRaiseCashButLeaveItBelowReserveHard_areAnError_thatRefusesTheConfirmation() {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_fund_limit SET reserve_soft = 1500000, reserve_hard = 5000000
+            WHERE fund_code = 'TKF100'
+            """)
+        .update();
+
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(TransactionMode.SELL));
+    entityManager.flush();
+
+    assertThat(result.orders()).extracting(TransactionOrder::getTransactionType).containsOnly(SELL);
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .extracting(
+            finding -> finding.get("check"),
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"))
+        .contains(tuple("C3", "CASH_AFTER_TRADES", "ERROR"));
+    assertThatThrownBy(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  private void positionLimit(String isin, String softPercent, String hardPercent) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_position_limit
+              (effective_date, fund_code, isin, soft_limit_percent, hard_limit_percent, created_at)
+            VALUES (:effectiveDate, 'TKF100', :isin, :soft, :hard, CURRENT_TIMESTAMP)
+            """)
+        .param("effectiveDate", TEST_DATE.withDayOfMonth(1))
+        .param("isin", isin)
+        .param("soft", new BigDecimal(softPercent))
+        .param("hard", new BigDecimal(hardPercent))
+        .update();
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<Map<String, Object>> recordedPreTradeFindings(TransactionBatch batch) {
+    var snapshot =
+        auditEventRepository.findByBatchIdOrderByCreatedAt(batch.getId()).stream()
+            .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+            .findFirst()
+            .orElseThrow()
+            .getPayload();
+    return (List<Map<String, Object>>)
+        ((Map<String, Object>) snapshot.get("preTradeChecks")).get("findings");
   }
 
   @Test
@@ -478,6 +601,72 @@ class TransactionPipelineIntegrationTest {
         .filteredOn(isin -> !isin.equals(EXCLUDED_ISIN))
         .allSatisfy(
             isin -> assertThat(after.getOrDefault(isin, ZERO)).isGreaterThan(before.get(isin)));
+  }
+
+  @Test
+  void
+      processCommand_recordsTheUploadsAndPositionsReportItUsedSoALaterUploadLeavesTheBatchAsItWas() {
+    Long positionsReportId = positionsReportBehindTheSnapshotsPositions();
+    Long r45UploadId =
+        episReportIngestionService.ingestReport(R45, r45Csv("300.00"), "operator-a").uploadId();
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    episReportIngestionService.ingestReport(R45, r45Csv("450.00"), "operator-b");
+    entityManager.flush();
+    entityManager.clear();
+
+    Map<String, String> recorded = new LinkedHashMap<>();
+    recorded.put("r16UploadId", "null");
+    recorded.put("r17UploadId", "null");
+    recorded.put("r21UploadId", "null");
+    recorded.put("r45UploadId", String.valueOf(r45UploadId));
+    recorded.put("positionsReportId", String.valueOf(positionsReportId));
+    assertThat(
+            inputReportsIn(
+                batchRepository.findById(result.batch().getId()).orElseThrow().getMetadata()))
+        .containsExactlyEntriesOf(recorded);
+    assertThat(
+            inputReportsIn(
+                auditEventRepository.findByBatchIdOrderByCreatedAt(result.batch().getId()).stream()
+                    .filter(event -> "CALCULATION_COMPLETED".equals(event.getEventType()))
+                    .findFirst()
+                    .orElseThrow()
+                    .getPayload()))
+        .containsExactlyEntriesOf(recorded);
+  }
+
+  private Long positionsReportBehindTheSnapshotsPositions() {
+    LocalDate reportDate = TEST_DATE;
+    jdbcClient
+        .sql(
+            "UPDATE investment_fund_position SET report_date = :reportDate WHERE fund_code = 'TKF100'")
+        .param("reportDate", reportDate)
+        .update();
+    return investmentReportRepository
+        .save(
+            InvestmentReport.builder()
+                .provider(ReportProvider.SEB)
+                .reportType(ReportType.POSITIONS)
+                .reportDate(reportDate)
+                .createdAt(FIXED_INSTANT)
+                .build())
+        .getId();
+  }
+
+  private static String r45Csv(String redemptionEur) {
+    return """
+        Tehtud: 10.02.2026;;;;;
+        Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
+        RED;EE3600001707;0.90000;0;%s;12.02.2026
+        """
+        .formatted(redemptionEur);
+  }
+
+  private static Map<String, String> inputReportsIn(Map<String, Object> recorded) {
+    Map<String, String> inputReports = new LinkedHashMap<>();
+    ((Map<?, ?>) recorded.get("inputReports"))
+        .forEach((key, value) -> inputReports.put(String.valueOf(key), String.valueOf(value)));
+    return inputReports;
   }
 
   @Test
@@ -2099,6 +2288,48 @@ class TransactionPipelineIntegrationTest {
   }
 
   @Test
+  void
+      aVenueOverrideSendingAnEtfTheModelRoutesThroughSebToFt_isAWarningNamingTheOverride_andTheDraftPassesTheGate() {
+    var response =
+        commandRunner.createAndProcess(
+            new CreateTransactionCommandRequest(
+                TKF100,
+                REBALANCE,
+                TEST_DATE,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new VenueOverride("IE00BMDBMY19", FT))),
+            OPERATOR);
+    entityManager.flush();
+    var draft = batchRepository.findById(response.batchId()).orElseThrow();
+
+    assertThat(response.orders())
+        .filteredOn(order -> order.instrumentIsin().equals("IE00BMDBMY19"))
+        .singleElement()
+        .extracting(TransactionOrderResponse::orderVenue)
+        .isEqualTo(FT);
+    assertThat(recordedPreTradeFindings(draft))
+        .filteredOn(finding -> "C6".equals(finding.get("check")))
+        .extracting(
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"),
+            finding -> finding.get("text"))
+        .containsExactly(
+            tuple(
+                "VENUE",
+                "WARNING",
+                "IE00BMDBMY19",
+                "ETF IE00BMDBMY19 goes to FT by the run's venue override, the model names SEB"));
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(draft)).doesNotThrowAnyException();
+  }
+
+  @Test
   void aVenueOverrideForAnIndexFundFailsTheCommandAndIsRecordedInTheFailure() {
     var response =
         commandRunner.createAndProcess(
@@ -2191,6 +2422,157 @@ class TransactionPipelineIntegrationTest {
         .param("fundIsin", TKF100.getIsin())
         .param("isin", isin)
         .param("asOfDate", TEST_DATE)
+        .update();
+  }
+
+  @Test
+  void aRebalanceSellsAnIndexFundDroppedFromTheModelAsAFundThroughSebPerTheInstrumentReference() {
+    dropFromTheModel(DEVELOPED_WORLD_INDEX_FUND);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(DEVELOPED_WORLD_INDEX_FUND))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, FUND, SEB));
+  }
+
+  @Test
+  void aRebalanceSellsAnEtfDroppedFromTheModelOnTheVenueTheModelsEtfsTradeOn() {
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
+                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .update();
+    dropFromTheModel(CANADA_ETF);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, ETF, FT));
+  }
+
+  @Test
+  void anEtfDroppedFromAModelWhoseEtfsTradeOnSebAndFtFailsTheCommandUntilAnOverrideNamesItsVenue() {
+    dropFromTheModel(CANADA_ETF);
+
+    var refused = createCommand(REBALANCE);
+    assertThat(preparationService.processCommand(refused)).isEqualTo(new CommandOutcome.Failed());
+    assertThat(refused.getStatus()).isEqualTo(FAILED);
+    assertThat(refused.getBatchId()).isNull();
+
+    var overridden =
+        commandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(REBALANCE)
+                .asOfDate(TEST_DATE)
+                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, SEB)))
+                .build());
+    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(TransactionOrder::getInstrumentType, TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(ETF, SEB));
+  }
+
+  @Test
+  void
+      anEtfDroppedFromAModelWhoseEtfsTradeOnSebAndFt_goesToTheVenueAnOverrideNames_withAC6Warning_andTheDraftPassesTheGate() {
+    dropFromTheModel(CANADA_ETF);
+    var overridden =
+        commandRepository.save(
+            TransactionCommand.builder()
+                .fund(TKF100)
+                .mode(REBALANCE)
+                .asOfDate(TEST_DATE)
+                .venueOverrides(List.of(new VenueOverride(CANADA_ETF, FT)))
+                .build());
+
+    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
+    entityManager.flush();
+
+    assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
+    assertThat(result.orders())
+        .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
+        .extracting(
+            TransactionOrder::getTransactionType,
+            TransactionOrder::getInstrumentType,
+            TransactionOrder::getOrderVenue)
+        .containsExactly(tuple(SELL, ETF, FT));
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .filteredOn(finding -> "C6".equals(finding.get("check")))
+        .extracting(
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"),
+            finding -> finding.get("text"))
+        .containsExactly(
+            tuple(
+                "VENUE",
+                "WARNING",
+                CANADA_ETF,
+                "ETF LU0476289540 goes to FT by the run's venue override, the model names no"
+                    + " venue"));
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void
+      anEtfDroppedFromAModelWhoseEtfsAllTradeOnFt_goesToFt_withAC6WarningNamingThatVenue_andTheDraftPassesTheGate() {
+    jdbcClient
+        .sql(
+            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
+                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .update();
+    dropFromTheModel(CANADA_ETF);
+
+    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    entityManager.flush();
+
+    assertThat(recordedPreTradeFindings(result.batch()))
+        .filteredOn(finding -> "C6".equals(finding.get("check")))
+        .extracting(
+            finding -> finding.get("kind"),
+            finding -> finding.get("severity"),
+            finding -> finding.get("isin"),
+            finding -> finding.get("text"))
+        .containsExactly(
+            tuple(
+                "VENUE",
+                "WARNING",
+                CANADA_ETF,
+                "ETF LU0476289540 goes to FT, the one venue the model's ETFs trade on, the model"
+                    + " names no venue for it"));
+    assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
+        .doesNotThrowAnyException();
+  }
+
+  private void dropFromTheModel(String isin) {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_model_portfolio_allocation
+            SET weight = weight + (SELECT dropped.weight FROM investment_model_portfolio_allocation dropped
+                                   WHERE dropped.fund_code = 'TKF100' AND dropped.isin = :dropped)
+            WHERE fund_code = 'TKF100' AND isin = :receiver
+            """)
+        .param("dropped", isin)
+        .param("receiver", WEIGHT_RECEIVER)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM investment_model_portfolio_allocation WHERE fund_code = 'TKF100' AND isin = :isin")
+        .param("isin", isin)
         .update();
   }
 

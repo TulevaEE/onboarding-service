@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.comparisons.fundvalue;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EURONEXT;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,7 +28,7 @@ class PriorityPriceProviderIntegrationTest {
   @Autowired PriorityPriceProvider priorityPriceProvider;
 
   @Test
-  void resolvesAParisEtfToTheEuronextOfficialCloseWhenEodhdServedTheLastTrade() {
+  void prefersTheEuronextCloseToTheEodhdPriceOfTheSameDate() {
     fundValueRepository.saveAll(
         List.of(
             new FundValue(
@@ -47,7 +48,7 @@ class PriorityPriceProviderIntegrationTest {
   }
 
   @Test
-  void usesThePreviousEuronextCloseWhenEuronextHasNoCloseForTheDateYet() {
+  void usesTheEodhdCloseForTheDateWhenEuronextHasNoCloseForTheDateYet() {
     fundValueRepository.saveAll(
         List.of(
             new FundValue(
@@ -64,9 +65,9 @@ class PriorityPriceProviderIntegrationTest {
     assertThat(resolved)
         .hasValueSatisfying(
             price -> {
-              assertThat(price.source()).isEqualTo(EURONEXT);
-              assertThat(price.fundValue().value()).isEqualByComparingTo("5.094");
-              assertThat(price.fundValue().date()).isEqualTo(PRICE_DATE.minusDays(3));
+              assertThat(price.source()).isEqualTo(EODHD);
+              assertThat(price.fundValue().value()).isEqualByComparingTo("5.080");
+              assertThat(price.fundValue().date()).isEqualTo(PRICE_DATE);
             });
   }
 }

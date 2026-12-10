@@ -42,7 +42,7 @@ class TransactionAdminService {
 
   @Nullable
   private Map<String, Object> snapshotOf(TransactionCommand command) {
-    return command.getBatchId() == null ? null : calculationSnapshot(command.getBatchId());
+    return TransactionAuditEvent.snapshotOf(command, auditEventRepository);
   }
 
   Optional<TransactionCommandResponse> getCommand(Long id) {
@@ -137,6 +137,7 @@ class TransactionAdminService {
             .toList();
     SendRequestChecks.requireOneBatchPerFund(drafts.stream().map(ReviewedDraft::batch).toList());
     OrderSender sender = drafts.stream().map(allowedSender).toList().getFirst();
+    drafts.forEach(draft -> batchConfirmations.requireConfirmable(draft.batch()));
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",
         reviewedBatches.stream().map(ReviewedBatch::id).toList(),
@@ -276,7 +277,7 @@ class TransactionAdminService {
   @Transactional
   TransactionOrderResponse setOrderType(Long orderId, OrderType orderType, String actor) {
     TransactionOrder order = requireOrder(orderId);
-    batchConfirmations.lockForOrderTypeChange(order.getBatch());
+    batchConfirmations.lockForDraftChange(order.getBatch());
     if (order.getOrderStatus() != OrderStatus.DRAFT) {
       throw new ResponseStatusException(
           CONFLICT,

@@ -13,11 +13,32 @@ public interface PevaRavaCycleRepository extends JpaRepository<PevaRavaCycleEnti
   @Query(
       """
       SELECT new ee.tuleva.onboarding.investment.epis.PevaRavaCycleReports(
-          c.r17ReportId, c.r21ReportId)
+          (SELECT MAX(u.id) FROM EpisReportUpload u
+           WHERE u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA),
+          (SELECT MAX(u.id) FROM EpisReportUpload u
+           WHERE u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA))
       FROM PevaRavaCycleEntity c
       WHERE c.execDate = :execDate
       """)
   Optional<PevaRavaCycleReports> findReportsByExecDate(@Param("execDate") LocalDate execDate);
+
+  @Query(
+      """
+      SELECT new ee.tuleva.onboarding.investment.epis.PevaRavaReportUploads(
+          (SELECT MAX(r.reportDate) FROM EpisReportUpload u, InvestmentReport r
+           WHERE r.id = u.investmentReportId
+             AND u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA),
+          (SELECT MAX(r.reportDate) FROM EpisReportUpload u, InvestmentReport r
+           WHERE r.id = u.investmentReportId
+             AND u.pevaRavaCycleId = c.id
+             AND u.reportType = ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA))
+      FROM PevaRavaCycleEntity c
+      WHERE c.execDate = :execDate
+      """)
+  Optional<PevaRavaReportUploads> findUploadsByExecDate(@Param("execDate") LocalDate execDate);
 
   Optional<PevaRavaCycleEntity> findTopByExecDateGreaterThanEqualOrderByExecDateAsc(LocalDate date);
 }

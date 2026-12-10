@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.analytics.transaction.exchange;
 
 import static ee.tuleva.onboarding.analytics.transaction.exchange.ExchangeTransactionFixture.Dto.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -155,21 +156,21 @@ class ExchangeTransactionSynchronizerTest extends FixedClockConfig {
   class WhenEpisFails {
 
     @Test
-    @DisplayName("it logs an error and does not delete or save")
-    void sync_logsErrorAndAborts() {
+    @DisplayName("it fails the sync and does not delete or save")
+    void sync_failsAndAborts() {
       // given
       RuntimeException simulatedException = new RuntimeException("EPIS connection failed");
       when(episService.getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag))
           .thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag);
+      assertThatThrownBy(() -> synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag);
       verify(repository, never()).deleteByReportingDate(any(LocalDate.class));
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("exchange", syncIdentifier(), 0, 0));
     }
   }
 
@@ -180,8 +181,8 @@ class ExchangeTransactionSynchronizerTest extends FixedClockConfig {
         List.of(ExchangeTransactionFixture.Dto.newTransactionDto());
 
     @Test
-    @DisplayName("it logs an error and does not save")
-    void sync_logsErrorAndAbortsSave() {
+    @DisplayName("it fails the sync and does not save")
+    void sync_failsAndAbortsSave() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database delete failed");
       when(episService.getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag))
@@ -189,13 +190,13 @@ class ExchangeTransactionSynchronizerTest extends FixedClockConfig {
       when(repository.deleteByReportingDate(reportingDate)).thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag);
+      assertThatThrownBy(() -> synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag);
       verify(repository).deleteByReportingDate(reportingDate);
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("exchange", syncIdentifier(), 0, 0));
     }
   }
 
@@ -206,8 +207,8 @@ class ExchangeTransactionSynchronizerTest extends FixedClockConfig {
         List.of(ExchangeTransactionFixture.Dto.newTransactionDto());
 
     @Test
-    @DisplayName("it logs an error after attempting delete and conversion")
-    void sync_logsErrorAfterDelete() {
+    @DisplayName("it fails the sync after attempting delete and conversion")
+    void sync_failsAfterDelete() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database save failed");
       when(episService.getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag))
@@ -216,14 +217,14 @@ class ExchangeTransactionSynchronizerTest extends FixedClockConfig {
       doThrow(simulatedException).when(repository).saveAll(anyList());
 
       // when
-      SyncResult result = synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag);
+      assertThatThrownBy(() -> synchronizer.sync(reportingDate, securityFrom, securityTo, pikFlag))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getExchangeTransactions(reportingDate, securityFrom, securityTo, pikFlag);
       verify(repository).deleteByReportingDate(reportingDate);
       verify(repository).saveAll(savedEntitiesCaptor.capture());
       assertThat(savedEntitiesCaptor.getValue()).hasSize(1);
-      assertThat(result).isEqualTo(new SyncResult("exchange", syncIdentifier(), 0, 0));
     }
   }
 }

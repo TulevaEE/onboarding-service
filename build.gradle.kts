@@ -258,16 +258,6 @@ tasks {
         outputs.dir(stateLeftovers)
         doFirst { stateLeftovers.get().asFile.deleteRecursively() }
 
-        val shardCoverage = layout.buildDirectory.dir("jacoco")
-        doFirst {
-            shardCoverage
-                .get()
-                .asFile
-                .listFiles { file ->
-                    file.name.matches(Regex(".+-shard-\\d+\\.exec"))
-                }?.forEach { it.delete() }
-        }
-
         // Enable parallel test execution for faster builds
         // CI fork count is set via -DmaxParallelForks in .circleci/config.yml
         maxParallelForks =
@@ -286,7 +276,7 @@ tasks {
 
     jacocoTestReport {
         dependsOn(test)
-        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("*.exec"))
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         reports {
             xml.required.set(true)
             html.required.set(true)
@@ -318,7 +308,7 @@ tasks {
                 .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
                 .orElse("")
                 .get()
-        val testJvmOfTestClass = balanceTestClassesAcrossShards(recordedTestSeconds, testJvms)
+        val testJvmOfTestClass = balanceTestClassesAcrossTestJvms(recordedTestSeconds, testJvms)
         val testJvmTasks =
             List(testJvmsPerShard) { jvmOfShard ->
                 val testJvm = testShard * testJvmsPerShard + jvmOfShard
@@ -370,7 +360,7 @@ tasks {
 
     jacocoTestCoverageVerification {
         dependsOn(test)
-        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("*.exec"))
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         violationRules {
             rule {
                 element = "PACKAGE"
@@ -543,6 +533,7 @@ tasks {
         outputs.cacheIf { true }
 
         doLast {
+            iso20022OutputDir.deleteRecursively()
             iso20022OutputDir.mkdirs()
             iso20022Schemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -564,6 +555,7 @@ tasks {
                 }
             }
 
+            ariregisterOutputDir.deleteRecursively()
             ariregisterOutputDir.mkdirs()
             ariregisterSchemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -675,9 +667,9 @@ tasks.withType<Test> {
     forkEvery = 250
 }
 
-fun balanceTestClassesAcrossShards(
+fun balanceTestClassesAcrossTestJvms(
     recordedTestSeconds: String,
-    shards: Int,
+    testJvms: Int,
 ): Map<String, Int> {
     val groups =
         recordedTestSeconds
@@ -688,30 +680,30 @@ fun balanceTestClassesAcrossShards(
                     RecordedTestClass(
                         testClass = it[0],
                         seconds = it[1].toDouble(),
-                        springContextGroup = it.getOrElse(2) { _ -> it[0] },
-                        contextStartSeconds = it.getOrElse(3) { _ -> "0" }.toDouble(),
+                        springContextGroup = it[2],
+                        contextStartSeconds = it[3].toDouble(),
                     )
                 }
             }.groupBy { it.springContextGroup }
             .values
-    val secondsOfOneShard = groups.sumOf { it.secondsInOneTestJvm() } / shards
-    val shardSeconds = DoubleArray(shards)
+    val secondsOfOneTestJvm = groups.sumOf { it.secondsInOneTestJvm() } / testJvms
+    val testJvmSeconds = DoubleArray(testJvms)
     return groups
-        .flatMap { group -> splitIntoShares(group, secondsOfOneShard) }
+        .flatMap { group -> splitIntoShares(group, secondsOfOneTestJvm) }
         .sortedWith(
             compareByDescending<List<RecordedTestClass>> { it.secondsInOneTestJvm() }.thenBy { it.first().testClass },
         ).flatMap { classes ->
-            val shard = shardSeconds.indices.minBy { shardSeconds[it] }
-            shardSeconds[shard] += classes.secondsInOneTestJvm()
-            classes.map { it.testClass to shard }
+            val testJvm = testJvmSeconds.indices.minBy { testJvmSeconds[it] }
+            testJvmSeconds[testJvm] += classes.secondsInOneTestJvm()
+            classes.map { it.testClass to testJvm }
         }.toMap()
 }
 
 fun splitIntoShares(
     group: List<RecordedTestClass>,
-    secondsOfOneShard: Double,
+    secondsOfOneTestJvm: Double,
 ): List<List<RecordedTestClass>> {
-    val shares = Math.ceil(group.secondsInOneTestJvm() / secondsOfOneShard).toInt().coerceAtLeast(1)
+    val shares = Math.ceil(group.secondsInOneTestJvm() / secondsOfOneTestJvm).toInt().coerceAtLeast(1)
     val shareSeconds = DoubleArray(shares)
     val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
     val longestFirst = compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }

@@ -68,6 +68,7 @@ class OcfCalculationServiceTest {
   @Mock private OcfSnapshotRepository ocfSnapshotRepository;
   @Mock private FundNavQueryService fundNavQueryService;
   @Mock private OcfNotifier ocfNotifier;
+  @Mock private UnderlyingFeeCapCheck underlyingFeeCapCheck;
 
   @Mock(strictness = Mock.Strictness.LENIENT)
   private FeeChargedToFundPolicy feeChargedToFundPolicy;
@@ -778,6 +779,22 @@ class OcfCalculationServiceTest {
     service.calculateForAllFunds(MONTH);
 
     verify(ocfSnapshotRepository, times(TulevaFund.values().length - 1)).save(any(), any());
+  }
+
+  @Test
+  void calculateForAllFundsChecksTheProspectusFeeCapsOfEveryFundItReported() {
+    givenEveryFundButTuk75ComputesWithNothingCharged();
+
+    service.calculateForAllFunds(MONTH);
+
+    then(underlyingFeeCapCheck)
+        .should()
+        .check(
+            eq(MONTH),
+            argThat(
+                outcomes ->
+                    outcomes.size() == TulevaFund.values().length
+                        && failedFunds(outcomes).equals(List.of(TUK75))));
   }
 
   @Test

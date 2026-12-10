@@ -8,11 +8,10 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.lenient;
 import static org.mockito.Mockito.*;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.investment.check.limit.LimitCheckRun.UnfilledGap;
 import ee.tuleva.onboarding.investment.portfolio.*;
 import ee.tuleva.onboarding.investment.position.FundPosition;
@@ -46,7 +45,6 @@ class LimitCheckServiceTest {
   @Mock PositionLimitChecker positionLimitChecker;
   @Mock ReserveLimitChecker reserveLimitChecker;
   @Mock FreeCashLimitChecker freeCashLimitChecker;
-  @Mock FundValueProvider fundValueProvider;
   @Mock NavReportPositionProvider navReportPositionProvider;
   @Mock TransactionOrderRepository transactionOrderRepository;
   @Mock LimitCheckEventRepository limitCheckEventRepository;
@@ -141,13 +139,14 @@ class LimitCheckServiceTest {
             .build();
     var nonSecurityNav = new BigDecimal("100000");
     var securitiesNav = new BigDecimal("900000");
-    var totalNav = new BigDecimal("1000000");
+    var grossAssetValue = new BigDecimal("1000000");
 
     when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
         .thenReturn(Optional.of(today));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
         .thenReturn(List.of(position));
-    when(navReportPositionProvider.getCalculatedAum(fund, today)).thenReturn(Optional.of(totalNav));
+    when(navReportPositionProvider.getGrossAssetValue(fund, today))
+        .thenReturn(Optional.of(grossAssetValue));
 
     var cashPosition =
         FundPosition.builder().marketValue(new BigDecimal("80000")).fund(fund).build();
@@ -187,7 +186,8 @@ class LimitCheckServiceTest {
             new BigDecimal("15"),
             new BigDecimal("20"),
             OK);
-    when(positionLimitChecker.check(eq(fund), eq(List.of(position)), eq(totalNav), anyList()))
+    when(positionLimitChecker.check(
+            eq(fund), eq(List.of(position)), eq(grossAssetValue), anyList()))
         .thenReturn(List.of(positionBreach));
 
     var reserveBreach =
@@ -213,7 +213,7 @@ class LimitCheckServiceTest {
 
     when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
         .thenReturn(Optional.of(today));
-    when(navReportPositionProvider.getCalculatedAum(fund, today))
+    when(navReportPositionProvider.getGrossAssetValue(fund, today))
         .thenReturn(Optional.of(new BigDecimal("1000000")));
 
     service.runChecks();
@@ -251,8 +251,8 @@ class LimitCheckServiceTest {
         .thenReturn(Optional.of(today));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(fund, today))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+    when(navReportPositionProvider.getGrossAssetValue(fund, today))
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
 
     var cash1 = FundPosition.builder().marketValue(new BigDecimal("50000")).fund(fund).build();
     var cash2 = FundPosition.builder().marketValue(new BigDecimal("30000")).fund(fund).build();
@@ -332,8 +332,8 @@ class LimitCheckServiceTest {
         .thenReturn(Optional.of(checkDate));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, SECURITY))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(fund, checkDate))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+    when(navReportPositionProvider.getGrossAssetValue(fund, checkDate))
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
     var cashPosition =
         FundPosition.builder().marketValue(new BigDecimal("590345.14")).fund(fund).build();
     var feePosition =
@@ -393,8 +393,8 @@ class LimitCheckServiceTest {
         .thenReturn(Optional.of(checkDate));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, SECURITY))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(fund, checkDate))
-        .thenReturn(Optional.of(BigDecimal.ZERO));
+    when(navReportPositionProvider.getGrossAssetValue(fund, checkDate))
+        .thenReturn(Optional.of(new BigDecimal("1000000")));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, CASH))
         .thenReturn(List.of());
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, LIABILITY))
@@ -463,7 +463,7 @@ class LimitCheckServiceTest {
     when(navReportPositionProvider.getSecurityMarketValues(fund, today))
         .thenReturn(Map.of("IE001", new BigDecimal("95000")));
 
-    when(navReportPositionProvider.getCalculatedAum(fund, today))
+    when(navReportPositionProvider.getGrossAssetValue(fund, today))
         .thenReturn(Optional.of(new BigDecimal("1000000")));
 
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, CASH))
@@ -493,7 +493,7 @@ class LimitCheckServiceTest {
   }
 
   @Test
-  void usesCalculatedAumFromNavReport() {
+  void dividesThePositionsByTheGrossAssetValueOfThePublishedNavReport() {
     service = createService();
     var today = LocalDate.of(2026, 3, 4);
     var fund = TUK75;
@@ -510,8 +510,7 @@ class LimitCheckServiceTest {
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
         .thenReturn(List.of(position));
 
-    // Calculated AUM from nav_report UNITS row = 1,000,000
-    when(navReportPositionProvider.getCalculatedAum(fund, today))
+    when(navReportPositionProvider.getGrossAssetValue(fund, today))
         .thenReturn(Optional.of(new BigDecimal("1000000")));
 
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, CASH))
@@ -527,7 +526,6 @@ class LimitCheckServiceTest {
 
     service.runChecksAsOf(today);
 
-    // totalNav should be 1,000,000 from nav_report calculated AUM
     verify(positionLimitChecker)
         .check(eq(fund), anyList(), eq(new BigDecimal("1000000")), anyList());
   }
@@ -548,18 +546,17 @@ class LimitCheckServiceTest {
         .thenReturn(List.of());
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, TUK75, FEE))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(TUK75, today))
+    when(navReportPositionProvider.getGrossAssetValue(TUK75, today))
         .thenReturn(Optional.of(new BigDecimal("1000000")));
     when(positionLimitRepository.findLatestByFundAsOf(eq(TUK75), any())).thenReturn(List.of());
     when(fundLimitRepository.findLatestByFundAsOf(eq(TUK75), any())).thenReturn(Optional.empty());
     when(positionLimitChecker.check(eq(TUK75), any(), any(), any())).thenReturn(List.of());
 
-    // TUK00: has position data but getCalculatedAum throws — fails in computeTotalNav
     when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK00, today))
         .thenReturn(Optional.of(today));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, TUK00, SECURITY))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(TUK00, today))
+    when(navReportPositionProvider.getGrossAssetValue(TUK00, today))
         .thenThrow(new RuntimeException("DB error"));
 
     assertThatThrownBy(() -> service.runChecksAsOf(today))
@@ -574,44 +571,22 @@ class LimitCheckServiceTest {
   }
 
   @Test
-  void computeTotalNavFallsBackToUnitsTimesNavPerUnit() {
+  void withoutAPublishedNavReportTheFundIsNotCheckedRatherThanMeasuredAgainstAnotherBase() {
     service = createService();
     var today = LocalDate.of(2026, 3, 4);
     var fund = TUK75;
 
-    when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
-        .thenReturn(Optional.of(today));
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
-        .thenReturn(List.of());
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, CASH))
-        .thenReturn(List.of());
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, LIABILITY))
-        .thenReturn(List.of());
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, FEE))
-        .thenReturn(List.of());
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
+        .willReturn(Optional.of(today));
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
+        .willReturn(List.of());
+    given(navReportPositionProvider.getGrossAssetValue(fund, today)).willReturn(Optional.empty());
 
-    // AUM not available in nav_report
-    when(navReportPositionProvider.getCalculatedAum(fund, today)).thenReturn(Optional.empty());
-
-    // Fallback: units × NAV per unit
-    var unitsPosition =
-        FundPosition.builder().quantity(new BigDecimal("100000")).fund(fund).build();
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, UNITS))
-        .thenReturn(List.of(unitsPosition));
-    when(fundValueProvider.getLatestValue(fund.getIsin(), today))
-        .thenReturn(
-            Optional.of(
-                new FundValue(fund.getIsin(), today, new BigDecimal("10.50"), "TULEVA", null)));
-
-    when(positionLimitRepository.findLatestByFundAsOf(fund, today)).thenReturn(List.of());
-    when(fundLimitRepository.findLatestByFundAsOf(fund, today)).thenReturn(Optional.empty());
-    when(positionLimitChecker.check(any(), any(), any(), any())).thenReturn(List.of());
-
-    service.runChecksAsOf(today);
-
-    // totalNav = 100,000 × 10.50 = 1,050,000
-    verify(positionLimitChecker)
-        .check(eq(fund), anyList(), eq(new BigDecimal("1050000.00")), anyList());
+    assertThatThrownBy(() -> service.runChecksForFunds(List.of(fund)))
+        .isInstanceOfSatisfying(
+            LimitCheckPartialFailureException.class,
+            failure -> assertThat(failure.getPartialRun().fundsNotChecked()).containsExactly(fund));
+    verify(limitCheckEventWriter, never()).replaceEvents(any(), any(), anyList());
   }
 
   @Test
@@ -630,7 +605,7 @@ class LimitCheckServiceTest {
         .thenReturn(List.of());
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, TUK75, FEE))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(TUK75, today))
+    when(navReportPositionProvider.getGrossAssetValue(TUK75, today))
         .thenReturn(Optional.of(new BigDecimal("1000000")));
     when(positionLimitRepository.findLatestByFundAsOf(eq(TUK75), any())).thenReturn(List.of());
     when(fundLimitRepository.findLatestByFundAsOf(eq(TUK75), any())).thenReturn(Optional.empty());
@@ -641,7 +616,7 @@ class LimitCheckServiceTest {
         .thenReturn(Optional.of(today));
     when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, TUK00, SECURITY))
         .thenReturn(List.of());
-    when(navReportPositionProvider.getCalculatedAum(TUK00, today))
+    when(navReportPositionProvider.getGrossAssetValue(TUK00, today))
         .thenThrow(new RuntimeException("DB error"));
 
     var results = service.backfillChecks(0);
@@ -650,30 +625,12 @@ class LimitCheckServiceTest {
     assertThat(results.getFirst().fund()).isEqualTo(TUK75);
   }
 
-  @Test
-  void computeTotalNavThrowsWhenBothSourcesMissing() {
-    service = createService();
-    var today = LocalDate.of(2026, 3, 4);
-    var fund = TUK75;
-
-    when(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, today))
-        .thenReturn(Optional.of(today));
-    when(navReportPositionProvider.getCalculatedAum(fund, today)).thenReturn(Optional.empty());
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, UNITS))
-        .thenReturn(List.of());
-    when(fundPositionRepository.findByNavDateAndFundAndAccountType(today, fund, SECURITY))
-        .thenReturn(List.of());
-
-    assertThatThrownBy(() -> service.runChecksAsOf(today))
-        .isInstanceOf(LimitCheckPartialFailureException.class);
-  }
-
   private LimitCheckService createService() {
     lenient()
         .when(navReportPositionProvider.getSecurityMarketValues(any(), any()))
         .thenReturn(Map.of());
     lenient()
-        .when(navReportPositionProvider.getCalculatedAum(any(), any()))
+        .when(navReportPositionProvider.getGrossAssetValue(any(), any()))
         .thenReturn(Optional.empty());
     lenient()
         .when(transactionOrderRepository.findUnsettledOrdersAsOf(any(), any(), any()))
@@ -681,7 +638,6 @@ class LimitCheckServiceTest {
     return new LimitCheckService(
         clock,
         fundPositionRepository,
-        fundValueProvider,
         navReportPositionProvider,
         positionLimitRepository,
         fundLimitRepository,

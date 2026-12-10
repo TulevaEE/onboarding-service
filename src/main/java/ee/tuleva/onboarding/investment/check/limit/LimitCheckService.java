@@ -5,7 +5,6 @@ import static ee.tuleva.onboarding.investment.position.AccountType.*;
 import static java.math.BigDecimal.ZERO;
 import static java.time.temporal.ChronoUnit.DAYS;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.investment.check.limit.LimitCheckRun.UnfilledGap;
 import ee.tuleva.onboarding.investment.portfolio.*;
 import ee.tuleva.onboarding.investment.position.FundPosition;
@@ -37,7 +36,6 @@ class LimitCheckService {
 
   private final Clock clock;
   private final FundPositionRepository fundPositionRepository;
-  private final FundValueProvider fundValueProvider;
   private final NavReportPositionProvider navReportPositionProvider;
   private final PositionLimitRepository positionLimitRepository;
   private final FundLimitRepository fundLimitRepository;
@@ -172,8 +170,7 @@ class LimitCheckService {
           }
         });
 
-    var totalNav = computeTotalNav(fund, checkDate);
-
+    var grossAssetValue = grossAssetValue(fund, checkDate);
     var cashTotal =
         sumMarketValues(
             fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, CASH));
@@ -189,7 +186,8 @@ class LimitCheckService {
     var positionLimits = positionLimitRepository.findLatestByFundAsOf(fund, checkDate);
     var fundLimit = fundLimitRepository.findLatestByFundAsOf(fund, checkDate).orElse(null);
 
-    var positionBreaches = positionLimitChecker.check(fund, positions, totalNav, positionLimits);
+    var positionBreaches =
+        positionLimitChecker.check(fund, positions, grossAssetValue, positionLimits);
     var reserveBreach = reserveLimitChecker.check(fund, cashTotal, fundLimit);
     var pendingCashImpact = pendingCashImpact(fund, checkDate);
     var freeCashBreach =
@@ -199,11 +197,29 @@ class LimitCheckService {
         fund,
         checkDate,
         List.of(
-            event(fund, checkDate, POSITION, positionBreaches),
+            event(fund, checkDate, positionBreaches, grossAssetValue),
             event(fund, checkDate, RESERVE, reserveBreach),
             event(fund, checkDate, FREE_CASH, freeCashBreach)));
 
     return new LimitCheckResult(fund, checkDate, positionBreaches, reserveBreach, freeCashBreach);
+  }
+
+  private BigDecimal grossAssetValue(TulevaFund fund, LocalDate checkDate) {
+    var grossAssetValue =
+        navReportPositionProvider
+            .getGrossAssetValue(fund, checkDate)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "No published NAV report to measure the position limits against:"
+                            + " fund=%s, checkDate=%s".formatted(fund, checkDate)));
+    if (grossAssetValue.signum() <= 0) {
+      throw new IllegalStateException(
+          "Gross asset value is not positive, so no position share can be measured:"
+              + " fund=%s, checkDate=%s, grossAssetValue=%s"
+                  .formatted(fund, checkDate, grossAssetValue.toPlainString()));
+    }
+    return grossAssetValue;
   }
 
   private BigDecimal pendingCashImpact(TulevaFund fund, LocalDate checkDate) {
@@ -223,30 +239,6 @@ class LimitCheckService {
     return order.getTransactionType() == TransactionType.BUY ? amount : amount.negate();
   }
 
-  private BigDecimal computeTotalNav(TulevaFund fund, LocalDate checkDate) {
-    var calculatedAum = navReportPositionProvider.getCalculatedAum(fund, checkDate);
-    if (calculatedAum.isPresent()) {
-      return calculatedAum.get();
-    }
-    log.warn(
-        "Calculated AUM unavailable in nav_report, falling back to units × NAV per unit: fund={}",
-        fund);
-    var unitsPositions =
-        fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, UNITS);
-    if (!unitsPositions.isEmpty()) {
-      var units = unitsPositions.getFirst().getQuantity();
-      if (units != null && units.signum() > 0) {
-        var navPerUnit = fundValueProvider.getLatestValue(fund.getIsin(), checkDate);
-        if (navPerUnit.isPresent()) {
-          return units.multiply(navPerUnit.get().value());
-        }
-      }
-    }
-    throw new IllegalStateException(
-        "No calculated AUM or units × NAV per unit available: fund=%s, date=%s"
-            .formatted(fund, checkDate));
-  }
-
   private BigDecimal sumMarketValues(List<FundPosition> positions) {
     return positions.stream()
         .map(FundPosition::getMarketValue)
@@ -255,10 +247,18 @@ class LimitCheckService {
   }
 
   private LimitCheckEvent event(
-      TulevaFund fund, LocalDate checkDate, CheckType checkType, List<PositionBreach> breaches) {
+      TulevaFund fund,
+      LocalDate checkDate,
+      List<PositionBreach> breaches,
+      BigDecimal grossAssetValue) {
     var hasBreaches = breaches.stream().anyMatch(b -> b.severity() != BreachSeverity.OK);
 
-    return event(fund, checkDate, checkType, hasBreaches, Map.of("breaches", breaches));
+    return event(
+        fund,
+        checkDate,
+        POSITION,
+        hasBreaches,
+        Map.of("breaches", breaches, "grossAssetValue", grossAssetValue));
   }
 
   private LimitCheckEvent event(

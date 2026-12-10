@@ -28,7 +28,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -80,12 +79,7 @@ public class FundPositionImportJob {
 
   private void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
-    var totals = runImport();
-    if (totals == null) {
-      pipelineTracker.stepCompleted(POSITION_IMPORT);
-    } else {
-      pipelineTracker.stepCompleted(POSITION_IMPORT, totals);
-    }
+    runImport().reportTo(pipelineTracker);
 
     pipelineTracker.stepStarted(HEALTH_CHECK);
     if (healthCheckFailed) {
@@ -102,27 +96,23 @@ public class FundPositionImportJob {
   private boolean healthCheckFailed;
   private @Nullable String healthCheckFailureDetail;
 
-  public @Nullable String runImport() {
+  PositionImportRun runImport() {
     healthCheckFailed = false;
     healthCheckFailureDetail = null;
     LocalDate today = LocalDate.now(clock);
-    int[] totals = {0, 0};
+    var run = new PositionImportRun(SEB);
     IntStream.iterate(LOOKBACK_DAYS, i -> i >= 1, i -> i - 1)
         .mapToObj(today::minusDays)
         .forEach(
             date -> {
               try {
-                var result = importForProviderAndDate(SEB, date);
-                totals[0] += result.imported();
-                totals[1] += result.updated();
+                run.add(importForProviderAndDate(SEB, date));
               } catch (Exception e) {
                 log.error("Fund position import failed: provider={}, date={}", SEB, date, e);
+                run.crashed(date, e);
               }
             });
-    if (totals[0] == 0 && totals[1] == 0) {
-      return null;
-    }
-    return "%d new, %d updated".formatted(totals[0], totals[1]);
+    return run;
   }
 
   private Map<TulevaFund, Instant> earlierImportsOfFundsImportingNothing(
@@ -145,7 +135,7 @@ public class FundPositionImportJob {
     }
 
     var checkedAt = clock.instant();
-    Optional<InvestmentReport> report = reportService.getReport(provider, POSITIONS, date);
+    var report = reportService.getReport(provider, POSITIONS, date);
     if (report.isEmpty()) {
       log.info("No positions report in database: provider={}, date={}", provider, date);
       return ImportResult.none();

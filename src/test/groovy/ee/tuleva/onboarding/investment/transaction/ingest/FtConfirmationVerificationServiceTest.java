@@ -72,6 +72,7 @@ class FtConfirmationVerificationServiceTest {
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private FtConfirmationAuditRecorder auditRecorder;
   @Mock private ReconciliationAuditRecorder reconciliationRecorder;
+  @Mock private SebListingsOfOrdersElsewhere listingsElsewhere;
   @Mock private FtConfirmationDigest digest;
 
   private FtConfirmationVerificationService service(Instant now) {
@@ -82,6 +83,7 @@ class FtConfirmationVerificationServiceTest {
             positionPriceResolver, new PriceValidator(), new Target2Calendar(), clock, TRADE_DATE),
         new FtQuantityCheck(
             executionRepository,
+            listingsElsewhere,
             new FtExecutionWait(
                 reconciliationRecorder, new EstonianCalendar(new PublicHolidays()), clock)),
         auditRecorder,
@@ -276,6 +278,75 @@ class FtConfirmationVerificationServiceTest {
     FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
 
     assertThat(result.quantityStatus()).isEqualTo(ERROR);
+  }
+
+  @Test
+  void executionMissing_theDayAfterTheTradeWhileSebListsTheOrderElsewhere_returnsErrorNamingIt() {
+    TransactionOrder order = order(new BigDecimal("40434"));
+    given(orderRepository.findByInstrumentIsin(ISIN)).willReturn(List.of(order));
+    given(executionRepository.findAllByOrderId(order.getId())).willReturn(List.of());
+    given(listingsElsewhere.latestOf(order))
+        .willReturn(
+            Optional.of(
+                "SEB's pending report of 2026-06-08 lists it as BUY IE000O58J820 40434"
+                    + " (Our ref not given yet)"));
+    givenReferencePrice(new BigDecimal("10.09"), TRADE_DATE);
+
+    FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
+
+    assertThat(result.quantityStatus()).isEqualTo(ERROR);
+    assertThat(result.details())
+        .containsEntry(
+            "sebListsElsewhere",
+            "SEB's pending report of 2026-06-08 lists it as BUY IE000O58J820 40434"
+                + " (Our ref not given yet)")
+        .doesNotContainKeys("awaitingSebReportAsOf", "sebReportAsOf");
+  }
+
+  @Test
+  void executedQuantityDiffersWhileSebListsAnotherPieceElsewhere_namesThatListing() {
+    TransactionOrder order = order(new BigDecimal("40434"));
+    given(orderRepository.findByInstrumentIsin(ISIN)).willReturn(List.of(order));
+    given(executionRepository.findAllByOrderId(order.getId()))
+        .willReturn(List.of(execution(new BigDecimal("30000"))));
+    given(listingsElsewhere.latestOf(order))
+        .willReturn(
+            Optional.of(
+                "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 10434"
+                    + " (Our ref DLA0000002)"));
+    givenReferencePrice(new BigDecimal("10.09"), TRADE_DATE);
+
+    FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
+
+    assertThat(result.quantityStatus()).isEqualTo(ERROR);
+    assertThat(result.details())
+        .containsEntry("executedQuantityMismatch", "30000")
+        .containsEntry(
+            "sebListsElsewhere",
+            "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 10434"
+                + " (Our ref DLA0000002)");
+  }
+
+  @Test
+  void executedInFullWhileSebsLatestReportListsTheOrderElsewhere_returnsErrorNamingThatListing() {
+    TransactionOrder order =
+        givenOrderAndExecution(new BigDecimal("40434"), new BigDecimal("40434"));
+    given(listingsElsewhere.latestOf(order))
+        .willReturn(
+            Optional.of(
+                "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
+                    + " (Our ref DLA0000002)"));
+    givenReferencePrice(new BigDecimal("10.09"), TRADE_DATE);
+
+    FtConfirmationResult result = service(DAY_AFTER_TRADE).verify(confirmation());
+
+    assertThat(result.quantityStatus()).isEqualTo(ERROR);
+    assertThat(result.details())
+        .containsEntry(
+            "sebListsElsewhere",
+            "SEB's pending report of 2026-06-09 lists it as BUY IE000O58J820 40434"
+                + " (Our ref DLA0000002)")
+        .doesNotContainKeys("orderQuantityMismatch", "executedQuantityMismatch");
   }
 
   @Test

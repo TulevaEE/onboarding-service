@@ -71,9 +71,15 @@ public class PriorityPriceProvider {
         .flatMap(
             instrument ->
                 latest(
-                    candidates(
+                    publishedPrices(
                         instrument,
                         storageKey -> fundValueProvider.getLatestValue(storageKey, date))));
+  }
+
+  public List<SourcedPrice> latestPublishedPrices(InstrumentReference instrument, LocalDate date) {
+    return publishedPrices(
+            instrument, storageKey -> fundValueProvider.getLatestValue(storageKey, date))
+        .toList();
   }
 
   private Optional<SourcedPrice> resolveForInstrument(
@@ -82,11 +88,11 @@ public class PriorityPriceProvider {
       @Nullable Instant updatedBefore,
       LocalDate earliestAllowed) {
     return latest(
-        candidates(instrument, storageKey -> fetchLatestValue(storageKey, date, updatedBefore))
+        publishedPrices(instrument, storageKey -> fetchLatestValue(storageKey, date, updatedBefore))
             .filter(price -> !price.fundValue().date().isBefore(earliestAllowed)));
   }
 
-  private Stream<SourcedPrice> candidates(
+  private Stream<SourcedPrice> publishedPrices(
       InstrumentReference instrument, Function<String, Optional<FundValue>> latestValue) {
     return PRICE_FEEDS.stream()
         .flatMap(
@@ -98,20 +104,13 @@ public class PriorityPriceProvider {
                     .filter(feed::published)
                     .map(fundValue -> new SourcedPrice(feed.source(), fundValue))
                     .stream())
-        .filter(price -> price.fundValue().value().compareTo(ZERO) != 0)
-        .filter(price -> !isEodhdLastTradeOfAParisListing(instrument, price.fundValue()));
+        .filter(price -> price.fundValue().value().compareTo(ZERO) != 0);
   }
 
   private Optional<SourcedPrice> latest(Stream<SourcedPrice> candidates) {
     return candidates.max(
         Comparator.comparing((SourcedPrice price) -> price.fundValue().date())
             .thenComparing(price -> SOURCES_BY_PRIORITY.indexOf(price.source()), reverseOrder()));
-  }
-
-  private static boolean isEodhdLastTradeOfAParisListing(
-      InstrumentReference instrument, FundValue fundValue) {
-    return instrument.getEuronextParisStorageKey().isPresent()
-        && instrument.getEodhdStorageKey().filter(fundValue.key()::equals).isPresent();
   }
 
   private Optional<FundValue> fetchLatestValue(

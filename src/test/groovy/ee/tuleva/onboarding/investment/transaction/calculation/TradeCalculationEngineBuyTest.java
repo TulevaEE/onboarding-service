@@ -148,7 +148,7 @@ class TradeCalculationEngineBuyTest {
   }
 
   @Test
-  void buy_clipsAtHardLimit() {
+  void buy_clipsAtHardLimitAndMarksTheBuyCappedWithinIt() {
     var input =
         FundTransactionInput.builder()
             .fund(TUV100)
@@ -178,14 +178,90 @@ class TradeCalculationEngineBuyTest {
 
     var tradeA =
         result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
-    assertThat(tradeA.tradeAmount()).isEqualByComparingTo(new BigDecimal("19900.00"));
-    assertThat(tradeA.projectedWeight()).isLessThanOrEqualTo(new BigDecimal("0.6001"));
-    assertThat(tradeA.limitStatus()).isEqualTo(SOFT_LIMIT_EXCEEDED);
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation(
+                "IE00A",
+                new BigDecimal("19900.00"),
+                new BigDecimal("0.599900"),
+                HARD_LIMIT_CAPPED));
 
     BigDecimal totalInvested =
         result.trades().stream().map(TradeCalculation::tradeAmount).reduce(ZERO, BigDecimal::add);
     assertThat(totalInvested)
         .isCloseTo(new BigDecimal("200000"), org.assertj.core.data.Offset.offset(BigDecimal.ONE));
+  }
+
+  @Test
+  void buy_cappedAtAHeadroomRoundedDownToTheCentIsStillMarkedCapped() {
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUV100)
+            .positions(
+                List.of(
+                    new PositionSnapshot("IE00A", new BigDecimal("580000")),
+                    new PositionSnapshot("IE00B", new BigDecimal("20000"))))
+            .modelWeights(
+                List.of(
+                    new ModelWeight("IE00A", new BigDecimal("0.80")),
+                    new ModelWeight("IE00B", new BigDecimal("0.20"))))
+            .grossPortfolioValue(new BigDecimal("1000000.37"))
+            .cashBuffer(new BigDecimal("50000"))
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("200000"))
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(
+                Map.of(
+                    "IE00A",
+                    new PositionLimitSnapshot(new BigDecimal("0.55"), new BigDecimal("0.60"))))
+            .fastSellIsins(Set.of())
+            .build();
+
+    var result = engine.calculate(input, BUY);
+
+    var tradeA =
+        result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation(
+                "IE00A",
+                new BigDecimal("19900.22"),
+                new BigDecimal("0.599900"),
+                HARD_LIMIT_CAPPED));
+  }
+
+  @Test
+  void buy_positionAlreadyOverItsHardLimitGetsNoBuyAndStaysHardLimitExceeded() {
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUV100)
+            .positions(
+                List.of(
+                    new PositionSnapshot("IE00A", new BigDecimal("650000")),
+                    new PositionSnapshot("IE00B", new BigDecimal("250000"))))
+            .modelWeights(
+                List.of(
+                    new ModelWeight("IE00A", new BigDecimal("0.70")),
+                    new ModelWeight("IE00B", new BigDecimal("0.30"))))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("100000"))
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(
+                Map.of(
+                    "IE00A",
+                    new PositionLimitSnapshot(new BigDecimal("0.55"), new BigDecimal("0.60"))))
+            .fastSellIsins(Set.of())
+            .build();
+
+    var result = engine.calculate(input, BUY);
+
+    var tradeA =
+        result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation("IE00A", ZERO, new BigDecimal("0.650000"), HARD_LIMIT_EXCEEDED));
   }
 
   @Test

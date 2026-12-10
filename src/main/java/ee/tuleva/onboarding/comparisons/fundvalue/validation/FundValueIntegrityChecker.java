@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.comparisons.fundvalue.validation.FundValueInt
 import static ee.tuleva.onboarding.comparisons.fundvalue.validation.InstrumentSource.DATABASE_SCALE;
 import static ee.tuleva.onboarding.comparisons.fundvalue.validation.IntegrityCheckResult.Severity.CRITICAL;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
@@ -59,16 +60,47 @@ public class FundValueIntegrityChecker {
       InstrumentReference instrument,
       Set<String> configuredSources,
       Set<String> sourcesWithData,
+      Set<PriceSource> currentPriceSources,
       List<StaleSource> staleSources,
       List<Discrepancy> crossProviderDiscrepancies) {
+
+    static final int SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES = 2;
+
+    static String tooFewPriceSourcesLines(List<InstrumentCheckResult> results) {
+      return results.stream()
+          .filter(InstrumentCheckResult::hasTooFewPriceSources)
+          .map(InstrumentCheckResult::tooFewPriceSourcesLine)
+          .collect(joining());
+    }
 
     boolean isSourceStale(String source) {
       return staleSources.stream().anyMatch(staleSource -> staleSource.source().equals(source));
     }
 
     boolean hasCriticalIssues() {
-      return !staleSources.isEmpty()
+      return hasTooFewPriceSources()
+          || !staleSources.isEmpty()
           || crossProviderDiscrepancies.stream().anyMatch(d -> d.severity() == CRITICAL);
+    }
+
+    private boolean hasTooFewPriceSources() {
+      return currentPriceSources.size() < SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES;
+    }
+
+    private String tooFewPriceSourcesLine() {
+      return ("  TOO FEW PRICE SOURCES: %s %s has current prices from %d of the %d sources it needs"
+              + " (%s): add a source to the instrument or repair its feed%n")
+          .formatted(
+              instrument.getDisplayName(),
+              instrument.getIsin(),
+              currentPriceSources.size(),
+              SISEKORD_4_P_11_6_1_MINIMUM_PRICE_SOURCES,
+              currentPriceSources.isEmpty()
+                  ? "none"
+                  : currentPriceSources.stream()
+                      .sorted()
+                      .map(PriceSource::name)
+                      .collect(joining(", ")));
     }
   }
 
@@ -108,6 +140,7 @@ public class FundValueIntegrityChecker {
                       .map(InstrumentSource::name)
                       .collect(toSet()),
                   sources.stream().map(values -> values.source().name()).collect(toSet()),
+                  currentPriceSources(instrument, endDate, maxSourceLagWorkingDays),
                   staleSources(instrument, endDate, maxSourceLagWorkingDays),
                   crossProviderDiscrepancies(instrument, sources, tolerances));
             })
@@ -205,6 +238,17 @@ public class FundValueIntegrityChecker {
             compared -> tolerances.discrepancy(instrument, date, anchor, compared, allSourceValues))
         .flatMap(Optional::stream)
         .toList();
+  }
+
+  private Set<PriceSource> currentPriceSources(
+      InstrumentReference instrument, LocalDate endDate, int maxSourceLagWorkingDays) {
+    return priorityPriceProvider.latestPublishedPrices(instrument, endDate).stream()
+        .filter(
+            price ->
+                publicHolidays.countWorkingDaysBehind(price.fundValue().date(), endDate)
+                    <= maxSourceLagWorkingDays)
+        .map(SourcedPrice::source)
+        .collect(toSet());
   }
 
   List<StaleSource> checkSourceFreshness(InstrumentReference instrument, LocalDate endDate) {

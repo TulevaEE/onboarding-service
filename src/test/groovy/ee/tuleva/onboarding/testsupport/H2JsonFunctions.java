@@ -1,6 +1,23 @@
 package ee.tuleva.onboarding.testsupport;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 public class H2JsonFunctions {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  public static String jsonbExtractPathText(String json, String... path) {
+    if (json == null) {
+      return null;
+    }
+    JsonNode node = JSON.readTree(json);
+    for (String element : path) {
+      node = node.isArray() ? node.path(Integer.parseInt(element)) : node.path(element);
+    }
+    return node.isMissingNode() || node.isNull() ? null : node.asString();
+  }
+
   public static String jsonbSet(String value, String path, String newValue) {
     return "stubbed";
   }

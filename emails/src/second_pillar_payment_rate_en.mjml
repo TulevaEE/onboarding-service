@@ -7,7 +7,17 @@
       <mj-column>
         <mj-text>Hello,&nbsp;*|FNAME|*</mj-text>
         <mj-text>
-          *|IF:increased|*Your second pillar contribution rate has been changed. From
+          *|IF:contributionsCannotRestart|*After a retirement-age payout, you no longer pay
+          II&nbsp;pillar contributions.*|ELSEIF:restartsBeforeNewPaymentRate|*From
+          <strong>*|contributionRestartDate|*</strong>, you will pay <strong>*|paymentRateBeforeChange|*%</strong> of
+          your gross salary, and from <strong>*|paymentRateFulfillmentDate|*</strong>,
+          <strong>*|newPaymentRate|*%</strong>. The change takes effect automatically.*|ELSEIF:contributionRestartDate|*From
+          <strong>*|contributionRestartDate|*</strong>, you will pay <strong>*|newPaymentRate|*%</strong> of
+          your gross salary into the II&nbsp;pillar. The change takes effect
+          automatically.*|ELSEIF:notContributing|*You are not paying
+          II&nbsp;pillar contributions at the moment. When they start again, you will pay
+          <strong>*|newPaymentRate|*%</strong> of your gross salary.*|IF:rejoinPossibleFrom|*<br />You can rejoin the II&nbsp;pillar from
+          *|rejoinPossibleFrom|*.*|END:IF|**|ELSEIF:increased|*Your second pillar contribution rate has been changed. From
           <strong>*|paymentRateFulfillmentDate|*</strong> you will start saving
           <strong>*|newPaymentRate|*%</strong> of your monthly gross income into your second pillar.*|IF:maxPaymentRate|*
           This means you are making full use of the second pillar tax benefit.*|ELSE:|* This puts
@@ -20,7 +30,8 @@
         </mj-text>
         <mj-text>
           Attached is a copy of the application you just made on our website and which we have
-          sent to Pensionikeskus. You can change your choice every year until the end of November.
+          sent to Pensionikeskus.*|IF:contributionsCannotRestart|**|ELSE:|* You can change your contribution
+          rate every year until the end of November.*|END:IF|*
         </mj-text>
 
         <mj-include path="./partials/suggest_chain_open_en.mjml" />

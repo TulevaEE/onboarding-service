@@ -30,12 +30,17 @@ def class_seconds_and_context_starts():
     context_starts = collections.defaultdict(list)
     for result in glob.glob("build/test-results/*/*.xml"):
         suite = ET.parse(result).getroot()
-        test_class = suite.get("name").split("$")[0].replace(".", "/")
+        test_class = class_name(suite).split("$")[0].replace(".", "/")
         output = "".join(element.text or "" for element in suite.iter("system-out"))
         starts = [float(start) for start in SPRING_CONTEXT_STARTED.findall(output)]
         seconds[test_class] += max(0.0, float(suite.get("time", 0)) - sum(starts))
         context_starts[test_class] += starts
     return seconds, context_starts
+
+
+def class_name(suite):
+    first_test = suite.find("testcase")
+    return suite.get("name") if first_test is None else first_test.get("classname")
 
 
 def planned_timings():
@@ -82,7 +87,7 @@ def main():
     seconds, context_starts = class_seconds_and_context_starts()
     planned = planned_timings()
     planned_seconds = {columns[0]: float(columns[1]) for columns in planned}
-    planned_context_start = {columns[2]: float(columns[3]) for columns in planned if len(columns) > 3}
+    planned_context_start = {columns[2]: float(columns[3]) for columns in planned}
     groups = spring_context_groups()
     members = collections.defaultdict(list)
     for test_class in seconds:

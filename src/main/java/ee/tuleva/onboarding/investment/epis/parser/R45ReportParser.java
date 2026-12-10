@@ -97,11 +97,11 @@ public class R45ReportParser {
     return settlementValue == null ? null : findDate(settlementValue);
   }
 
-  public @Nullable LocalDate tehtudDate(String csv) {
-    return findTehtudDate(csvParser.parse(csv, HEADER_MARKER).preHeaderLines());
+  public LocalDate tehtudDateOn(String csv, LocalDate today) {
+    return validateTehtudDate(csvParser.parse(csv, HEADER_MARKER).preHeaderLines(), today);
   }
 
-  private static void validateTehtudDate(List<String> preHeaderLines, LocalDate today) {
+  private static LocalDate validateTehtudDate(List<String> preHeaderLines, LocalDate today) {
     LocalDate tehtud = findTehtudDate(preHeaderLines);
     if (tehtud == null) {
       throw new IllegalArgumentException(
@@ -112,6 +112,7 @@ public class R45ReportParser {
       throw new IllegalArgumentException(
           "R45 report is stale: tehtud=" + tehtud + ", today=" + today);
     }
+    return tehtud;
   }
 
   @Nullable

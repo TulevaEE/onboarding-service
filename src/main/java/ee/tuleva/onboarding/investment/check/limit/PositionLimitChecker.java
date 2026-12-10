@@ -21,10 +21,10 @@ class PositionLimitChecker {
   List<PositionBreach> check(
       TulevaFund fund,
       List<FundPosition> positions,
-      BigDecimal totalNav,
+      BigDecimal grossAssetValue,
       List<PositionLimit> limits) {
 
-    if (totalNav.signum() == 0) {
+    if (grossAssetValue.signum() == 0) {
       return List.of();
     }
 
@@ -44,7 +44,7 @@ class PositionLimitChecker {
               var marketValue =
                   Objects.requireNonNull(
                       p.getMarketValue(), "Position has no market value: isin=" + isin);
-              var actualPercent = percentOf(marketValue, totalNav);
+              var actualPercent = percentOf(marketValue, grossAssetValue);
               var severity = determineSeverity(actualPercent, limit);
               var label =
                   Objects.requireNonNull(

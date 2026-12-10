@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.mandate.application;
 
 import static ee.tuleva.onboarding.mandate.application.ApplicationStatus.PENDING;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toList;
@@ -16,11 +17,13 @@ import ee.tuleva.onboarding.fund.FundRepository;
 import ee.tuleva.onboarding.locale.LocaleService;
 import ee.tuleva.onboarding.mandate.MandateGateway;
 import ee.tuleva.onboarding.pillar.Pillar;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -86,6 +89,13 @@ public class ApplicationService {
             application ->
                 application.getType() == ApplicationType.REJOIN
                     && application.getStatus().isPending());
+  }
+
+  public Optional<LocalDate> pendingRejoinContributionStart(AuthenticatedPerson person) {
+    return getRejoinApplications(person).stream()
+        .filter(application -> application.hasStatus(PENDING))
+        .map(application -> application.getDetails().fulfillmentDate())
+        .min(naturalOrder());
   }
 
   public List<Application<TransferApplicationDetails>> getTransferApplications(

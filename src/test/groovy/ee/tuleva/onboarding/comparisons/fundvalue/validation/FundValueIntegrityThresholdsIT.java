@@ -6,8 +6,11 @@ import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrum
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_CROSS_PROVIDER_TOLERANCE_PERCENT;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_MAX_SOURCE_LAG_WORKING_DAYS;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.FUND_VALUE_INTEGRITY_ROUNDED_PRICE_TOLERANCE_PERCENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
@@ -24,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -37,6 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @DataJpaTest
 @Import({
   JdbcFundValueRepository.class,
+  PriorityPriceProvider.class,
   PublicHolidays.class,
   FundValueIntegrityChecker.class,
   FundValueIntegrityThresholdsIT.SeededParameters.class
@@ -55,6 +60,16 @@ class FundValueIntegrityThresholdsIT {
   private static final InstrumentReference XETRA_ETF =
       instrument("ZZ0000000003").displayName("Xetra ETF").eodhdTicker("ZZXET.XETRA").build();
 
+  private static final InstrumentReference EURONEXT_ETF_ON_YAHOO =
+      instrument("ZZ0000000005")
+          .displayName("Euronext ETF on Yahoo")
+          .yahooTicker("ZZYAH.PA")
+          .eodhdTicker("ZZYAH.PA.EODHD")
+          .build();
+
+  private static final String SUSPICIOUS_PRICE_DATA =
+      "SUSPICIOUS PRICE DATA — verify instruments/sources before NAV calculation at 11:00\n";
+
   private static final InstrumentReference INDEX_FUND =
       instrument("ZZ0000000004")
           .displayName("Index fund")
@@ -66,7 +81,6 @@ class FundValueIntegrityThresholdsIT {
   @Autowired private FundValueIntegrityChecker checker;
   @Autowired private JdbcClient jdbcClient;
 
-  @MockitoBean private PriorityPriceProvider priorityPriceProvider;
   @MockitoBean private InstrumentReferenceService instrumentReferenceService;
   @MockitoBean private OperationsNotificationService notificationService;
 
@@ -197,6 +211,131 @@ class FundValueIntegrityThresholdsIT {
     assertThat(checker.checkCrossProviderIntegrity(INDEX_FUND, PRICE_DATE, PRICE_DATE))
         .extracting(Discrepancy::comparisonDescription, Discrepancy::severity)
         .containsExactly(tuple("BlackRock vs Morningstar", CRITICAL));
+  }
+
+  @Test
+  void anEodhdCloseBesideEuronextClearsTooFewPriceSourcesForAParisEtf() {
+    given(instrumentReferenceService.activeInstruments()).willReturn(List.of(EURONEXT_ETF));
+    store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZPAR.PA.EODHD", PRICE_DATE, "100.00000", "EODHD");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aParisEtfPricedOnlyByEuronextHasTooFewPriceSources() {
+    given(instrumentReferenceService.activeInstruments()).willReturn(List.of(EURONEXT_ETF));
+    store("ZZ0000000002.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA + tooFewPriceSources("Euronext ETF ZZ0000000002", "EURONEXT"),
+            INVESTMENT);
+  }
+
+  @Test
+  void aYahooPriceBesideEuronextClearsTooFewPriceSourcesForAParisEtf() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", PRICE_DATE, "100.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aZeroOnlyYahooSeriesIsNotASecondPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", PRICE_DATE, "0.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA
+                + tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT"),
+            INVESTMENT);
+  }
+
+  @Test
+  void aRowAnotherProviderStoredUnderTheYahooKeyIsNotASecondPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", PRICE_DATE, "100.00000", "PENSIONIKESKUS");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA
+                + tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT"),
+            INVESTMENT);
+  }
+
+  @Test
+  void aConfiguredSourceThatNeverPricedLeavesAnEtfWithTooFewPriceSources() {
+    given(instrumentReferenceService.activeInstruments()).willReturn(List.of(XETRA_ETF));
+    store("ZZ0000000003.XETR", PRICE_DATE, "100.00000", "DEUTSCHE_BOERSE");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA + tooFewPriceSources("Xetra ETF ZZ0000000003", "DEUTSCHE_BOERSE"),
+            INVESTMENT);
+  }
+
+  @Test
+  void aSourceWhoseLastPriceIsPastTheStaleLimitNoLongerCountsAsAPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", LocalDate.parse("2026-11-05"), "100.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            SUSPICIOUS_PRICE_DATA
+                + tooFewPriceSources("Euronext ETF on Yahoo ZZ0000000005", "EURONEXT")
+                + "\n  STALE: Euronext ETF on Yahoo Yahoo last=2026-11-05 (4 working days behind)",
+            INVESTMENT);
+  }
+
+  @Test
+  void aSourceLastPricedThreeWorkingDaysAgoStillCountsAsAPriceSource() {
+    given(instrumentReferenceService.activeInstruments())
+        .willReturn(List.of(EURONEXT_ETF_ON_YAHOO));
+    store("ZZ0000000005.XPAR", PRICE_DATE, "100.00000", "EURONEXT");
+    store("ZZYAH.PA", LocalDate.parse("2026-11-06"), "100.00000", "YAHOO");
+
+    checker.runIntegrityCheck(PRICE_DATE);
+
+    then(notificationService).shouldHaveNoInteractions();
+  }
+
+  private static String tooFewPriceSources(String instrument, String currentSource) {
+    return ("  TOO FEW PRICE SOURCES: %s has current prices from 1 of the 2 sources it needs (%s):"
+            + " add a source to the instrument or repair its feed")
+        .formatted(instrument, currentSource);
+  }
+
+  private void store(String key, LocalDate date, String value, String provider) {
+    fundValues.save(aFundValue(key, date, new BigDecimal(value), provider));
   }
 
   private void store(String key, LocalDate date, String value) {

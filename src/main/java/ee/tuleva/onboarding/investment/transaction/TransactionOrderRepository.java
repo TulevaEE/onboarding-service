@@ -30,6 +30,12 @@ public interface TransactionOrderRepository extends JpaRepository<TransactionOrd
 
   List<TransactionOrder> findByFund(TulevaFund fund);
 
+  boolean existsByFundAndOrderTimestampGreaterThanEqual(TulevaFund fund, Instant since);
+
+  List<TransactionOrder>
+      findByFundAndOrderStatusInAndOrderTimestampGreaterThanEqualAndOrderTimestampLessThan(
+          TulevaFund fund, Collection<OrderStatus> statuses, Instant from, Instant until);
+
   // EXECUTED orders keep their cash impact until the expected settlement date has passed —
   // reconciliation flips SENT -> EXECUTED before cash actually settles (no settlement data yet).
   @Query(

@@ -56,6 +56,7 @@ public class OcfCalculationService {
   private final MonthEndNavCheck monthEndNavCheck;
   private final UnderlyingWeights underlyingWeights;
   private final KidComparisons kidComparisons;
+  private final UnderlyingFeeCapCheck underlyingFeeCapCheck;
 
   public OcfSnapshot calculateOcf(TulevaFund fund, YearMonth month) {
     return compute(fund, month).snapshot();
@@ -112,6 +113,7 @@ public class OcfCalculationService {
 
   public void calculateForAllFunds(YearMonth month) {
     var outcomes = computeAllFunds(month);
+    underlyingFeeCapCheck.check(month, outcomes);
     ocfNotifier.notifyRun(
         month, outcomes, instrumentOcfService.dailyRatesFor(month).ratesAppliedDuringTheMonth());
   }

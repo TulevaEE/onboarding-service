@@ -25,10 +25,12 @@ class BatchConfirmations {
   private final TransactionBatchRepository batchRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TwoConfirmationsRule rule;
+  private final PreTradeCheckGate preTradeCheckGate;
   private final Clock clock;
 
   void giveFirst(TransactionBatch batch, Long reviewedVersion, String actor) {
     rule.requireAllowedToGiveFirstConfirmation(batch, reviewedVersion, actor);
+    preTradeCheckGate.requireConfirmable(batch);
     lock(batch, batchRepository::lockAgainstConcurrentChange);
     log.info(
         "Transaction batch first confirmation: id={}, version={}, actor={}",
@@ -45,6 +47,10 @@ class BatchConfirmations {
                 TwoConfirmationsRule.firstConfirmationPayload(
                     batch, actor, orderTypeChangesIn(batch)))
             .build());
+  }
+
+  void requireConfirmable(TransactionBatch batch) {
+    preTradeCheckGate.requireConfirmable(batch);
   }
 
   OrderSender requireAllowedToSend(TransactionBatch batch, Long reviewedVersion, String sender) {
@@ -68,7 +74,7 @@ class BatchConfirmations {
             .toList());
   }
 
-  void lockForOrderTypeChange(TransactionBatch batch) {
+  void lockForDraftChange(TransactionBatch batch) {
     lock(batch, batchRepository::lockAgainstConcurrentConfirmation);
   }
 

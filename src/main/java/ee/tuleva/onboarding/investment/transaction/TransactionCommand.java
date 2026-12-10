@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -45,9 +46,13 @@ public class TransactionCommand {
   @Column(name = "fund_code")
   private TulevaFund fund;
 
-  @NotNull
+  @Nullable
   @Enumerated(STRING)
   private TransactionMode mode;
+
+  @Nullable
+  @Enumerated(STRING)
+  private SuggestedMode suggestedMode;
 
   @NotNull private LocalDate asOfDate;
 
@@ -83,6 +88,10 @@ public class TransactionCommand {
   @Builder.Default
   @JdbcTypeCode(JSON)
   private List<VenueOverride> venueOverrides = List.of();
+
+  @Builder.Default
+  @JdbcTypeCode(JSON)
+  private List<TechnicalBreach> technicalBreaches = List.of();
 
   @NotNull
   @Enumerated(STRING)
@@ -127,11 +136,31 @@ public class TransactionCommand {
         .build();
   }
 
+  Optional<BigDecimal> cashWithItsSource() {
+    if (cash != null && (cashComment == null || cashComment.isBlank())) {
+      throw new IllegalStateException(
+          "A cash figure needs a comment saying where it comes from: commandId=" + id);
+    }
+    return Optional.ofNullable(cash);
+  }
+
   List<PriceDeviationConfirmation> sortedConfirmedPriceDeviations() {
     return confirmedPriceDeviations.stream()
         .sorted(Comparator.comparing(PriceDeviationConfirmation::isin))
         .toList();
   }
+
+  BeforeTheRun beforeTheRun() {
+    return new BeforeTheRun(mode, suggestedMode);
+  }
+
+  void undoTheRun(BeforeTheRun before) {
+    mode = before.mode();
+    suggestedMode = before.suggestedMode();
+    batchId = null;
+  }
+
+  record BeforeTheRun(@Nullable TransactionMode mode, @Nullable SuggestedMode suggestedMode) {}
 
   List<VenueOverride> sortedVenueOverrides() {
     return venueOverrides.stream().sorted(Comparator.comparing(VenueOverride::isin)).toList();

@@ -11,6 +11,7 @@ import static org.springframework.http.MediaType.TEXT_PLAIN_VALUE;
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.epis.EpisReportRefusedException;
 import ee.tuleva.onboarding.investment.epis.EpisReportText;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatus;
@@ -153,10 +154,10 @@ public class TransactionRegistryController {
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
       @RequestParam("type") ReportType type,
       @RequestHeader(CONTENT_TYPE) MediaType contentType,
-      @RequestBody byte[] body) {
+      @RequestBody(required = false) byte @Nullable [] body) {
 
     var actor = authenticator.resolveOperator(statedOperator, token);
-    String csv = decoded(body, Optional.of(contentType));
+    String csv = decoded(uploaded(body, type), Optional.of(contentType));
 
     log.info(
         "Admin triggered EPIS report import: type={}, contentLength={}, actor={}",
@@ -164,6 +165,13 @@ public class TransactionRegistryController {
         csv.length(),
         actor.loggedAs());
     return episReportIngestionService.ingestReport(type, csv, actor.recordedAs());
+  }
+
+  private static byte[] uploaded(byte @Nullable [] content, ReportType type) {
+    if (content == null || content.length == 0) {
+      throw new IllegalArgumentException("EPIS report file is empty: type=" + type);
+    }
+    return content;
   }
 
   private static String decoded(byte[] body, Optional<MediaType> contentType) {
@@ -191,15 +199,18 @@ public class TransactionRegistryController {
     return episReportIngestionService.ingestReport(
         type,
         decoded(
-            file.getBytes(),
+            uploaded(file.getBytes(), type),
             Optional.ofNullable(file.getContentType()).map(MediaType::parseMediaType)),
         actor);
   }
 
   @GetMapping("/transaction-registry/peva-rava/status")
-  public PevaRavaStatus pevaRavaStatus(@RequestHeader("X-Admin-Token") String token) {
+  public PevaRavaStatus pevaRavaStatus(
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token) {
 
-    authenticator.resolveActor(token);
+    authenticator.resolveOperator(statedOperator, token);
 
     return pevaRavaStatusService.status();
   }
@@ -242,6 +253,12 @@ public class TransactionRegistryController {
   @ExceptionHandler(IllegalArgumentException.class)
   @ResponseStatus(BAD_REQUEST)
   public Map<String, Object> handleIllegalArgument(IllegalArgumentException e) {
+    return Map.of("error", String.valueOf(e.getMessage()));
+  }
+
+  @ExceptionHandler(EpisReportRefusedException.class)
+  @ResponseStatus(CONFLICT)
+  public Map<String, Object> handleEpisReportRefused(EpisReportRefusedException e) {
     return Map.of("error", String.valueOf(e.getMessage()));
   }
 

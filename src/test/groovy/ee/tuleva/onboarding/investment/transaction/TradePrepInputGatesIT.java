@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction.INFLOW;
 import static ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction.OUTFLOW;
 import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_PAYMENTS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
@@ -30,13 +29,15 @@ import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.epis.EpisReportStackConfiguration;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummary;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummaryRepository;
+import ee.tuleva.onboarding.investment.epis.EpisReportUpload;
+import ee.tuleva.onboarding.investment.epis.EpisReportUploadRepository;
+import ee.tuleva.onboarding.investment.epis.EpisUploadFixture;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycleEntity;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycleRepository;
 import ee.tuleva.onboarding.investment.epis.R45ReportService;
 import ee.tuleva.onboarding.investment.epis.R45Row;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.investment.report.ReportType;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
@@ -51,7 +52,6 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositio
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -90,8 +90,8 @@ class TradePrepInputGatesIT {
   @Autowired FundPositionRepository fundPositionRepository;
   @Autowired InvestmentReportRepository reportRepository;
   @Autowired EpisReportSummaryRepository summaryRepository;
+  @Autowired EpisReportUploadRepository uploadRepository;
   @Autowired PevaRavaCycleRepository cycleRepository;
-  @Autowired EntityManager entityManager;
 
   @BeforeEach
   void startFromNoStoredReportsOrPositions() {
@@ -100,8 +100,10 @@ class TradePrepInputGatesIT {
     given(positionGate.check(any(), any(), any()))
         .willReturn(new PositionCheck(List.of(), List.of()));
     summaryRepository.deleteAll();
+    uploadRepository.deleteAll();
     cycleRepository.deleteAll();
     summaryRepository.flush();
+    uploadRepository.flush();
     cycleRepository.flush();
     reportRepository.deleteAll();
     fundPositionRepository.deleteAll();
@@ -284,7 +286,7 @@ class TradePrepInputGatesIT {
     LocalDate monday = LocalDate.of(2026, 12, 21);
     positionReport(TUK00, LocalDate.of(2026, 12, 18));
     r45(monday);
-    cycleWithReports(reportOf(R17_PEVA, LocalDate.of(2026, 12, 3)), null);
+    cycleWithReports(R17_PEVA);
 
     assertThat(gates.check(TUK00, monday, noOverrides()).failures())
         .containsExactly(
@@ -297,9 +299,7 @@ class TradePrepInputGatesIT {
     LocalDate monday = LocalDate.of(2026, 12, 21);
     positionReport(TUK00, LocalDate.of(2026, 12, 18));
     r45(monday);
-    cycleWithReports(
-        reportOf(R17_PEVA, LocalDate.of(2026, 12, 3)),
-        reportOf(R21_RAVA, LocalDate.of(2026, 12, 4)));
+    cycleWithReports(R17_PEVA, R21_RAVA);
 
     assertThat(gates.check(TUK00, monday, noOverrides()).failures()).isEmpty();
   }
@@ -309,18 +309,13 @@ class TradePrepInputGatesIT {
     LocalDate monday = LocalDate.of(2026, 12, 21);
     positionReport(TUK00, LocalDate.of(2026, 12, 18));
     r45(monday);
-    cycleWithReports(reportOf(R17_PEVA, LocalDate.of(2026, 12, 3)), null);
+    Long cycleId = cycleWithReports(R17_PEVA);
     assertThat(gates.check(TUK00, monday, noOverrides()).failures())
         .containsExactly(
             new MissingPevaRavaReports(
                 List.of(R21_RAVA), DECEMBER_EXECUTION_CYCLE_DATE, TUK00_COUNTS_FROM));
 
-    entityManager
-        .createNativeQuery(
-            "UPDATE peva_rava_cycle SET r21_report_id = :r21 WHERE exec_date = :exec")
-        .setParameter("r21", reportOf(R21_RAVA, LocalDate.of(2026, 12, 4)))
-        .setParameter("exec", DECEMBER_EXECUTION_CYCLE_DATE)
-        .executeUpdate();
+    uploads().forCycle(R21_RAVA, cycleId, LocalDate.of(2026, 12, 4));
 
     assertThat(gates.check(TUK00, monday, noOverrides()).failures()).isEmpty();
   }
@@ -508,7 +503,11 @@ class TradePrepInputGatesIT {
     r45Report.processAndStore(storedR45(reportDate, rows));
   }
 
-  private Long storedR45(LocalDate reportDate, String... rows) {
+  private EpisUploadFixture uploads() {
+    return new EpisUploadFixture(reportRepository, uploadRepository);
+  }
+
+  private EpisReportUpload storedR45(LocalDate reportDate, String... rows) {
     String csv =
         Stream.concat(
                 Stream.of(
@@ -517,16 +516,7 @@ class TradePrepInputGatesIT {
                     "Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev"),
                 Stream.of(rows))
             .collect(joining("\n", "", "\n"));
-    return reportRepository
-        .save(
-            InvestmentReport.builder()
-                .provider(EPIS)
-                .reportType(R45)
-                .reportDate(reportDate)
-                .rawData(List.of(Map.of("csv", csv)))
-                .createdAt(Instant.now())
-                .build())
-        .getId();
+    return uploads().r45(reportDate, csv);
   }
 
   private void positionReport(TulevaFund fund, LocalDate navDate) {
@@ -544,11 +534,11 @@ class TradePrepInputGatesIT {
   }
 
   private void r45(LocalDate reportDate, TulevaFund... fundsWithRows) {
-    Long reportId = storedR45(reportDate);
+    Long uploadId = storedR45(reportDate).getId();
     for (TulevaFund fund : fundsWithRows) {
       summaryRepository.save(
           summary(
-              reportId,
+              uploadId,
               R45,
               reportDate,
               fund,
@@ -561,10 +551,10 @@ class TradePrepInputGatesIT {
   }
 
   private void r16(YearMonth paymentMonth, TulevaFund fundWithRows, int fondimaksedUnits) {
-    Long reportId = reportOf(R16_FORECASTED_PAYMENTS, paymentMonth.atDay(3));
+    Long uploadId = uploads().r16(paymentMonth, paymentMonth.atDay(3)).getId();
     summaryRepository.save(
         summary(
-            reportId,
+            uploadId,
             R16_FORECASTED_PAYMENTS,
             paymentMonth.atDay(1),
             fundWithRows,
@@ -577,36 +567,27 @@ class TradePrepInputGatesIT {
                 paymentMonth.toString())));
   }
 
-  private void cycleWithReports(Long r17ReportId, Long r21ReportId) {
-    cycleRepository.save(
-        PevaRavaCycleEntity.builder()
-            .lockDate(LocalDate.of(2026, 11, 30))
-            .execDate(DECEMBER_EXECUTION_CYCLE_DATE)
-            .r17ReportId(r17ReportId)
-            .r21ReportId(r21ReportId)
-            .build());
-  }
-
-  private Long reportOf(ReportType reportType, LocalDate reportDate) {
-    return reportRepository
-        .save(
-            InvestmentReport.builder()
-                .provider(EPIS)
-                .reportType(reportType)
-                .reportDate(reportDate)
-                .createdAt(Instant.now())
-                .build())
-        .getId();
+  private Long cycleWithReports(ReportType... loaded) {
+    Long cycleId =
+        cycleRepository
+            .save(
+                PevaRavaCycleEntity.builder()
+                    .lockDate(LocalDate.of(2026, 11, 30))
+                    .execDate(DECEMBER_EXECUTION_CYCLE_DATE)
+                    .build())
+            .getId();
+    Stream.of(loaded).forEach(type -> uploads().forCycle(type, cycleId, LocalDate.of(2026, 12, 3)));
+    return cycleId;
   }
 
   private static EpisReportSummary summary(
-      Long reportId,
+      Long uploadId,
       ReportType reportType,
       LocalDate reportDate,
       TulevaFund fund,
       Map<String, Object> data) {
     return EpisReportSummary.builder()
-        .reportId(reportId)
+        .uploadId(uploadId)
         .reportType(reportType)
         .reportDate(reportDate)
         .fund(fund)

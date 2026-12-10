@@ -1,9 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_FUND_MISMATCH;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_ISIN_SIDE_MISMATCH;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_MISSING_ISIN;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_MISSING_OUR_REF;
+import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationMode.LIVE;
 
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -20,60 +17,52 @@ class SebMatchedRowConsistencyChecker {
 
   private final SebClientNameToFundResolver fundResolver;
   private final ReconciliationAuditRecorder auditRecorder;
+  private final LatestPendingReport latestPendingReport;
 
-  boolean isConsistent(TransactionOrder order, SebPendingTransactionRow row, LocalDate reportDate) {
-    if (row.ourRef() == null) {
-      log.error(
-          "Matched SEB row has no Our ref, cannot record as a piece: orderId={}, clientRef={},"
-              + " isin={}, reportDate={}",
-          order.getId(),
-          row.clientRef(),
-          row.isin(),
-          reportDate);
-      return rejectInconsistentRow(order, row, REASON_MISSING_OUR_REF, reportDate);
-    }
-    if (row.isin() == null || row.isin().isBlank()) {
-      log.error(
-          "Matched SEB row is missing ISIN, cannot verify instrument: orderId={}, clientRef={},"
-              + " ourRef={}, reportDate={}",
-          order.getId(),
-          row.clientRef(),
-          row.ourRef(),
-          reportDate);
-      return rejectInconsistentRow(order, row, REASON_MISSING_ISIN, reportDate);
-    }
-    if (!row.isin().equals(order.getInstrumentIsin()) || row.side() != order.getTransactionType()) {
-      log.error(
-          "Matched SEB row instrument/side does not match order: orderId={}, orderIsin={},"
-              + " rowIsin={}, orderSide={}, rowSide={}, ourRef={}, reportDate={}",
-          order.getId(),
-          order.getInstrumentIsin(),
-          row.isin(),
-          order.getTransactionType(),
-          row.side(),
-          row.ourRef(),
-          reportDate);
-      return rejectInconsistentRow(order, row, REASON_ISIN_SIDE_MISMATCH, reportDate);
-    }
+  boolean isConsistent(
+      TransactionOrder order,
+      SebPendingTransactionRow row,
+      LocalDate reportDate,
+      ReconciliationRun run) {
     Optional<TulevaFund> rowFund = fundResolver.resolve(row.clientName());
-    if (rowFund.isPresent() && rowFund.get() != order.getFund()) {
-      log.error(
-          "Matched SEB row client name resolves to a different fund than the order: orderId={},"
-              + " orderFund={}, rowFund={}, clientName={}, ourRef={}, reportDate={}",
-          order.getId(),
-          order.getFund(),
-          rowFund.get(),
-          row.clientName(),
-          row.ourRef(),
-          reportDate);
-      return rejectInconsistentRow(order, row, REASON_FUND_MISMATCH, reportDate);
+    Optional<MatchedRowInconsistency> inconsistency =
+        MatchedRowInconsistency.of(order, row, rowFund);
+    if (inconsistency.isEmpty()) {
+      return true;
     }
-    return true;
+    MatchedRowInconsistency found = inconsistency.get();
+    logRejected(order, row, rowFund, found, reportDate);
+    auditRecorder.recordInconsistentMatchedRow(order, row, found, reportDate);
+    if (found.isAnotherBooking()
+        && run.mode() == LIVE
+        && latestPendingReport.isLatest(reportDate)
+        && !auditRecorder.misbookingAlerted(order)) {
+      run.raise(new MisbookedOrderRowEvent(order, row, found.reason(), reportDate));
+    }
+    return false;
   }
 
-  private boolean rejectInconsistentRow(
-      TransactionOrder order, SebPendingTransactionRow row, String reason, LocalDate reportDate) {
-    auditRecorder.recordInconsistentMatchedRow(order, row, reason, reportDate);
-    return false;
+  private static void logRejected(
+      TransactionOrder order,
+      SebPendingTransactionRow row,
+      Optional<TulevaFund> rowFund,
+      MatchedRowInconsistency found,
+      LocalDate reportDate) {
+    log.error(
+        "Matched SEB row cannot be recorded as the order's execution: reason={}, orderId={},"
+            + " orderFund={}, rowFund={}, clientName={}, orderIsin={}, rowIsin={}, orderSide={},"
+            + " rowSide={}, clientRef={}, ourRef={}, reportDate={}",
+        found.reason(),
+        order.getId(),
+        order.getFund(),
+        rowFund.orElse(null),
+        row.clientName(),
+        order.getInstrumentIsin(),
+        row.isin(),
+        order.getTransactionType(),
+        row.side(),
+        row.clientRef(),
+        row.ourRef(),
+        reportDate);
   }
 }

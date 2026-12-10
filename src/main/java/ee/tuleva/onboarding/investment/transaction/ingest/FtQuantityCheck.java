@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 class FtQuantityCheck {
 
   private final TransactionExecutionRepository executionRepository;
+  private final SebListingsOfOrdersElsewhere listingsElsewhere;
   private final FtExecutionWait executionWait;
 
   FtVerificationStatus check(
@@ -32,7 +33,11 @@ class FtQuantityCheck {
 
     Optional<BigDecimal> executedQuantity = executedQuantity(order);
     if (executedQuantity.isEmpty()) {
-      MissingExecution missing = executionWait.assess(confirmation.tradeDate());
+      MissingExecution missing =
+          listingsElsewhere
+              .latestOf(order)
+              .map(MissingExecution::listedElsewhereBySeb)
+              .orElseGet(() -> executionWait.assess(confirmation.tradeDate()));
       if (missing.awaitsSebReport()) {
         details.putAll(missing.details());
         return orderQuantityOk ? PENDING_EXECUTION : ERROR;
@@ -46,7 +51,9 @@ class FtQuantityCheck {
 
     boolean executedQuantityOk =
         checkExecutedQuantity(confirmation, executedQuantity.get(), details);
-    return orderQuantityOk && executedQuantityOk ? OK : ERROR;
+    Optional<String> listedElsewhere = listingsElsewhere.latestOf(order);
+    listedElsewhere.ifPresent(listing -> details.put("sebListsElsewhere", listing));
+    return orderQuantityOk && executedQuantityOk && listedElsewhere.isEmpty() ? OK : ERROR;
   }
 
   private static boolean checkOrderQuantity(

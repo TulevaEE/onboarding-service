@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.Map;
 
 sealed interface CommandOutcome
-    permits ProcessCommandResult, CommandOutcome.StoppedByInputGates, CommandOutcome.Failed {
+    permits ProcessCommandResult,
+        CommandOutcome.StoppedByInputGates,
+        CommandOutcome.NoTrades,
+        CommandOutcome.Failed {
 
   default List<TransactionOrder> orders() {
     return List.of();
@@ -28,6 +31,8 @@ sealed interface CommandOutcome
       return gateFailures().stream().map(GateFailure::toPayload).toList();
     }
   }
+
+  record NoTrades(ModeSuggestion suggestion) implements CommandOutcome {}
 
   record Failed() implements CommandOutcome {}
 }

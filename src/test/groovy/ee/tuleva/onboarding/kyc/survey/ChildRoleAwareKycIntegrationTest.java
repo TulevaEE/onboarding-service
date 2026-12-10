@@ -624,7 +624,7 @@ class ChildRoleAwareKycIntegrationTest {
   }
 
   private void givenTheRegisterKnowsTheGuardianAndTheWard() {
-    given(populationRegisterClient.fetchPerson(eq(GUARDIAN_CODE), eq(GUARDIAN_CODE), any()))
+    given(populationRegisterClient.fetchSelf(eq(GUARDIAN_CODE), any()))
         .willReturn(
             new PopulationRegisterResult<>(
                 new PopulationRegisterPerson(

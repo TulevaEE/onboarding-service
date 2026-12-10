@@ -386,62 +386,103 @@ class PriorityPriceProviderTest {
   }
 
   @Test
-  void resolve_euronextCloseLateForTheDate_usesThePreviousEuronextCloseNotTheEodhdLastTrade() {
+  void resolve_euronextCloseLateForTheDate_usesTheEodhdCloseForTheDate() {
     InstrumentReference instrument = givenKnown(EURONEXT_ETF);
     String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
     String eodhdTicker = instrument.getEodhdTicker();
-    FundValue previousEuronextClose =
-        new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null);
-
-    given(fundValueProvider.getLatestValue(euronextKey, DATE))
-        .willReturn(Optional.of(previousEuronextClose));
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
-        .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
-
-    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
-
-    assertThat(result).contains(new SourcedPrice(EURONEXT, previousEuronextClose));
-  }
-
-  @Test
-  void resolve_parisListingWithOnlyAnEodhdLastTrade_resolvesNoPrice() {
-    InstrumentReference instrument = givenKnown(EURONEXT_ETF);
-    String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
-    String eodhdTicker = instrument.getEodhdTicker();
-
-    given(fundValueProvider.getLatestValue(euronextKey, DATE)).willReturn(Optional.empty());
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
-        .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
-    given(fundValueProvider.getLatestValue(instrument.getYahooTicker(), DATE))
-        .willReturn(Optional.empty());
-
-    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
-
-    assertThat(result).isEmpty();
-  }
-
-  @Test
-  void resolve_parisListingWithAnotherCloseForTheDate_usesThatCloseNotTheEodhdLastTrade() {
-    InstrumentReference instrument = givenKnown(EURONEXT_ETF);
-    String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
-    String eodhdTicker = instrument.getEodhdTicker();
-    String yahooTicker = instrument.getYahooTicker();
-    FundValue yahooClose = new FundValue(yahooTicker, DATE, new BigDecimal("47.95"), "YAHOO", null);
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
 
     given(fundValueProvider.getLatestValue(euronextKey, DATE))
         .willReturn(
             Optional.of(
                 new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null)));
-    given(fundValueProvider.getLatestValue(eodhdTicker, DATE))
-        .willReturn(
-            Optional.of(new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null)));
-    given(fundValueProvider.getLatestValue(yahooTicker, DATE)).willReturn(Optional.of(yahooClose));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
 
     Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
 
-    assertThat(result).contains(new SourcedPrice(YAHOO, yahooClose));
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
+  }
+
+  @Test
+  void latestPublishedPrices_ofAParisListing_includeEodhdAndLeaveOutAZeroYahooPrice() {
+    String euronextKey = EURONEXT_ETF.getEuronextParisStorageKey().orElseThrow();
+    String eodhdTicker = EURONEXT_ETF.getEodhdTicker();
+    String yahooTicker = EURONEXT_ETF.getYahooTicker();
+    FundValue euronextClose =
+        new FundValue(euronextKey, OLDER_DATE, new BigDecimal("47.90"), "EURONEXT", null);
+    FundValue eodhdPrice = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
+
+    given(fundValueProvider.getLatestValue(euronextKey, DATE))
+        .willReturn(Optional.of(euronextClose));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdPrice));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(Optional.of(new FundValue(yahooTicker, DATE, BigDecimal.ZERO, "YAHOO", null)));
+
+    assertThat(provider.latestPublishedPrices(EURONEXT_ETF, DATE))
+        .containsExactly(
+            new SourcedPrice(EURONEXT, euronextClose), new SourcedPrice(EODHD, eodhdPrice));
+  }
+
+  @Test
+  void latestPublishedPrices_keepAnOldCloseAndLeaveOutARowAnotherProviderStoredUnderAFeedsKey() {
+    String xetraKey = XETRA_ETF.getXetraStorageKey().orElseThrow();
+    String eodhdTicker = XETRA_ETF.getEodhdTicker();
+    String yahooTicker = XETRA_ETF.getYahooTicker();
+    FundValue xetraClose =
+        new FundValue(xetraKey, STALE_DATE, new BigDecimal("100.00"), "DEUTSCHE_BOERSE", null);
+    FundValue eodhdClose =
+        new FundValue(eodhdTicker, OLDER_DATE, new BigDecimal("100.00"), "EODHD", null);
+
+    given(fundValueProvider.getLatestValue(xetraKey, DATE)).willReturn(Optional.of(xetraClose));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(
+                    yahooTicker, DATE, new BigDecimal("101.00"), "PENSIONIKESKUS", null)));
+
+    assertThat(provider.latestPublishedPrices(XETRA_ETF, DATE))
+        .containsExactly(
+            new SourcedPrice(EODHD, eodhdClose), new SourcedPrice(DEUTSCHE_BOERSE, xetraClose));
+  }
+
+  @Test
+  void resolve_parisListingPricedOnlyByEodhd_usesTheEodhdClose() {
+    InstrumentReference instrument = givenKnown(EURONEXT_ETF);
+    String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
+    String eodhdTicker = instrument.getEodhdTicker();
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
+
+    given(fundValueProvider.getLatestValue(euronextKey, DATE)).willReturn(Optional.empty());
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
+    given(fundValueProvider.getLatestValue(instrument.getYahooTicker(), DATE))
+        .willReturn(Optional.empty());
+
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
+
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
+  }
+
+  @Test
+  void resolve_parisListingWithEodhdAndYahooClosesForTheDate_prefersEodhd() {
+    InstrumentReference instrument = givenKnown(EURONEXT_ETF);
+    String euronextKey = instrument.getEuronextParisStorageKey().orElseThrow();
+    String eodhdTicker = instrument.getEodhdTicker();
+    String yahooTicker = instrument.getYahooTicker();
+    FundValue eodhdClose = new FundValue(eodhdTicker, DATE, new BigDecimal("47.93"), "EODHD", null);
+
+    given(fundValueProvider.getLatestValue(euronextKey, DATE))
+        .willReturn(
+            Optional.of(
+                new FundValue(euronextKey, OLDER_DATE, new BigDecimal("48.00"), "EURONEXT", null)));
+    given(fundValueProvider.getLatestValue(eodhdTicker, DATE)).willReturn(Optional.of(eodhdClose));
+    given(fundValueProvider.getLatestValue(yahooTicker, DATE))
+        .willReturn(
+            Optional.of(new FundValue(yahooTicker, DATE, new BigDecimal("47.95"), "YAHOO", null)));
+
+    Optional<SourcedPrice> result = provider.resolve(GAGH_ISIN, DATE);
+
+    assertThat(result).contains(new SourcedPrice(EODHD, eodhdClose));
   }
 
   @Test

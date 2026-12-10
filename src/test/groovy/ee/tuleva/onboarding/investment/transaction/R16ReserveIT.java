@@ -1,8 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
 import static ee.tuleva.onboarding.investment.report.ReportType.R16_FORECASTED_PAYMENTS;
-import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -15,12 +13,13 @@ import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummary;
 import ee.tuleva.onboarding.investment.epis.EpisReportSummaryRepository;
+import ee.tuleva.onboarding.investment.epis.EpisReportUploadRepository;
+import ee.tuleva.onboarding.investment.epis.EpisUploadFixture;
 import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
 import ee.tuleva.onboarding.investment.epis.R16PhaseCalculator;
 import ee.tuleva.onboarding.investment.epis.R45ReportService;
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
@@ -29,8 +28,8 @@ import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -103,6 +102,7 @@ class R16ReserveIT {
   @Autowired R45ReportService r45Report;
   @Autowired InvestmentReportRepository reportRepository;
   @Autowired EpisReportSummaryRepository summaryRepository;
+  @Autowired EpisReportUploadRepository uploadRepository;
   @Autowired EntityManager entityManager;
 
   @BeforeEach
@@ -244,6 +244,10 @@ class R16ReserveIT {
     reserves = new R16Reserves(new BigDecimal(soft), hard == null ? null : new BigDecimal(hard));
   }
 
+  private EpisUploadFixture uploads() {
+    return new EpisUploadFixture(reportRepository, uploadRepository);
+  }
+
   private void r16(int fondimaksedUnits, int uhekordsedUnits) {
     r16(TUK75, fondimaksedUnits, uhekordsedUnits);
   }
@@ -262,37 +266,15 @@ class R16ReserveIT {
                         "Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev"),
                     java.util.stream.Stream.of(rows))
                 .toList());
-    r45Report.processAndStore(
-        reportRepository
-            .save(
-                InvestmentReport.builder()
-                    .provider(EPIS)
-                    .reportType(R45)
-                    .reportDate(reportDate)
-                    .rawData(List.of(Map.of("csv", csv + "\n")))
-                    .metadata(Map.of())
-                    .createdAt(Instant.now())
-                    .build())
-            .getId());
+    r45Report.processAndStore(uploads().r45(reportDate, csv + "\n"));
     entityManager.flush();
   }
 
   private void r16(TulevaFund fund, int fondimaksedUnits, int uhekordsedUnits) {
-    Long reportId =
-        reportRepository
-            .save(
-                InvestmentReport.builder()
-                    .provider(EPIS)
-                    .reportType(R16_FORECASTED_PAYMENTS)
-                    .reportDate(LocalDate.of(2026, 11, 3))
-                    .rawData(List.of())
-                    .metadata(Map.of())
-                    .createdAt(Instant.now())
-                    .build())
-            .getId();
+    Long uploadId = uploads().r16(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 3)).getId();
     summaryRepository.save(
         EpisReportSummary.builder()
-            .reportId(reportId)
+            .uploadId(uploadId)
             .reportType(R16_FORECASTED_PAYMENTS)
             .reportDate(LocalDate.of(2026, 11, 1))
             .fund(fund)

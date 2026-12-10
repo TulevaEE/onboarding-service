@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 public record TransactionCommandResponse(
     Long id,
     TulevaFund fund,
-    TransactionMode mode,
+    @Nullable TransactionMode mode,
     LocalDate asOfDate,
     CommandStatus status,
     @Nullable String errorMessage,
@@ -27,7 +27,8 @@ public record TransactionCommandResponse(
     List<PriceDeviationConfirmation> confirmedPriceDeviations,
     List<VenueOverride> venueOverrides,
     List<TransactionOrderResponse> orders,
-    @Nullable Map<String, Object> calculationSnapshot) {
+    @Nullable Map<String, Object> calculationSnapshot,
+    @Nullable SuggestedMode suggestedMode) {
 
   static TransactionCommandResponse from(
       TransactionCommand command,
@@ -52,7 +53,8 @@ public record TransactionCommandResponse(
         command.sortedConfirmedPriceDeviations(),
         command.sortedVenueOverrides(),
         orders.stream().map(TransactionOrderResponse::from).toList(),
-        calculationSnapshot);
+        calculationSnapshot,
+        command.getSuggestedMode());
   }
 
   @Nullable

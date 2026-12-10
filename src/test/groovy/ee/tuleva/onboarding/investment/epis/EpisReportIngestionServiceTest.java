@@ -11,6 +11,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.investment.SettableClock;
@@ -20,11 +21,14 @@ import ee.tuleva.onboarding.investment.report.LoadSource;
 import ee.tuleva.onboarding.investment.report.ReportLoad;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,12 +47,15 @@ class EpisReportIngestionServiceTest {
   private static final LocalDate TODAY = LocalDate.of(2026, 8, 14);
   private static final String OPERATOR = "operator-a";
   private static final Instant UPLOAD_TIME = Instant.parse("2026-08-14T10:00:00Z");
+  private static final LocalDate AUGUST = LocalDate.of(2026, 8, 1);
 
   @Autowired private EpisReportIngestionService service;
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private EpisReportSummaryRepository summaryRepository;
+  @Autowired private EpisReportUploadRepository uploadRepository;
   @Autowired private PevaRavaCycleRepository cycleRepository;
   @Autowired private ApplicationEvents events;
+  @Autowired private R16FlowCalculationService r16Flows;
 
   @Autowired private FundNavQueryService fundNavQueryService;
 
@@ -92,21 +99,23 @@ class EpisReportIngestionServiceTest {
 
     InvestmentReport report = reportRepository.findById(result.reportId()).orElseThrow();
     assertThat(report.getProvider()).isEqualTo(EPIS);
-    assertThat(report.getRawData()).isEqualTo(List.of(Map.of("csv", R17_CSV)));
+    EpisReportUpload upload = uploadRepository.findById(result.uploadId()).orElseThrow();
+    assertThat(upload.contentOf(R17_PEVA)).isEqualTo(R17_CSV);
+    assertThat(upload.getInvestmentReportId()).isEqualTo(result.reportId());
 
     PevaRavaCycleEntity cycle =
         cycleRepository.findByExecDate(LocalDate.of(2026, 9, 1)).orElseThrow();
     assertThat(cycle.getLockDate()).isEqualTo(LocalDate.of(2026, 7, 31));
     assertThat(cycle.getPhase()).isEqualTo(PevaRavaPhase.TUK00_ACTIVE);
-    assertThat(cycle.getR17ReportId()).isEqualTo(result.reportId());
+    assertThat(upload).extracting("pevaRavaCycleId").isEqualTo(cycle.getId());
 
     assertThat(events.stream(EpisReportProcessed.class))
         .containsExactly(new EpisReportProcessed(result.reportId(), R17_PEVA, TODAY));
   }
 
   @Test
-  void ingestsR21LinkingSameCycleAsR17() {
-    service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
+  void ingestsR21TyingItToTheSameCycleAsR17() {
+    EpisReportIngestionResult r17 = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
     String r21Csv =
         """
         Maksete kuu: 202609;;;;
@@ -121,39 +130,86 @@ class EpisReportIngestionServiceTest {
     assertThat(cycleRepository.findAll()).hasSize(1);
     PevaRavaCycleEntity cycle =
         cycleRepository.findByExecDate(LocalDate.of(2026, 9, 1)).orElseThrow();
-    assertThat(cycle.getR17ReportId()).isNotNull();
-    assertThat(cycle.getR21ReportId()).isEqualTo(result.reportId());
+    assertThat(cycleRepository.findReportsByExecDate(cycle.getExecDate()))
+        .contains(new PevaRavaCycleReports(r17.uploadId(), result.uploadId()));
   }
 
   @Test
-  void reuploadingR16ForSameMonthReplacesSummaries() {
-    String firstCsv = r16Csv("1000,000");
-    String secondCsv = r16Csv("2000,000");
+  void reuploadingR16ForTheSameMonthKeepsEachUploadsSummaries() {
+    EpisReportIngestionResult first =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("1000,000"), OPERATOR);
+    EpisReportIngestionResult second =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2000,000"), OPERATOR);
 
-    service.ingestReport(R16_FORECASTED_PAYMENTS, firstCsv, OPERATOR);
-    EpisReportIngestionResult result =
-        service.ingestReport(R16_FORECASTED_PAYMENTS, secondCsv, OPERATOR);
-
-    List<EpisReportSummary> summaries =
-        summaryRepository.findAll().stream()
-            .filter(summary -> summary.getReportType() == R16_FORECASTED_PAYMENTS)
-            .toList();
-    assertThat(summaries).hasSize(1);
-    assertThat(summaries.getFirst().getReportDate()).isEqualTo(LocalDate.of(2026, 8, 1));
-    assertThat(number(summaries.getFirst().getData(), "fondimaksedUnits"))
-        .isEqualByComparingTo("2000");
-    assertThat(number(result.fundSummaries().get(TUK75), "fondimaksedUnits"))
+    assertThat(summaryRepository.findByUploadId(first.uploadId()))
+        .extracting(summary -> number(summary.getData(), "fondimaksedUnits").intValueExact())
+        .containsExactly(1000);
+    assertThat(summaryRepository.findByUploadId(second.uploadId()))
+        .extracting(EpisReportSummary::getReportDate)
+        .containsExactly(AUGUST);
+    assertThat(number(second.fundSummaries().get(TUK75), "fondimaksedUnits"))
         .isEqualByComparingTo("2000");
   }
 
   @Test
-  void reuploadingSameReportTypeOnSameDayReplacesRawDataAndSummaries() {
+  void anR16ForAnotherMonthOnTheSameDayKeepsTheFirstMonthUnderTheSameDaysReport() {
+    EpisReportIngestionResult first =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    EpisReportIngestionResult second =
+        service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), OPERATOR);
+
+    assertThat(second.reportId()).isEqualTo(first.reportId());
+    assertThat(summaryRepository.findByUploadId(first.uploadId()))
+        .extracting(EpisReportSummary::getReportDate)
+        .containsExactly(AUGUST);
+    assertThat(summaryRepository.findByUploadId(second.uploadId()))
+        .extracting(EpisReportSummary::getReportDate)
+        .containsExactly(LocalDate.of(2026, 9, 1));
+    assertThat(r16Flows.isLoaded(YearMonth.of(2026, 8))).isTrue();
+  }
+
+  @Test
+  void aMonthCorrectedAndThenAnotherMonthUploadedOnTheSameDayKeepsTheCorrection() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    clock.fixAt(UPLOAD_TIME.plus(Duration.ofDays(1)), ZoneId.of("Europe/Tallinn"));
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "3000,000"), OPERATOR);
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), OPERATOR);
+    givenTuk75Nav(LocalDate.of(2026, 8, 15));
+
+    assertThat(r16Flows.calculateThisMonthsFlows(TUK75, LocalDate.of(2026, 8, 15)))
+        .map(R16FundFlow::fondimaksedUnits)
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
+  }
+
+  @Test
+  void aMonthReuploadedOnALaterDayIsWhatTheR16ReadersTakeWhileTheEarlierDayKeepsItsRows() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), OPERATOR);
+    clock.fixAt(UPLOAD_TIME.plus(Duration.ofDays(1)), ZoneId.of("Europe/Tallinn"));
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "3000,000"), OPERATOR);
+    LocalDate asOfDate = LocalDate.of(2026, 8, 15);
+    givenTuk75Nav(asOfDate);
+
+    assertThat(summaryRepository.findAll())
+        .extracting(summary -> number(summary.getData(), "fondimaksedUnits").intValueExact())
+        .containsExactlyInAnyOrder(1000, 3000);
+    assertThat(r16Flows.calculateThisMonthsFlows(TUK75, asOfDate))
+        .map(R16FundFlow::fondimaksedUnits)
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
+    assertThat(r16Flows.calculateFlows(TUK75, asOfDate))
+        .map(R16FundFlow::fondimaksedUnits)
+        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
+  }
+
+  @Test
+  void aSameDayReuploadIsKeptAsAnUploadOfItsOwnUnderTheDaysReport() {
     EpisReportIngestionResult first = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
     EpisReportIngestionResult second = service.ingestReport(R17_PEVA, R17_CSV, OPERATOR);
 
     assertThat(second.reportId()).isEqualTo(first.reportId());
+    assertThat(second.uploadId()).isNotEqualTo(first.uploadId());
     assertThat(reportRepository.findAllByProviderAndReportType(EPIS, R17_PEVA)).hasSize(1);
-    assertThat(summaryRepository.findByReportId(first.reportId())).hasSize(2);
+    assertThat(summaryRepository.findByUploadId(first.uploadId())).hasSize(2);
+    assertThat(summaryRepository.findByUploadId(second.uploadId())).hasSize(2);
   }
 
   @Test
@@ -222,20 +278,47 @@ class EpisReportIngestionServiceTest {
   }
 
   @Test
+  void anUploadOnADayWhoseReportStillHoldsAFileFromBeforeUploadsWereKeptClearsThatCopy() {
+    reportRepository.save(
+        InvestmentReport.builder()
+            .provider(EPIS)
+            .reportType(R45)
+            .reportDate(TODAY)
+            .rawData(List.of(Map.of("csv", "an earlier R45")))
+            .createdAt(UPLOAD_TIME)
+            .build());
+
+    EpisReportIngestionResult result = service.ingestReport(R45, R45_CSV, OPERATOR);
+
+    assertThat(reportRepository.findById(result.reportId()).orElseThrow().getRawData()).isEmpty();
+  }
+
+  @Test
   void rejectsUnsupportedReportType() {
     assertThatThrownBy(() -> service.ingestReport(POSITIONS, "csv", OPERATOR))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  private void givenTuk75Nav(LocalDate asOfDate) {
+    given(fundNavQueryService.findLatestPublishedNavDateOnOrBefore(TUK75.getCode(), asOfDate))
+        .willReturn(Optional.of(TODAY));
+    given(fundNavQueryService.findPublishedNavPerUnit(TUK75.getCode(), TODAY))
+        .willReturn(Optional.of(new BigDecimal("0.80")));
+  }
+
   private String r16Csv(String fondimaksedUnits) {
+    return r16Csv("2026 08", fondimaksedUnits);
+  }
+
+  private String r16Csv(String paymentMonth, String fondimaksedUnits) {
     return """
         Fondivalitseja: Tuleva Fondid AS;;;;;;
-        Kuu: 2026 08;;;;;;
+        Kuu: %s;;;;;;
         Väärtpaber;Jooksev NAV;                       Fondimaksed;;                       Ühekordsed maksed;;Valuuta
         ;;Osakud;Summa;Osakud;Summa;
         EE3600109435;0,80;%s;800,00;0;0;EUR
         """
-        .formatted(fondimaksedUnits);
+        .formatted(paymentMonth, fondimaksedUnits);
   }
 
   private BigDecimal number(Map<String, Object> data, String key) {
@@ -264,21 +347,28 @@ class EpisReportIngestionServiceTest {
       assertThatThrownBy(() -> service.ingestReport(R45, refused, OPERATOR))
           .isInstanceOf(IllegalArgumentException.class);
 
-      InvestmentReport report =
-          reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY).orElseThrow();
-      assertThat(report.getRawData()).containsExactly(Map.of("csv", stored));
-      assertThat(summaryRepository.findByReportId(report.getId()))
+      assertThat(uploadRepository.findAll())
+          .extracting(upload -> upload.contentOf(R45))
+          .containsExactly(stored);
+      assertThat(summaryRepository.findAll())
           .extracting(summary -> new BigDecimal(String.valueOf(summary.getData().get("inflowEur"))))
           .usingElementComparator(BigDecimal::compareTo)
           .containsExactly(new BigDecimal("1500.00"));
     } finally {
       reportRepository
           .findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY)
-          .ifPresent(
-              report -> {
-                summaryRepository.deleteAll(summaryRepository.findByReportId(report.getId()));
-                reportRepository.delete(report);
-              });
+          .ifPresent(this::deleteWithItsUploads);
     }
+  }
+
+  private void deleteWithItsUploads(InvestmentReport report) {
+    uploadRepository.findAll().stream()
+        .filter(upload -> upload.getInvestmentReportId().equals(report.getId()))
+        .forEach(
+            upload -> {
+              summaryRepository.deleteAll(summaryRepository.findByUploadId(upload.getId()));
+              uploadRepository.delete(upload);
+            });
+    reportRepository.delete(report);
   }
 }

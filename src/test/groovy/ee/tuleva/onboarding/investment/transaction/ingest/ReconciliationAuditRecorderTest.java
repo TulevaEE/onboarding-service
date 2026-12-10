@@ -3,6 +3,8 @@ package ee.tuleva.onboarding.investment.transaction.ingest;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
+import static ee.tuleva.onboarding.investment.transaction.ingest.MatchedRowInconsistency.Evidence.ANOTHER_BOOKING;
+import static ee.tuleva.onboarding.investment.transaction.ingest.MatchedRowInconsistency.Evidence.INCOMPLETE_ROW;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,6 +34,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class ReconciliationAuditRecorderTest {
+
+  private static final MatchedRowInconsistency ANOTHER_INSTRUMENT =
+      new MatchedRowInconsistency("ISIN_SIDE_MISMATCH", ANOTHER_BOOKING);
+  private static final MatchedRowInconsistency NO_OUR_REF =
+      new MatchedRowInconsistency("MISSING_OUR_REF", INCOMPLETE_ROW);
 
   private static final LocalDate REPORT_DATE = LocalDate.of(2026, 5, 13);
   private static final UUID CLIENT_REF = UUID.fromString("bd83f551-8c79-4193-b92b-18e1dfd0bd29");
@@ -175,8 +182,7 @@ class ReconciliationAuditRecorderTest {
   @Test
   void recordInconsistentMatchedRow_savesEventWithOrderIdReasonAndRowPayload() {
     newRecorder()
-        .recordInconsistentMatchedRow(
-            sampleOrder(), sampleRow(), "ISIN_SIDE_MISMATCH", REPORT_DATE);
+        .recordInconsistentMatchedRow(sampleOrder(), sampleRow(), ANOTHER_INSTRUMENT, REPORT_DATE);
 
     verify(auditEventRepository)
         .save(
@@ -185,6 +191,7 @@ class ReconciliationAuditRecorderTest {
                     "INCONSISTENT_MATCHED_ROW".equals(event.getEventType())
                         && event.getOrderId().equals(123L)
                         && "ISIN_SIDE_MISMATCH".equals(event.getPayload().get("reason"))
+                        && "ANOTHER_BOOKING".equals(event.getPayload().get("evidence"))
                         && "DLA0799512".equals(event.getPayload().get("ourRef"))
                         && "2026-05-13|123|ISIN_SIDE_MISMATCH".equals(event.getDedupKey())
                         && REPORT_DATE.toString().equals(event.getPayload().get("reportDate"))));
@@ -197,8 +204,8 @@ class ReconciliationAuditRecorderTest {
     TransactionOrder orderB = TransactionOrder.builder().id(456L).build();
     SebPendingTransactionRow rowMissingOurRef = rowWithoutOurRef();
 
-    recorder.recordInconsistentMatchedRow(orderA, rowMissingOurRef, "MISSING_OUR_REF", REPORT_DATE);
-    recorder.recordInconsistentMatchedRow(orderB, rowMissingOurRef, "MISSING_OUR_REF", REPORT_DATE);
+    recorder.recordInconsistentMatchedRow(orderA, rowMissingOurRef, NO_OUR_REF, REPORT_DATE);
+    recorder.recordInconsistentMatchedRow(orderB, rowMissingOurRef, NO_OUR_REF, REPORT_DATE);
 
     verify(auditEventRepository)
         .save(
@@ -220,13 +227,49 @@ class ReconciliationAuditRecorderTest {
             auditEventRepository.findByEventTypeAndDedupKey(
                 "INCONSISTENT_MATCHED_ROW", "2026-05-13|123|ISIN_SIDE_MISMATCH"))
         .willReturn(
-            List.of(TransactionAuditEvent.builder().eventType("INCONSISTENT_MATCHED_ROW").build()));
+            List.of(
+                TransactionAuditEvent.builder()
+                    .eventType("INCONSISTENT_MATCHED_ROW")
+                    .payload(Map.of("reason", "ISIN_SIDE_MISMATCH", "evidence", "ANOTHER_BOOKING"))
+                    .build()));
 
     newRecorder()
-        .recordInconsistentMatchedRow(
-            sampleOrder(), sampleRow(), "ISIN_SIDE_MISMATCH", REPORT_DATE);
+        .recordInconsistentMatchedRow(sampleOrder(), sampleRow(), ANOTHER_INSTRUMENT, REPORT_DATE);
 
     verify(auditEventRepository, never()).save(any());
+  }
+
+  @Test
+  void recordMisbookingAlerted_savesTheMarkKeyedByTheOrder() {
+    newRecorder()
+        .recordMisbookingAlerted(
+            new MisbookedOrderRowEvent(
+                sampleOrder(), sampleRow(), "ISIN_SIDE_MISMATCH", REPORT_DATE));
+
+    verify(auditEventRepository)
+        .save(
+            TransactionAuditEvent.builder()
+                .orderId(123L)
+                .eventType("MISBOOKED_ORDER_ALERTED")
+                .actor("system")
+                .dedupKey("123")
+                .payload(Map.of("reason", "ISIN_SIDE_MISMATCH", "reportDate", "2026-05-13"))
+                .createdAt(NOW)
+                .build());
+  }
+
+  @Test
+  void misbookingAlerted_ofAnOrderNeverMarked_isFalse() {
+    assertThat(newRecorder().misbookingAlerted(sampleOrder())).isFalse();
+  }
+
+  @Test
+  void misbookingAlerted_ofAnOrderMarkedAfterAnEarlierPost_isTrue() {
+    given(auditEventRepository.findByEventTypeAndDedupKey("MISBOOKED_ORDER_ALERTED", "123"))
+        .willReturn(
+            List.of(TransactionAuditEvent.builder().eventType("MISBOOKED_ORDER_ALERTED").build()));
+
+    assertThat(newRecorder().misbookingAlerted(sampleOrder())).isTrue();
   }
 
   @Test

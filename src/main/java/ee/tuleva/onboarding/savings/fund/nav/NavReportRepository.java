@@ -207,6 +207,25 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
       @Param("navDate") LocalDate navDate,
       @Param("accountTypes") List<String> accountTypes);
 
+  @Query(
+      value =
+          """
+          SELECT SUM(nr.market_value)
+          FROM nav_report nr
+          WHERE nr.fund_code = :fundCode AND nr.nav_date = :navDate
+            AND nr.account_type IN (:accountTypes)
+            AND nr.calculation_id = (
+              SELECT calculation_id FROM nav_report
+              WHERE nav_date = :navDate AND fund_code = :fundCode
+              ORDER BY id DESC LIMIT 1
+            )
+          """,
+      nativeQuery = true)
+  Optional<BigDecimal> sumLatestCalculationMarketValueByAccountTypes(
+      @Param("fundCode") String fundCode,
+      @Param("navDate") LocalDate navDate,
+      @Param("accountTypes") List<String> accountTypes);
+
   Optional<NavReportRow> findFirstByFundCodeAndNavDateOrderByIdDesc(
       String fundCode, LocalDate navDate);
 

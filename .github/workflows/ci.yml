@@ -37,6 +37,7 @@ jobs:
         with:
           name: test-timings
           path: test-timings.tsv
+          overwrite: true
 
   test:
     name: test (${{ matrix.shard }})
@@ -61,7 +62,7 @@ jobs:
           docker run --detach --name postgres --publish 5432:5432
           --env POSTGRES_DB=testdb --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test
           postgres:18-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-          > /dev/null 2>&1 &
+          > /tmp/postgres-start.log 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,21 +72,24 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-read-only: ${{ strategy.job-index != 0 }}
+          cache-read-only: ${{ github.ref != 'refs/heads/master' || strategy.job-index != 0 }}
       - name: Download the timings the plan job hands every shard, once it has uploaded them
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for _ in $(seq 300); do
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name test-timings && exit 0
+          for _ in $(seq 90); do
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name test-timings; then
+              mkdir -p build/metrics
+              sha256sum test-timings.tsv > "build/metrics/test-timings-shard-${{ matrix.shard }}.sha256"
+              exit 0
+            fi
             sleep 2
           done
           exit 1
       - name: Test
         run: |
-          grep -m1 'model name' /proc/cpuinfo
-          timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { docker logs postgres; exit 1; }
-          ./gradlew testShard --stacktrace --build-cache --profile -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
+          timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { cat /tmp/postgres-start.log; docker logs postgres; exit 1; }
+          ./gradlew testShard --stacktrace --build-cache -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard
         if: always()
         run: |
@@ -112,7 +116,6 @@ jobs:
             build/jacoco/*.exec
             build/test-results/*/*.xml
             build/metrics
-            build/reports/profile
       - name: Upload the main classes the coverage was recorded against
         if: strategy.job-index == 0
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,8 +149,6 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-read-only: false
       - name: Build without the tests, which run in the shards
         run: ./gradlew build springContextGroups -x test -x jacocoTestReport -x jacocoTestCoverageVerification --stacktrace --build-cache
       - name: Upload the test classes' Spring context groups for the next run's shard plan
@@ -188,8 +189,6 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-read-only: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: shard-*
@@ -199,13 +198,19 @@ jobs:
         with:
           name: main-classes
           path: build/classes/java/main
-      - name: Check coverage across all shards
-        run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x compileJava -x compileGroovy --stacktrace --build-cache
       - name: Download the timings this run's shard plan used
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-timings
           path: planned-timings
+      - name: Check that every shard planned from those timings, so each test class ran in exactly one shard
+        run: |
+          planned=$(sha256sum planned-timings/test-timings.tsv | cut -d' ' -f1)
+          for shard in build/metrics/test-timings-shard-*.sha256; do
+            [ "$(cut -d' ' -f1 "$shard")" = "$planned" ] || { echo "Shard planned from other timings: file=$shard"; exit 1; }
+          done
+      - name: Check coverage across all shards
+        run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x compileJava -x compileGroovy --stacktrace --build-cache
       - name: Download the test classes' Spring context groups
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

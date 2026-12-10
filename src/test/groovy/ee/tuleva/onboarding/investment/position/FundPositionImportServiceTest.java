@@ -130,6 +130,25 @@ class FundPositionImportServiceTest {
   }
 
   @Test
+  void upsertPositions_aCorrectionFromALaterReportNamesThatReportAsTheRowsSource() {
+    FundPosition incoming = createPosition(TUK75, "Asset 1");
+    incoming.setReportDate(LocalDate.of(2026, 1, 7));
+    FundPosition existing = withQuantity(incoming, "500");
+    existing.setReportDate(LocalDate.of(2026, 1, 6));
+    given(
+            repository.findByNavDateAndFundAndAccountTypeAndAccountName(
+                incoming.getNavDate(),
+                incoming.getFund(),
+                incoming.getAccountType(),
+                incoming.getAccountName()))
+        .willReturn(Optional.of(existing));
+
+    service.upsertPositions(List.of(incoming));
+
+    assertThat(existing.getReportDate()).isEqualTo(LocalDate.of(2026, 1, 7));
+  }
+
+  @Test
   void upsertPositions_reportsChangedRowsPerFund_countingUpdatedAndNewRows() {
     FundPosition changedTuk75 = createPosition(TUK75, "Asset 1");
     FundPosition unchangedTuk00 = createPosition(TUK00, "Asset 2");

@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -73,13 +74,16 @@ final class TransactionCommandPayloads {
       TransactionCommand command,
       GateCheck gates,
       FundTransactionInput input,
+      CalculationInputs inputReports,
       FundCalculationResult result,
       CalculatedOrders calculated,
-      List<Map<String, Object>> settlementWarnings) {
-    List<TransactionOrder> orders = calculated.orders();
+      PreTradeCheckResult checks,
+      List<Map<String, Object>> settlementWarnings,
+      @Nullable Map<String, Object> modeSuggestion) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put(
         "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
+    payload.put(CalculationInputs.KEY, inputReports.payload());
     putIfPresent(payload, "cashComment", command.getCashComment());
     CashSection cash = input.cashSection();
     if (cash != null) {
@@ -116,7 +120,7 @@ final class TransactionCommandPayloads {
         "output",
         TransactionAuditPayloads.serializeTrades(
             result.trades(),
-            ordersByIsin(orders),
+            ordersByIsin(calculated),
             calculated.priceResolutions(),
             calculated.droppedSales()));
     if (!calculated.sizedSales().isEmpty()) {
@@ -134,31 +138,37 @@ final class TransactionCommandPayloads {
                     cash == null ? Stream.empty() : cash.warnings().stream())
                 .toList()));
     payload.put("modelDrift", TransactionAuditPayloads.serializeModelDrift(input, result));
+    payload.put(PreTradeCheckResult.PAYLOAD_KEY, checks.payload());
+    putIfPresent(payload, ModeSuggestion.PAYLOAD_KEY, modeSuggestion);
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("fund", command.getFund().name());
-    summary.put("mode", command.getMode().name());
-    summary.put("tradeCount", orders.size());
+    summary.put("mode", result.mode().name());
+    Optional.ofNullable(command.getMode())
+        .ifPresent(requested -> summary.put("requestedMode", requested.name()));
+    Optional.ofNullable(command.getSuggestedMode())
+        .ifPresent(suggested -> summary.put("suggestedMode", suggested.name()));
+    summary.put("tradeCount", calculated.orders().size());
     putIfPresent(summary, "netInvestable", plain(result.netInvestable()));
-    putIfPresent(summary, "noTradeReason", noTradeReason(command, result, calculated));
+    putIfPresent(summary, "noTradeReason", noTradeReason(result, calculated));
     payload.put("summary", summary);
     return payload;
   }
 
   private static @Nullable String noTradeReason(
-      TransactionCommand command, FundCalculationResult result, CalculatedOrders calculated) {
+      FundCalculationResult result, CalculatedOrders calculated) {
     if (!calculated.orders().isEmpty() || calculated.droppedSales().isEmpty()) {
       return result.noTradeReason();
     }
     return "No trades: mode=%s, reason=%s, isins=%s"
         .formatted(
-            command.getMode().name(),
+            result.mode().name(),
             TransactionAuditPayloads.NO_UNITS_THE_FUND_MAY_SELL,
             calculated.droppedSales().stream().sorted().toList());
   }
 
-  private static Map<String, TransactionOrder> ordersByIsin(List<TransactionOrder> orders) {
+  private static Map<String, TransactionOrder> ordersByIsin(CalculatedOrders calculated) {
     Map<String, TransactionOrder> map = new LinkedHashMap<>();
-    orders.forEach(order -> map.put(order.getInstrumentIsin(), order));
+    calculated.orders().forEach(order -> map.put(order.getInstrumentIsin(), order));
     return map;
   }
 

@@ -16,7 +16,6 @@ import static java.util.stream.Collectors.toUnmodifiableSet;
 import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
 import ee.tuleva.onboarding.investment.epis.R16FundFlow;
 import ee.tuleva.onboarding.investment.epis.R16PaymentDates;
-import ee.tuleva.onboarding.investment.epis.R16Phase;
 import ee.tuleva.onboarding.investment.epis.R16PhaseCalculator;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR16;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingReport;
@@ -56,13 +55,20 @@ class R16OutflowReader {
         .orElse(R16Reserve.NONE);
   }
 
+  Optional<Long> uploadRead(TulevaFund fund, LocalDate asOfDate) {
+    if (!R16_FUNDS.contains(fund)) {
+      return Optional.empty();
+    }
+    return r16FlowCalculationService.thisMonthsUploadId(asOfDate);
+  }
+
   Optional<MissingReport> missingR16(TulevaFund fund, LocalDate asOfDate) {
     if (!R16_FUNDS.contains(fund) || !r16PhaseCalculator.knowsTradePrepPhaseOf(fund, asOfDate)) {
       return Optional.empty();
     }
     YearMonth paymentMonth = YearMonth.from(asOfDate);
     R16PaymentDates dates = r16FlowCalculationService.paymentDates(paymentMonth);
-    if (!countsOutflow(r16PhaseCalculator.tradePrepPhaseFor(fund, dates, asOfDate))
+    if (!r16PhaseCalculator.tradePrepPhaseFor(fund, dates, asOfDate).countsOutflow()
         || r16FlowCalculationService.isLoaded(paymentMonth)) {
       return Optional.empty();
     }
@@ -121,12 +127,5 @@ class R16OutflowReader {
     Status status =
         units.signum() <= 0 ? NOTHING_FORECAST : booked.contains(type) ? BOOKED : NOT_BOOKED;
     return new R16TypeForecast(type, units, eur, status);
-  }
-
-  private static boolean countsOutflow(R16Phase phase) {
-    return switch (phase) {
-      case ACTIVE, BUFFERED -> true;
-      case IGNORE, VISIBLE -> false;
-    };
   }
 }

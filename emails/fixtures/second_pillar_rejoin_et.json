@@ -3,7 +3,6 @@
     "aktsiafond-6": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "selectedTulevaStockFund": true,
       "paymentRate": 6,
       "paymentRateChange": true
@@ -11,7 +10,6 @@
     "volakirjafond-4": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "selectedTulevaBondFund": true,
       "paymentRate": 4,
       "paymentRateChange": true
@@ -19,7 +17,6 @@
     "muu-fond": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "selectedOtherFund": true,
       "selectedFundName": "LHV Pensionifond Indeks",
       "paymentRate": 6,
@@ -28,14 +25,12 @@
     "jai-vanasse-fondi-2": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "paymentRate": 2,
       "paymentRateChange": false
     },
     "jai-tuleva-aktsiafondi": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaStockFund": true
@@ -43,10 +38,26 @@
     "jai-tuleva-volakirjafondi": {
       "FNAME": "Mari",
       "contributionStartDate": "1. mai 2027",
-      "cancellationDeadline": "30. november 2026",
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaBondFund": true
+    },
+    "aktsiafond-6-alates-jaanuarist": {
+      "FNAME": "Mari",
+      "contributionStartDate": "1. september 2027",
+      "selectedTulevaStockFund": true,
+      "paymentRate": 6,
+      "paymentRateChange": true,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "paymentRateBeforeChange": 2
+    },
+    "jai-vanasse-fondi-6-alates-jaanuarist": {
+      "FNAME": "Mari",
+      "contributionStartDate": "1. september 2027",
+      "paymentRate": 6,
+      "paymentRateChange": false,
+      "paymentRateFulfillmentDate": "01.01.2028",
+      "paymentRateBeforeChange": 2
     }
   }
 }

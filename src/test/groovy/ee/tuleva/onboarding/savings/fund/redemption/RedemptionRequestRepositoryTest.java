@@ -17,6 +17,7 @@ import static java.time.temporal.ChronoUnit.DAYS;
 import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
 class RedemptionRequestRepositoryTest {
@@ -37,6 +39,7 @@ class RedemptionRequestRepositoryTest {
 
   @Autowired RedemptionRequestRepository repository;
   @Autowired TestEntityManager entityManager;
+  @Autowired JdbcClient jdbcClient;
 
   private Long userId;
 
@@ -216,6 +219,53 @@ class RedemptionRequestRepositoryTest {
     assertThat(stored.getErrorReason()).isEqualTo("bank down");
     assertThat(stored.getStatus()).isEqualTo(PAYOUT_HELD);
     assertThat(stored.getHoldReasons()).containsExactly(MANUAL);
+  }
+
+  @Test
+  void keepsTheOriginTheRequestCameFrom() {
+    var origin = new ClientOrigin("203.0.113.7", "FI", "Mozilla/5.0");
+    var request =
+        repository.save(redemptionRequestFixture().userId(userId).requestOrigin(origin).build());
+
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(repository.findById(request.getId()).orElseThrow().getRequestOrigin())
+        .isEqualTo(origin);
+  }
+
+  @Test
+  void readsAStoredOriginCarryingAPropertyThisVersionDoesNotKnow() {
+    var request = repository.save(redemptionRequestFixture().userId(userId).build());
+    entityManager.flush();
+    jdbcClient
+        .sql("UPDATE redemption_request SET request_origin = CAST(:origin AS jsonb) WHERE id = :id")
+        .param(
+            "origin",
+            """
+            {"ipAddress":"203.0.113.7","country":"FI","userAgent":"Mozilla/5.0","asn":64496}""")
+        .param("id", request.getId())
+        .update();
+    entityManager.clear();
+
+    assertThat(repository.findById(request.getId()).orElseThrow().getRequestOrigin())
+        .isEqualTo(new ClientOrigin("203.0.113.7", "FI", "Mozilla/5.0"));
+  }
+
+  @Test
+  void tellsAnOriginWithNothingKnownAboutItApartFromARequestWithNoOriginRecorded() {
+    var originUnknown =
+        repository.save(
+            redemptionRequestFixture().userId(userId).requestOrigin(ClientOrigin.UNKNOWN).build());
+    var originNotRecorded = repository.save(redemptionRequestFixture().userId(userId).build());
+
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(repository.findById(originUnknown.getId()).orElseThrow().getRequestOrigin())
+        .isEqualTo(ClientOrigin.UNKNOWN);
+    assertThat(repository.findById(originNotRecorded.getId()).orElseThrow().getRequestOrigin())
+        .isNull();
   }
 
   @Test

@@ -1,16 +1,12 @@
 package ee.tuleva.onboarding.investment.epis;
 
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
-import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.investment.report.ReportType;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Optional;
@@ -23,15 +19,16 @@ class EpisReportSummaryRepositoryTest {
 
   @Autowired private EpisReportSummaryRepository repository;
   @Autowired private InvestmentReportRepository investmentReportRepository;
+  @Autowired private EpisReportUploadRepository uploadRepository;
 
   @Test
   void save_persistsJsonbDataAndSetsCreatedAt() {
-    Long reportId = saveInvestmentReport(R45, LocalDate.of(2026, 6, 10));
+    Long uploadId = savedUpload(LocalDate.of(2026, 6, 10));
 
     EpisReportSummary saved =
         repository.save(
             EpisReportSummary.builder()
-                .reportId(reportId)
+                .uploadId(uploadId)
                 .reportType(R45)
                 .reportDate(LocalDate.of(2026, 6, 10))
                 .fund(TUK75)
@@ -50,46 +47,29 @@ class EpisReportSummaryRepositoryTest {
   }
 
   @Test
-  void findLatestByTypeAndFund_returnsMostRecentReportDate() {
-    Long olderReportId = saveInvestmentReport(R17_PEVA, LocalDate.of(2026, 4, 1));
-    Long newerReportId = saveInvestmentReport(R17_PEVA, LocalDate.of(2026, 6, 1));
-    repository.save(summary(olderReportId, R17_PEVA, LocalDate.of(2026, 4, 1)));
-    EpisReportSummary newer =
-        repository.save(summary(newerReportId, R17_PEVA, LocalDate.of(2026, 6, 1)));
+  void findByUploadIdAndFund_readsThatUploadsRowForTheFund() {
+    Long olderUpload = savedUpload(LocalDate.of(2026, 6, 10));
+    Long newerUpload = savedUpload(LocalDate.of(2026, 6, 10));
+    repository.save(summary(olderUpload, R45, LocalDate.of(2026, 6, 10)));
+    EpisReportSummary newer = repository.save(summary(newerUpload, R45, LocalDate.of(2026, 6, 10)));
 
-    Optional<EpisReportSummary> latest =
-        repository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(R17_PEVA, TUK75);
-
-    assertThat(latest).contains(newer);
+    assertThat(repository.findByUploadIdAndFund(newerUpload, TUK75)).contains(newer);
+    assertThat(repository.findByUploadIdAndFund(newerUpload, TUK00)).isEmpty();
   }
 
   @Test
-  void findLatestByTypeAndFund_emptyWhenNoMatchingFund() {
-    Long reportId = saveInvestmentReport(R17_PEVA, LocalDate.of(2026, 6, 1));
-    repository.save(summary(reportId, R17_PEVA, LocalDate.of(2026, 6, 1)));
+  void findByUploadId_returnsOnlyThatUploadsRows() {
+    Long yesterdays = savedUpload(LocalDate.of(2026, 6, 9));
+    Long todays = savedUpload(LocalDate.of(2026, 6, 10));
+    repository.save(summary(yesterdays, R45, LocalDate.of(2026, 6, 9)));
+    EpisReportSummary today = repository.save(summary(todays, R45, LocalDate.of(2026, 6, 10)));
 
-    Optional<EpisReportSummary> latest =
-        repository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(R17_PEVA, TUK00);
-
-    assertThat(latest).isEmpty();
+    assertThat(repository.findByUploadId(todays)).containsExactly(today);
   }
 
-  @Test
-  void findByReportTypeAndReportDate_returnsOnlyThatDaysRowsOfThatType() {
-    Long yesterdaysR45 = saveInvestmentReport(R45, LocalDate.of(2026, 6, 9));
-    Long todaysR45 = saveInvestmentReport(R45, LocalDate.of(2026, 6, 10));
-    Long todaysR17 = saveInvestmentReport(R17_PEVA, LocalDate.of(2026, 6, 10));
-    repository.save(summary(yesterdaysR45, R45, LocalDate.of(2026, 6, 9)));
-    EpisReportSummary today = repository.save(summary(todaysR45, R45, LocalDate.of(2026, 6, 10)));
-    repository.save(summary(todaysR17, R17_PEVA, LocalDate.of(2026, 6, 10)));
-
-    assertThat(repository.findByReportTypeAndReportDate(R45, LocalDate.of(2026, 6, 10)))
-        .containsExactly(today);
-  }
-
-  private EpisReportSummary summary(Long reportId, ReportType reportType, LocalDate reportDate) {
+  private EpisReportSummary summary(Long uploadId, ReportType reportType, LocalDate reportDate) {
     return EpisReportSummary.builder()
-        .reportId(reportId)
+        .uploadId(uploadId)
         .reportType(reportType)
         .reportDate(reportDate)
         .fund(TUK75)
@@ -98,15 +78,9 @@ class EpisReportSummaryRepositoryTest {
         .build();
   }
 
-  private Long saveInvestmentReport(ReportType reportType, LocalDate reportDate) {
-    return investmentReportRepository
-        .save(
-            InvestmentReport.builder()
-                .provider(EPIS)
-                .reportType(reportType)
-                .reportDate(reportDate)
-                .createdAt(Instant.now())
-                .build())
+  private Long savedUpload(LocalDate dataDate) {
+    return new EpisUploadFixture(investmentReportRepository, uploadRepository)
+        .r45(dataDate, "R45")
         .getId();
   }
 }

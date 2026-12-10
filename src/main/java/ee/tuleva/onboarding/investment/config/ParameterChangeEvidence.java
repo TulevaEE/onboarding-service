@@ -4,7 +4,6 @@ import ee.tuleva.onboarding.admin.StatedOperator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -18,7 +17,7 @@ public record ParameterChangeEvidence(
         String reason,
     @NotNull @Valid ChangeSource changeSource,
     @NotNull @Valid Person proposal,
-    @NotEmpty @Size(max = MOST_APPROVALS) List<@NotNull @Valid Person> approvals) {
+    @Size(max = MOST_APPROVALS) List<@NotNull @Valid Person> approvals) {
 
   static final int LONGEST_REASON = 1000;
   static final int MOST_APPROVALS = 2;

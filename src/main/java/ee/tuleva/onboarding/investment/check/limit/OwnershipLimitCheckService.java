@@ -30,6 +30,7 @@ class OwnershipLimitCheckService {
   private final HeldSecurities heldSecurities;
   private final UnderlyingFunds underlyingFunds;
   private final OwnershipLimitChecker ownershipLimitChecker;
+  static final String LEFT_OUT = "leftOut";
   private static final String COVERED_EVERY_HOLDING = "coveredEveryHolding";
   private static final String SIZES_COMPARED_WITH_THE_MONTH_BEFORE =
       "sizesComparedWithTheMonthBefore";
@@ -182,7 +183,7 @@ class OwnershipLimitCheckService {
                 result.holdings(),
                 "unverified",
                 result.unverified(),
-                "leftOut",
+                LEFT_OUT,
                 result.leftOut(),
                 STALE_SIZES,
                 result.staleSizes(),

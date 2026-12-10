@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
@@ -26,13 +27,15 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
@@ -50,9 +53,22 @@ class TransactionCommandRunnerTest {
   @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private TransactionPreparationService preparationService;
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
+  @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private EntityManager entityManager;
 
-  @InjectMocks private TransactionCommandRunner runner;
+  private TransactionCommandRunner runner;
+
+  @BeforeEach
+  void setUp() {
+    runner =
+        new TransactionCommandRunner(
+            commandRepository,
+            auditEventRepository,
+            preparationService,
+            inputGateNotifier,
+            summaryNotifier,
+            entityManager);
+  }
 
   private static TransactionBatch batch(Long id, BatchStatus status) {
     return TransactionBatch.builder()
@@ -214,6 +230,102 @@ class TransactionCommandRunnerTest {
         List.of(TUK75), REBALANCE, AS_OF_DATE, THE_DASHBOARDS_STATED_PERSON, Map.of());
 
     then(inputGateNotifier).should().notifyStopped(List.of(tuk75), THE_DASHBOARDS_STATED_PERSON);
+  }
+
+  @Test
+  void createAndProcessAll_withoutAMode_leavesEachFundsModeToItsSuggestion_andSummarisesTheRun() {
+    var tuk75 = stopped(TUK75);
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation ->
+                invocation.<TransactionCommand>getArgument(0).getFund() == TUK75 ? tuk75 : drafted);
+
+    runner.createAndProcessAll(List.of(TUK75, TUK00), null, AS_OF_DATE, ADMIN, Map.of());
+
+    InOrder inOrder = inOrder(inputGateNotifier, summaryNotifier);
+    then(inputGateNotifier).should(inOrder).notifyStopped(List.of(tuk75), ADMIN);
+    then(summaryNotifier)
+        .should(inOrder)
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream().allMatch(fund -> fund.command().getMode() == null)
+                        && prepared.get(0).outcome() == tuk75
+                        && prepared.get(1).outcome() == drafted),
+            eq(ADMIN));
+  }
+
+  @Test
+  void
+      createAndProcessAll_aFundWhoseProcessingThrows_isSummarisedAsFailed_andTheErrorStillReachesTheCaller() {
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willReturn(drafted)
+        .willThrow(new IllegalStateException("Commit failed"));
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcessAll(
+                    List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of()))
+        .isInstanceOf(IllegalStateException.class);
+
+    then(summaryNotifier)
+        .should()
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream()
+                            .map(TradePrepSummaryNotifier.PreparedFund::outcome)
+                            .toList()
+                            .equals(List.of(drafted, new CommandOutcome.Failed()))),
+            eq(ADMIN));
+  }
+
+  @Test
+  void
+      createAndProcess_aCommandWhoseCommitFails_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun_andTheErrorReachesTheCaller() {
+    var commitFailed = new IllegalStateException("Commit failed");
+    List<List<Object>> recordedStates = new ArrayList<>();
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              command.setSuggestedMode(SuggestedMode.BUY);
+              command.setMode(TransactionMode.BUY);
+              command.setBatchId(10L);
+              throw commitFailed;
+            });
+    willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              return recordedStates.add(
+                  Arrays.asList(
+                      command.getFund(),
+                      command.getMode(),
+                      command.getSuggestedMode(),
+                      command.getBatchId()));
+            })
+        .given(preparationService)
+        .recordFailedRun(any(), eq(commitFailed));
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcess(
+                    new CreateTransactionCommandRequest(
+                        TUK75, null, AS_OF_DATE, null, null, null, null, null, null, null, null),
+                    ADMIN))
+        .isSameAs(commitFailed);
+
+    assertThat(recordedStates).containsExactly(Arrays.asList(TUK75, null, null, null));
   }
 
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {

@@ -2,6 +2,8 @@ package ee.tuleva.onboarding.testsupport;
 
 import static java.nio.file.StandardOpenOption.APPEND;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static java.util.Locale.Category.DISPLAY;
+import static java.util.Locale.Category.FORMAT;
 
 import ee.tuleva.onboarding.time.ClockHolder;
 import java.io.IOException;
@@ -11,11 +13,12 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
-import org.jspecify.annotations.Nullable;
+import java.util.function.Consumer;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.support.descriptor.ClassSource;
@@ -29,22 +32,33 @@ import tools.jackson.databind.json.JsonMapper;
 
 public class GlobalStateLeftoverListener implements TestExecutionListener {
 
-  private static final String GRADLE_WORKER = System.getProperty("org.gradle.test.worker");
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
-  private final @Nullable Path report;
+  private final Consumer<Finding> findings;
   private final List<GlobalState> globalState = globalStateAsItIsNow();
   private final Set<UniqueId> runningTestClasses = ConcurrentHashMap.newKeySet();
 
   public GlobalStateLeftoverListener() {
-    this(
-        GRADLE_WORKER == null
-            ? null
-            : Path.of("build/metrics/state-leftovers", "worker-" + GRADLE_WORKER + ".jsonl"));
+    this(findingsOfThisJvm());
   }
 
-  GlobalStateLeftoverListener(@Nullable Path report) {
-    this.report = report;
+  GlobalStateLeftoverListener(Path report) {
+    this(finding -> record(finding, report));
+  }
+
+  private GlobalStateLeftoverListener(Consumer<Finding> findings) {
+    this.findings = findings;
+  }
+
+  static GlobalStateLeftoverListener withoutReport() {
+    return new GlobalStateLeftoverListener(finding -> {});
+  }
+
+  private static Consumer<Finding> findingsOfThisJvm() {
+    return Optional.ofNullable(System.getProperty("org.gradle.test.worker"))
+        .map(worker -> Path.of("build/metrics/state-leftovers", "worker-" + worker + ".jsonl"))
+        .<Consumer<Finding>>map(report -> finding -> record(finding, report))
+        .orElse(finding -> {});
   }
 
   @Override
@@ -65,9 +79,7 @@ public class GlobalStateLeftoverListener implements TestExecutionListener {
     }
     var leaks = globalState.stream().filter(GlobalState::changed).map(GlobalState::name).toList();
     globalState.forEach(GlobalState::restore);
-    if (report != null) {
-      record(new Finding(testClassName(testIdentifier), leaks), report);
-    }
+    findings.accept(new Finding(testClassName(testIdentifier), leaks));
   }
 
   private boolean isNestedInARunningTestClass(TestIdentifier testIdentifier) {
@@ -98,7 +110,7 @@ public class GlobalStateLeftoverListener implements TestExecutionListener {
 
   private static List<GlobalState> globalStateAsItIsNow() {
     var clock = ClockHolder.clock();
-    var locale = Locale.getDefault();
+    var defaultLocales = DefaultLocales.now();
     var timeZone = TimeZone.getDefault();
     return List.of(
         new GlobalState(
@@ -120,8 +132,8 @@ public class GlobalStateLeftoverListener implements TestExecutionListener {
         new GlobalState("MDC", GlobalStateLeftoverListener::mdcHasEntries, MDC::clear),
         new GlobalState(
             "Locale.getDefault",
-            () -> !Locale.getDefault().equals(locale),
-            () -> Locale.setDefault(locale)),
+            () -> !DefaultLocales.now().equals(defaultLocales),
+            defaultLocales::restore),
         new GlobalState(
             "TimeZone.getDefault",
             () -> !TimeZone.getDefault().equals(timeZone),
@@ -134,6 +146,20 @@ public class GlobalStateLeftoverListener implements TestExecutionListener {
   }
 
   record Finding(String testClass, List<String> leaks) {}
+
+  private record DefaultLocales(Locale locale, Locale formatLocale, Locale displayLocale) {
+
+    static DefaultLocales now() {
+      return new DefaultLocales(
+          Locale.getDefault(), Locale.getDefault(FORMAT), Locale.getDefault(DISPLAY));
+    }
+
+    void restore() {
+      Locale.setDefault(locale);
+      Locale.setDefault(FORMAT, formatLocale);
+      Locale.setDefault(DISPLAY, displayLocale);
+    }
+  }
 
   private record GlobalState(String name, BooleanSupplier changedSinceStart, Runnable restorer) {
 

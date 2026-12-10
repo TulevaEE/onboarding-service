@@ -2,18 +2,13 @@ package ee.tuleva.onboarding.investment.transaction.calculation;
 
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_CASH_MISMATCH;
 import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.REBALANCE_NET_NOT_ACHIEVED;
-import static ee.tuleva.onboarding.investment.transaction.LimitStatus.OK;
-import static ee.tuleva.onboarding.investment.transaction.calculation.TradeDistribution.SCALE;
 import static java.math.BigDecimal.ZERO;
-import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.investment.transaction.CalculationWarning;
 import ee.tuleva.onboarding.investment.transaction.FundCalculationResult;
 import ee.tuleva.onboarding.investment.transaction.FundTransactionInput;
-import ee.tuleva.onboarding.investment.transaction.LimitStatus;
 import ee.tuleva.onboarding.investment.transaction.ModelWeight;
-import ee.tuleva.onboarding.investment.transaction.PositionSnapshot;
 import ee.tuleva.onboarding.investment.transaction.TradeCalculation;
 import ee.tuleva.onboarding.investment.transaction.TransactionMode;
 import java.math.BigDecimal;
@@ -43,7 +38,7 @@ public class TradeCalculationEngine {
           case REBALANCE -> RebalancePath.calculateRebalance(input, netInvestable, weightMap);
         };
 
-    List<TradeCalculation> trades = applyLimits(input, rawTrades);
+    List<TradeCalculation> trades = LimitCapping.applyLimits(input, rawTrades);
     ExclusionFunding.requireFunded(input, mode, trades);
     return new FundCalculationResult(
         input.fund(),
@@ -73,6 +68,11 @@ public class TradeCalculationEngine {
       throw new IllegalArgumentException(
           "Gross portfolio value cannot be negative: fund=%s, grossPortfolioValue=%s"
               .formatted(input.fund().name(), input.grossPortfolioValue().toPlainString()));
+    }
+    if (input.grossAssetValue().signum() < 0) {
+      throw new IllegalArgumentException(
+          "Gross asset value cannot be negative: fund=%s, grossAssetValue=%s"
+              .formatted(input.fund().name(), input.grossAssetValue().toPlainString()));
     }
   }
 
@@ -177,48 +177,6 @@ public class TradeCalculationEngine {
     return "No trades: mode=%s, reason=shortfallBelowMinTransactionThreshold, freeCash=%s,"
             .formatted(mode.name(), input.freeCash().toPlainString())
         + " minTransactionThreshold=%s".formatted(input.minTransactionThreshold().toPlainString());
-  }
-
-  private List<TradeCalculation> applyLimits(
-      FundTransactionInput input, List<BigDecimal> rawTrades) {
-    List<TradeCalculation> trades = new ArrayList<>(rawTrades.size());
-    for (int i = 0; i < rawTrades.size(); i++) {
-      trades.add(applyLimitToTrade(input, input.positions().get(i), rawTrades.get(i)));
-    }
-    return List.copyOf(trades);
-  }
-
-  private TradeCalculation applyLimitToTrade(
-      FundTransactionInput input, PositionSnapshot position, BigDecimal tradeAmount) {
-    BigDecimal projectedMarketValue = position.marketValue().add(tradeAmount);
-    BigDecimal projectedWeight =
-        input.grossPortfolioValue().compareTo(ZERO) > 0
-            ? projectedMarketValue.divide(input.grossPortfolioValue(), 6, HALF_UP)
-            : ZERO;
-
-    LimitStatus limitStatus = OK;
-    var limits = input.positionLimits().get(position.isin());
-
-    if (limits != null) {
-      if (projectedWeight.compareTo(limits.hardLimit()) > 0) {
-        if (tradeAmount.compareTo(ZERO) > 0) {
-          BigDecimal maxAllowedMarketValue =
-              input
-                  .grossPortfolioValue()
-                  .multiply(limits.hardLimit().subtract(new BigDecimal("0.0001")));
-          BigDecimal maxTrade = maxAllowedMarketValue.subtract(position.marketValue());
-          tradeAmount = maxTrade.max(ZERO).setScale(SCALE, HALF_UP);
-
-          projectedMarketValue = position.marketValue().add(tradeAmount);
-          projectedWeight = projectedMarketValue.divide(input.grossPortfolioValue(), 6, HALF_UP);
-        }
-        limitStatus = LimitStatus.HARD_LIMIT_EXCEEDED;
-      } else if (projectedWeight.compareTo(limits.softLimit()) > 0) {
-        limitStatus = LimitStatus.SOFT_LIMIT_EXCEEDED;
-      }
-    }
-
-    return new TradeCalculation(position.isin(), tradeAmount, projectedWeight, limitStatus);
   }
 
   private BigDecimal netInvestable(FundTransactionInput input) {

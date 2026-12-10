@@ -19,10 +19,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionResult;
 import ee.tuleva.onboarding.investment.epis.EpisReportIngestionService;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDate;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.DataDateInCycle;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.PaymentMonth;
+import ee.tuleva.onboarding.investment.epis.EpisReportPeriod.TiedToCycle;
+import ee.tuleva.onboarding.investment.epis.EpisReportRefusedException;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlows;
+import ee.tuleva.onboarding.investment.epis.PevaRavaLimitDates;
+import ee.tuleva.onboarding.investment.epis.PevaRavaPaymentLimit;
 import ee.tuleva.onboarding.investment.epis.PevaRavaPhase;
+import ee.tuleva.onboarding.investment.epis.PevaRavaReportUploads;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatus;
 import ee.tuleva.onboarding.investment.epis.PevaRavaStatusService;
 import ee.tuleva.onboarding.investment.epis.R16FundStatus;
@@ -42,6 +51,7 @@ import java.math.BigDecimal;
 import java.nio.charset.Charset;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +90,11 @@ class TransactionRegistryControllerTest {
   @MockitoBean private R45ReportService r45ReportService;
   @MockitoBean private R16StatusService r16StatusService;
   @MockitoBean private SettlementTimingWarningService settlementTimingWarningService;
+
+  private static final EpisReportPeriod JUNE_11 = new DataDate(LocalDate.parse("2026-06-11"));
+  private static final EpisReportPeriod APRIL_CYCLE =
+      new TiedToCycle(
+          new PevaRavaCycle(LocalDate.parse("2026-03-31"), LocalDate.parse("2026-05-01")));
 
   private static final String FT_CONFIRMATION_JSON =
       """
@@ -492,8 +507,10 @@ class TransactionRegistryControllerTest {
         .willReturn(
             new EpisReportIngestionResult(
                 7L,
+                107L,
                 ReportType.R45,
                 LocalDate.parse("2026-06-11"),
+                new DataDate(LocalDate.parse("2026-06-11")),
                 Map.of(TUK75, Map.of("netEur", new BigDecimal("-80000.00")))));
 
     mockMvc
@@ -506,20 +523,29 @@ class TransactionRegistryControllerTest {
                 .content(csv))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(7))
+        .andExpect(jsonPath("$.uploadId").value(107))
         .andExpect(jsonPath("$.reportType").value("R45"))
         .andExpect(jsonPath("$.reportDate").value("2026-06-11"))
+        .andExpect(jsonPath("$.period.kind").value("DATA_DATE"))
+        .andExpect(jsonPath("$.period.dataDate").value("2026-06-11"))
         .andExpect(jsonPath("$.fundSummaries.TUK75.netEur").value(-80000.00));
   }
 
   @Test
-  void importReport_multipartFile_returnsIngestionResult() throws Exception {
+  void importReport_multipartFile_returnsIngestionResultNamingTheR17sDataDateAndCycle()
+      throws Exception {
     String csv = "Väärtpaber;Osakuid\n";
     given(episReportIngestionService.ingestReport(ReportType.R17_PEVA, csv, "alice"))
         .willReturn(
             new EpisReportIngestionResult(
                 8L,
+                108L,
                 ReportType.R17_PEVA,
                 LocalDate.parse("2026-06-11"),
+                new DataDateInCycle(
+                    LocalDate.parse("2026-04-01"),
+                    new PevaRavaCycle(
+                        LocalDate.parse("2026-03-31"), LocalDate.parse("2026-05-01"))),
                 Map.of(TUK00, Map.of("pikUnits", new BigDecimal("1234.567890")))));
 
     mockMvc
@@ -531,6 +557,11 @@ class TransactionRegistryControllerTest {
                 .header("X-Admin-Token", "alice-token"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reportId").value(8))
+        .andExpect(jsonPath("$.uploadId").value(108))
+        .andExpect(jsonPath("$.period.kind").value("DATA_DATE_IN_PEVA_RAVA_CYCLE"))
+        .andExpect(jsonPath("$.period.dataDate").value("2026-04-01"))
+        .andExpect(jsonPath("$.period.cycle.lockDate").value("2026-03-31"))
+        .andExpect(jsonPath("$.period.cycle.execDate").value("2026-05-01"))
         .andExpect(jsonPath("$.fundSummaries.TUK00.pikUnits").value(1234.567890));
   }
 
@@ -540,7 +571,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                9L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
+                9L,
+                109L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -555,7 +591,10 @@ class TransactionRegistryControllerTest {
                 .with(csrf())
                 .header("X-Admin-Token", "valid-token"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.reportId").value(9));
+        .andExpect(jsonPath("$.reportId").value(9))
+        .andExpect(jsonPath("$.period.kind").value("PEVA_RAVA_CYCLE"))
+        .andExpect(jsonPath("$.period.cycle.lockDate").value("2026-03-31"))
+        .andExpect(jsonPath("$.period.cycle.execDate").value("2026-05-01"));
   }
 
   @Test
@@ -564,7 +603,7 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R45, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                10L, ReportType.R45, LocalDate.parse("2026-06-11"), Map.of()));
+                10L, 110L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
 
     mockMvc
         .perform(
@@ -584,7 +623,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                12L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
+                12L,
+                112L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -608,7 +652,12 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, csv, "shared-admin-token"))
         .willReturn(
             new EpisReportIngestionResult(
-                11L, ReportType.R21_RAVA, LocalDate.parse("2026-06-11"), Map.of()));
+                11L,
+                111L,
+                ReportType.R21_RAVA,
+                LocalDate.parse("2026-06-11"),
+                APRIL_CYCLE,
+                Map.of()));
 
     mockMvc
         .perform(
@@ -656,6 +705,85 @@ class TransactionRegistryControllerTest {
   }
 
   @Test
+  void importReport_anR16_namesThePaymentMonthItWasLoadedUnder() throws Exception {
+    String csv = "Kuu: 2026 07\n";
+    given(
+            episReportIngestionService.ingestReport(
+                ReportType.R16_FORECASTED_PAYMENTS, csv, "shared-admin-token"))
+        .willReturn(
+            new EpisReportIngestionResult(
+                13L,
+                113L,
+                ReportType.R16_FORECASTED_PAYMENTS,
+                LocalDate.parse("2026-06-11"),
+                new PaymentMonth(YearMonth.of(2026, 7)),
+                Map.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R16_FORECASTED_PAYMENTS")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content(csv))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.period.kind").value("PAYMENT_MONTH"))
+        .andExpect(jsonPath("$.period.paymentMonth").value("2026-07"));
+  }
+
+  @Test
+  void importReport_anEmptyTextBody_isRefusedAsAnEmptyFile() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R45")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content(new byte[0]))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("EPIS report file is empty: type=R45"));
+
+    verifyNoInteractions(episReportIngestionService);
+  }
+
+  @Test
+  void importReport_anEmptyMultipartFile_isRefusedAsAnEmptyFile() throws Exception {
+    mockMvc
+        .perform(
+            multipart("/admin/transaction-registry/import-report")
+                .file(new MockMultipartFile("file", "r16.csv", "text/csv", new byte[0]))
+                .queryParam("type", "R16_FORECASTED_PAYMENTS")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.error").value("EPIS report file is empty: type=R16_FORECASTED_PAYMENTS"));
+
+    verifyNoInteractions(episReportIngestionService);
+  }
+
+  @Test
+  void importReport_refusedForTheServersCurrentState_returnsConflictWithTheReason()
+      throws Exception {
+    given(episReportIngestionService.ingestReport(ReportType.R21_RAVA, "csv", "shared-admin-token"))
+        .willThrow(
+            new EpisReportRefusedException("No active PEVA/RAVA cycle found: today=2026-06-11"));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-registry/import-report")
+                .queryParam("type", "R21_RAVA")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType("text/plain")
+                .content("csv"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("No active PEVA/RAVA cycle found: today=2026-06-11"));
+  }
+
+  @Test
   void importReport_withInvalidToken_returnsUnauthorized() throws Exception {
     mockMvc
         .perform(
@@ -690,7 +818,21 @@ class TransactionRegistryControllerTest {
                         new BigDecimal("350.00"),
                         new BigDecimal("350.00"),
                         new BigDecimal("355000"),
-                        new BigDecimal("360000")))));
+                        new BigDecimal("360000"))),
+                new PevaRavaLimitDates(
+                    LocalDate.parse("2026-05-04"),
+                    LocalDate.parse("2026-04-21"),
+                    LocalDate.parse("2026-04-22"),
+                    LocalDate.parse("2026-04-30"),
+                    LocalDate.parse("2026-05-05"),
+                    LocalDate.parse("2026-04-15")),
+                new PevaRavaReportUploads(LocalDate.parse("2026-04-16"), null),
+                Map.of(
+                    TUK00,
+                    new PevaRavaPaymentLimit(
+                        new BigDecimal("150.00"),
+                        new BigDecimal("200.00"),
+                        new BigDecimal("355000")))));
 
     mockMvc
         .perform(
@@ -703,7 +845,39 @@ class TransactionRegistryControllerTest {
         .andExpect(jsonPath("$.tuk75.dActiveDate").value("2026-04-22"))
         .andExpect(jsonPath("$.tuk00.sellByDate").value("2026-04-23"))
         .andExpect(jsonPath("$.tuk00.dActive").value(true))
-        .andExpect(jsonPath("$.flows.TUK00.liquidityRequired").value(350.00));
+        .andExpect(jsonPath("$.flows.TUK00.liquidityRequired").value(350.00))
+        .andExpect(jsonPath("$.limitDates.noticeDay").value("2026-04-22"))
+        .andExpect(jsonPath("$.limitDates.deadline").value("2026-04-30"))
+        .andExpect(jsonPath("$.uploads.r17UploadedOn").value("2026-04-16"))
+        .andExpect(jsonPath("$.uploads.r21UploadedOn").doesNotExist())
+        .andExpect(jsonPath("$.paymentLimits.TUK00.executionDayOutflow").value(150.00))
+        .andExpect(jsonPath("$.paymentLimits.TUK00.limit").value(355000));
+  }
+
+  @Test
+  void pevaRavaStatus_answersThePersonTheDashboardStated() throws Exception {
+    given(pevaRavaStatusService.status())
+        .willReturn(
+            new PevaRavaStatus(
+                PevaRavaPhase.IGNORE, null, null, null, Map.of(), null, null, Map.of()));
+
+    mockMvc
+        .perform(
+            get("/admin/transaction-registry/peva-rava/status")
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.phase").value("IGNORE"));
+  }
+
+  @Test
+  void pevaRavaStatus_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(get("/admin/transaction-registry/peva-rava/status"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(pevaRavaStatusService);
   }
 
   @Test
@@ -805,7 +979,7 @@ class TransactionRegistryControllerTest {
                     TUK00,
                     LocalDate.parse("2026-05-04"),
                     LocalDate.parse("2026-05-01"),
-                    "FUND sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
+                    "Sell placed today settles after PEVA/RAVA execution: fund=TUK00,"
                         + " sellSettlementDate=2026-05-04, execDate=2026-05-01")));
 
     mockMvc
@@ -875,7 +1049,7 @@ class TransactionRegistryControllerTest {
     given(episReportIngestionService.ingestReport(ReportType.R45, csv, "operator@tuleva.ee"))
         .willReturn(
             new EpisReportIngestionResult(
-                11L, ReportType.R45, LocalDate.parse("2026-06-11"), Map.of()));
+                11L, 111L, ReportType.R45, LocalDate.parse("2026-06-11"), JUNE_11, Map.of()));
 
     mockMvc
         .perform(

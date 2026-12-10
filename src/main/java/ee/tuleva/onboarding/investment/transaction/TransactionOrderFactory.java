@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.OrderRouter.venueOf;
 import static java.math.BigDecimal.ZERO;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
@@ -29,6 +30,7 @@ public class TransactionOrderFactory {
   private static final int STALE_PRICE_THRESHOLD_DAYS = 3;
 
   private final PositionPriceResolver positionPriceResolver;
+  private final OrderRouter orderRouter;
 
   CalculatedOrders createOrders(
       TransactionBatch batch,
@@ -48,7 +50,7 @@ public class TransactionOrderFactory {
       String isin =
           Objects.requireNonNull(
               trade.isin(), "Trade with non-zero amount is missing isin: fund=" + result.fund());
-      var instrumentType = input.instrumentTypes().getOrDefault(isin, InstrumentType.ETF);
+      var instrumentType = orderRouter.instrumentTypeOf(input, isin);
       var transactionType =
           trade.tradeAmount().compareTo(ZERO) > 0 ? TransactionType.BUY : TransactionType.SELL;
       var engineAmount = trade.tradeAmount().abs();
@@ -88,7 +90,7 @@ public class TransactionOrderFactory {
               .orderAmount(orderAmount)
               .orderQuantity(quantity)
               .comment(orderQuantity.stalePriceComment())
-              .orderVenue(input.orderVenues().getOrDefault(isin, OrderVenue.SEB))
+              .orderVenue(venueOf(input, isin, instrumentType))
               .createdAt(createdAt)
               .build());
     }

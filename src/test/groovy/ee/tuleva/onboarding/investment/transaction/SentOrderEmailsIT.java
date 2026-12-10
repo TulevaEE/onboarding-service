@@ -126,6 +126,7 @@ class SentOrderEmailsIT {
   @Autowired private JdbcClient jdbcClient;
 
   @MockitoBean private AtMostOnceEmailSender transport;
+  @MockitoBean private PreTradeCheckGate preTradeCheckGate;
   @MockitoBean private OperationsNotificationService notificationService;
 
   private Long batchId;

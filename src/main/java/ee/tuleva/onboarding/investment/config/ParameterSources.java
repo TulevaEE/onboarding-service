@@ -15,8 +15,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 class ParameterSources {
 
-  private static final int APPROVALS_TO_NAME_AN_UNKNOWN_SOURCE = 1;
-  private static final int APPROVALS_TO_CHANGE_A_KNOWN_SOURCE = 2;
+  private static final int APPROVALS_TO_NAME_AN_UNKNOWN_SOURCE = 2;
+  private static final int APPROVALS_TO_CHANGE_A_KNOWN_SOURCE = 3;
 
   private final ParameterSourceStore store;
   private final Clock clock;

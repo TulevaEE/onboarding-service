@@ -1,9 +1,13 @@
 package ee.tuleva.onboarding.testsupport;
 
 import static java.time.ZoneOffset.UTC;
+import static java.util.Locale.Category.DISPLAY;
+import static java.util.Locale.Category.FORMAT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.junit.platform.engine.TestDescriptor.Type.CONTAINER;
+import static org.junit.platform.engine.TestDescriptor.Type.TEST;
 import static org.junit.platform.engine.TestExecutionResult.successful;
 
 import ee.tuleva.onboarding.time.ClockHolder;
@@ -16,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.function.BooleanSupplier;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,8 @@ class GlobalStateLeftoverListenerTest {
 
   private static final Clock CLOCK_AT_START = ClockHolder.clock();
   private static final Locale LOCALE_AT_START = Locale.getDefault();
+  private static final Locale FORMAT_LOCALE_AT_START = Locale.getDefault(FORMAT);
+  private static final Locale DISPLAY_LOCALE_AT_START = Locale.getDefault(DISPLAY);
   private static final TimeZone TIME_ZONE_AT_START = TimeZone.getDefault();
   private static final UniqueId ENGINE = UniqueId.forEngine("engine");
 
@@ -65,6 +70,8 @@ class GlobalStateLeftoverListenerTest {
     RequestContextHolder.resetRequestAttributes();
     MDC.clear();
     Locale.setDefault(LOCALE_AT_START);
+    Locale.setDefault(FORMAT, FORMAT_LOCALE_AT_START);
+    Locale.setDefault(DISPLAY, DISPLAY_LOCALE_AT_START);
     TimeZone.setDefault(TIME_ZONE_AT_START);
   }
 
@@ -100,6 +107,10 @@ class GlobalStateLeftoverListenerTest {
               "Locale.getDefault",
               () -> Locale.setDefault(Locale.JAPAN),
               () -> Locale.getDefault().equals(LOCALE_AT_START)),
+          globalStateChange(
+              "Locale.getDefault",
+              () -> Locale.setDefault(FORMAT, Locale.JAPAN),
+              () -> Locale.getDefault(FORMAT).equals(FORMAT_LOCALE_AT_START)),
           globalStateChange(
               "TimeZone.getDefault",
               () -> TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Auckland")),
@@ -139,6 +150,23 @@ class GlobalStateLeftoverListenerTest {
   }
 
   @Test
+  void keepsTheFormatAndDisplayLocalesTheJvmStartedWithWhenTheyDifferFromTheDefault()
+      throws IOException {
+    Locale.setDefault(FORMAT, Locale.GERMANY);
+    Locale.setDefault(DISPLAY, Locale.FRANCE);
+    var listenerOfThisJvm = new GlobalStateLeftoverListener(report);
+    var testClass = container(ENGINE.append("class", "TidySpec"), ClassSource.from("TidySpec"));
+    listenerOfThisJvm.executionStarted(testClass);
+
+    listenerOfThisJvm.executionFinished(testClass, successful());
+
+    assertThat(List.of(Locale.getDefault(FORMAT), Locale.getDefault(DISPLAY)))
+        .containsExactly(Locale.GERMANY, Locale.FRANCE);
+    assertThat(Files.readAllLines(report))
+        .containsExactly("{\"testClass\":\"TidySpec\",\"leaks\":[]}");
+  }
+
+  @Test
   void leavesStateAloneWhenANestedClassFinishesInsideItsOuterTestClass() {
     var outer = ENGINE.append("class", "OuterTest");
     var outerClass = container(outer, ClassSource.from("OuterTest"));
@@ -171,7 +199,7 @@ class GlobalStateLeftoverListenerTest {
 
   @Test
   void restoresGlobalStateWithoutAReportOutsideGradle() {
-    var listenerOutsideGradle = new GlobalStateLeftoverListener(null);
+    var listenerOutsideGradle = GlobalStateLeftoverListener.withoutReport();
     var testClass =
         container(ENGINE.append("class", "LeakingSpec"), ClassSource.from("LeakingSpec"));
     listenerOutsideGradle.executionStarted(testClass);
@@ -184,24 +212,38 @@ class GlobalStateLeftoverListenerTest {
   }
 
   private static TestIdentifier container(UniqueId uniqueId, TestSource source) {
-    return TestIdentifier.from(descriptor(uniqueId, source, Type.CONTAINER));
+    return TestIdentifier.from(descriptor(uniqueId, source, CONTAINER));
   }
 
   private static TestIdentifier test(UniqueId uniqueId, TestSource source) {
-    return TestIdentifier.from(descriptor(uniqueId, source, Type.TEST));
+    return TestIdentifier.from(descriptor(uniqueId, source, TEST));
   }
 
   private static AbstractTestDescriptor descriptor(
-      UniqueId uniqueId, @Nullable TestSource source, Type type) {
-    var descriptor =
+      UniqueId uniqueId, TestSource source, Type type) {
+    return withParent(
         new AbstractTestDescriptor(uniqueId, uniqueId.getLastSegment().getValue(), source) {
           @Override
           public Type getType() {
             return type;
           }
-        };
+        });
+  }
+
+  private static AbstractTestDescriptor descriptor(UniqueId uniqueId) {
+    return withParent(
+        new AbstractTestDescriptor(uniqueId, uniqueId.getLastSegment().getValue()) {
+          @Override
+          public Type getType() {
+            return CONTAINER;
+          }
+        });
+  }
+
+  private static AbstractTestDescriptor withParent(AbstractTestDescriptor descriptor) {
+    var uniqueId = descriptor.getUniqueId();
     if (uniqueId.getSegments().size() > 1) {
-      descriptor.setParent(descriptor(uniqueId.removeLastSegment(), null, Type.CONTAINER));
+      descriptor.setParent(descriptor(uniqueId.removeLastSegment()));
     }
     return descriptor;
   }

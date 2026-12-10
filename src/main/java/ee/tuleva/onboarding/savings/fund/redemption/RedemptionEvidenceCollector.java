@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.LegalEntityScreener;
 import ee.tuleva.onboarding.kyc.KycCountryService;
 import ee.tuleva.onboarding.savings.fund.SavingsFundOnboardingRepository;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Evidence;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Onboarding;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Risk;
@@ -38,6 +39,7 @@ class RedemptionEvidenceCollector {
 
   private final UserService userService;
   private final KycCountryService kycCountryService;
+  private final RequestCountryCheck requestCountryCheck;
   private final SanctionAndPepScreener sanctionAndPepScreener;
   private final RiskLevels riskLevels;
   private final SavingsFundOnboardingRepository savingsFundOnboardingRepository;
@@ -120,7 +122,19 @@ class RedemptionEvidenceCollector {
       Supplier<Risk> askedRisk) {
     Risk risk =
         screening.leavesTheRiskLevelUnasked() ? Risk.NOT_ASKED : riskLevel(request, askedRisk);
-    return new Evidence(screening, risk, onboarding, takeoverSignals(request, screening));
+    return new Evidence(
+        screening,
+        risk,
+        onboarding,
+        takeoverSignals(request, screening),
+        countryFindings(request, screening));
+  }
+
+  private Set<CountryFinding> countryFindings(RedemptionRequest request, Screening screening) {
+    if (screening.freezesTheOrder()) {
+      return Set.of();
+    }
+    return requestCountryCheck.findings(request);
   }
 
   private Set<TakeoverSignal> takeoverSignals(RedemptionRequest request, Screening screening) {

@@ -12,6 +12,7 @@ import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportProvider.SWEDBANK;
 import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.investment.report.ReportType.POSITIONS;
+import static ee.tuleva.onboarding.pipeline.PipelineStep.POSITION_IMPORT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -376,6 +377,73 @@ class FundPositionImportJobTest {
 
     verify(reportService, times(14)).getReport(eq(SEB), eq(POSITIONS), any());
     verify(reportService, times(14)).getReport(any(), any(), any());
+  }
+
+  @Test
+  void failsThePositionImportStepWhenADaysImportCrashes() {
+    var crashedDate = LocalDate.now(ZoneOffset.UTC).minusDays(2);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, crashedDate))
+        .willThrow(new IllegalStateException("unparseable row"));
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker)
+        .stepFailed(
+            POSITION_IMPORT,
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
+                + crashedDate
+                + "], error=IllegalStateException");
+    verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT));
+    verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT), anyString());
+    verify(eventPublisher).publishEvent(any(FundPositionsImported.class));
+  }
+
+  @Test
+  void aCrashedDaysFailureAlsoSaysWhatTheOtherDaysImported() {
+    var crashedDate = LocalDate.now(ZoneOffset.UTC).minusDays(2);
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, crashedDate))
+        .willThrow(new IllegalStateException("unparseable row"));
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker)
+        .stepFailed(
+            POSITION_IMPORT,
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
+                + crashedDate
+                + "], error=IllegalStateException, imported=3 new, 0 updated");
+  }
+
+  @Test
+  void completesThePositionImportStepWithTheTotalsWhenDaysImportWithoutACrash() {
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker).stepCompleted(POSITION_IMPORT, "3 new, 0 updated");
+    verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
+  }
+
+  @Test
+  void completesThePositionImportStepWhenNoDayCrashes() {
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+
+    job.onFundPositionImportRequested();
+
+    verify(pipelineTracker).stepCompleted(POSITION_IMPORT);
+    verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
   }
 
   @Test

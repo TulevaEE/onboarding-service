@@ -27,6 +27,7 @@ import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Stream;
@@ -47,6 +48,7 @@ public class MandateEmailService {
   private final SecondPillarPaymentRateService secondPillarPaymentRateService;
   private final AuthenticationHolder authenticationHolder;
   private final SecondPillarLetterScheduler secondPillarLetter;
+  private final SecondPillarContributionMergeVars contributionMergeVars;
 
   public void sendMandate(User user, Mandate mandate, NudgeDecision decision, Locale locale) {
     if (emailPersistenceService.hasEmailsForMandate(mandate.getIdOrThrow())) {
@@ -74,7 +76,7 @@ public class MandateEmailService {
         emailService.newMandrillMessage(
             user.getEmail(),
             templateName,
-            getMergeVars(user, mandate, decision, locale),
+            getMergeVars(user, mandate, emailType, decision, locale),
             decision.emailTags("mandate", "pillar_2"),
             getAttachments(user, mandate));
     emailService
@@ -91,7 +93,7 @@ public class MandateEmailService {
   }
 
   private Map<String, Object> getMergeVars(
-      User user, Mandate mandate, NudgeDecision decision, Locale locale) {
+      User user, Mandate mandate, EmailType emailType, NudgeDecision decision, Locale locale) {
     var mergeVars = new HashMap<String, Object>();
     mergeVars.putAll(getNameMergeVars(user));
 
@@ -101,25 +103,24 @@ public class MandateEmailService {
           secondPillarPaymentRateService.getPaymentRates(
               authenticationHolder.getAuthenticatedPerson());
 
-      mergeVars.put(
-          "newPaymentRate",
+      int newPaymentRate =
           paymentRates
               .getPending()
               .orElseThrow(
                   () ->
                       new NoSuchElementException(
-                          "No second pillar pending payment rate to send an email with")));
+                          "No second pillar pending payment rate to send an email with"));
+      mergeVars.put("newPaymentRate", newPaymentRate);
       mergeVars.put("oldPaymentRate", paymentRates.getCurrent());
       mergeVars.put("decreased", paymentRates.hasPendingDecrease());
       mergeVars.put("increased", paymentRates.hasPendingRaise());
-      mergeVars.put("maxPaymentRate", isMaxPaymentRate(paymentRates.getPending().orElseThrow()));
+      mergeVars.put("maxPaymentRate", isMaxPaymentRate(newPaymentRate));
 
+      LocalDate paymentRateFulfillmentDate =
+          mandateDeadlinesService.getDeadlines().getPaymentRateFulfillmentDate();
       mergeVars.put(
-          "paymentRateFulfillmentDate",
-          mandateDeadlinesService
-              .getDeadlines()
-              .getPaymentRateFulfillmentDate()
-              .format(dateTimeFormatter));
+          "paymentRateFulfillmentDate", paymentRateFulfillmentDate.format(dateTimeFormatter));
+      mergeVars.putAll(contributionMergeVars.of(user, paymentRates, paymentRateFulfillmentDate));
     } else {
       MandateDeadlines deadlines =
           mandateDeadlinesService.getDeadlines(
@@ -143,6 +144,10 @@ public class MandateEmailService {
           requireNonNull(
               fundRepository.findByIsin(sourceFundIsin), "Fund not found: isin=" + sourceFundIsin);
       mergeVars.put("sourceFundName", sourceFund.getName(locale));
+    }
+
+    if (emailType == EmailType.SECOND_PILLAR_MANDATE) {
+      mergeVars.putAll(contributionMergeVars.of(user));
     }
 
     mergeVars.putAll(decision.mergeVars(locale));

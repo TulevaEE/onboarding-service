@@ -39,6 +39,12 @@ class MockPopulationRegisterClient implements PopulationRegisterClient {
   }
 
   @Override
+  public PopulationRegisterResult<PopulationRegisterPerson> fetchSelf(
+      String personalCode, Duration maxAge) {
+    return fetchPerson(personalCode, personalCode, maxAge);
+  }
+
+  @Override
   public PopulationRegisterResult<PopulationRegisterPerson> fetchPersonFresh(
       String requesterPersonalCode, String personalCode) {
     return fetchPerson(requesterPersonalCode, personalCode, Duration.ZERO);

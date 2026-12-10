@@ -53,6 +53,8 @@ class ParameterChangeIT {
   private static final String SECOND_APPROVER = "approver2@tuleva.ee";
   private static final StatedOperator SECOND_APPROVER_STATEMENT =
       new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-1");
+  private static final StatedOperator PROPOSER_STATEMENT =
+      new StatedOperator(PROPOSER, "Proposer", "statement-1");
 
   static class FixedClock {
     @Bean
@@ -235,7 +237,21 @@ class ParameterChangeIT {
   }
 
   @Test
-  void aParameterFromASisekordNeedsTwoApprovals() throws Exception {
+  void aParameterFromASisekordIsNotChangedByItsProposerAlone() throws Exception {
+    change(
+            "versions",
+            """
+            {"parameter": "ESCALATION_THRESHOLD_DAYS", "effectiveDate": "2026-12-07",
+             "value": 5, "evidence": %s}"""
+                .formatted(evidence("proposal-7")),
+            PROPOSER_STATEMENT)
+        .andExpect(status().isForbidden());
+
+    assertThat(changes()).isEmpty();
+  }
+
+  @Test
+  void aParameterFromASisekordAppliesOnOneOtherPersonsApproval() throws Exception {
     change(
             "versions",
             """
@@ -243,27 +259,124 @@ class ParameterChangeIT {
              "value": 5, "evidence": %s}"""
                 .formatted(evidence("proposal-7", SECOND_APPROVER)),
             SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    assertThat(approvals()).containsExactly(tuple(1, SECOND_APPROVER));
+  }
+
+  @Test
+  void aParameterFromASisekordIsNotChangedByItsProposerApprovingItUnderAnotherSpelling()
+      throws Exception {
+    change(
+            "versions",
+            """
+            {"parameter": "ESCALATION_THRESHOLD_DAYS", "effectiveDate": "2026-12-07",
+             "value": 5, "evidence": {"proposalId": "proposal-7", "reason": "Fewer false alarms",
+              "changeSource": {"type": "DECISION", "reference": "Investment committee"},
+              "proposal": {"email": "Proposer@Tuleva.ee", "name": "Proposer",
+                           "at": "2026-12-04T20:00:00Z"},
+              "approvals": [{"email": "%s", "name": "Proposer", "at": "2026-12-04T21:00:00Z"}]}}"""
+                .formatted(PROPOSER),
+            PROPOSER_STATEMENT)
         .andExpect(status().isForbidden());
 
     assertThat(changes()).isEmpty();
   }
 
   @Test
-  void aParameterOfUnknownSourceNeedsTwoApprovals() throws Exception {
+  void aParameterOfUnknownSourceIsNotChangedByItsProposerAlone() throws Exception {
+    versionProposedAlone("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-8", PROPOSER_STATEMENT)
+        .andExpect(status().isForbidden());
+
+    assertThat(changes()).isEmpty();
+  }
+
+  @Test
+  void aParameterOfUnknownSourceAppliesOnOneOtherPersonsApproval() throws Exception {
     versionApprovedOnlyBy("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-8")
+        .andExpect(status().isCreated());
+
+    assertThat(approvals()).containsExactly(tuple(1, SECOND_APPROVER));
+  }
+
+  @Test
+  void aUnitReconciliationThresholdOfUnknownSourceIsNotChangedByItsProposerAlone()
+      throws Exception {
+    change(
+            "unit-reconciliation-thresholds/versions",
+            """
+            {"fund": "TKF100", "effectiveDate": "2026-12-07", "warningUnits": 2,
+             "failUnits": 20, "evidence": %s}"""
+                .formatted(evidence("proposal-8")),
+            PROPOSER_STATEMENT)
         .andExpect(status().isForbidden());
 
     assertThat(changes()).isEmpty();
   }
 
   @Test
-  void aParameterFromThePortfolioManagersDecisionAppliesWithOneApproval() throws Exception {
+  void aParameterFromThePortfolioManagersDecisionAppliesOnItsProposalAlone() throws Exception {
+    sourceIs(NAV_FLOW_CONSISTENCY_THRESHOLD, "PORTFOLIO_MANAGER_DECISION");
+
+    versionProposedAlone("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-9", PROPOSER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    assertThat(changes())
+        .containsExactly(
+            tuple(
+                "NAV_FLOW_CONSISTENCY_THRESHOLD",
+                null,
+                null,
+                LocalDate.parse("2026-12-07"),
+                "VERSION",
+                "Fewer false alarms",
+                "DECISION",
+                "Investment committee 2026-12-01",
+                "proposal-9",
+                PROPOSER,
+                PROPOSER,
+                "statement-1"));
+    assertThat(approvals()).isEmpty();
+  }
+
+  @Test
+  void aParameterFromThePortfolioManagersDecisionAlsoAppliesWithAnotherPersonsApproval()
+      throws Exception {
     sourceIs(NAV_FLOW_CONSISTENCY_THRESHOLD, "PORTFOLIO_MANAGER_DECISION");
 
     versionApprovedOnlyBy("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-9")
         .andExpect(status().isCreated());
 
     assertThat(approvals()).containsExactly(tuple(1, SECOND_APPROVER));
+  }
+
+  @Test
+  void aChangeNobodyElseApprovedIsAppliedOnlyUnderItsProposersStatement() throws Exception {
+    sourceIs(NAV_FLOW_CONSISTENCY_THRESHOLD, "OPERATIONAL_RULES");
+
+    versionProposedAlone("NAV_FLOW_CONSISTENCY_THRESHOLD", "proposal-9", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isForbidden());
+
+    assertThat(changes()).isEmpty();
+  }
+
+  @Test
+  void aChangeWithoutItsListOfApprovalsIsRefused() throws Exception {
+    sourceIs(NAV_FLOW_CONSISTENCY_THRESHOLD, "PORTFOLIO_MANAGER_DECISION");
+
+    change(
+            "versions",
+            """
+            {"parameter": "NAV_FLOW_CONSISTENCY_THRESHOLD", "effectiveDate": "2026-12-07",
+             "value": 0.0375, "evidence": {"proposalId": "proposal-9",
+              "reason": "Fewer false alarms",
+              "changeSource": {"type": "DECISION", "reference": "Investment committee"},
+              "proposal": {"email": "%s", "name": "Proposer", "at": "2026-12-04T20:00:00Z"}}}"""
+                .formatted(PROPOSER),
+            PROPOSER_STATEMENT)
+        .andExpect(status().isBadRequest());
+
+    assertThat(changes()).isEmpty();
   }
 
   @Test
@@ -400,6 +513,16 @@ class ParameterChangeIT {
         {"parameter": "%s", "effectiveDate": "2026-12-07", "value": 0.0375, "evidence": %s}"""
             .formatted(parameter, evidence(proposalId, SECOND_APPROVER)),
         SECOND_APPROVER_STATEMENT);
+  }
+
+  private ResultActions versionProposedAlone(
+      String parameter, String proposalId, StatedOperator operator) throws Exception {
+    return change(
+        "versions",
+        """
+        {"parameter": "%s", "effectiveDate": "2026-12-07", "value": 0.0375, "evidence": %s}"""
+            .formatted(parameter, evidence(proposalId)),
+        operator);
   }
 
   private ResultActions change(String path, String body, StatedOperator operator) throws Exception {

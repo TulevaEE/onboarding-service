@@ -17,6 +17,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.never;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -337,6 +338,27 @@ class TransactionAdminServiceTest {
     assertStillAnUnconfirmedDraft(morning);
     assertStillAnUnconfirmedDraft(rerun);
     then(batchConfirmations).shouldHaveNoInteractions();
+    then(batchFinalizer).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void confirmAndSend_aBatchWhosePreTradeChecksFoundAnError_confirmsNoBatchAndSendsNothing() {
+    TransactionBatch tuk75 = batch(10L, DRAFT);
+    TransactionBatch tuv100 = batch(11L, TUV100, DRAFT);
+    given(batchRepository.findById(10L)).willReturn(Optional.of(tuk75));
+    given(batchRepository.findById(11L)).willReturn(Optional.of(tuv100));
+    willDoNothing().given(batchConfirmations).requireConfirmable(tuk75);
+    willThrow(new TransactionBatchRefusedException("C7 another open batch"))
+        .given(batchConfirmations)
+        .requireConfirmable(tuv100);
+
+    assertThatThrownBy(
+            () ->
+                service.confirmAndSend(
+                    List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 3L)), OPERATOR_7))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertStillAnUnconfirmedDraft(tuk75);
+    assertStillAnUnconfirmedDraft(tuv100);
     then(batchFinalizer).shouldHaveNoInteractions();
   }
 
@@ -715,7 +737,7 @@ class TransactionAdminServiceTest {
 
     service.setOrderType(100L, OrderType.NAV, "operator-7");
 
-    then(batchConfirmations).should().lockForOrderTypeChange(order.getBatch());
+    then(batchConfirmations).should().lockForDraftChange(order.getBatch());
   }
 
   @Test
@@ -725,7 +747,7 @@ class TransactionAdminServiceTest {
     given(orderRepository.findById(100L)).willReturn(Optional.of(order));
     willThrow(new ResponseStatusException(CONFLICT, "Batch was modified concurrently"))
         .given(batchConfirmations)
-        .lockForOrderTypeChange(order.getBatch());
+        .lockForDraftChange(order.getBatch());
 
     assertThatThrownBy(() -> service.setOrderType(100L, OrderType.NAV, "operator-7"))
         .isInstanceOf(ResponseStatusException.class)

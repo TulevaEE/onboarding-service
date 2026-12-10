@@ -48,9 +48,12 @@ class PortfolioReconciliationServiceTest {
   private static final String ISIN_C = "IE000QWCYQT0";
   private static final String ISIN_D = "IE00BFNM3G45";
   private static final String ISIN_E = "LU1291106356";
+  private static final String XTRACKERS_WORLD = "IE000I9HGDZ3";
+  private static final String AMUNDI_WORLD = "IE000QWCYQT0";
 
   @Mock private PortfolioCostBasisService costBasisService;
   @Mock private NavReportPositionLookup navReportLookup;
+  @Mock private UnexecutedPendingTrades unexecutedPendingTrades;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private FundPositionRepository fundPositionRepository;
 
@@ -239,7 +242,8 @@ class PortfolioReconciliationServiceTest {
                         ISIN_A,
                         new BigDecimal("8663419.3100"),
                         new BigDecimal("8669802.22000000"),
-                        new BigDecimal("-6382.91000000"))),
+                        new BigDecimal("-6382.91000000"),
+                        BigDecimal.ZERO)),
                 CostBasisRefresh.lockNotTaken()));
   }
 
@@ -294,7 +298,8 @@ class PortfolioReconciliationServiceTest {
             ONE_SIDED,
             null,
             new BigDecimal("120000.00000000"),
-            new BigDecimal("-120000.00000000")));
+            new BigDecimal("-120000.00000000"),
+            BigDecimal.ZERO));
   }
 
   @Test
@@ -306,7 +311,11 @@ class PortfolioReconciliationServiceTest {
 
     verifyMismatches(
         new MismatchEntry(
-            ONE_SIDED, new BigDecimal("50000.0000"), null, new BigDecimal("50000.0000")));
+            ONE_SIDED,
+            new BigDecimal("50000.0000"),
+            null,
+            new BigDecimal("50000.0000"),
+            BigDecimal.ZERO));
   }
 
   @Test
@@ -321,7 +330,8 @@ class PortfolioReconciliationServiceTest {
             HELD_BY_BOTH,
             new BigDecimal("8663419.3100"),
             new BigDecimal("8669802.22000000"),
-            new BigDecimal("-6382.91000000")));
+            new BigDecimal("-6382.91000000"),
+            BigDecimal.ZERO));
   }
 
   @Test
@@ -337,6 +347,92 @@ class PortfolioReconciliationServiceTest {
     service.reconcile(TUK75, AS_OF, REFRESHED);
 
     verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void differencesThatAreExactlyTheDaysPendingBuysWithoutAnExecution_sendNoAlert() {
+    givenOurLedger(
+        costBasis(XTRACKERS_WORLD, "17319814.0000"), costBasis(AMUNDI_WORLD, "35029395.0000"));
+    givenTheNavReport(
+        Map.of(
+            XTRACKERS_WORLD, new BigDecimal("17339149.00000000"),
+            AMUNDI_WORLD, new BigDecimal("35077899.00000000")));
+    given(unexecutedPendingTrades.quantitiesByIsin(TUK75, AS_OF))
+        .willReturn(
+            Map.of(
+                XTRACKERS_WORLD, new BigDecimal("19335"), AMUNDI_WORLD, new BigDecimal("48504")));
+
+    service.reconcile(TUK75, AS_OF, REFRESHED);
+
+    verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void aDifferenceThePendingTradesExplainOnlyPartly_isAlertedWithThePendingPart() {
+    givenOurLedger(costBasis(XTRACKERS_WORLD, "17319814.0000"));
+    givenTheNavReport(Map.of(XTRACKERS_WORLD, new BigDecimal("17340149.00000000")));
+    given(unexecutedPendingTrades.quantitiesByIsin(TUK75, AS_OF))
+        .willReturn(Map.of(XTRACKERS_WORLD, new BigDecimal("19335")));
+
+    service.reconcile(TUK75, AS_OF, REFRESHED);
+
+    verifyMismatches(
+        new MismatchEntry(
+            XTRACKERS_WORLD,
+            new BigDecimal("17319814.0000"),
+            new BigDecimal("17340149.00000000"),
+            new BigDecimal("-20335.00000000"),
+            new BigDecimal("19335")));
+  }
+
+  @Test
+  void aRealDifferenceBesideOneThePendingTradesExplain_isStillAlerted() {
+    givenOurLedger(
+        costBasis(XTRACKERS_WORLD, "17319814.0000"), costBasis(HELD_BY_BOTH, "1000.0000"));
+    givenTheNavReport(
+        Map.of(
+            XTRACKERS_WORLD, new BigDecimal("17339149.00000000"),
+            HELD_BY_BOTH, new BigDecimal("1500.00000000")));
+    given(unexecutedPendingTrades.quantitiesByIsin(TUK75, AS_OF))
+        .willReturn(Map.of(XTRACKERS_WORLD, new BigDecimal("19335")));
+
+    service.reconcile(TUK75, AS_OF, REFRESHED);
+
+    verifyMismatches(
+        new MismatchEntry(
+            HELD_BY_BOTH,
+            new BigDecimal("1000.0000"),
+            new BigDecimal("1500.00000000"),
+            new BigDecimal("-500.00000000"),
+            BigDecimal.ZERO));
+  }
+
+  @Test
+  void aFailureReadingThePendingTrades_stillAlertsEveryDifference() {
+    givenOurLedger(costBasis(XTRACKERS_WORLD, "17319814.0000"));
+    givenTheNavReport(Map.of(XTRACKERS_WORLD, new BigDecimal("17339149.00000000")));
+    given(unexecutedPendingTrades.quantitiesByIsin(TUK75, AS_OF))
+        .willThrow(new IllegalStateException("database unavailable"));
+
+    service.reconcile(TUK75, AS_OF, REFRESHED);
+
+    verifyMismatches(
+        new MismatchEntry(
+            XTRACKERS_WORLD,
+            new BigDecimal("17319814.0000"),
+            new BigDecimal("17339149.00000000"),
+            new BigDecimal("-19335.00000000"),
+            BigDecimal.ZERO));
+  }
+
+  @Test
+  void quantitiesThatAgree_neverReadThePendingReport() {
+    givenOurLedger(costBasis(XTRACKERS_WORLD, "17319814.0000"));
+    givenTheNavReport(Map.of(XTRACKERS_WORLD, new BigDecimal("17319814.00000000")));
+
+    service.reconcile(TUK75, AS_OF, REFRESHED);
+
+    verifyNoInteractions(unexecutedPendingTrades, eventPublisher);
   }
 
   private void givenOurLedger(PortfolioCostBasisSnapshot... rows) {

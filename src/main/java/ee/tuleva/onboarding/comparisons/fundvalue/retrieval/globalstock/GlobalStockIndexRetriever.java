@@ -102,7 +102,9 @@ public class GlobalStockIndexRetriever implements ComparisonIndexRetriever {
     try (InputStream download = ftpClient.downloadFileStream(path)) {
       file = download.readAllBytes();
     }
-    ftpClient.completePendingCommand();
+    if (!ftpClient.completePendingCommand()) {
+      throw new IllegalStateException("FTP transfer did not complete: path=" + path);
+    }
     return file;
   }
 

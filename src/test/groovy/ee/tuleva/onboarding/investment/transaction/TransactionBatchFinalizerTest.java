@@ -14,6 +14,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
@@ -72,7 +73,9 @@ class TransactionBatchFinalizerTest {
 
   @BeforeEach
   void setUp() {
-    var orderFactory = new TransactionOrderFactory(positionPriceResolver);
+    var orderFactory =
+        new TransactionOrderFactory(
+            positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class)));
     finalizer =
         new TransactionBatchFinalizer(
             orderRepository,

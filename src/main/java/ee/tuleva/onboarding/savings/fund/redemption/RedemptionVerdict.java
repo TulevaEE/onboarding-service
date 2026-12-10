@@ -18,6 +18,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 public final class RedemptionVerdict {
 
@@ -74,11 +75,29 @@ public final class RedemptionVerdict {
     CONTACT_CHANGED
   }
 
+  public enum CountryFinding {
+    REQUESTED_FROM_ANOTHER_COUNTRY(RedemptionHoldReason.REQUEST_FROM_ANOTHER_COUNTRY),
+    REQUEST_COUNTRY_UNKNOWN(RedemptionHoldReason.REQUEST_COUNTRY_UNKNOWN),
+    RESIDENCE_UNKNOWN(RedemptionHoldReason.RESIDENCE_COUNTRY_UNKNOWN),
+    RESIDENCE_RECENTLY_CHANGED(RedemptionHoldReason.RESIDENCE_RECENTLY_CHANGED);
+
+    private final RedemptionHoldReason holdReason;
+
+    CountryFinding(RedemptionHoldReason holdReason) {
+      this.holdReason = holdReason;
+    }
+  }
+
   public record Evidence(
-      Screening screening, Risk risk, Onboarding onboarding, Set<TakeoverSignal> takeoverSignals) {
+      Screening screening,
+      Risk risk,
+      Onboarding onboarding,
+      Set<TakeoverSignal> takeoverSignals,
+      Set<CountryFinding> countryFindings) {
 
     public Evidence {
       takeoverSignals = Set.copyOf(takeoverSignals);
+      countryFindings = Set.copyOf(countryFindings);
     }
   }
 
@@ -114,9 +133,11 @@ public final class RedemptionVerdict {
   }
 
   public static Set<RedemptionHoldReason> holdReasons(Evidence evidence) {
-    return HOLD_REASONS.entrySet().stream()
-        .filter(reason -> reason.getValue().test(evidence))
-        .map(Map.Entry::getKey)
+    return Stream.concat(
+            HOLD_REASONS.entrySet().stream()
+                .filter(reason -> reason.getValue().test(evidence))
+                .map(Map.Entry::getKey),
+            evidence.countryFindings().stream().map(finding -> finding.holdReason))
         .collect(toCollection(() -> EnumSet.noneOf(RedemptionHoldReason.class)));
   }
 
@@ -125,7 +146,8 @@ public final class RedemptionVerdict {
         || onboardingIncomplete(evidence)
         || highRisk(evidence)
         || riskLevelNotYetUsable(evidence)
-        || accountTakeoverSuspected(evidence);
+        || accountTakeoverSuspected(evidence)
+        || !evidence.countryFindings().isEmpty();
   }
 
   private static boolean screeningUnavailable(Evidence evidence) {

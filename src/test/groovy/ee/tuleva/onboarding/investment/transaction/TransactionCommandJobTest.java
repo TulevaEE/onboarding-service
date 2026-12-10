@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.investment.transaction.CommandStatus.FAILED;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PENDING;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PROCESSING;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
@@ -10,13 +9,14 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,10 +32,8 @@ class TransactionCommandJobTest {
   @Mock private TransactionCommandRepository commandRepository;
   @Mock private TransactionPreparationService preparationService;
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
+  @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private ApplicationEventPublisher eventPublisher;
-
-  private final Clock clock =
-      Clock.fixed(Instant.parse("2026-01-15T10:00:00Z"), ZoneId.of("Europe/Tallinn"));
 
   private TransactionCommandJob job;
 
@@ -43,7 +41,11 @@ class TransactionCommandJobTest {
   void setUp() {
     job =
         new TransactionCommandJob(
-            commandRepository, preparationService, inputGateNotifier, eventPublisher, clock);
+            commandRepository,
+            preparationService,
+            inputGateNotifier,
+            summaryNotifier,
+            eventPublisher);
   }
 
   @Test
@@ -64,9 +66,58 @@ class TransactionCommandJobTest {
 
     job.processCommands();
 
-    var inOrder = inOrder(preparationService, inputGateNotifier);
+    var inOrder = inOrder(preparationService, inputGateNotifier, summaryNotifier);
     inOrder.verify(preparationService).processCommand(tuv100);
     inOrder.verify(inputGateNotifier).notifyStopped(List.of(tuk75Stop, tuk00Stop));
+    inOrder
+        .verify(summaryNotifier)
+        .notifyReady(
+            List.of(
+                new TradePrepSummaryNotifier.PreparedFund(tuk75, tuk75Stop),
+                new TradePrepSummaryNotifier.PreparedFund(tuk00, tuk00Stop),
+                new TradePrepSummaryNotifier.PreparedFund(tuv100, new CommandOutcome.Failed())));
+  }
+
+  @Test
+  void processCommands_summarisesACommandThatThrewAsFailed() {
+    var tuk75 = pending(1L, TUK75);
+    when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(tuk75));
+    doThrow(new RuntimeException("Unexpected")).when(preparationService).processCommand(tuk75);
+
+    job.processCommands();
+
+    verify(summaryNotifier)
+        .notifyReady(
+            List.of(new TradePrepSummaryNotifier.PreparedFund(tuk75, new CommandOutcome.Failed())));
+  }
+
+  @Test
+  void
+      processCommands_aCommandWhoseCommitFailsAfterItsCalculation_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun() {
+    var leftToTheSuggestion = pending(1L, TUK75);
+    leftToTheSuggestion.setMode(null);
+    var commitFailed = new IllegalStateException("Commit failed");
+    List<List<Object>> recordedStates = new ArrayList<>();
+    given(commandRepository.findByStatus(PENDING)).willReturn(List.of(leftToTheSuggestion));
+    given(preparationService.processCommand(leftToTheSuggestion))
+        .willAnswer(
+            invocation -> {
+              leftToTheSuggestion.setSuggestedMode(SuggestedMode.BUY);
+              leftToTheSuggestion.setMode(BUY);
+              leftToTheSuggestion.setBatchId(10L);
+              throw commitFailed;
+            });
+    willAnswer(invocation -> recordedStates.add(stateOf(invocation.getArgument(0))))
+        .given(preparationService)
+        .recordFailedRun(leftToTheSuggestion, commitFailed);
+
+    job.processCommands();
+
+    assertThat(recordedStates).containsExactly(Arrays.asList(null, null, null));
+  }
+
+  private static List<Object> stateOf(TransactionCommand command) {
+    return Arrays.asList(command.getMode(), command.getSuggestedMode(), command.getBatchId());
   }
 
   @Test
@@ -163,28 +214,6 @@ class TransactionCommandJobTest {
 
     verify(preparationService).processCommand(command1);
     verify(preparationService).processCommand(command2);
-  }
-
-  @Test
-  void processCommands_onUnexpectedException_marksCommandFailed() {
-    var command =
-        TransactionCommand.builder()
-            .id(1L)
-            .fund(TUV100)
-            .mode(BUY)
-            .asOfDate(LocalDate.of(2026, 1, 15))
-            .manualAdjustments(Map.of())
-            .status(PENDING)
-            .build();
-
-    when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(command));
-    doThrow(new RuntimeException("Boom")).when(preparationService).processCommand(command);
-
-    job.processCommands();
-
-    assertThat(command.getStatus()).isEqualTo(FAILED);
-    assertThat(command.getErrorMessage()).isEqualTo("Boom");
-    assertThat(command.getProcessedAt()).isEqualTo(Instant.parse("2026-01-15T10:00:00Z"));
   }
 
   @Test

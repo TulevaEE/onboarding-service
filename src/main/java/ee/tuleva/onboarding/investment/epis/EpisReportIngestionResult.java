@@ -7,6 +7,8 @@ import java.util.Map;
 
 public record EpisReportIngestionResult(
     Long reportId,
+    Long uploadId,
     ReportType reportType,
     LocalDate reportDate,
+    EpisReportPeriod period,
     Map<TulevaFund, Map<String, Object>> fundSummaries) {}

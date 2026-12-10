@@ -347,6 +347,47 @@ class ApplicationServiceSpec extends Specification {
     0 * rejoinCancellations.isCanceled(_, _)
   }
 
+  def "a pending rejoin names the day contributions restart"() {
+    given:
+    def person = sampleAuthenticatedPersonAndMember().build()
+    def rejoinApplication = samplePendingRejoinApplicationDto()
+    def deadlines = sampleDeadlines()
+    mandateGateway.getApplications(person) >> [rejoinApplication, sampleTransferApplicationDto()]
+    mandateDeadlinesService.getDeadlines(rejoinApplication.date) >> deadlines
+    rejoinCancellations.isCanceled(person, rejoinApplication) >> false
+
+    expect:
+    applicationService.pendingRejoinContributionStart(person) == Optional.of(deadlines.getFulfillmentDate(REJOIN))
+  }
+
+  @Unroll
+  def "a #status rejoin names no restart day, since contributions restart only through a pending one"() {
+    given:
+    def person = sampleAuthenticatedPersonAndMember().build()
+    def rejoinApplication = samplePendingRejoinApplicationDto()
+    rejoinApplication.status = status
+    mandateGateway.getApplications(person) >> [rejoinApplication]
+    mandateDeadlinesService.getDeadlines(rejoinApplication.date) >> sampleDeadlines()
+
+    expect:
+    applicationService.pendingRejoinContributionStart(person) == Optional.empty()
+
+    where:
+    status << [COMPLETE, FAILED]
+  }
+
+  def "a rejoin canceled through us names no restart day, though Pensionikeskus may still list it as pending"() {
+    given:
+    def person = sampleAuthenticatedPersonAndMember().build()
+    def rejoinApplication = samplePendingRejoinApplicationDto()
+    mandateGateway.getApplications(person) >> [rejoinApplication]
+    mandateDeadlinesService.getDeadlines(rejoinApplication.date) >> sampleDeadlines()
+    rejoinCancellations.isCanceled(person, rejoinApplication) >> true
+
+    expect:
+    applicationService.pendingRejoinContributionStart(person) == Optional.empty()
+  }
+
   def "a pending application of another type is no pending rejoin"() {
     given:
     def person = samplePerson()

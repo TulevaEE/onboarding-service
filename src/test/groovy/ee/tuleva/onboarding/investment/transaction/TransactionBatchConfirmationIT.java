@@ -31,6 +31,7 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +80,7 @@ class TransactionBatchConfirmationIT {
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionAuditEventRepository auditEventRepository;
   @Autowired private TransactionExecutionRepository executionRepository;
+  @Autowired private TransactionCommandRepository commandRepository;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private TransactionPreparationService preparationService;
@@ -111,6 +113,7 @@ class TransactionBatchConfirmationIT {
 
   @AfterEach
   void cleanUp() {
+    commandRepository.deleteAll();
     auditEventRepository.deleteAll();
     executionRepository.deleteAll();
     orderRepository.deleteAll();
@@ -664,6 +667,41 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void
+      aLaterCalculationThatFoundNoTradesNeeded_requiresARecalculation_whileAnEarlierOneOrAnotherFundsDoesNot() {
+    Long tuv100Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUV100)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    Long tuk75Draft =
+        draftOrderWithRecordedChecks(
+                TransactionBatch.builder()
+                    .fund(TUK75)
+                    .createdBy(PORTFOLIO_MANAGER)
+                    .createdAt(NOW.minusSeconds(900))
+                    .build(),
+                List.of())
+            .getBatch()
+            .getId();
+    noTradesFoundAt(TUV100, NOW.minusSeconds(1800));
+    noTradesFoundAt(TUK75, NOW.minusSeconds(300));
+
+    service.giveFirstConfirmation(tuv100Draft, currentVersion(tuv100Draft), PORTFOLIO_MANAGER);
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    tuk75Draft, currentVersion(tuk75Draft), PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class)
+        .hasMessageContaining("a later calculation of the fund found that no trades are needed");
+  }
+
+  @Test
   void aSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
     TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
     Long batchId = sale.getBatch().getId();
@@ -894,6 +932,19 @@ class TransactionBatchConfirmationIT {
             .instrumentIsin("IE00BFG1TM61")
             .orderStatus(OrderStatus.SENT)
             .orderTimestamp(NOW.minusSeconds(7000))
+            .build());
+  }
+
+  private void noTradesFoundAt(TulevaFund fund, Instant processedAt) {
+    commandRepository.save(
+        TransactionCommand.builder()
+            .fund(fund)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .suggestedMode(SuggestedMode.NO_TRADES)
+            .status(CommandStatus.CALCULATED)
+            .actor(PORTFOLIO_MANAGER)
+            .createdAt(processedAt.minusSeconds(60))
+            .processedAt(processedAt)
             .build());
   }
 

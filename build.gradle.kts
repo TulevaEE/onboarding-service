@@ -250,24 +250,6 @@ dependencyManagement {
 
 tasks {
     test {
-        testLogging {
-            events =
-                setOf(
-                    FAILED,
-                    SKIPPED,
-                    STANDARD_OUT,
-                    STANDARD_ERROR,
-                )
-            showCauses = true
-            showExceptions = true
-            showStackTraces = true
-            exceptionFormat = FULL
-        }
-        useJUnitPlatform()
-        shouldRunAfter(spotlessCheck)
-
-        inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
-
         val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
         outputs.dir(databaseLeftovers)
         doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
@@ -294,6 +276,7 @@ tasks {
 
     jacocoTestReport {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         reports {
             xml.required.set(true)
             html.required.set(true)
@@ -314,6 +297,62 @@ tasks {
         exclude { element -> element.file.path.contains("generated-sources") }
     }
 
+    val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
+    val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
+    val testJvmsPerShard = providers.gradleProperty("testJvmsPerShard").map(String::toInt).orNull
+    if (testShards != null && testShard != null && testJvmsPerShard != null) {
+        val testJvms = testShards * testJvmsPerShard
+        val recordedTestSeconds =
+            providers
+                .gradleProperty("testTimings")
+                .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
+                .orElse("")
+                .get()
+        val testJvmOfTestClass = balanceTestClassesAcrossTestJvms(recordedTestSeconds, testJvms)
+        val testJvmTasks =
+            List(testJvmsPerShard) { jvmOfShard ->
+                val testJvm = testShard * testJvmsPerShard + jvmOfShard
+                register<Test>("testJvm$jvmOfShard") {
+                    description = "Runs the test classes the shard plan gives test JVM $testJvm of $testJvms"
+                    testClassesDirs =
+                        sourceSets.test
+                            .get()
+                            .output.classesDirs
+                    classpath = sourceSets.test.get().runtimeClasspath
+                    maxParallelForks = 1
+                    outputs.cacheIf { false }
+                    exclude { element ->
+                        if (element.isDirectory) {
+                            false
+                        } else {
+                            val testClass = element.path.substringBefore('$').removeSuffix(".class")
+                            (testJvmOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testJvms)) != testJvm
+                        }
+                    }
+                }
+            }
+        register("testShard") {
+            description = "Runs this shard's test JVMs side by side"
+            dependsOn(testJvmTasks)
+        }
+    }
+
+    register<JavaExec>("springContextGroups") {
+        description = "Groups the test classes Spring runs on one cached context, for the CI test shard plan"
+        val report = layout.buildDirectory.file("metrics/spring-context-groups.tsv")
+        val testClassesDirs =
+            sourceSets.test
+                .get()
+                .output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "ee.tuleva.onboarding.testsupport.SpringContextGroups"
+        inputs.files(testClassesDirs)
+        outputs.file(report)
+        argumentProviders.add(
+            CommandLineArgumentProvider { testClassesDirs.map { it.path } + report.get().asFile.path },
+        )
+    }
+
     register<Exec>("scorecard") {
         dependsOn(test, jacocoTestReport, named("pmdMain"))
         commandLine("python3", "scripts/scorecard.py")
@@ -321,6 +360,7 @@ tasks {
 
     jacocoTestCoverageVerification {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         violationRules {
             rule {
                 element = "PACKAGE"
@@ -575,6 +615,7 @@ tasks.withType<JavaCompile> {
     options.compilerArgs.add("1000")
 //    options.compilerArgs.add("-Werror")
     options.errorprone {
+        enabled.set(providers.gradleProperty("skipErrorProne").map { it != "true" }.orElse(true))
         disableAllChecks = true
         error("NullAway")
         option("NullAway:OnlyNullMarked", "true")
@@ -591,6 +632,22 @@ tasks.withType<GroovyCompile> {
 }
 
 tasks.withType<Test> {
+    testLogging {
+        events =
+            setOf(
+                FAILED,
+                SKIPPED,
+                STANDARD_OUT,
+                STANDARD_ERROR,
+            )
+        showCauses = true
+        showExceptions = true
+        showStackTraces = true
+        exceptionFormat = FULL
+    }
+    useJUnitPlatform()
+    shouldRunAfter(tasks.spotlessCheck)
+    inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
     jvmArgs(
         "-XX:+UseParallelGC",
         "-XX:+HeapDumpOnOutOfMemoryError",
@@ -605,3 +662,60 @@ tasks.withType<Test> {
     // A test JVM gets ~4x slower per Spring context after ~300 test classes as contexts accumulate; recycle it
     forkEvery = 250
 }
+
+fun balanceTestClassesAcrossTestJvms(
+    recordedTestSeconds: String,
+    testJvms: Int,
+): Map<String, Int> {
+    val groups =
+        recordedTestSeconds
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .map { line ->
+                line.split('\t').let {
+                    RecordedTestClass(
+                        testClass = it[0],
+                        seconds = it[1].toDouble(),
+                        springContextGroup = it[2],
+                        contextStartSeconds = it[3].toDouble(),
+                    )
+                }
+            }.groupBy { it.springContextGroup }
+            .values
+    val secondsOfOneTestJvm = groups.sumOf { it.secondsInOneTestJvm() } / testJvms
+    val testJvmSeconds = DoubleArray(testJvms)
+    return groups
+        .flatMap { group -> splitIntoShares(group, secondsOfOneTestJvm) }
+        .sortedWith(
+            compareByDescending<List<RecordedTestClass>> { it.secondsInOneTestJvm() }.thenBy { it.first().testClass },
+        ).flatMap { classes ->
+            val testJvm = testJvmSeconds.indices.minBy { testJvmSeconds[it] }
+            testJvmSeconds[testJvm] += classes.secondsInOneTestJvm()
+            classes.map { it.testClass to testJvm }
+        }.toMap()
+}
+
+fun splitIntoShares(
+    group: List<RecordedTestClass>,
+    secondsOfOneTestJvm: Double,
+): List<List<RecordedTestClass>> {
+    val shares = Math.ceil(group.secondsInOneTestJvm() / secondsOfOneTestJvm).toInt().coerceAtLeast(1)
+    val shareSeconds = DoubleArray(shares)
+    val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
+    val longestFirst = compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }
+    group.sortedWith(longestFirst).forEach { testClass ->
+        val share = shareSeconds.indices.minBy { shareSeconds[it] }
+        shareSeconds[share] += testClass.seconds
+        classesOfShare[share] += testClass
+    }
+    return classesOfShare.filter { it.isNotEmpty() }
+}
+
+fun List<RecordedTestClass>.secondsInOneTestJvm() = sumOf { it.seconds } + first().contextStartSeconds
+
+data class RecordedTestClass(
+    val testClass: String,
+    val seconds: Double,
+    val springContextGroup: String,
+    val contextStartSeconds: Double,
+)

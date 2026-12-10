@@ -3,7 +3,9 @@ package ee.tuleva.onboarding.investment.officialvalues;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.Written;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
+import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -41,8 +43,16 @@ class FundLimitWriter {
             .reserveSoft(limit.reserveSoft())
             .reserveHard(limit.reserveHard())
             .minTransaction(limit.minTransaction())
+            .maxFreeCash(maxFreeCashInForce(limit))
             .officialValuesCheckId(checkId)
             .build());
     return new Written(1, 0);
+  }
+
+  private @Nullable BigDecimal maxFreeCashInForce(DocumentFundLimit limit) {
+    return fundLimits
+        .findLatestByFundAsOf(limit.fund(), limit.effectiveDate())
+        .map(FundLimit::getMaxFreeCash)
+        .orElse(null);
   }
 }

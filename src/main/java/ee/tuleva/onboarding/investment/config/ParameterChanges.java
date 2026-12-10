@@ -6,9 +6,12 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 
 import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.instrument.InstrumentReference;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,10 +22,14 @@ import org.springframework.web.server.ResponseStatusException;
 class ParameterChanges {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
+  private static final String INDEX_FUND = "FUND";
+  private static final String FT = "FT";
+  private static final Set<String> TRADABLE_TYPES = Set.of("ETF", INDEX_FUND);
 
   private final ParameterChangeStore store;
   private final ParameterSourceStore sources;
   private final InstrumentTradingExceptions tradingExceptions;
+  private final InstrumentReferenceRepository instruments;
   private final Clock clock;
 
   @Transactional
@@ -65,10 +72,32 @@ class ParameterChanges {
   @Transactional
   ParameterChangeResponse instrumentTradingException(
       InstrumentTradingExceptionRequest request, StatedOperator operator) {
+    var exception =
+        request.keepingWhatItLeavesOutFrom(
+            tradingExceptions.inForceOn(request.effectiveDate()).get(request.isin()));
+    requireTradableAsNamed(exception);
     var change =
         record(request.scope(), request.effectiveDate(), VERSION, request.evidence(), operator);
-    tradingExceptions.record(request, change.changeId());
+    tradingExceptions.record(exception, change.changeId());
     return change;
+  }
+
+  private void requireTradableAsNamed(InstrumentTradingExceptionRequest exception) {
+    String type =
+        instruments
+            .findByIsin(exception.isin())
+            .map(InstrumentReference::getInstrumentType)
+            .filter(TRADABLE_TYPES::contains)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        BAD_REQUEST,
+                        "Instrument is not an ETF or FUND in instrument_reference: isin="
+                            + exception.isin()));
+    if (INDEX_FUND.equals(type) && FT.equals(exception.orderVenue())) {
+      throw new ResponseStatusException(
+          BAD_REQUEST, "Index funds go through SEB, not FT: isin=" + exception.isin());
+    }
   }
 
   private void requireParameterValues(ParameterScope scope) {

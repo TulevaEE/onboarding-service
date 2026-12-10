@@ -60,10 +60,31 @@ class OfficialValuesCheckNotifier {
     }
   }
 
+  void failedToApply(StoredCheck check, RuntimeException failure) {
+    try {
+      notificationService.sendMessage(failureMessage(check, failure), INVESTMENT, WARNING);
+    } catch (Exception e) {
+      log.error("Failed to post official values apply failure: checkId={}", check.id(), e);
+    }
+  }
+
+  static String failureMessage(StoredCheck check, RuntimeException failure) {
+    return "Official values NOT applied, the apply job failed: %s\nCause: %s: %s\nAction: IT to read the log for check %d; the job retries at :50 every hour and posts this until it applies (%s)"
+        .formatted(
+            versionOf(check),
+            failure.getClass().getSimpleName(),
+            failure.getMessage(),
+            check.id(),
+            check.pr());
+  }
+
+  private static String versionOf(StoredCheck check) {
+    return "%s %s version %s, effective %s"
+        .formatted(check.document(), check.kind(), check.version(), check.effectiveFrom());
+  }
+
   static String decisionMessage(StoredCheck check, Decision decision) {
-    String version =
-        "%s %s version %s, effective %s"
-            .formatted(check.document(), check.kind(), check.version(), check.effectiveFrom());
+    String version = versionOf(check);
     return decision.outcome() == REFUSED
         ? "Official values NOT applied: %s\nCause: %s\nAction: fix the stored row or the document, then re-run the official values workflow (check %d, %s)"
             .formatted(version, reasonsInOneLine(decision.reasons()), check.id(), check.pr())

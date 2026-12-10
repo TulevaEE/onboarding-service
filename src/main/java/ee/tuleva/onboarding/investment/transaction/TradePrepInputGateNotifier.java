@@ -32,30 +32,25 @@ class TradePrepInputGateNotifier {
   private final @Nullable String tradePageUrl;
 
   void notifyStopped(List<StoppedByInputGates> stops) {
-    post(stops, List.of());
+    stops.stream()
+        .collect(groupingBy(StoppedByInputGates::asOfDate, LinkedHashMap::new, toList()))
+        .forEach(this::send);
   }
 
   void notifyStopped(List<StoppedByInputGates> stops, Actor startedBy) {
-    post(stops, startedByLines(startedBy));
+    if (!theDashboardShowsTheStopOnItsPage(startedBy)) {
+      notifyStopped(stops);
+    }
   }
 
-  private void post(List<StoppedByInputGates> stops, List<String> startedByLines) {
-    stops.stream()
-        .collect(groupingBy(StoppedByInputGates::asOfDate, LinkedHashMap::new, toList()))
-        .forEach((asOfDate, stopsOfTheDay) -> send(asOfDate, stopsOfTheDay, startedByLines));
+  private static boolean theDashboardShowsTheStopOnItsPage(Actor startedBy) {
+    return startedBy instanceof StatementOperator;
   }
 
-  private static List<String> startedByLines(Actor startedBy) {
-    return startedBy instanceof StatementOperator operator
-        ? List.of("Käivitas: " + operator.name())
-        : List.of();
-  }
-
-  private void send(
-      LocalDate asOfDate, List<StoppedByInputGates> stops, List<String> startedByLines) {
+  private void send(LocalDate asOfDate, List<StoppedByInputGates> stops) {
     try {
       notificationService.sendMessage(
-          TradePageLink.below(message(asOfDate, stops, startedByLines), tradePageUrl), INVESTMENT);
+          TradePageLink.below(message(asOfDate, stops), tradePageUrl), INVESTMENT);
     } catch (RuntimeException e) {
       log.error(
           "Trade prep input gate notification failed: asOfDate={}, funds={}",
@@ -65,15 +60,12 @@ class TradePrepInputGateNotifier {
     }
   }
 
-  private static String message(
-      LocalDate asOfDate, List<StoppedByInputGates> stops, List<String> startedByLines) {
+  private static String message(LocalDate asOfDate, List<StoppedByInputGates> stops) {
     List<TulevaFund> stoppedFunds = fundsOf(stops);
-    return Stream.of(
+    return Stream.concat(
             Stream.of(header(asOfDate, stoppedFunds)),
             fundsByLine(stops).entrySet().stream()
-                .map(line -> withFundsUnlessAllShareIt(line, stoppedFunds)),
-            startedByLines.stream())
-        .flatMap(lines -> lines)
+                .map(line -> withFundsUnlessAllShareIt(line, stoppedFunds)))
         .collect(joining("\n"));
   }
 

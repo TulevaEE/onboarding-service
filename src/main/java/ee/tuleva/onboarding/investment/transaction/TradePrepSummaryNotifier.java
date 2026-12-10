@@ -38,31 +38,28 @@ class TradePrepSummaryNotifier {
   private final @Nullable String tradePageUrl;
 
   void notifyReady(List<PreparedFund> prepared) {
-    post(prepared, Optional.empty());
+    prepared.stream()
+        .collect(groupingBy(PreparedFund::asOfDate, LinkedHashMap::new, toList()))
+        .forEach(this::send);
   }
 
   void notifyReady(List<PreparedFund> prepared, Actor startedBy) {
-    post(
-        prepared,
-        startedBy instanceof StatementOperator operator
-            ? Optional.of(operator.name())
-            : Optional.empty());
+    if (!theDashboardPostsItsOwnSummaryOfTheVersion(startedBy)) {
+      notifyReady(prepared);
+    }
   }
 
-  private void post(List<PreparedFund> prepared, Optional<String> startedBy) {
-    prepared.stream()
-        .collect(groupingBy(PreparedFund::asOfDate, LinkedHashMap::new, toList()))
-        .forEach((asOfDate, ofTheDay) -> send(asOfDate, ofTheDay, startedBy));
+  private static boolean theDashboardPostsItsOwnSummaryOfTheVersion(Actor startedBy) {
+    return startedBy instanceof StatementOperator;
   }
 
-  private void send(LocalDate asOfDate, List<PreparedFund> prepared, Optional<String> startedBy) {
+  private void send(LocalDate asOfDate, List<PreparedFund> prepared) {
     try {
       TradePrepSummary summary =
           new TradePrepSummary(
               asOfDate,
               version(asOfDate, prepared),
               prepared.stream().map(this::report).toList(),
-              startedBy,
               Optional.ofNullable(tradePageUrl));
       if (summary.hasAnythingToReport()) {
         notificationService.sendMessage(summary.text(), INVESTMENT);

@@ -19,11 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 @NullMarked
 record TradePrepSummary(
-    LocalDate asOfDate,
-    long version,
-    List<FundReport> funds,
-    Optional<String> startedBy,
-    Optional<String> tradePageUrl) {
+    LocalDate asOfDate, long version, List<FundReport> funds, Optional<String> tradePageUrl) {
 
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM");
   private static final String DISTANCE_NAMED = "distance from model ";
@@ -71,8 +67,7 @@ record TradePrepSummary(
             Stream.of(
                 "Trades %s · calculation failed, nothing is ready".formatted(asOfDate.format(DAY))),
             funds.stream().map(report -> line(report, "")),
-            Stream.of(inputs()),
-            startedBy.stream().map(name -> "Started by: " + name))
+            Stream.of(inputs()))
         .flatMap(lines -> lines)
         .collect(joining("\n"));
   }
@@ -89,7 +84,6 @@ record TradePrepSummary(
                 .mapToObj(
                     index -> line(funds.get(index), index == firstDistance ? DISTANCE_NAMED : "")),
             Stream.of(inputs() + " " + checks()),
-            startedBy.stream().map(name -> "Started by: " + name),
             tradePageUrl.stream()
                 .filter(url -> !url.isBlank())
                 .map(url -> "Open the confirmation page: " + url))

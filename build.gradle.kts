@@ -321,6 +321,7 @@ tasks {
                     classpath = sourceSets.test.get().runtimeClasspath
                     maxParallelForks = 1
                     outputs.cacheIf { false }
+                    useJUnitPlatform { excludeTags("architecture") }
                     exclude { element ->
                         if (element.isDirectory) {
                             false
@@ -335,6 +336,17 @@ tasks {
             description = "Runs this shard's test JVMs side by side"
             dependsOn(testJvmTasks)
         }
+    }
+
+    register<Test>("architectureTest") {
+        description = "Runs the tests that read the compiled classes' structure, which need no database"
+        testClassesDirs =
+            sourceSets.test
+                .get()
+                .output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        useJUnitPlatform { includeTags("architecture") }
+        extensions.configure<JacocoTaskExtension> { isEnabled = false }
     }
 
     register<JavaExec>("springContextGroups") {

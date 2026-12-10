@@ -67,7 +67,7 @@ class TransactionParameterLoaderTest {
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(List.of(underweightAllocation));
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Model weights do not sum to 1")
         .hasMessageContaining("fund=TUV100")
@@ -97,7 +97,7 @@ class TransactionParameterLoaderTest {
         .willReturn(List.of(limit));
     givenTheInstrument("IE00LIMIT", "ETF");
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.positionLimits().get("IE00LIMIT").softLimit()).isEqualByComparingTo("0.1965");
     assertThat(result.positionLimits().get("IE00LIMIT").hardLimit()).isEqualByComparingTo("0.2000");
@@ -110,7 +110,7 @@ class TransactionParameterLoaderTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.empty());
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No fund limit found")
         .hasMessageContaining("fund=TUV100");
@@ -125,7 +125,7 @@ class TransactionParameterLoaderTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(fundLimit));
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Fund limit field is missing")
         .hasMessageContaining("field=reserveSoft");
@@ -140,7 +140,7 @@ class TransactionParameterLoaderTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(fundLimit));
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Fund limit field is missing")
         .hasMessageContaining("field=minTransaction");
@@ -168,7 +168,7 @@ class TransactionParameterLoaderTest {
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.modelWeights())
         .isEqualTo(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))));
@@ -180,7 +180,7 @@ class TransactionParameterLoaderTest {
     givenTheInstrument("IE00ETF", "ETF");
     givenTheInstrument("LU00FUND", "FUND");
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00ETF", ETF, "LU00FUND", FUND));
     assertThat(result.orderVenues()).isEqualTo(Map.of("IE00ETF", FT, "LU00FUND", SEB));
@@ -200,7 +200,7 @@ class TransactionParameterLoaderTest {
             .build());
     givenTheInstrument("IE00ETF", "ETF");
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00ETF", ETF));
     assertThat(result.orderVenues()).isEqualTo(Map.of("IE00ETF", FT));
@@ -220,7 +220,7 @@ class TransactionParameterLoaderTest {
                 "IE00SLOW",
                 new InstrumentTradingException("IE00SLOW", AS_OF_DATE, null, false, 2L)));
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.orderVenues()).isEqualTo(Map.of("IE00SEB", SEB, "IE00SLOW", FT));
     assertThat(result.fastSellIsins()).isEqualTo(Set.of("IE00SEB"));
@@ -234,10 +234,41 @@ class TransactionParameterLoaderTest {
     givenTheInstrument("IE00NEW", "ETF");
     givenTheInstrument("LU00OLD", "FUND");
 
-    var result = loader.load(TUV100, AS_OF_DATE);
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
     assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00NEW", ETF, "LU00OLD", FUND));
     assertThat(result.orderVenues()).isEqualTo(Map.of("IE00NEW", FT, "LU00OLD", SEB));
+  }
+
+  @Test
+  void aHeldInstrumentOutsideBothModelVersionsTradesByItsOwnTypeAndException() {
+    givenTheModel(row("IE00MODEL", "1.00"));
+    givenTheInstrument("IE00MODEL", "ETF");
+    givenTheInstrument("IE00HELD", "ETF");
+    given(exceptions.inForceOn(AS_OF_DATE))
+        .willReturn(
+            Map.of(
+                "IE00HELD",
+                new InstrumentTradingException("IE00HELD", AS_OF_DATE, "SEB", false, 1L)));
+
+    var result = loader.load(TUV100, AS_OF_DATE, List.of("IE00MODEL", "IE00HELD"));
+
+    assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00MODEL", ETF, "IE00HELD", ETF));
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00MODEL", FT, "IE00HELD", SEB));
+    assertThat(result.fastSellIsins()).isEqualTo(Set.of("IE00MODEL"));
+  }
+
+  @Test
+  void aHeldInstrumentOutsideTheModelWithoutAnEtfOrFundTypeIsLeftForTheRouterToRefuseOrExclude() {
+    givenTheModel(row("IE00MODEL", "1.00"));
+    givenTheInstrument("IE00MODEL", "ETF");
+    givenTheInstrument("XS00BOND", "BOND");
+    given(instruments.findByIsin("IE00GONE")).willReturn(Optional.empty());
+
+    var result = loader.load(TUV100, AS_OF_DATE, List.of("XS00BOND", "IE00GONE"));
+
+    assertThat(result.instrumentTypes()).isEqualTo(Map.of("IE00MODEL", ETF));
+    assertThat(result.orderVenues()).isEqualTo(Map.of("IE00MODEL", FT));
   }
 
   @Test
@@ -245,7 +276,7 @@ class TransactionParameterLoaderTest {
     givenTheModel(row("IE00GONE", "1.00"));
     given(instruments.findByIsin("IE00GONE")).willReturn(Optional.empty());
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -254,7 +285,7 @@ class TransactionParameterLoaderTest {
     givenTheModel(row("XS00BOND", "1.00"));
     givenTheInstrument("XS00BOND", "BOND");
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -264,7 +295,7 @@ class TransactionParameterLoaderTest {
     given(instruments.findByIsin("IE00NOTYPE"))
         .willReturn(Optional.of(instrument("IE00NOTYPE").build()));
 
-    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE))
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
         .isInstanceOf(IllegalStateException.class);
   }
 

@@ -28,15 +28,30 @@ class OfficialValuesApplyService {
   private final Clock clock;
 
   void applyDue() {
-    checks.findUndecidedApplicableAsOf(LocalDate.now(clock.withZone(TALLINN))).stream()
-        .map(OfficialValuesCheck::stored)
-        .sorted(comparing(check -> LISA_2_BEFORE_LISA_1.indexOf(check.kind())))
-        .forEach(this::apply);
+    var due =
+        checks.findUndecidedApplicableAsOf(LocalDate.now(clock.withZone(TALLINN))).stream()
+            .map(OfficialValuesCheck::stored)
+            .sorted(comparing(check -> LISA_2_BEFORE_LISA_1.indexOf(check.kind())))
+            .toList();
+    var limitAttempts =
+        due.stream().filter(check -> check.kind() != MODEL_PORTFOLIO).map(this::apply).toList();
+    var models = due.stream().filter(check -> check.kind() == MODEL_PORTFOLIO);
+    if (limitAttempts.contains(Attempt.FAILED)) {
+      models.forEach(
+          model ->
+              log.warn(
+                  "Official values model left for the next run, a limit check failed to apply"
+                      + " first: checkId={}",
+                  model.id()));
+      return;
+    }
+    models.forEach(this::apply);
   }
 
-  private void apply(StoredCheck check) {
+  private Attempt apply(StoredCheck check) {
     try {
       notifier.decided(check, applier.apply(check));
+      return Attempt.DECIDED;
     } catch (RuntimeException e) {
       log.error(
           "Official values not applied, retried on the next run: checkId={}, document={}, kind={}",
@@ -45,6 +60,12 @@ class OfficialValuesApplyService {
           check.kind(),
           e);
       notifier.failedToApply(check, e);
+      return Attempt.FAILED;
     }
+  }
+
+  private enum Attempt {
+    DECIDED,
+    FAILED
   }
 }

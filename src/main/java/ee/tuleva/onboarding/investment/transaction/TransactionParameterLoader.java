@@ -12,6 +12,7 @@ import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +35,7 @@ class TransactionParameterLoader {
   private final PositionLimitRepository positionLimitRepository;
   private final InstrumentTradingSettings instrumentTradingSettings;
 
-  TransactionParameters load(TulevaFund fund, LocalDate asOfDate) {
+  TransactionParameters load(TulevaFund fund, LocalDate asOfDate, Collection<String> heldIsins) {
     List<ModelPortfolioAllocation> allocations = getModelAllocations(fund, asOfDate);
     List<ModelPortfolioAllocation> previousAllocations = getPreviousAllocations(fund, asOfDate);
     List<ModelWeight> modelWeights = toModelWeights(allocations);
@@ -45,7 +46,8 @@ class TransactionParameterLoader {
     BigDecimal minTransaction = required(fund, limit.getMinTransaction(), "minTransaction");
     Map<String, PositionLimitSnapshot> positionLimits = getPositionLimits(fund, asOfDate);
     var tradingSettings =
-        instrumentTradingSettings.of(isinsOf(allocations, previousAllocations), asOfDate);
+        instrumentTradingSettings.of(
+            isinsOf(allocations, previousAllocations), heldIsins, asOfDate);
     return new TransactionParameters(
         modelWeights,
         modelEffectiveDate,

@@ -132,7 +132,10 @@ class PreTradeCheckGate {
             CommandStatus.CALCULATED,
             SuggestedMode.NO_TRADES,
             calculatedAt)) {
-      throw recalculate(batch, "a later calculation of the fund found that no trades are needed");
+      throw new TransactionBatchRefusedException(
+          ("Discard the batch, a later calculation of the fund found that no trades are needed"
+                  + " (recalculate if the inputs have changed since): batchId=%s, fund=%s")
+              .formatted(batch.getId(), batch.getFund()));
     }
   }
 

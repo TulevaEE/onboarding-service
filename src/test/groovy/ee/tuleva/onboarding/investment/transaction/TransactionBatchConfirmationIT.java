@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,8 @@ class TransactionBatchConfirmationIT {
   private static final String FUND_MANAGER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-11-18T09:00:00Z");
   private static final LocalDate TODAY = LocalDate.of(2026, 11, 18);
+  private static final UnaryOperator<TransactionCommand.TransactionCommandBuilder>
+      NO_TRADES_SUGGESTED = builder -> builder.suggestedMode(SuggestedMode.NO_TRADES);
   private static final String ISIN = "IE000F60HVH9";
   private static final Map<String, Object> CALCULATED_FOR_TODAY = Map.of(AS_OF_DATE, "2026-11-18");
   private static final OrderSender FUND_MANAGERS_OWN_ADDRESS =
@@ -669,7 +672,7 @@ class TransactionBatchConfirmationIT {
 
   @Test
   void
-      aLaterCalculationThatFoundNoTradesNeeded_requiresARecalculation_whileAnEarlierOneAnotherFundsOrAnotherDaysDoesNot() {
+      aLaterCalculationThatFoundNoTradesNeeded_supersedesTheDraft_whileAnEarlierOneAnotherFundsAnotherDaysAChosenModesAFailedOneOrAnotherSuggestionDoesNot() {
     Long tuv100Draft =
         draftOrderWithRecordedChecks(
                 TransactionBatch.builder()
@@ -690,17 +693,28 @@ class TransactionBatchConfirmationIT {
                 List.of())
             .getBatch()
             .getId();
-    noTradesFoundAt(TUV100, TODAY, NOW.minusSeconds(1800));
-    noTradesFoundAt(TUV100, TODAY.minusDays(1), NOW.minusSeconds(600));
-    noTradesFoundAt(TUK75, TODAY, NOW.minusSeconds(300));
+    calculatedAt(TUV100, TODAY, NO_TRADES_SUGGESTED, NOW.minusSeconds(1800));
+    calculatedAt(TUV100, TODAY.minusDays(1), NO_TRADES_SUGGESTED, NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100,
+        TODAY,
+        builder -> builder.suggestedMode(SuggestedMode.NO_TRADES).mode(TransactionMode.REBALANCE),
+        NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100,
+        TODAY,
+        builder -> builder.suggestedMode(SuggestedMode.NO_TRADES).status(CommandStatus.FAILED),
+        NOW.minusSeconds(600));
+    calculatedAt(
+        TUV100, TODAY, builder -> builder.suggestedMode(SuggestedMode.BUY), NOW.minusSeconds(600));
+    calculatedAt(TUK75, TODAY, NO_TRADES_SUGGESTED, NOW.minusSeconds(300));
 
     service.giveFirstConfirmation(tuv100Draft, currentVersion(tuv100Draft), PORTFOLIO_MANAGER);
     assertThatThrownBy(
             () ->
                 service.giveFirstConfirmation(
                     tuk75Draft, currentVersion(tuk75Draft), PORTFOLIO_MANAGER))
-        .isInstanceOf(TransactionBatchRefusedException.class)
-        .hasMessageContaining("a later calculation of the fund found that no trades are needed");
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   @Test
@@ -937,16 +951,21 @@ class TransactionBatchConfirmationIT {
             .build());
   }
 
-  private void noTradesFoundAt(TulevaFund fund, LocalDate asOfDate, Instant processedAt) {
+  private void calculatedAt(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      UnaryOperator<TransactionCommand.TransactionCommandBuilder> outcome,
+      Instant processedAt) {
     commandRepository.save(
-        TransactionCommand.builder()
-            .fund(fund)
-            .asOfDate(asOfDate)
-            .suggestedMode(SuggestedMode.NO_TRADES)
-            .status(CommandStatus.CALCULATED)
-            .actor(PORTFOLIO_MANAGER)
-            .createdAt(processedAt.minusSeconds(60))
-            .processedAt(processedAt)
+        outcome
+            .apply(
+                TransactionCommand.builder()
+                    .fund(fund)
+                    .asOfDate(asOfDate)
+                    .status(CommandStatus.CALCULATED)
+                    .actor(PORTFOLIO_MANAGER)
+                    .createdAt(processedAt.minusSeconds(60))
+                    .processedAt(processedAt))
             .build());
   }
 

@@ -45,7 +45,7 @@ class ModelPortfolioValues {
   private final HardLimitGate hardLimitGate;
   private final InstrumentTradingSettings tradingSettings;
 
-  Outcome check(OfficialValuesCheckRequest request) {
+  Outcome check(OfficialValuesCheckRequest request, CheckMoment moment) {
     var read = DocumentRows.read(request.rows(), DocumentAllocation::of);
     if (!read.isReadable()) {
       return new Outcome(read.reasons(), List.of());
@@ -55,7 +55,7 @@ class ModelPortfolioValues {
         Arrays.stream(TulevaFund.values())
             .map(fund -> compared(fund, rows, request.requireEffectiveFrom()))
             .toList();
-    var gate = hardLimitGate.check(rows);
+    var gate = hardLimitGate.check(rows, moment);
     var reasons =
         Stream.of(
                 DocumentRows.shapeReasons(rows),

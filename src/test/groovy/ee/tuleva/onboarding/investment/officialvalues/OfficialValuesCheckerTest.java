@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
@@ -20,12 +21,13 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
-import ee.tuleva.onboarding.instrument.InstrumentReference;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -57,12 +59,13 @@ class OfficialValuesCheckerTest {
                       mock(PositionLimitRepository.class),
                       mock(OfficialValuesCheckRepository.class)),
                   mock(ModelPortfolioAllocationRepository.class),
-                  Clock.systemUTC())));
+                  Clock.systemUTC()),
+              new InstrumentTradingSettings(instruments, mock(InstrumentTradingExceptions.class))));
 
   @BeforeEach
   void everyIsinIsAKnownInstrument() {
     given(instruments.findByIsin(anyString()))
-        .willReturn(Optional.of(mock(InstrumentReference.class)));
+        .willReturn(Optional.of(instrument(ISIN).instrumentType("ETF").build()));
   }
 
   @Test

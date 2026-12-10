@@ -3,11 +3,14 @@ package ee.tuleva.onboarding.savings.fund.redemption;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.counting;
 import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.aml.RedemptionReleases;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -21,6 +24,9 @@ class RedemptionReleaseJob {
 
   private final RedemptionReleases redemptionReleases;
   private final RedemptionHoldService redemptionHoldService;
+  private final RedemptionHoldNotifier notifier;
+  private final Set<Long> releaseIdsFailedOnce = ConcurrentHashMap.newKeySet();
+  private final Set<Long> releaseIdsReported = ConcurrentHashMap.newKeySet();
 
   @Scheduled(cron = "0 */5 * * * *", zone = "Europe/Tallinn")
   @SchedulerLock(
@@ -35,6 +41,7 @@ class RedemptionReleaseJob {
       log.error("Failed to read the redemption releases, applying none this time", e);
       return;
     }
+    forgetFailuresOfReleasesNoLongerPending(releases);
     if (releases.isEmpty()) {
       return;
     }
@@ -58,7 +65,9 @@ class RedemptionReleaseJob {
 
   private Applied apply(RedemptionRelease release) {
     try {
-      return switch (redemptionHoldService.release(release)) {
+      var outcome = redemptionHoldService.release(release);
+      forgetFailures(release.releaseId());
+      return switch (outcome) {
         case RELEASED -> Applied.RELEASED;
         case RELEASED_PAYOUT_FAILED -> Applied.RELEASED_PAYOUT_FAILED;
         case SKIPPED -> Applied.SKIPPED;
@@ -69,7 +78,30 @@ class RedemptionReleaseJob {
           release.requestId(),
           release.releaseId(),
           e);
+      reportWhenFailingAgain(release);
       return Applied.FAILED;
     }
+  }
+
+  private void reportWhenFailingAgain(RedemptionRelease release) {
+    long releaseId = release.releaseId();
+    if (releaseIdsFailedOnce.add(releaseId) || releaseIdsReported.contains(releaseId)) {
+      return;
+    }
+    if (notifier.notifyReleaseNotApplied(release.requestId(), releaseId)) {
+      releaseIdsReported.add(releaseId);
+    }
+  }
+
+  private void forgetFailuresOfReleasesNoLongerPending(List<RedemptionRelease> releases) {
+    Set<Long> pendingReleaseIds =
+        releases.stream().map(RedemptionRelease::releaseId).collect(toSet());
+    releaseIdsFailedOnce.retainAll(pendingReleaseIds);
+    releaseIdsReported.retainAll(pendingReleaseIds);
+  }
+
+  private void forgetFailures(long releaseId) {
+    releaseIdsFailedOnce.remove(releaseId);
+    releaseIdsReported.remove(releaseId);
   }
 }

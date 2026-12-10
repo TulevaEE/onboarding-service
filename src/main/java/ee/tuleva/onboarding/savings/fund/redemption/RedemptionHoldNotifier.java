@@ -74,6 +74,13 @@ class RedemptionHoldNotifier {
             .formatted(requestId, requestId));
   }
 
+  boolean notifyReleaseNotApplied(UUID requestId, long releaseId) {
+    return send(
+        ("AML: a redemption release from the AML app failed on two polls in a row and is"
+                + " retried every 5 minutes: id=%s, releaseId=%s. Check the error log.")
+            .formatted(requestId, releaseId));
+  }
+
   private boolean send(String message) {
     try {
       notificationService.sendMessage(message, AML);

@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -33,13 +34,15 @@ class InstrumentNamesLookup {
   private final ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
   private final InstrumentReferenceRepository instruments;
 
-  InstrumentNames theDaysNames(List<TransactionBatch> batches, LocalDate tradeDate) {
+  InstrumentNames theDaysNames(
+      List<TransactionBatch> batches, List<String> tradedIsins, LocalDate tradeDate) {
     return batches.stream()
-        .map(batch -> instrumentNamesOf(batch.getFund(), tradeDate))
+        .map(batch -> instrumentNamesOf(batch.getFund(), tradedIsins, tradeDate))
         .reduce(InstrumentNames.NONE, InstrumentNames::orElse);
   }
 
-  private InstrumentNames instrumentNamesOf(TulevaFund fund, LocalDate tradeDate) {
+  private InstrumentNames instrumentNamesOf(
+      TulevaFund fund, List<String> tradedIsins, LocalDate tradeDate) {
     List<ModelPortfolioAllocation> currentAllocations =
         modelPortfolioAllocationRepository.findLatestByFundAsOf(fund, tradeDate);
     List<ModelPortfolioAllocation> previousAllocations =
@@ -47,8 +50,9 @@ class InstrumentNamesLookup {
     var mergedAllocations = new ArrayList<>(previousAllocations);
     mergedAllocations.addAll(currentAllocations);
     List<String> isins =
-        mergedAllocations.stream()
-            .map(ModelPortfolioAllocation::getIsin)
+        Stream.concat(
+                mergedAllocations.stream().map(ModelPortfolioAllocation::getIsin),
+                tradedIsins.stream())
             .filter(Objects::nonNull)
             .distinct()
             .toList();

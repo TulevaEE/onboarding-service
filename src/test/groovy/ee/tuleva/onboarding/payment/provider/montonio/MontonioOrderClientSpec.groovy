@@ -1,9 +1,10 @@
-import tools.jackson.databind.json.JsonMapper
+package ee.tuleva.onboarding.payment.provider.montonio
+
 import ee.tuleva.onboarding.currency.Currency
 import ee.tuleva.onboarding.payment.PaymentData
 import ee.tuleva.onboarding.payment.provider.PaymentProviderFixture
-import ee.tuleva.onboarding.payment.provider.montonio.*
 import spock.lang.Specification
+import tools.jackson.databind.json.JsonMapper
 
 import static ee.tuleva.onboarding.payment.provider.montonio.MontonioFixture.aMontonioOrder
 

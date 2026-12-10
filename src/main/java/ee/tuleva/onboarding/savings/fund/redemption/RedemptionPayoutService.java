@@ -90,12 +90,12 @@ class RedemptionPayoutService {
     }
   }
 
-  boolean paidOutReleased(RedemptionRequest claimed) {
+  boolean trySendReleasedPayout(RedemptionRequest claimed) {
     return send(claimed, claimed.getBatchId()) == Outcome.PAID;
   }
 
   void sendReleasedPayout(RedemptionRequest claimed) {
-    if (!paidOutReleased(claimed)) {
+    if (!trySendReleasedPayout(claimed)) {
       throw new IllegalStateException(
           "Released payout could not be sent, retry it: id=" + claimed.getId());
     }

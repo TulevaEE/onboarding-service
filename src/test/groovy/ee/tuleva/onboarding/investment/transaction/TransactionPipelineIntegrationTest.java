@@ -92,7 +92,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @Sql({
   "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10.sql",
-  "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10_registry.sql"
+  "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10_registry.sql",
+  "classpath:db/snapshots/transaction-pipeline/TKF100_2026-02-10_trading_exceptions.sql"
 })
 class TransactionPipelineIntegrationTest {
 
@@ -2443,9 +2444,7 @@ class TransactionPipelineIntegrationTest {
   @Test
   void aRebalanceSellsAnEtfDroppedFromTheModelOnTheVenueTheModelsEtfsTradeOn() {
     jdbcClient
-        .sql(
-            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
-                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .sql("UPDATE investment_instrument_trading_exception SET order_venue = NULL")
         .update();
     dropFromTheModel(CANADA_ETF);
 
@@ -2530,9 +2529,7 @@ class TransactionPipelineIntegrationTest {
   void
       anEtfDroppedFromAModelWhoseEtfsAllTradeOnFt_goesToFt_withAC6WarningNamingThatVenue_andTheDraftPassesTheGate() {
     jdbcClient
-        .sql(
-            "UPDATE investment_model_portfolio_allocation SET order_venue = 'FT'"
-                + " WHERE fund_code = 'TKF100' AND instrument_type = 'ETF'")
+        .sql("UPDATE investment_instrument_trading_exception SET order_venue = NULL")
         .update();
     dropFromTheModel(CANADA_ETF);
 

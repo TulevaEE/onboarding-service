@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
 import static ee.tuleva.onboarding.investment.position.AccountType.LIABILITY;
 import static ee.tuleva.onboarding.investment.position.AccountType.RECEIVABLES;
@@ -23,6 +24,8 @@ import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.epis.FundCycleTimeline;
 import ee.tuleva.onboarding.investment.epis.PevaRavaCycle;
 import ee.tuleva.onboarding.investment.epis.PevaRavaFlowService;
@@ -83,11 +86,18 @@ class TransactionInputServiceTest {
   @Mock private GatewayNetting gatewayNetting;
   @Mock private PendingOrderImpactService pendingOrderImpactService;
   @Mock private RegistrarCashFlowRepository registrarCashFlowRepository;
+  @Mock private InstrumentReferenceRepository instruments;
+  @Mock private InstrumentTradingExceptions tradingExceptions;
 
   private TransactionInputService service;
 
   @BeforeEach
   void setUp() {
+    lenient()
+        .when(instruments.findByIsin(anyString()))
+        .thenAnswer(
+            invocation ->
+                Optional.of(instrument(invocation.getArgument(0)).instrumentType("ETF").build()));
     lenient().when(navLedgerRepository.getSystemAccountBalance(anyString())).thenReturn(ZERO);
     lenient()
         .when(pendingOrderImpactService.calculate(any(), any(), any(), any(), any()))
@@ -129,7 +139,10 @@ class TransactionInputServiceTest {
                     DAY_AFTER_THE_REPORT.atStartOfDay(ZoneId.of("Europe/Tallinn")).toInstant(),
                     ZoneId.of("Europe/Tallinn"))),
             new TransactionParameterLoader(
-                modelPortfolioAllocationRepository, fundLimitRepository, positionLimitRepository),
+                modelPortfolioAllocationRepository,
+                fundLimitRepository,
+                positionLimitRepository,
+                new InstrumentTradingSettings(instruments, tradingExceptions)),
             sameDayCashReader,
             tradeSettlementsReader,
             gatewayNetting);

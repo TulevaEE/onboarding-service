@@ -27,6 +27,11 @@ record StoredCheck(
     String statementId,
     Instant receivedAt) {
 
+  OfficialValuesCheckRequest asRequest() {
+    return new OfficialValuesCheckRequest(
+        document, commit, version, effectiveFrom, pr, protokoll, kind, documentRows, null);
+  }
+
   boolean isWorthPosting() {
     return verdict == Verdict.INVALID
         || differences.stream().anyMatch(this::isOnWhatTheDocumentNames);

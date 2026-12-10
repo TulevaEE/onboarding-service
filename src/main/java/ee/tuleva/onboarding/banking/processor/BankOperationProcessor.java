@@ -70,6 +70,7 @@ public class BankOperationProcessor {
     var bookingDate = bookingDate(entry);
 
     if (entry.isReversal()
+        && subFamilyCode != null
         && CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST.contains(subFamilyCode)) {
       bankReversals.recordReversal(
           account.fund(),

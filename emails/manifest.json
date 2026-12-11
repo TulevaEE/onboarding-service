@@ -464,5 +464,140 @@
     "savings_fund_first_payment_reminder_company": "Sent by the same daily job to the board member who last submitted the company survey, when the company’s savings fund account was opened 7 to 30 days ago and no payment has arrived from or for the company. At most once per applicant for the companies they opened before it was sent, since the email does not name the company, in Estonian or English by the applicant’s language preference. Left out: companies held for manual review since opening (a failed high-risk business activity or ownership check that is still the latest of its kind), and companies opened before 27.10.2026, which were followed up by hand.",
     "savings_fund_company_onboarded": "Sent right away to the applicant (the board member who last submitted the company survey) when their company’s savings fund account opens: on submission, once the other shareholder has verified their identity, or after a manual review. Invites the first contribution from the company bank account. In Estonian or English by the applicant’s language preference in the latest registry snapshot.",
     "savings_fund_company_waiting_related": "Sent right away to the applicant (the board member who last submitted the company survey) when the company’s application starts waiting for another related person to verify their identity. Tells what the other shareholder has to do and links to the page they verify on. Not sent to the other related persons, and not repeated while the company keeps waiting: only a fresh submission that starts the wait again sends another. In Estonian or English by the applicant’s language preference in the latest registry snapshot."
+  },
+  "app_links": {
+    "capital_transfer_approved_by_board": [
+      "/account"
+    ],
+    "capital_transfer_buyer_to_sign": [
+      "/capital/transfer/:id"
+    ],
+    "capital_transfer_confirmed_by_buyer": [
+      "/capital/transfer/:id"
+    ],
+    "capital_transfer_seller_to_confirm": [
+      "/capital/transfer/:id"
+    ],
+    "hackathon_registration": [
+      "/hackathon"
+    ],
+    "listing_expires": [
+      "/capital/listings/add"
+    ],
+    "listing_reply_to_buyer": [
+      "/capital/listings"
+    ],
+    "listing_reply_to_seller": [
+      "/capital/listings"
+    ],
+    "savings_fund_company_onboarded": [
+      "/savings-fund/payment/company",
+      "/savings-fund/payment/company/:accountId"
+    ],
+    "savings_fund_company_waiting_related": [
+      "/savings-fund/onboarding/identity"
+    ],
+    "savings_fund_first_payment_reminder_child": [
+      "/savings-fund/payment/child",
+      "/savings-fund/payment/child/:accountId"
+    ],
+    "savings_fund_first_payment_reminder_company": [
+      "/savings-fund/payment/company",
+      "/savings-fund/payment/company/:accountId"
+    ],
+    "savings_fund_first_payment_reminder_person": [
+      "/savings-fund/payment"
+    ],
+    "savings_fund_onboarding_abandonment_child": [
+      "/savings-fund/onboarding/child"
+    ],
+    "savings_fund_onboarding_abandonment_person": [
+      "/savings-fund/onboarding/person"
+    ],
+    "savings_fund_onboarding_completed_child": [
+      "/savings-fund/onboarding/child",
+      "/savings-fund/payment/child/:accountId"
+    ],
+    "savings_fund_onboarding_completed_person": [
+      "/savings-fund/payment"
+    ],
+    "savings_fund_payment_cancelled": [
+      "/savings-fund/payment",
+      "/savings-fund/payment/child/:accountId",
+      "/savings-fund/payment/company/:accountId"
+    ],
+    "savings_fund_payment_failed": [
+      "/savings-fund/payment",
+      "/savings-fund/payment/child/:accountId",
+      "/savings-fund/payment/company/:accountId"
+    ],
+    "savings_fund_payment_success_child": [
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment/child/:accountId"
+    ],
+    "savings_fund_payment_success_company": [
+      "/savings-fund/payment/company",
+      "/savings-fund/payment/company/:accountId"
+    ],
+    "savings_fund_payment_success_person": [
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment"
+    ],
+    "second_pillar_mandate": [
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment"
+    ],
+    "second_pillar_payment_rate": [
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment"
+    ],
+    "second_pillar_rejoin": [
+      "/account"
+    ],
+    "second_pillar_rejoin_cancellation": [
+      "/account"
+    ],
+    "third_pillar_payment_arrived": [
+      "/2nd-pillar-fees",
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment"
+    ],
+    "third_pillar_payment_success_mandate": [
+      "/2nd-pillar-flow",
+      "/2nd-pillar-tax-win",
+      "/3rd-pillar-payment",
+      "/3rd-pillar-recurring-payment",
+      "/join",
+      "/login",
+      "/savings-fund/payment"
+    ],
+    "third_pillar_suggest_second": [
+      "/2nd-pillar-fees"
+    ]
   }
 }

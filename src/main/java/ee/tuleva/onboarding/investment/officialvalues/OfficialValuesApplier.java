@@ -25,7 +25,7 @@ class OfficialValuesApplier {
   @Transactional
   public Decision apply(StoredCheck check) {
     var at = clock.instant();
-    if (hasALaterCheck(check)) {
+    if (hasALaterApplicableCheck(check)) {
       return applications.save(OfficialValuesApplication.superseded(check.id(), at)).decision();
     }
     var outcome = checker.checkBeforeApplying(check.asRequest());
@@ -43,11 +43,11 @@ class OfficialValuesApplier {
         .decision();
   }
 
-  private boolean hasALaterCheck(StoredCheck check) {
+  private boolean hasALaterApplicableCheck(StoredCheck check) {
     String version =
         Objects.requireNonNull(
             check.version(), "Applicable check without a version: checkId=" + check.id());
-    return checks.hasALaterCheck(check.document(), version, check.kind(), check.id());
+    return checks.hasALaterApplicableCheck(check.document(), version, check.kind(), check.id());
   }
 
   private Written write(StoredCheck check) {

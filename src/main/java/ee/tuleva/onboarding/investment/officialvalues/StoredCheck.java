@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
+import static java.util.stream.Collectors.toSet;
+
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict;
@@ -7,6 +9,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 record StoredCheck(
@@ -28,8 +32,15 @@ record StoredCheck(
     Instant receivedAt) {
 
   OfficialValuesCheckRequest asRequest() {
-    return new OfficialValuesCheckRequest(
-        document, commit, version, effectiveFrom, pr, protokoll, kind, documentRows, null);
+    return OfficialValuesCheckRequest.parsed(
+        document, commit, version, effectiveFrom, pr, protokoll, kind, documentRows);
+  }
+
+  Set<String> funds() {
+    return documentRows.stream()
+        .map(row -> row.get("fund"))
+        .filter(Objects::nonNull)
+        .collect(toSet());
   }
 
   boolean isWorthPosting() {

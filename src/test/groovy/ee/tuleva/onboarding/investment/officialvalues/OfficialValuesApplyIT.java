@@ -213,7 +213,7 @@ class OfficialValuesApplyIT {
   }
 
   @Test
-  void onlyTheLatestCheckOfAVersionIsAppliedAndTheEarlierOneIsSupersededWithoutAMessage() {
+  void onlyTheLatestApplicableCheckOfAVersionIsAppliedAndTheEarlierOneIsSuperseded() {
     var earlier =
         checkService.check(
             document(
@@ -234,6 +234,29 @@ class OfficialValuesApplyIT {
     assertThat(positionLimits.findByFundAndEffectiveDate(TUK75, PAST_VERSION))
         .extracting(limit -> limit.getSoftLimitPercent().stripTrailingZeros().toPlainString())
         .containsExactly("18");
+  }
+
+  @Test
+  void anInvalidRerunOfAVersionDoesNotSupersedeItsApplicableCheck() {
+    var applicable =
+        checkService.check(
+            document(
+                POSITION_LIMIT, PAST_VERSION, positionRow(TUK75, FIRST, PAST_VERSION, "17", "20")),
+            WORKFLOW);
+    var invalidRerun =
+        checkService.check(
+            document(
+                POSITION_LIMIT, PAST_VERSION, positionRow(TUK75, FIRST, PAST_VERSION, "20", "20")),
+            WORKFLOW);
+
+    applyService.applyDue();
+
+    assertThat(invalidRerun.verdict()).isEqualTo(INVALID);
+    assertThat(applications())
+        .containsExactly(new StoredApplication(applicable.id(), "APPLIED", 1, 0));
+    assertThat(positionLimits.findByFundAndEffectiveDate(TUK75, PAST_VERSION))
+        .extracting(limit -> limit.getSoftLimitPercent().stripTrailingZeros().toPlainString())
+        .containsExactly("17");
   }
 
   @Test

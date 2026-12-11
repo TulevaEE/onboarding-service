@@ -4,11 +4,15 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.F
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.POSITION_LIMIT;
 import static java.util.Comparator.comparing;
+import static java.util.stream.Collectors.toSet;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -33,19 +37,29 @@ class OfficialValuesApplyService {
             .map(OfficialValuesCheck::stored)
             .sorted(comparing(check -> LISA_2_BEFORE_LISA_1.indexOf(check.kind())))
             .toList();
-    var limitAttempts =
-        due.stream().filter(check -> check.kind() != MODEL_PORTFOLIO).map(this::apply).toList();
-    var models = due.stream().filter(check -> check.kind() == MODEL_PORTFOLIO);
-    if (limitAttempts.contains(Attempt.FAILED)) {
-      models.forEach(
-          model ->
-              log.warn(
-                  "Official values model left for the next run, a limit check failed to apply"
-                      + " first: checkId={}",
-                  model.id()));
+    Set<String> fundsWithAFailedLimit =
+        due.stream()
+            .filter(check -> check.kind() != MODEL_PORTFOLIO)
+            .map(check -> Map.entry(check, apply(check)))
+            .filter(attempt -> attempt.getValue() == Attempt.FAILED)
+            .flatMap(attempt -> attempt.getKey().funds().stream())
+            .collect(toSet());
+    due.stream()
+        .filter(check -> check.kind() == MODEL_PORTFOLIO)
+        .forEach(model -> applyUnlessItsFundsLimitFailed(model, fundsWithAFailedLimit));
+  }
+
+  private void applyUnlessItsFundsLimitFailed(
+      StoredCheck model, Set<String> fundsWithAFailedLimit) {
+    if (Collections.disjoint(model.funds(), fundsWithAFailedLimit)) {
+      apply(model);
       return;
     }
-    models.forEach(this::apply);
+    log.warn(
+        "Official values model left for the next run, a limit check of its fund failed to apply"
+            + " first: checkId={}, funds={}",
+        model.id(),
+        model.funds());
   }
 
   private Attempt apply(StoredCheck check) {

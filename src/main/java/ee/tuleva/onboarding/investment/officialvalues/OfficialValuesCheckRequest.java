@@ -19,6 +19,19 @@ public record OfficialValuesCheckRequest(
     @NotNull List<Map<String, String>> rows,
     @Nullable String parseError) {
 
+  static OfficialValuesCheckRequest parsed(
+      String document,
+      String commit,
+      @Nullable String version,
+      @Nullable LocalDate effectiveFrom,
+      @Nullable String pr,
+      @Nullable String protokoll,
+      OfficialValueKind kind,
+      List<Map<String, String>> rows) {
+    return new OfficialValuesCheckRequest(
+        document, commit, version, effectiveFrom, pr, protokoll, kind, rows, null);
+  }
+
   @AssertTrue
   boolean isVersionedOrUnparseable() {
     return isUnparseable() || (version != null && !version.isBlank() && effectiveFrom != null);

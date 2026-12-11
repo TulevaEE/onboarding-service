@@ -363,7 +363,15 @@ class TransactionInputServiceTest {
                     .build()));
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(
+            List.of(
+                PositionLimit.builder()
+                    .fund(TUV100)
+                    .isin("IE00A")
+                    .softLimitPercent(new BigDecimal("99"))
+                    .hardLimitPercent(new BigDecimal("100"))
+                    .build()));
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
 

@@ -195,9 +195,6 @@ class EpisReportIngestionServiceTest {
     assertThat(r16Flows.calculateThisMonthsFlows(TUK75, asOfDate))
         .map(R16FundFlow::fondimaksedUnits)
         .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
-    assertThat(r16Flows.calculateFlows(TUK75, asOfDate))
-        .map(R16FundFlow::fondimaksedUnits)
-        .hasValueSatisfying(units -> assertThat(units).isEqualByComparingTo("3000"));
   }
 
   @Test

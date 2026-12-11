@@ -24,15 +24,13 @@ public class R16FlowCalculationService {
   private final OwnFundNavProvider ownFundNavProvider;
   private final EstonianCalendar estonianCalendar;
 
-  public Optional<R16FundFlow> calculateFlows(TulevaFund fund, LocalDate asOfDate) {
-    return uploadRepository
-        .findTopByReportTypeAndPaymentMonthStartIsNotNullOrderByPaymentMonthStartDescIdDesc(
-            R16_FORECASTED_PAYMENTS)
-        .flatMap(upload -> flowOf(upload, fund, asOfDate));
+  public Optional<R16FundFlow> calculateThisMonthsFlows(TulevaFund fund, LocalDate asOfDate) {
+    return calculateMonthsFlows(fund, YearMonth.from(asOfDate), asOfDate);
   }
 
-  public Optional<R16FundFlow> calculateThisMonthsFlows(TulevaFund fund, LocalDate asOfDate) {
-    return monthsUpload(YearMonth.from(asOfDate)).flatMap(upload -> flowOf(upload, fund, asOfDate));
+  public Optional<R16FundFlow> calculateMonthsFlows(
+      TulevaFund fund, YearMonth paymentMonth, LocalDate asOfDate) {
+    return monthsUpload(paymentMonth).flatMap(upload -> flowOf(upload, fund, asOfDate));
   }
 
   public Optional<Long> thisMonthsUploadId(LocalDate asOfDate) {
@@ -70,6 +68,13 @@ public class R16FlowCalculationService {
         dates.sellByDate(),
         fondimaksedUnits.multiply(nav),
         uhekordsedUnits.multiply(nav));
+  }
+
+  public Optional<YearMonth> newestLoadedPaymentMonth() {
+    return uploadRepository
+        .findTopByReportTypeAndPaymentMonthStartIsNotNullOrderByPaymentMonthStartDescIdDesc(
+            R16_FORECASTED_PAYMENTS)
+        .map(EpisReportUpload::requiredPaymentMonth);
   }
 
   public boolean isLoaded(YearMonth paymentMonth) {

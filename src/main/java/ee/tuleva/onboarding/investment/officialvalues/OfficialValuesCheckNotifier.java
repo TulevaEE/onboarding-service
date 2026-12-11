@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.REFUSED;
-import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.SUPERSEDED;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.INVALID;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
@@ -43,9 +42,6 @@ class OfficialValuesCheckNotifier {
   }
 
   void decided(StoredCheck check, Decision decision) {
-    if (decision.outcome() == SUPERSEDED) {
-      return;
-    }
     try {
       notificationService.sendMessage(
           decisionMessage(check, decision),
@@ -85,20 +81,29 @@ class OfficialValuesCheckNotifier {
 
   static String decisionMessage(StoredCheck check, Decision decision) {
     String version = versionOf(check);
-    return decision.outcome() == REFUSED
-        ? "Official values NOT applied: %s\nCause: %s\nAction: fix the stored row or the document, then re-run the official values workflow (check %d, %s)"
-            .formatted(version, reasonsInOneLine(decision.reasons()), check.id(), check.pr())
-        : "Official values applied: %s\nRows: %d added, %d already stored and linked\nAction: none%s (check %d, %s)"
-            .formatted(
-                version,
-                decision.rowsInserted(),
-                decision.rowsLinked(),
-                decision.warnings().isEmpty()
-                    ? ""
-                    : ", a newer version is in force, kept as adopted history: "
-                        + warningsInOneLine(decision.warnings()),
-                check.id(),
-                check.pr());
+    return switch (decision.outcome()) {
+      case SUPERSEDED ->
+          "Official values superseded, not applied: %s\nCause: a later applicable check of the same version replaces it\nAction: none, the later check is applied instead (check %d, %s)"
+              .formatted(version, check.id(), check.pr());
+      case REFUSED ->
+          "Official values NOT applied: %s\nCause: %s\nAction: fix the stored row or the document, then re-run the official values workflow (check %d, %s)"
+              .formatted(version, reasonsInOneLine(decision.reasons()), check.id(), check.pr());
+      case APPLIED -> appliedMessage(version, check, decision);
+    };
+  }
+
+  private static String appliedMessage(String version, StoredCheck check, Decision decision) {
+    return "Official values applied: %s\nRows: %d added, %d already stored and linked\nAction: none%s (check %d, %s)"
+        .formatted(
+            version,
+            decision.rowsInserted(),
+            decision.rowsLinked(),
+            decision.warnings().isEmpty()
+                ? ""
+                : ", a newer version is in force, kept as adopted history: "
+                    + warningsInOneLine(decision.warnings()),
+            check.id(),
+            check.pr());
   }
 
   private static String reasonsInOneLine(List<Reason> reasons) {

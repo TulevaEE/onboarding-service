@@ -26,8 +26,10 @@ interface OfficialValuesCheckRepository extends Repository<OfficialValuesCheck, 
       """
       SELECT count(c) > 0 FROM OfficialValuesCheck c
       WHERE c.document = :document AND c.version = :version AND c.kind = :kind AND c.id > :id
+      AND c.verdict = ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Verdict.APPLICABLE
       """)
-  boolean hasALaterCheck(String document, String version, OfficialValueKind kind, long id);
+  boolean hasALaterApplicableCheck(
+      String document, String version, OfficialValueKind kind, long id);
 
   @Query(
       """

@@ -6,7 +6,10 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.P
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.APPLIED;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.ApplicationOutcome.SUPERSEDED;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.WARNING;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -20,11 +23,13 @@ import ee.tuleva.onboarding.admin.StatedMachine;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesApplication.Decision;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcome;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -74,10 +79,10 @@ class OfficialValuesApplyServiceTest {
   }
 
   @Test
-  void aModelWaitsForTheNextRunWhenALimitCheckDueBeforeItFailsToApply() {
-    var failingLimit = check(1, POSITION_LIMIT);
-    var fundLimit = check(2, FUND_LIMIT);
-    var model = check(3, MODEL_PORTFOLIO);
+  void aModelWaitsForTheNextRunWhenALimitCheckOfItsFundFailsToApplyFirst() {
+    var failingLimit = check(1, POSITION_LIMIT, TUK75);
+    var fundLimit = check(2, FUND_LIMIT, TUK75);
+    var model = check(3, MODEL_PORTFOLIO, TUK75);
     given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY))
         .willReturn(List.of(model, failingLimit, fundLimit));
     var failure = new IllegalStateException("database down");
@@ -93,6 +98,23 @@ class OfficialValuesApplyServiceTest {
   }
 
   @Test
+  void aModelOfAnotherFundIsAppliedWhenOnlyTheLimitCheckOfOneFundFailsToApply() {
+    var failingLimit = check(1, POSITION_LIMIT, TUK75);
+    var blockedModel = check(2, MODEL_PORTFOLIO, TUK75);
+    var otherFundsModel = check(3, MODEL_PORTFOLIO, TUK00);
+    given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY))
+        .willReturn(List.of(blockedModel, otherFundsModel, failingLimit));
+    given(applier.apply(failingLimit.stored())).willThrow(new IllegalStateException("down"));
+    var decision = applied(otherFundsModel.stored());
+    given(applier.apply(otherFundsModel.stored())).willReturn(decision);
+
+    service.applyDue();
+
+    then(applier).should(never()).apply(blockedModel.stored());
+    then(notifier).should().decided(otherFundsModel.stored(), decision);
+  }
+
+  @Test
   void theJobAppliesWhatIsDue() {
     var applyService = mock(OfficialValuesApplyService.class);
 
@@ -102,18 +124,34 @@ class OfficialValuesApplyServiceTest {
   }
 
   @Test
-  void aSupersededCheckIsNotPostedAndAFailedPostDoesNotThrow() {
+  void aSupersededCheckIsPostedAsInformationNamingTheLaterCheckThatReplacesIt() {
     var notifications = mock(OperationsNotificationService.class);
-    var realNotifier = new OfficialValuesCheckNotifier(notifications);
+    var stored = check(5, POSITION_LIMIT).stored();
+
+    new OfficialValuesCheckNotifier(notifications)
+        .decided(stored, new Decision(stored.id(), SUPERSEDED, List.of(), List.of(), 0, 0));
+
+    then(notifications)
+        .should()
+        .sendMessage(
+            """
+            Official values superseded, not applied: knowledge/example.md POSITION_LIMIT version 01.12.2026, effective 2026-12-01
+            Cause: a later applicable check of the same version replaces it
+            Action: none, the later check is applied instead (check 5, https://example.org/pull/1)""",
+            INVESTMENT,
+            INFO);
+  }
+
+  @Test
+  void aFailedPostOfADecisionDoesNotThrow() {
+    var notifications = mock(OperationsNotificationService.class);
     var stored = check(1, POSITION_LIMIT).stored();
-
-    realNotifier.decided(stored, new Decision(stored.id(), SUPERSEDED, List.of(), List.of(), 0, 0));
-    then(notifications).shouldHaveNoInteractions();
-
     willThrow(new IllegalStateException("Slack down"))
         .given(notifications)
         .sendMessage(any(), any(), any());
-    realNotifier.decided(stored, applied(stored));
+
+    new OfficialValuesCheckNotifier(notifications).decided(stored, applied(stored));
+
     then(notifications).should().sendMessage(any(), any(), any());
   }
 
@@ -141,6 +179,15 @@ class OfficialValuesApplyServiceTest {
   }
 
   private static OfficialValuesCheck check(long id, OfficialValueKind kind) {
+    return check(id, kind, List.of());
+  }
+
+  private static OfficialValuesCheck check(long id, OfficialValueKind kind, TulevaFund fund) {
+    return check(id, kind, List.of(Map.of("fund", fund.name())));
+  }
+
+  private static OfficialValuesCheck check(
+      long id, OfficialValueKind kind, List<Map<String, String>> rows) {
     var check =
         OfficialValuesCheck.of(
             new OfficialValuesCheckRequest(
@@ -151,7 +198,7 @@ class OfficialValuesApplyServiceTest {
                 "https://example.org/pull/1",
                 "https://example.org/decision/1",
                 kind,
-                List.of(),
+                rows,
                 null),
             new Outcome(List.of(), List.of()),
             new StatedMachine("key", "officialvaluestest", "jti-" + id),

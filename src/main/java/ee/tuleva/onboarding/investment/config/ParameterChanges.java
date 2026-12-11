@@ -114,8 +114,8 @@ class ParameterChanges {
             latest -> {
               throw new ResponseStatusException(
                   CONFLICT,
-                  ("An exception for this instrument is already recorded from a later date, date"
-                          + " this one on or after it: isin=%s, effectiveDate=%s, latest=%s")
+                  ("An exception for this instrument is recorded from a later date; date this"
+                          + " one on or after it: isin=%s, effectiveDate=%s, latest=%s")
                       .formatted(isin, effectiveDate, latest));
             });
   }

@@ -45,6 +45,7 @@ class TransactionParameterLoader {
     BigDecimal cashBuffer = required(fund, limit.getReserveSoft(), "reserveSoft");
     BigDecimal minTransaction = required(fund, limit.getMinTransaction(), "minTransaction");
     Map<String, PositionLimitSnapshot> positionLimits = getPositionLimits(fund, asOfDate);
+    requireAHardLimitForEveryWeightedInstrument(fund, asOfDate, modelWeights, positionLimits);
     var tradingSettings =
         instrumentTradingSettings.of(
             isinsOf(allocations, previousAllocations), heldIsins, asOfDate);
@@ -93,6 +94,26 @@ class TransactionParameterLoader {
     if (totalWeight.subtract(ONE).abs().compareTo(MODEL_WEIGHT_SUM_TOLERANCE) > 0) {
       throw new IllegalStateException(
           "Model weights do not sum to 1: fund=" + fund + ", sum=" + totalWeight.toPlainString());
+    }
+  }
+
+  private static void requireAHardLimitForEveryWeightedInstrument(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      List<ModelWeight> modelWeights,
+      Map<String, PositionLimitSnapshot> positionLimits) {
+    List<String> uncapped =
+        modelWeights.stream()
+            .filter(weight -> weight.weight().signum() > 0)
+            .map(ModelWeight::isin)
+            .filter(isin -> !positionLimits.containsKey(isin))
+            .sorted()
+            .toList();
+    if (!uncapped.isEmpty()) {
+      throw new TransactionBatchRefusedException(
+          ("Model instrument has no hard limit in force, store its position limit first:"
+                  + " fund=%s, asOfDate=%s, isins=%s")
+              .formatted(fund.name(), asOfDate, uncapped));
     }
   }
 

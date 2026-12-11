@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -166,7 +167,8 @@ class TransactionParameterLoaderTest {
 
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of(capOf("IE00A")));
 
     var result = loader.load(TUV100, AS_OF_DATE, List.of());
 
@@ -299,12 +301,46 @@ class TransactionParameterLoaderTest {
         .isInstanceOf(IllegalStateException.class);
   }
 
+  @Test
+  void aModelInstrumentWithAPositiveWeightAndNoHardLimitInForceStopsTradePrep() {
+    givenTheModel(row("IE00CAPPED", "0.60"), row("IE00UNCAPPED", "0.40"));
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of(capOf("IE00CAPPED")));
+
+    assertThatThrownBy(() -> loader.load(TUV100, AS_OF_DATE, List.of()))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void aModelInstrumentAtZeroWeightNeedsNoHardLimit() {
+    givenTheModel(row("IE00CAPPED", "1.00"), row("IE00RUNOFF", "0"));
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of(capOf("IE00CAPPED")));
+    givenTheInstrument("IE00CAPPED", "ETF");
+    givenTheInstrument("IE00RUNOFF", "ETF");
+
+    var result = loader.load(TUV100, AS_OF_DATE, List.of());
+
+    assertThat(result.positionLimits()).containsOnlyKeys("IE00CAPPED");
+  }
+
   private void givenTheModel(ModelPortfolioAllocation... rows) {
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(List.of(rows));
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
-    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(
+            Stream.of(rows).map(ModelPortfolioAllocation::getIsin).map(this::capOf).toList());
+  }
+
+  private PositionLimit capOf(String isin) {
+    return PositionLimit.builder()
+        .fund(TUV100)
+        .isin(isin)
+        .softLimitPercent(new BigDecimal("99"))
+        .hardLimitPercent(new BigDecimal("100"))
+        .build();
   }
 
   private void givenTheInstrument(String isin, String type) {

@@ -10,6 +10,7 @@ import static java.util.Comparator.naturalOrder;
 
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -37,6 +38,7 @@ public class SettlementTimingWarningService {
   private final PevaRavaPeriodService periodService;
   private final SettlementDateCalculator settlementDateCalculator;
   private final ModelPortfolioAllocationRepository allocationRepository;
+  private final InstrumentTradingSettings tradingSettings;
   private final Clock clock;
 
   public List<SettlementTimingWarning> activeWarnings() {
@@ -179,14 +181,19 @@ public class SettlementTimingWarningService {
             + etfBuySettlementDate);
   }
 
-  private static boolean holdsAnEtf(List<ModelPortfolioAllocation> model) {
-    return model.stream().anyMatch(allocation -> allocation.getInstrumentType() == ETF);
+  private boolean holdsAnEtf(List<ModelPortfolioAllocation> model) {
+    return model.stream().anyMatch(allocation -> isOfType(allocation, ETF));
+  }
+
+  private boolean isOfType(ModelPortfolioAllocation allocation, InstrumentType type) {
+    String isin = allocation.getIsin();
+    return isin != null && tradingSettings.knownTypeOf(isin).filter(type::equals).isPresent();
   }
 
   private Optional<LocalDate> worstFundSellSettlementDate(
       List<ModelPortfolioAllocation> model, Instant placedNow) {
     return model.stream()
-        .filter(allocation -> allocation.getInstrumentType() == FUND)
+        .filter(allocation -> isOfType(allocation, FUND))
         .map(ModelPortfolioAllocation::getIsin)
         .filter(Objects::nonNull)
         .map(isin -> settlementDateCalculator.calculateSettlementDate(placedNow, FUND, isin))

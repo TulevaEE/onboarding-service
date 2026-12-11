@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.admin.StatedMachine;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
@@ -29,6 +30,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
@@ -57,6 +59,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
   PositionLimitValues.class,
   FundLimitValues.class,
   ModelPortfolioValues.class,
+  HardLimitGate.class,
+  HardLimitsInForce.class,
+  InstrumentTradingSettings.class,
+  InstrumentTradingExceptions.class,
   OfficialValuesCheckIT.FixedClock.class
 })
 class OfficialValuesCheckIT {

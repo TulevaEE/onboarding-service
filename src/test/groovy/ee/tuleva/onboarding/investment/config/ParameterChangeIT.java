@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,6 +40,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
   InvestmentParameterRepository.class,
   ParameterChangeController.class,
   ParameterChanges.class,
+  InstrumentTradingExceptions.class,
   ParameterChangeStore.class,
   ParameterSourceStore.class,
   ParameterChangeIT.FixedClock.class
@@ -66,6 +68,7 @@ class ParameterChangeIT {
   @Autowired ParameterChangeController controller;
   @Autowired InvestmentParameterRepository parameters;
   @Autowired JdbcClient jdbcClient;
+  @Autowired InstrumentTradingExceptions tradingExceptions;
 
   MockMvc mockMvc;
 
@@ -460,6 +463,7 @@ class ParameterChangeIT {
             .map(Enum::name)
             .collect(Collectors.toCollection(TreeSet::new));
     known.add("UNIT_RECONCILIATION_THRESHOLD");
+    known.add("INSTRUMENT_TRADING_EXCEPTION");
 
     assertThat(
             jdbcClient
@@ -467,6 +471,264 @@ class ParameterChangeIT {
                 .query(String.class)
                 .list())
         .containsExactlyInAnyOrderElementsOf(known);
+  }
+
+  @Test
+  void anInstrumentTradingExceptionOneOtherPersonApprovedSetsTheVenueFromItsEffectiveDate()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+
+    tradingException(
+            "proposal-ite-1", "\"orderVenue\": \"SEB\"", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.parameter").value("INSTRUMENT_TRADING_EXCEPTION"))
+        .andExpect(jsonPath("$.isin").value(ISIN))
+        .andExpect(jsonPath("$.effectiveDate").value("2026-12-07"));
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-06"))).isEmpty();
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-07")))
+        .containsExactly(
+            Map.entry(
+                ISIN,
+                new InstrumentTradingException(
+                    ISIN,
+                    LocalDate.parse("2026-12-07"),
+                    "SEB",
+                    null,
+                    changeIdOf("proposal-ite-1"))));
+  }
+
+  @Test
+  void aLaterInstrumentTradingExceptionKeepsTheSettingItDoesNotName() throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingException(
+            "proposal-ite-2", "\"orderVenue\": \"SEB\"", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    tradingException(
+            "proposal-ite-3",
+            "\"fastSell\": false",
+            "2026-12-09",
+            new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2"))
+        .andExpect(status().isCreated());
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-09")).get(ISIN))
+        .extracting(InstrumentTradingException::orderVenue, InstrumentTradingException::fastSell)
+        .containsExactly("SEB", false);
+  }
+
+  @Test
+  void anInstrumentTradingExceptionDatedBeforeOneAlreadyRecordedIsRefusedAndTheLaterOneStands()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingException(
+            "proposal-ite-10", "\"fastSell\": false", "2026-12-20", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    tradingException(
+            "proposal-ite-11",
+            "\"orderVenue\": \"SEB\"",
+            "2026-12-10",
+            new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2"))
+        .andExpect(status().isConflict());
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-15"))).isEmpty();
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-20")).get(ISIN))
+        .extracting(InstrumentTradingException::orderVenue, InstrumentTradingException::fastSell)
+        .containsExactly(null, false);
+  }
+
+  @Test
+  void anInstrumentTradingExceptionOnTheDateOfTheLatestOneKeepsWhatItDoesNotName()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingException(
+            "proposal-ite-12", "\"fastSell\": false", "2026-12-20", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    tradingException(
+            "proposal-ite-13",
+            "\"orderVenue\": \"SEB\"",
+            "2026-12-20",
+            new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2"))
+        .andExpect(status().isCreated());
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-20")).get(ISIN))
+        .extracting(InstrumentTradingException::orderVenue, InstrumentTradingException::fastSell)
+        .containsExactly("SEB", false);
+  }
+
+  @Test
+  void anInstrumentTradingExceptionThatNamesNothingOrCannotBeTradedAsNamedIsRefused()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "FUND");
+    inTheInstrumentReference("ZZ0000000002", "BOND");
+
+    tradingException(
+            "proposal-ite-4", "\"orderVenue\": null", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    tradingException(
+            "proposal-ite-5", "\"orderVenue\": \"NASDAQ\"", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    tradingException(
+            "proposal-ite-6", "\"orderVenue\": \"FT\"", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    tradingException(
+            "proposal-ite-7", "\"fastSell\": true", "2026-12-04", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    change(
+            "instrument-trading-exceptions/versions",
+            """
+            {"isin": "ZZ0000000002", "effectiveDate": "2026-12-07", "fastSell": true,
+             "evidence": %s}"""
+                .formatted(evidence("proposal-ite-8", SECOND_APPROVER)),
+            SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    change(
+            "instrument-trading-exceptions/versions",
+            """
+            {"isin": "ZZ0000000003", "effectiveDate": "2026-12-07", "fastSell": true,
+             "evidence": %s}"""
+                .formatted(evidence("proposal-ite-9", SECOND_APPROVER)),
+            SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+
+    assertThat(changes()).isEmpty();
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2027-01-01"))).isEmpty();
+  }
+
+  @Test
+  void aWithdrawnExceptionReturnsTheInstrumentToItsTypeDefaultFromTheWithdrawalsEffectiveDate()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingException(
+            "proposal-ite-20",
+            "\"orderVenue\": \"SEB\", \"fastSell\": false",
+            "2026-12-07",
+            SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    tradingExceptionWithdrawal(
+            "proposal-ite-21",
+            "[\"ORDER_VENUE\", \"FAST_SELL\"]",
+            "2026-12-09",
+            new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.parameter").value("INSTRUMENT_TRADING_EXCEPTION"))
+        .andExpect(jsonPath("$.isin").value(ISIN))
+        .andExpect(jsonPath("$.effectiveDate").value("2026-12-09"))
+        .andExpect(jsonPath("$.change").value("WITHDRAWAL"));
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-08")).get(ISIN))
+        .extracting(InstrumentTradingException::orderVenue, InstrumentTradingException::fastSell)
+        .containsExactly("SEB", false);
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-09"))).isEmpty();
+    assertThat(changeTypeOf("proposal-ite-21")).isEqualTo("WITHDRAWAL");
+  }
+
+  @Test
+  void aWithdrawalOfOneSettingReturnsOnlyThatSettingToTheTypeDefault() throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingException(
+            "proposal-ite-22",
+            "\"orderVenue\": \"SEB\", \"fastSell\": false",
+            "2026-12-07",
+            SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+
+    tradingExceptionWithdrawal(
+            "proposal-ite-23",
+            "[\"ORDER_VENUE\"]",
+            "2026-12-09",
+            new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2"))
+        .andExpect(status().isCreated());
+
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2026-12-09")))
+        .containsExactly(
+            Map.entry(
+                ISIN,
+                new InstrumentTradingException(
+                    ISIN,
+                    LocalDate.parse("2026-12-09"),
+                    null,
+                    false,
+                    changeIdOf("proposal-ite-23"))));
+  }
+
+  @Test
+  void aWithdrawalWithNothingInForceToWithdrawOrDatedBeforeTheLatestExceptionIsRefused()
+      throws Exception {
+    inTheInstrumentReference(ISIN, "ETF");
+    tradingExceptionWithdrawal(
+            "proposal-ite-24", "[\"ORDER_VENUE\"]", "2026-12-07", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isBadRequest());
+    tradingException(
+            "proposal-ite-25", "\"fastSell\": false", "2026-12-10", SECOND_APPROVER_STATEMENT)
+        .andExpect(status().isCreated());
+    var nextApproval = new StatedOperator(SECOND_APPROVER, "Second Approver", "statement-2");
+
+    tradingExceptionWithdrawal("proposal-ite-26", "[\"ORDER_VENUE\"]", "2026-12-12", nextApproval)
+        .andExpect(status().isBadRequest());
+    tradingExceptionWithdrawal("proposal-ite-27", "[]", "2026-12-12", nextApproval)
+        .andExpect(status().isBadRequest());
+    tradingExceptionWithdrawal("proposal-ite-28", "[\"FAST_SELL\"]", "2026-12-08", nextApproval)
+        .andExpect(status().isConflict());
+
+    assertThat(changes()).hasSize(1);
+    assertThat(tradingExceptions.inForceOn(LocalDate.parse("2027-01-01")).get(ISIN))
+        .extracting(InstrumentTradingException::orderVenue, InstrumentTradingException::fastSell)
+        .containsExactly(null, false);
+  }
+
+  private ResultActions tradingExceptionWithdrawal(
+      String proposalId, String settings, String effectiveDate, StatedOperator operator)
+      throws Exception {
+    return change(
+        "instrument-trading-exceptions/withdrawals",
+        """
+        {"isin": "%s", "effectiveDate": "%s", "settings": %s, "evidence": %s}"""
+            .formatted(ISIN, effectiveDate, settings, evidence(proposalId, SECOND_APPROVER)),
+        operator);
+  }
+
+  private String changeTypeOf(String proposalId) {
+    return jdbcClient
+        .sql(
+            "SELECT change_type FROM investment_parameter_change WHERE dashboard_proposal_id = :id")
+        .param("id", proposalId)
+        .query(String.class)
+        .single();
+  }
+
+  private ResultActions tradingException(
+      String proposalId, String setting, String effectiveDate, StatedOperator operator)
+      throws Exception {
+    return change(
+        "instrument-trading-exceptions/versions",
+        """
+        {"isin": "%s", "effectiveDate": "%s", %s, "evidence": %s}"""
+            .formatted(ISIN, effectiveDate, setting, evidence(proposalId, SECOND_APPROVER)),
+        operator);
+  }
+
+  private long changeIdOf(String proposalId) {
+    return jdbcClient
+        .sql("SELECT id FROM investment_parameter_change WHERE dashboard_proposal_id = :id")
+        .param("id", proposalId)
+        .query(Long.class)
+        .single();
+  }
+
+  private void inTheInstrumentReference(String isin, String type) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO instrument_reference (isin, display_name, instrument_type, asset_class)
+            VALUES (:isin, :isin, :type, 'equity')
+            """)
+        .param("isin", isin)
+        .param("type", type)
+        .update();
   }
 
   @Test

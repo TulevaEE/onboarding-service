@@ -55,6 +55,8 @@ public class PositionLimit {
 
   @NotNull private BigDecimal hardLimitPercent;
 
+  @Nullable private Long officialValuesCheckId;
+
   private Instant createdAt;
 
   @PrePersist

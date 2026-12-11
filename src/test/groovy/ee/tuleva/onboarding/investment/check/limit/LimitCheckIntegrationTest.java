@@ -514,6 +514,7 @@ class LimitCheckIntegrationTest {
     jdbcClient
         .sql("UPDATE investment_position_limit SET label = isin WHERE fund_code = 'TKF100'")
         .update();
+    copyTheTkf100LimitVersionInForceTo(SWITCH_DAY, INDEX_FUND);
     insertPositionLimit(
         "TKF100",
         INDEX_FUND,
@@ -690,6 +691,23 @@ class LimitCheckIntegrationTest {
         .param("accountType", accountType)
         .param("accountId", accountId)
         .param("marketValue", BigDecimal.valueOf(marketValue))
+        .update();
+  }
+
+  private void copyTheTkf100LimitVersionInForceTo(LocalDate effectiveDate, String exceptIsin) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_position_limit
+            (effective_date, fund_code, isin, label, soft_limit_percent, hard_limit_percent)
+            SELECT :effectiveDate, fund_code, isin, label, soft_limit_percent, hard_limit_percent
+            FROM investment_position_limit
+            WHERE fund_code = 'TKF100' AND isin <> :exceptIsin
+            AND effective_date = (SELECT max(effective_date) FROM investment_position_limit
+                                  WHERE fund_code = 'TKF100' AND effective_date < :effectiveDate)
+            """)
+        .param("effectiveDate", effectiveDate)
+        .param("exceptIsin", exceptIsin)
         .update();
   }
 

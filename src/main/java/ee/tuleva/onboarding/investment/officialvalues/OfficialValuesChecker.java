@@ -24,6 +24,14 @@ class OfficialValuesChecker {
   static final int PARSE_ERROR_SHOWN_CHARACTERS = 1000;
 
   Outcome check(OfficialValuesCheckRequest request) {
+    return check(request, CheckMoment.WHEN_CHECKED);
+  }
+
+  Outcome checkBeforeApplying(OfficialValuesCheckRequest request) {
+    return check(request, CheckMoment.WHEN_APPLIED);
+  }
+
+  private Outcome check(OfficialValuesCheckRequest request, CheckMoment moment) {
     if (request.isUnparseable()) {
       return new Outcome(List.of(unparseable(request)), List.of());
     }
@@ -31,7 +39,7 @@ class OfficialValuesChecker {
         switch (request.kind()) {
           case POSITION_LIMIT -> positionLimits.check(request);
           case FUND_LIMIT -> fundLimits.check(request);
-          case MODEL_PORTFOLIO -> modelPortfolio.check(request);
+          case MODEL_PORTFOLIO -> modelPortfolio.check(request, moment);
         };
     var reasons = Stream.concat(sourceReasons(request), outcome.reasons().stream()).toList();
     return new Outcome(reasons, outcome.differences());

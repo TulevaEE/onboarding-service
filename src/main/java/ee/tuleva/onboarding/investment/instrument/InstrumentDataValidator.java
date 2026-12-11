@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -37,6 +38,7 @@ public class InstrumentDataValidator {
 
   private final InstrumentReferenceService instrumentReferenceService;
   private final ModelPortfolioAllocationRepository allocationRepository;
+  private final InstrumentTradingSettings tradingSettings;
   private final PositionLimitRepository positionLimitRepository;
   private final FundValueProvider fundValueProvider;
   private final PublicHolidays publicHolidays;
@@ -161,7 +163,8 @@ public class InstrumentDataValidator {
   private void checkFundDomicile(
       List<ModelPortfolioAllocation> allocations, List<ValidationFinding> findings) {
     for (var allocation : allocations) {
-      if (allocation.getInstrumentType() != FUND || allocation.getIsin() == null) {
+      if (allocation.getIsin() == null
+          || tradingSettings.knownTypeOf(allocation.getIsin()).filter(FUND::equals).isEmpty()) {
         continue;
       }
       var instrument = activeInstrument(allocation.getIsin()).orElse(null);

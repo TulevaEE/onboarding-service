@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.INSTRUMENT_WITHOUT_TRADING_TYPE;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.WEIGHTS_DO_NOT_SUM_TO_ONE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.EFFECTIVE_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT;
@@ -17,6 +19,7 @@ import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcom
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,12 +38,14 @@ import org.springframework.stereotype.Component;
 class ModelPortfolioValues {
 
   static final BigDecimal WHOLE_PORTFOLIO_PERCENT = new BigDecimal("100");
-  static final BigDecimal REFERENCE_DATA_WEIGHT_SUM_TOLERANCE_PERCENT = new BigDecimal("0.1");
+  static final BigDecimal TRADE_PREP_WEIGHT_SUM_TOLERANCE_PERCENT = new BigDecimal("0.01");
 
   private final ModelPortfolioAllocationRepository allocations;
   private final InstrumentReferenceRepository instruments;
+  private final HardLimitGate hardLimitGate;
+  private final InstrumentTradingSettings tradingSettings;
 
-  Outcome check(OfficialValuesCheckRequest request) {
+  Outcome check(OfficialValuesCheckRequest request, CheckMoment moment) {
     var read = DocumentRows.read(request.rows(), DocumentAllocation::of);
     if (!read.isReadable()) {
       return new Outcome(read.reasons(), List.of());
@@ -50,17 +55,21 @@ class ModelPortfolioValues {
         Arrays.stream(TulevaFund.values())
             .map(fund -> compared(fund, rows, request.requireEffectiveFrom()))
             .toList();
+    var gate = hardLimitGate.check(rows, moment);
     var reasons =
         Stream.of(
                 DocumentRows.shapeReasons(rows),
                 DocumentRows.isinsNotIn(instruments, rows),
+                instrumentsWithoutATradingType(rows),
+                negativeWeights(rows),
                 weightsNotSummingToOne(rows),
-                comparisons.stream().flatMap(Comparison::overwrite))
+                comparisons.stream().flatMap(Comparison::overwrite),
+                gate.reasons().stream())
             .flatMap(identity())
             .toList();
     var differences =
-        comparisons.stream()
-            .flatMap(Comparison::differences)
+        Stream.concat(
+                comparisons.stream().flatMap(Comparison::differences), gate.differences().stream())
             .sorted(IN_FUND_ISIN_AND_FIELD_ORDER)
             .toList();
     return new Outcome(reasons, differences);
@@ -73,6 +82,25 @@ class ModelPortfolioValues {
         inDocument.stream().map(DocumentAllocation::effectiveDate).min(LocalDate::compareTo);
     var inForce = allocations.findLatestByFundAsOf(fund, documentDate.orElse(versionEffectiveFrom));
     return new Comparison(fund, documentDate.orElse(null), inDocument, inForce);
+  }
+
+  private Stream<Reason> instrumentsWithoutATradingType(List<DocumentAllocation> rows) {
+    return rows.stream()
+        .filter(row -> instruments.findByIsin(row.isin()).isPresent())
+        .filter(row -> tradingSettings.knownTypeOf(row.isin()).isEmpty())
+        .map(row -> new Reason(INSTRUMENT_WITHOUT_TRADING_TYPE, row.fund(), row.isin()));
+  }
+
+  private static Stream<Reason> negativeWeights(List<DocumentAllocation> rows) {
+    return rows.stream()
+        .filter(row -> row.weightPercent().signum() < 0)
+        .map(
+            row ->
+                new Reason(
+                    NEGATIVE_MODEL_WEIGHT,
+                    row.fund(),
+                    row.isin(),
+                    row.weightPercent().toPlainString()));
   }
 
   private static Stream<Reason> weightsNotSummingToOne(List<DocumentAllocation> rows) {
@@ -89,7 +117,7 @@ class ModelPortfolioValues {
                 sum.getValue()
                         .subtract(WHOLE_PORTFOLIO_PERCENT)
                         .abs()
-                        .compareTo(REFERENCE_DATA_WEIGHT_SUM_TOLERANCE_PERCENT)
+                        .compareTo(TRADE_PREP_WEIGHT_SUM_TOLERANCE_PERCENT)
                     > 0)
         .map(
             sum ->
@@ -173,20 +201,25 @@ class ModelPortfolioValues {
       if (documentDate == null
           || inForce.isEmpty()
           || !documentDate.equals(inForce.getFirst().getEffectiveDate())
-          || weightDifferences().findAny().isEmpty()) {
+          || nonZeroWeightsOf(inDocument.stream().map(row -> Map.entry(row.isin(), row.weight())))
+              .equals(
+                  nonZeroWeightsOf(
+                      inForce.stream()
+                          .filter(stored -> stored.getIsin() != null)
+                          .map(stored -> Map.entry(requireIsin(stored), stored.getWeight()))))) {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, null));
     }
-  }
 
-  private record DocumentAllocation(
-      TulevaFund fund, String isin, LocalDate effectiveDate, BigDecimal weightPercent)
-      implements IsinRow {
-
-    static DocumentAllocation of(DocumentRow row) {
-      return new DocumentAllocation(
-          row.fund(), row.isin(), row.effectiveDate(), row.decimal("weightPercent"));
+    private static Map<String, BigDecimal> nonZeroWeightsOf(
+        Stream<Map.Entry<String, BigDecimal>> weights) {
+      Map<String, BigDecimal> nonZero =
+          weights
+              .filter(weight -> weight.getValue().signum() != 0)
+              .collect(toMap(Map.Entry::getKey, Map.Entry::getValue, BigDecimal::add));
+      nonZero.replaceAll((isin, weight) -> weight.stripTrailingZeros());
+      return nonZero;
     }
   }
 }

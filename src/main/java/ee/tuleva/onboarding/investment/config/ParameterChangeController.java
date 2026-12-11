@@ -49,6 +49,24 @@ public class ParameterChangeController {
     return changes.unitReconciliationThreshold(request, required(statedOperator));
   }
 
+  @PostMapping("/instrument-trading-exceptions/versions")
+  @ResponseStatus(CREATED)
+  public ParameterChangeResponse instrumentTradingException(
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @Valid @RequestBody InstrumentTradingExceptionRequest request) {
+    return changes.instrumentTradingException(request, required(statedOperator));
+  }
+
+  @PostMapping("/instrument-trading-exceptions/withdrawals")
+  @ResponseStatus(CREATED)
+  public ParameterChangeResponse instrumentTradingExceptionWithdrawal(
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @Valid @RequestBody InstrumentTradingExceptionWithdrawalRequest request) {
+    return changes.instrumentTradingExceptionWithdrawal(request, required(statedOperator));
+  }
+
   static StatedOperator required(@Nullable StatedOperator statedOperator) {
     if (statedOperator == null) {
       throw new ResponseStatusException(

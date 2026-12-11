@@ -59,6 +59,10 @@ public class InstrumentReferenceFixture {
     return set("yahooTicker", yahooTicker);
   }
 
+  public InstrumentReferenceFixture ric(String ric) {
+    return set("ric", ric);
+  }
+
   public InstrumentReferenceFixture eodhdTicker(String eodhdTicker) {
     return set("eodhdTicker", eodhdTicker);
   }

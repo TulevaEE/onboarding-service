@@ -74,8 +74,8 @@ const appRoute = (path) =>
 const family = (name) => name.replace(/_(et|en)$/, '');
 
 const linkProblem = (href) => {
-  if (/^(mailto|tel):/.test(href)) return null;
   if (href.includes('*|') || href.includes('{{')) return 'has an unfilled placeholder';
+  if (/^(mailto|tel):/.test(href)) return null;
   let url;
   try {
     url = new URL(href);
@@ -104,6 +104,7 @@ test('the link check catches the mistakes a hand-written link can have', () => {
   assert.match(linkProblem('https://pension.tuleva.ee/savings-fund/paymnt/child'), /not an app page/);
   assert.match(linkProblem('https://pension.tuleva.ee/savings-fund/payment/*|recipientAccountId|*'), /placeholder/);
   assert.match(linkProblem('{{CTA_URL}}'), /placeholder/);
+  assert.match(linkProblem('mailto:*|insurerEmail|*'), /placeholder/);
   assert.match(linkProblem('http://tuleva.ee/iii-sammas/'), /https/);
   assert.match(linkProblem('https://staging.tuleva.ee/iii-sammas/'), /staging\.tuleva\.ee/);
   assert.match(linkProblem('https://tuleva.ee/?p=37765&preview=true'), /draft/);

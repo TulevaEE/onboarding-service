@@ -2,7 +2,9 @@ package ee.tuleva.onboarding.config.openinview;
 
 import static org.hibernate.engine.spi.Status.DELETED;
 import static org.hibernate.engine.spi.Status.GONE;
+import static tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -13,10 +15,17 @@ import org.hibernate.engine.spi.EntityKey;
 import org.hibernate.engine.spi.SessionImplementor;
 import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.type.BasicType;
 import org.hibernate.type.Type;
+import org.hibernate.type.descriptor.java.spi.JsonJavaType;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 record SessionEntities(SessionImplementor session) {
+
+  private static final JsonMapper JSON =
+      JsonMapper.builder().enable(USE_BIG_DECIMAL_FOR_FLOATS).build();
 
   boolean isInterceptedBy(Interceptor interceptor) {
     return session.getInterceptor() == interceptor;
@@ -76,8 +85,10 @@ record SessionEntities(SessionImplementor session) {
     var values = persister.getValues(entity);
     var loaded = entry.getLoadedState();
     try {
-      return persister.findDirty(values, loaded, entity, session) != null
-          || hasChangedCollection(values, loaded, persister.getPropertyTypes());
+      var types = persister.getPropertyTypes();
+      return hasChangedProperty(
+              persister.findDirty(values, loaded, entity, session), values, loaded, types)
+          || hasChangedCollection(values, loaded, types);
     } catch (TransientObjectException referencesAnUnsavedEntity) {
       return true;
     }
@@ -89,6 +100,37 @@ record SessionEntities(SessionImplementor session) {
       return lazy.isUninitialized() ? null : lazy.getImplementation();
     }
     return entity;
+  }
+
+  private static boolean hasChangedProperty(
+      int @Nullable [] dirty, Object[] values, Object[] loaded, Type[] types) {
+    return dirty != null
+        && Arrays.stream(dirty)
+            .anyMatch(property -> !isSameJson(types[property], values[property], loaded[property]));
+  }
+
+  private static boolean isSameJson(Type type, @Nullable Object current, @Nullable Object loaded) {
+    return type instanceof BasicType<?> basic
+        && basic.getJavaTypeDescriptor() instanceof JsonJavaType<?> json
+        && isSameTree(asTree(json, current), asTree(json, loaded));
+  }
+
+  private static boolean isSameTree(@Nullable JsonNode current, @Nullable JsonNode loaded) {
+    return current == null || loaded == null
+        ? current == loaded
+        : current.equals(SessionEntities::compareNumbersByValue, loaded);
+  }
+
+  private static int compareNumbersByValue(JsonNode one, JsonNode another) {
+    if (one.isNumber() && another.isNumber()) {
+      return one.decimalValue().compareTo(another.decimalValue());
+    }
+    return one.equals(another) ? 0 : 1;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> @Nullable JsonNode asTree(JsonJavaType<T> json, @Nullable Object value) {
+    return value == null ? null : JSON.readTree(json.toString((T) value));
   }
 
   private boolean hasChangedCollection(Object[] values, Object[] loaded, Type[] types) {

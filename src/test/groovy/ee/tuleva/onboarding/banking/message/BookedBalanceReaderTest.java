@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.banking.message;
 
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.BankType.SEB;
+import static ee.tuleva.onboarding.banking.message.BankMessageType.HISTORIC_STATEMENT;
 import static ee.tuleva.onboarding.banking.message.BankMessageType.INTRA_DAY_REPORT;
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.INTERIM_BOOKED;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -100,6 +101,32 @@ class BookedBalanceReaderTest {
   @Test
   void noReportOfTheDayAtAllIsMissing() {
     assertThat(reader.currentDayReport(ACCOUNT, TODAY)).isEqualTo(new Missing());
+  }
+
+  @Test
+  void hasAProcessedStatementForEveryDayWhenADailyAndACatchUpStatementCoverTheWindowTogether() {
+    var friday = LocalDate.of(2026, 11, 13);
+    var monday = LocalDate.of(2026, 11, 16);
+    given(repository.findStatements(SEB, HISTORIC_STATEMENT, IBAN, friday, monday))
+        .willReturn(
+            List.of(
+                new StoredStatement(friday, friday, NINE_IN_TALLINN),
+                new StoredStatement(friday.plusDays(1), monday, NINE_IN_TALLINN)));
+
+    assertThat(reader.hasAProcessedStatementForEveryDay(ACCOUNT, friday, monday)).isTrue();
+  }
+
+  @Test
+  void lacksAProcessedStatementForEveryDayWhileTheWeekendStatementIsMissingOrUnprocessed() {
+    var saturday = LocalDate.of(2026, 11, 14);
+    var monday = LocalDate.of(2026, 11, 16);
+    given(repository.findStatements(SEB, HISTORIC_STATEMENT, IBAN, saturday, monday))
+        .willReturn(
+            List.of(
+                new StoredStatement(saturday, saturday, null),
+                new StoredStatement(monday, monday, NINE_IN_TALLINN)));
+
+    assertThat(reader.hasAProcessedStatementForEveryDay(ACCOUNT, saturday, monday)).isFalse();
   }
 
   private void givenProcessed(BankingMessage... messages) {

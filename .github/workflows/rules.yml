@@ -49,6 +49,7 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckService.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitSeverity.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/NavReportPositionProvider.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
@@ -89,6 +90,8 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSends.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/SentOrderEmails.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/AfterSendChecks.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/ModeSuggester.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderRouter.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java
@@ -118,6 +121,7 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavAlertJob.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavDeadline.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavPublisher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavReleaseApproval.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavRevision.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/ContactChangeCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/LargePayoutCheck.java

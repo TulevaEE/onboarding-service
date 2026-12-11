@@ -103,6 +103,7 @@ class Tuk00ModelInstrumentTypeIT {
   void tuk00BuysAreSebIndexFundOrdersBecauseInstrumentReferenceTypesItsInstrumentsAsFunds() {
     givenTheTuk00ModelAsProductionStoresIt();
     givenAFundLimit();
+    givenAHardLimitForEveryModelInstrument();
 
     var orders = buyEveryModelInstrument(parameterLoader.load(TUK00, TRADE_DAY, List.of()));
     assertThat(orders)
@@ -302,6 +303,21 @@ class Tuk00ModelInstrumentTypeIT {
             """)
         .param("version", ADOPTED_MODEL_VERSION)
         .update();
+  }
+
+  private void givenAHardLimitForEveryModelInstrument() {
+    TUK00_MODEL_ISINS.forEach(
+        isin ->
+            jdbcClient
+                .sql(
+                    """
+                    INSERT INTO investment_position_limit
+                      (effective_date, fund_code, isin, soft_limit_percent, hard_limit_percent)
+                    VALUES (:version, 'TUK00', :isin, 40, 50)
+                    """)
+                .param("version", ADOPTED_MODEL_VERSION)
+                .param("isin", isin)
+                .update());
   }
 
   private void runTheMigration() {

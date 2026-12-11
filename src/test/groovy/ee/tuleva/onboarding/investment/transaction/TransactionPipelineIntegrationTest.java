@@ -237,7 +237,7 @@ class TransactionPipelineIntegrationTest {
   @Test
   void
       aHeldInstrumentOverItsHardLimitThatTheTradesLeaveAlone_isAnError_thatRefusesTheConfirmation() {
-    positionLimit("LU0476289540", "0.30", "0.40");
+    positionLimitInTheVersionInForce("LU0476289540", "0.30", "0.40");
 
     var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
     entityManager.flush();
@@ -282,15 +282,15 @@ class TransactionPipelineIntegrationTest {
         .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
-  private void positionLimit(String isin, String softPercent, String hardPercent) {
+  private void positionLimitInTheVersionInForce(
+      String isin, String softPercent, String hardPercent) {
     jdbcClient
         .sql(
             """
-            INSERT INTO investment_position_limit
-              (effective_date, fund_code, isin, soft_limit_percent, hard_limit_percent, created_at)
-            VALUES (:effectiveDate, 'TKF100', :isin, :soft, :hard, CURRENT_TIMESTAMP)
+            UPDATE investment_position_limit
+            SET soft_limit_percent = :soft, hard_limit_percent = :hard
+            WHERE fund_code = 'TKF100' AND isin = :isin
             """)
-        .param("effectiveDate", TEST_DATE.withDayOfMonth(1))
         .param("isin", isin)
         .param("soft", new BigDecimal(softPercent))
         .param("hard", new BigDecimal(hardPercent))

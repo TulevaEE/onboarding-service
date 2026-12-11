@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ON_AN_INACTIVE_INSTRUMENT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.WEIGHT_PERCENT_ABOVE_HARD_LIMIT;
 
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Difference;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Outcome;
 import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason;
@@ -30,6 +32,7 @@ class HardLimitGate {
 
   private final HardLimitsInForce hardLimits;
   private final ModelPortfolioAllocationRepository allocations;
+  private final InstrumentReferenceRepository instruments;
   private final Clock clock;
 
   Outcome check(List<DocumentAllocation> rows, CheckMoment moment) {
@@ -50,7 +53,10 @@ class HardLimitGate {
     Map<String, BigDecimal> limits = hardLimits.on(fund, measuredOn, moment);
     return new FundBreaches(
         standing,
-        withoutAStoredLimit(fund, rows, measuredOn, moment),
+        Stream.concat(
+                withoutAStoredLimit(fund, rows, measuredOn, moment).stream(),
+                inactiveInstruments(fund, rows))
+            .toList(),
         rows.stream()
             .flatMap(
                 row ->
@@ -71,6 +77,18 @@ class HardLimitGate {
         .filter(row -> row.weightPercent().signum() > 0 && !stored.contains(row.isin()))
         .map(row -> new Reason(MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT, fund, row.isin()))
         .toList();
+  }
+
+  private Stream<Reason> inactiveInstruments(TulevaFund fund, List<DocumentAllocation> rows) {
+    return rows.stream()
+        .filter(row -> row.weightPercent().signum() > 0)
+        .filter(
+            row ->
+                instruments
+                    .findByIsin(row.isin())
+                    .filter(instrument -> !instrument.isActive())
+                    .isPresent())
+        .map(row -> new Reason(MODEL_WEIGHT_ON_AN_INACTIVE_INSTRUMENT, fund, row.isin()));
   }
 
   private Standing standingOf(TulevaFund fund, LocalDate versionDate) {
@@ -103,11 +121,11 @@ class HardLimitGate {
   }
 
   private record FundBreaches(
-      Standing standing, List<Reason> withoutAStoredLimit, List<Breach> breaches) {
+      Standing standing, List<Reason> unfitToBeInForce, List<Breach> breaches) {
 
     Stream<Reason> reasons() {
       return standing == Standing.IN_FORCE_TODAY_OR_LATER
-          ? Stream.concat(withoutAStoredLimit.stream(), breaches.stream().map(Breach::reason))
+          ? Stream.concat(unfitToBeInForce.stream(), breaches.stream().map(Breach::reason))
           : Stream.empty();
     }
 

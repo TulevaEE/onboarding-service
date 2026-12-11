@@ -59,6 +59,7 @@ class OfficialValuesCheckerTest {
                       mock(PositionLimitRepository.class),
                       mock(OfficialValuesCheckRepository.class)),
                   mock(ModelPortfolioAllocationRepository.class),
+                  instruments,
                   Clock.systemUTC()),
               new InstrumentTradingSettings(instruments, mock(InstrumentTradingExceptions.class))));
 

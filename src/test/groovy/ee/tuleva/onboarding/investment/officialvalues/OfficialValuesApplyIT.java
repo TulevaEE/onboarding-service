@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.P
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.INSTRUMENT_WITHOUT_TRADING_TYPE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ABOVE_HARD_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_ON_AN_INACTIVE_INSTRUMENT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_FUND_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_MODEL_WEIGHT;
@@ -741,6 +742,71 @@ class OfficialValuesApplyIT {
         .contains(MODEL_WEIGHT_WITHOUT_A_STORED_HARD_LIMIT.name(), SECOND)
         .doesNotContain(THIRD);
     assertThat(allocations.findByFundAndEffectiveDate(TUK75, PAST_VERSION)).isEmpty();
+  }
+
+  @Test
+  void aModelInstrumentRetiredAfterTheCheckIsRefusedWhenAppliedAndTheModelInForceStays() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "55", "60");
+    givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");
+    givenAllocation(TUK75, FIRST, IN_FORCE_SINCE, "0.5");
+    givenAllocation(TUK75, SECOND, IN_FORCE_SINCE, "0.5");
+    var model =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                PAST_VERSION,
+                modelRow(TUK75, FIRST, PAST_VERSION, "55"),
+                modelRow(TUK75, SECOND, PAST_VERSION, "45")),
+            WORKFLOW);
+    entityManager.flush();
+    jdbcClient
+        .sql("UPDATE instrument_reference SET active = false WHERE isin = :isin")
+        .param("isin", SECOND)
+        .update();
+    entityManager.clear();
+
+    applyService.applyDue();
+
+    assertThat(model.verdict()).isEqualTo(APPLICABLE);
+    assertThat(applications()).containsExactly(new StoredApplication(model.id(), "REFUSED", 0, 0));
+    entityManager.flush();
+    assertThat(
+            jdbcClient
+                .sql(
+                    "SELECT reasons FROM investment_official_values_application WHERE check_id = :id")
+                .param("id", model.id())
+                .query(String.class)
+                .single())
+        .contains(MODEL_WEIGHT_ON_AN_INACTIVE_INSTRUMENT.name(), SECOND);
+    assertThat(allocations.findLatestByFundAsOf(TUK75, PAST_VERSION))
+        .extracting(ModelPortfolioAllocation::getEffectiveDate)
+        .containsOnly(IN_FORCE_SINCE);
+  }
+
+  @Test
+  void anOlderModelVersionWithAnInstrumentRetiredSinceIsStoredAsAdoptedHistory() {
+    givenPositionLimit(TUK75, FIRST, IN_FORCE_SINCE, "55", "60");
+    givenPositionLimit(TUK75, SECOND, IN_FORCE_SINCE, "45", "50");
+    givenAllocation(TUK75, FIRST, PAST_VERSION, "0.5");
+    givenAllocation(TUK75, SECOND, PAST_VERSION, "0.5");
+    jdbcClient
+        .sql("UPDATE instrument_reference SET active = false WHERE isin = :isin")
+        .param("isin", THIRD)
+        .update();
+    var olderVersion = LocalDate.of(2026, 6, 1);
+
+    var check =
+        checkService.check(
+            document(
+                MODEL_PORTFOLIO,
+                olderVersion,
+                modelRow(TUK75, FIRST, olderVersion, "50"),
+                modelRow(TUK75, THIRD, olderVersion, "50")),
+            WORKFLOW);
+    applyService.applyDue();
+
+    assertThat(check.verdict()).isEqualTo(APPLICABLE);
+    assertThat(applications()).containsExactly(new StoredApplication(check.id(), "APPLIED", 2, 0));
   }
 
   @Test

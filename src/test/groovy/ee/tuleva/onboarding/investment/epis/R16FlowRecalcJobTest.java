@@ -93,9 +93,9 @@ class R16FlowRecalcJobTest {
     verify(notificationService)
         .sendMessage(
             "📤 R16 prognoositud pensionimaksed – 2026-06-11\n"
-                + "TUK75: faas ACTIVE, väljamaks 1200.00 €, tähtaeg 2026-06-15,"
+                + "TUK75: faas ACTIVE, väljamaks 1 200 €, tähtaeg 2026-06-15,"
                 + " müügi tähtaeg 2026-06-08\n"
-                + "TUV100: faas IGNORE, väljamaks 90.00 €, tähtaeg 2026-06-15,"
+                + "TUV100: faas IGNORE, väljamaks 90 €, tähtaeg 2026-06-15,"
                 + " müügi tähtaeg 2026-06-08 (asendatud R45-ga)",
             INVESTMENT);
   }
@@ -131,22 +131,25 @@ class R16FlowRecalcJobTest {
   }
 
   @Test
-  void showsTheOutflowInEurosWithTwoDecimals() {
+  void showsTheOutflowInWholeEurosWithASpaceBetweenThousands() {
     given(publicHolidays.isWorkingDay(TODAY)).willReturn(true);
     given(statusService.status())
         .willReturn(
             List.of(
                 statusWithOutflow(TUK75, new BigDecimal("0E-8")),
-                statusWithOutflow(TUK00, new BigDecimal("1234.56789012"))));
+                statusWithOutflow(TUK00, new BigDecimal("1234.50000000000")),
+                statusWithOutflow(TUV100, new BigDecimal("1067644.26032364000"))));
 
     job.run();
 
     verify(notificationService)
         .sendMessage(
             "📤 R16 prognoositud pensionimaksed – 2026-06-11\n"
-                + "TUK75: faas ACTIVE, väljamaks 0.00 €, tähtaeg 2026-06-15,"
+                + "TUK75: faas ACTIVE, väljamaks 0 €, tähtaeg 2026-06-15,"
                 + " müügi tähtaeg 2026-06-08\n"
-                + "TUK00: faas ACTIVE, väljamaks 1234.57 €, tähtaeg 2026-06-15,"
+                + "TUK00: faas ACTIVE, väljamaks 1 235 €, tähtaeg 2026-06-15,"
+                + " müügi tähtaeg 2026-06-08\n"
+                + "TUV100: faas ACTIVE, väljamaks 1 067 644 €, tähtaeg 2026-06-15,"
                 + " müügi tähtaeg 2026-06-08",
             INVESTMENT);
   }

@@ -3,13 +3,11 @@ package ee.tuleva.onboarding.investment.epis;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.R16_FLOW_RECALC;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
-import static java.math.RoundingMode.HALF_UP;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.event.RunR16FlowRecalcRequested;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -80,10 +78,6 @@ class R16FlowRecalcJob {
     return "📤 R16 prognoositud pensionimaksed – %s".formatted(today);
   }
 
-  private static String eur(BigDecimal amount) {
-    return amount.setScale(2, HALF_UP).toPlainString();
-  }
-
   private static String summaryMessage(LocalDate today, List<R16FundStatus> statuses) {
     StringBuilder message = new StringBuilder(header(today));
     for (R16FundStatus status : statuses) {
@@ -92,7 +86,7 @@ class R16FlowRecalcJob {
               .formatted(
                   status.fund().getCode(),
                   status.phase(),
-                  eur(requireNonNull(status.totalOutflowEur())),
+                  WholeEuros.format(requireNonNull(status.totalOutflowEur())),
                   status.paymentDeadline(),
                   status.sellByDate(),
                   status.suppressedByR45() ? " (asendatud R45-ga)" : ""));

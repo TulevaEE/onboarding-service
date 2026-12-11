@@ -10,5 +10,7 @@ public interface BankStatementBalances {
 
   boolean isInsideAStatementClosingLater(BankAccount account, LocalDate day);
 
+  boolean hasAProcessedStatementForEveryDay(BankAccount account, LocalDate from, LocalDate to);
+
   CurrentDayReport currentDayReport(BankAccount account, LocalDate day);
 }

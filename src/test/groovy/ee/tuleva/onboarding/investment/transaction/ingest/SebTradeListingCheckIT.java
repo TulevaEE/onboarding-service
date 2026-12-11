@@ -712,6 +712,12 @@ class SebTradeListingCheckIT {
     }
 
     @Override
+    public boolean hasAProcessedStatementForEveryDay(
+        BankAccount account, LocalDate from, LocalDate to) {
+      return from.datesUntil(to.plusDays(1)).allMatch(days::contains);
+    }
+
+    @Override
     public CurrentDayReport currentDayReport(BankAccount account, LocalDate day) {
       return new CurrentDayReport.Missing();
     }

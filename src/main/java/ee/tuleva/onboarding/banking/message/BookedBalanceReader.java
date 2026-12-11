@@ -164,6 +164,19 @@ public class BookedBalanceReader implements BankStatementBalances {
     return catchUpStatementCovering(account, day).isPresent();
   }
 
+  @Override
+  public boolean hasAProcessedStatementForEveryDay(
+      BankAccount account, LocalDate from, LocalDate to) {
+    var processed =
+        bankingMessageRepository
+            .findStatements(SEB, HISTORIC_STATEMENT, account.iban(), from, to)
+            .stream()
+            .filter(StoredStatement::isProcessed)
+            .toList();
+    return from.datesUntil(to.plusDays(1))
+        .allMatch(day -> processed.stream().anyMatch(statement -> statement.period().covers(day)));
+  }
+
   private Optional<BankingMessage> catchUpStatementCovering(BankAccount account, LocalDate day) {
     return bankingMessageRepository.findLatestProcessedStatementCoveringAndClosingAfter(
         SEB, account.iban(), day);

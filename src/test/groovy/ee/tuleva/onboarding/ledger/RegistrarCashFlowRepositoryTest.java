@@ -102,6 +102,20 @@ class RegistrarCashFlowRepositoryTest {
   }
 
   @Test
+  void countsBankEntriesStillInSuspenseInBothDirectionsInTheWindowTheyWereBookedIn() {
+    suspense(TUK75, "-420.00", JUNE_FIRST);
+    suspense(TUK75, "300.00", LocalDate.of(2026, 6, 19));
+    suspense(TUK75, "-50.00", LocalDate.of(2026, 5, 29));
+    suspense(TUK75, "200.00", LocalDate.of(2026, 7, 1));
+    suspense(TUK00, "60.00", LocalDate.of(2026, 6, 12));
+    var reclassified = suspense(TUK75, "-90.00", JUNE_LAST);
+    fundBankLedger.reclassifySuspenseEntry(
+        TUK75, new BigDecimal("-90.00"), reclassified, REGISTRAR_PAYOUT, JUNE_LAST);
+
+    assertThat(repository.countEntriesStillInSuspense(TUK75, JUNE_FIRST, JUNE_LAST)).isEqualTo(2);
+  }
+
+  @Test
   void reclassifyingAnOutgoingBankEntryOutOfSuspenseTakesItOutOfTheCount() {
     var bookingDate = LocalDate.of(2026, 6, 18);
     var externalReference = suspense(TUK75, "-420.00", bookingDate);

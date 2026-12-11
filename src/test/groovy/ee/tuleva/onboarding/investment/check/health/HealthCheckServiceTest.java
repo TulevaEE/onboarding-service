@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.BANK_
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.FUND_IN_REPORT;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.LIABILITY_RECOGNITION;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.NAV_FLOW_CONSISTENCY;
+import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.REGISTRAR_MONEY;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.NAV_FLOW_CONSISTENCY_THRESHOLD;
 import static ee.tuleva.onboarding.investment.position.AccountType.*;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
@@ -67,6 +68,7 @@ class HealthCheckServiceTest {
   @Mock OpenTradeSource openTradeSource;
   @Mock UnsettledTradesChecker unsettledTradesChecker;
   @Mock BankBalanceChecker bankBalanceChecker;
+  @Mock PositionBankReconciliationChecker positionBankReconciliationChecker;
 
   @InjectMocks HealthCheckService healthCheckService;
 
@@ -252,6 +254,31 @@ class HealthCheckServiceTest {
 
     var finding = new HealthCheckFinding(TUK75, BANK_BALANCE, WARNING, "cash differs from bank");
     given(bankBalanceChecker.check(TUK75, NAV_DATE, List.of(cash))).willReturn(List.of(finding));
+
+    var results = healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
+
+    assertThat(results.getFirst().findings()).containsExactly(finding);
+  }
+
+  @Test
+  void reconcilesTheReportWithTheBankAgainstTheReportBeforeAndReportsWhatItFinds() {
+    var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")));
+
+    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, NAV_DATE))
+        .willReturn(List.of());
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
+        .willReturn(Optional.empty());
+
+    var finding =
+        new HealthCheckFinding(TUK75, REGISTRAR_MONEY, WARNING, "units and registrar money differ");
+    given(
+            positionBankReconciliationChecker.check(
+                TUK75,
+                NAV_DATE,
+                positions,
+                List.of(),
+                OpenTradeChanges.unavailable("no position report before %s".formatted(NAV_DATE))))
+        .willReturn(List.of(finding));
 
     var results = healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
 

@@ -115,6 +115,26 @@ class OfficialValuesApplyServiceTest {
   }
 
   @Test
+  void aFundCodeIsMatchedAsTheCheckerReadsItWhenAFailedLimitNamesSeveralFunds() {
+    var failingLimit =
+        check(1, FUND_LIMIT, List.of(Map.of("fund", " TUK75 "), Map.of("fund", "TUK00\t")));
+    var tuk75Model = check(2, MODEL_PORTFOLIO, TUK75);
+    var tuk00Model = check(3, MODEL_PORTFOLIO, List.of(Map.of("fund", " TUK00")));
+    var otherFundsModel = check(4, MODEL_PORTFOLIO, List.of(Map.of("fund", "TUV100 ")));
+    given(checks.findUndecidedApplicableAsOf(TALLINN_TODAY))
+        .willReturn(List.of(tuk75Model, tuk00Model, otherFundsModel, failingLimit));
+    given(applier.apply(failingLimit.stored())).willThrow(new IllegalStateException("down"));
+    var decision = applied(otherFundsModel.stored());
+    given(applier.apply(otherFundsModel.stored())).willReturn(decision);
+
+    service.applyDue();
+
+    then(applier).should(never()).apply(tuk75Model.stored());
+    then(applier).should(never()).apply(tuk00Model.stored());
+    then(notifier).should().decided(otherFundsModel.stored(), decision);
+  }
+
+  @Test
   void theJobAppliesWhatIsDue() {
     var applyService = mock(OfficialValuesApplyService.class);
 

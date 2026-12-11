@@ -8,6 +8,9 @@ import { publishedTemplates, renderedVariants } from './links.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// Pages tuleva.ee sends to the home page on purpose, so the check does not cry wolf.
+const SENT_HOME_ON_PURPOSE = new Set(['https://tuleva.ee/iii-sammas/', 'https://tuleva.ee/en/third-pillar/']);
+
 const templatesByPage = new Map();
 for (const name of publishedTemplates(root)) {
   for (const { links } of renderedVariants(root, name)) {
@@ -26,7 +29,11 @@ const problemWith = async (page) => {
     const response = await fetch(page, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
     if (!response.ok) return `answers ${response.status}`;
     const isHomePage = (path) => /^\/(en\/?)?$/.test(path);
-    if (isHomePage(new URL(response.url).pathname) && !isHomePage(new URL(page).pathname)) {
+    if (
+      isHomePage(new URL(response.url).pathname) &&
+      !isHomePage(new URL(page).pathname) &&
+      !SENT_HOME_ON_PURPOSE.has(page)
+    ) {
       return 'sends the reader to the home page';
     }
     return null;

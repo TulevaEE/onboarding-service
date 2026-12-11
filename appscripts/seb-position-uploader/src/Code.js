@@ -107,19 +107,87 @@ var INLINE_CONFIRMATION_CATCH_UP = {
     doneProperty: "INLINE_CONFIRMATION_CATCH_UP_DONE"
 };
 
+var FAILED_RUNS_IN_A_ROW_PROPERTY = "failed_runs_in_a_row";
+var FAILED_RUNS_IN_A_ROW_BEFORE_SLACK_HEARS = 3;
+
+var scheduledRun = null;
+
 function processNewEmails() {
     if (!runAlone(function () {
+        scheduledRun = { failedRunsBefore: failedRunsInARow(), failedRuns: 0, countSaved: false };
         try {
             processEmailsFromDays(2);
             requestTheInlineConfirmationCatchUpOnce(PropertiesService.getScriptProperties(), new Date());
             continueRequestedBackfillUnderTheRunsLock();
         } catch (e) {
-            notifySlack(":rotating_light: Uncaught error in `processNewEmails`: `" + e.message +
-                "`. See Apps Script Executions: https://script.google.com/home/projects/1cpcI-qO0ZcCWqb6XdS0AjxE82N_F3rF926nhxyfgZlu3taeKD5qWLA8l/executions");
+            var message = e.message;
+            reportFailure(function () {
+                notifySlack(":rotating_light: Uncaught error in `processNewEmails` (failed runs in a row: " + scheduledRun.failedRuns + "): `" + message +
+                    "`. See Apps Script Executions: https://script.google.com/home/projects/1cpcI-qO0ZcCWqb6XdS0AjxE82N_F3rF926nhxyfgZlu3taeKD5qWLA8l/executions");
+            });
             throw e;
+        } finally {
+            if (scheduledRun.failedRuns === 0) clearTheFailedRunsBefore(scheduledRun.failedRunsBefore);
+            scheduledRun = null;
         }
     })) {
         Logger.log("Skipped, another run holds the script lock; the next trigger retries");
+    }
+}
+
+function failedRunsInARow() {
+    try {
+        var stored = PropertiesService.getScriptProperties().getProperty(FAILED_RUNS_IN_A_ROW_PROPERTY);
+        if (stored === null) return 0;
+        var count = Number(stored);
+        if (Number.isInteger(count) && count >= 0) return count;
+        Logger.log("Failed-run count unreadable, the next failure goes to Slack: stored=" + stored);
+    } catch (e) {
+        Logger.log("Failed-run count not read, the next failure goes to Slack: error=" + e.message);
+    }
+    return FAILED_RUNS_IN_A_ROW_BEFORE_SLACK_HEARS - 1;
+}
+
+function reportFailure(alert) {
+    countFailureOfTheScheduledRun();
+    if (scheduledRun && scheduledRun.countSaved && scheduledRun.failedRuns < FAILED_RUNS_IN_A_ROW_BEFORE_SLACK_HEARS) {
+        Logger.log("Slack alert held, the next run retries the same e-mails: failedRunsInARow=" + scheduledRun.failedRuns);
+        return;
+    }
+    alert();
+}
+
+function countFailureOfTheScheduledRun() {
+    if (!scheduledRun || scheduledRun.failedRuns > 0) return;
+    scheduledRun.failedRuns = scheduledRun.failedRunsBefore + 1;
+    scheduledRun.countSaved = savedFailedRunsInARow(scheduledRun.failedRuns);
+}
+
+function savedFailedRunsInARow(count) {
+    try {
+        PropertiesService.getScriptProperties().setProperty(FAILED_RUNS_IN_A_ROW_PROPERTY, String(count));
+        return true;
+    } catch (e) {
+        Logger.log("Failed-run count not saved, the failure goes to Slack: failedRunsInARow=" + count + ", error=" + e.message);
+        return false;
+    }
+}
+
+function clearTheFailedRunsBefore(failedRunsBefore) {
+    if (failedRunsBefore === 0) return;
+    try {
+        var props = PropertiesService.getScriptProperties();
+        if (failedRunsBefore >= FAILED_RUNS_IN_A_ROW_BEFORE_SLACK_HEARS) {
+            if (!notifySlack(":white_check_mark: `processNewEmails` completed again after " + failedRunsBefore + " failed runs in a row. " +
+                "Runs retry the e-mails of the last 2 days; for an older one that failed meanwhile, run processHistoricalEmails")) return;
+            props.deleteProperty(FAILED_RUNS_IN_A_ROW_PROPERTY);
+            props.deleteProperty(DRIVE_ALERTS_PROPERTY);
+            props.deleteProperty(ORDER_EMAIL_COPY_ALERTS_PROPERTY);
+            return;
+        }
+        props.deleteProperty(FAILED_RUNS_IN_A_ROW_PROPERTY);
+    } catch (e) {
+        Logger.log("Failed-run count not cleared: failedRunsBefore=" + failedRunsBefore + ", error=" + e.message);
     }
 }
 
@@ -270,7 +338,9 @@ function uploadOrderEmailCopies(days) {
         });
     } catch (e) {
         Logger.log("Order e-mail copies not searched: error=" + e.message);
-        notifyOrderEmailCopyProblemOncePerDay("order e-mail copies could not be searched in funds@: `" + e.message + "`");
+        reportFailure(function () {
+            notifyOrderEmailCopyProblemOncePerDay("order e-mail copies could not be searched in funds@: `" + e.message + "`");
+        });
     }
 }
 
@@ -279,6 +349,7 @@ function messagesOfThreadOrNone(thread) {
         return thread.getMessages();
     } catch (e) {
         Logger.log("Order e-mail copies of a thread not read: threadId=" + gmailIdOrUnknown(thread) + ", error=" + e.message);
+        countFailureOfTheScheduledRun();
         return [];
     }
 }
@@ -291,13 +362,16 @@ function uploadOrderEmailCopyWithoutStoppingTheOthers(message) {
         record = orderEmailCopyRecord(message);
     } catch (e) {
         Logger.log("Order e-mail copy not uploaded: messageId=" + messageId + ", error=" + e.message);
+        countFailureOfTheScheduledRun();
         return;
     }
     try {
         uploadToS3(S3_BUCKET, ORDER_EMAIL_COPY_PREFIX + record.gmailId + ".json", JSON.stringify(record), "application/json");
     } catch (e) {
         Logger.log("Order e-mail copy not uploaded: messageId=" + messageId + ", error=" + e.message);
-        notifyOrderEmailCopyProblemOncePerDay("an order e-mail copy in funds@ did not reach S3: `" + e.message + "`. Each run retries the e-mails of the last 2 days");
+        reportFailure(function () {
+            notifyOrderEmailCopyProblemOncePerDay("an order e-mail copy in funds@ did not reach S3: `" + e.message + "`. Each run retries the e-mails of the last 2 days");
+        });
         return;
     }
     Logger.log("Uploaded order e-mail copy: messageId=" + messageId + ", key=" + ORDER_EMAIL_COPY_PREFIX + record.gmailId + ".json");
@@ -857,7 +931,9 @@ function saveReportsToDrive(threads, days, scan) {
         saveToDriveNewestFirst(threads, folder, scan, minMessageDate);
     } catch (e) {
         Logger.log("Drive copy run failed: error=" + e.message);
-        notifyDriveProblemOncePerDay("SEB reports could not be saved to Drive: `" + e.message + "`");
+        reportFailure(function () {
+            notifyDriveProblemOncePerDay("SEB reports could not be saved to Drive: `" + e.message + "`");
+        });
     }
 }
 
@@ -984,8 +1060,10 @@ function saveReportToDriveWithoutStoppingTheOthers(folder, report, scan) {
 }
 
 function notifyDriveCopyFailed(e) {
-    notifyDriveProblemOncePerDay("an SEB report is not in Drive yet: `" + e.message + "`. Each run retries e-mails from the last 2 days; " +
-        "for older ones run processHistoricalEmails once the cause is fixed");
+    reportFailure(function () {
+        notifyDriveProblemOncePerDay("an SEB report is not in Drive yet: `" + e.message + "`. Each run retries e-mails from the last 2 days; " +
+            "for older ones run processHistoricalEmails once the cause is fixed");
+    });
 }
 
 function driveReportsOf(message, emailSource) {

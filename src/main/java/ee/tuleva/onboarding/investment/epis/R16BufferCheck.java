@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.epis;
 
 import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_FUND_LIMIT;
-import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_RESERVE_HARD;
 import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_RESERVE_SOFT;
 
 import ee.tuleva.onboarding.investment.epis.R16BufferCover.FitsTheBuffer;
@@ -31,15 +30,11 @@ class R16BufferCheck {
     if (reserveSoft == null) {
       return new NotComparable(NO_RESERVE_SOFT);
     }
-    BigDecimal reserveHard = limit.get().getReserveHard();
-    if (reserveHard == null) {
-      return new NotComparable(NO_RESERVE_HARD);
-    }
-    R16BufferRoom buffer = new R16BufferRoom(reserveSoft, reserveHard);
+    R16BufferRoom buffer = new R16BufferRoom(reserveSoft, limit.get().getReserveHard());
     BigDecimal belowTheHardReserve = buffer.belowTheHardReserve(payout);
     if (belowTheHardReserve.signum() == 0) {
       return new FitsTheBuffer();
     }
-    return new OverTheBuffer(belowTheHardReserve, buffer.room());
+    return new OverTheBuffer(belowTheHardReserve, buffer);
   }
 }

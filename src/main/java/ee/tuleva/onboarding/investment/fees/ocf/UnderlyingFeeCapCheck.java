@@ -90,7 +90,7 @@ class UnderlyingFeeCapCheck {
 
   private static Stream<String> heldAboveTheCap(Computed computed, BigDecimal cap) {
     return held(computed)
-        .filter(holding -> holding.rate().netOcf().compareTo(cap) > 0)
+        .filter(holding -> holding.higherOfPublishedAndNetOcf().compareTo(cap) > 0)
         .map(holding -> holding.rate().isin())
         .distinct()
         .sorted()
@@ -100,14 +100,14 @@ class UnderlyingFeeCapCheck {
   private static Stream<String> weightedAboveTheCap(
       Computed computed, Optional<BigDecimal> weightedCap) {
     return weightedCap.stream()
-        .filter(cap -> weightedNetOcf(computed).compareTo(cap) > 0)
+        .filter(cap -> weightedHigherOfPublishedAndNetOcf(computed).compareTo(cap) > 0)
         .map(cap -> aboveTheCap(computed.fund(), WEIGHTED_AVERAGE, cap));
   }
 
-  private static BigDecimal weightedNetOcf(Computed computed) {
+  private static BigDecimal weightedHigherOfPublishedAndNetOcf(Computed computed) {
     var totalWeight = held(computed).map(OcfHolding::weight).reduce(ZERO, BigDecimal::add);
     return held(computed)
-        .map(holding -> holding.weight().multiply(holding.rate().netOcf()))
+        .map(holding -> holding.weight().multiply(holding.higherOfPublishedAndNetOcf()))
         .reduce(ZERO, BigDecimal::add)
         .divide(totalWeight, WEIGHT_SCALE, HALF_UP);
   }
@@ -117,7 +117,7 @@ class UnderlyingFeeCapCheck {
   }
 
   private static String aboveTheCap(TulevaFund fund, String holding, BigDecimal cap) {
-    return "%s %s: net ongoing charges above the %s%% prospectus cap"
+    return "%s %s: ongoing charges above the %s%% prospectus cap"
         .formatted(
             fund.getCode(), holding, cap.movePointRight(2).stripTrailingZeros().toPlainString());
   }

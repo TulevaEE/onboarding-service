@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.officialvalues.OfficialValueKind.P
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toSet;
 
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -37,7 +38,7 @@ class OfficialValuesApplyService {
             .map(OfficialValuesCheck::stored)
             .sorted(comparing(check -> LISA_2_BEFORE_LISA_1.indexOf(check.kind())))
             .toList();
-    Set<String> fundsWithAFailedLimit =
+    Set<TulevaFund> fundsWithAFailedLimit =
         due.stream()
             .filter(check -> check.kind() != MODEL_PORTFOLIO)
             .map(check -> Map.entry(check, apply(check)))
@@ -50,7 +51,7 @@ class OfficialValuesApplyService {
   }
 
   private void applyUnlessItsFundsLimitFailed(
-      StoredCheck model, Set<String> fundsWithAFailedLimit) {
+      StoredCheck model, Set<TulevaFund> fundsWithAFailedLimit) {
     if (Collections.disjoint(model.funds(), fundsWithAFailedLimit)) {
       apply(model);
       return;

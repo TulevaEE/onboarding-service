@@ -179,7 +179,7 @@ jobs:
       - name: Mint a token for the rules repository
         id: token
         if: steps.changed.outputs.watched == 'true' && env.HAS_APP_KEY == 'true' && vars.RULES_APP_ID != ''
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.RULES_APP_ID }}
           private-key: ${{ secrets.RULES_APP_PRIVATE_KEY }}

@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.investment.epis;
 
 import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_FUND_LIMIT;
-import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_RESERVE_HARD;
 import static ee.tuleva.onboarding.investment.epis.R16BufferCover.Missing.NO_RESERVE_SOFT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -40,7 +39,9 @@ class R16BufferCheckIT {
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(
-            new OverTheBuffer(new BigDecimal("17644.26032364000"), new BigDecimal("50000.00")));
+            new OverTheBuffer(
+                new BigDecimal("17644.26032364000"),
+                new R16BufferRoom(new BigDecimal("80000.00"), new BigDecimal("30000.00"))));
   }
 
   @Test
@@ -77,11 +78,15 @@ class R16BufferCheckIT {
   }
 
   @Test
-  void isNotComparableWhenTheLimitInForceHasNoReserveHard() {
+  void withoutAReserveHardTheWholePayoutIsOverTheBufferAsInTradePrep() {
     limit(TUK00, IN_FORCE, "80000.00", null);
 
     assertThat(check().cover(TUK00, new BigDecimal("100.00"), TODAY))
-        .isEqualTo(new NotComparable(NO_RESERVE_HARD));
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new OverTheBuffer(
+                new BigDecimal("100.00"), new R16BufferRoom(new BigDecimal("80000.00"), null)));
   }
 
   private void limit(

@@ -27,4 +27,8 @@ record OcfHolding(BigDecimal weight, ApplicableRate rate) {
         .forEach((isin, value) -> weights.put(isin, value.divide(aum, WEIGHT_SCALE, HALF_UP)));
     return weights;
   }
+
+  BigDecimal higherOfPublishedAndNetOcf() {
+    return rate.publishedOcf().max(rate.netOcf());
+  }
 }

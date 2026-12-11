@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.auth.UserFixture.sampleUserNonMember;
 import static ee.tuleva.onboarding.config.openinview.OpenInViewRelianceKind.CHANGE_SAVED_BY_LATER_TRANSACTION;
 import static ee.tuleva.onboarding.config.openinview.OpenInViewRelianceKind.LAZY_LOAD_IN_LATER_TRANSACTION;
 import static ee.tuleva.onboarding.config.openinview.OpenInViewRelianceKind.LAZY_LOAD_OUTSIDE_TRANSACTION;
+import static ee.tuleva.onboarding.country.CountryFixture.countryFixture;
 import static ee.tuleva.onboarding.ledger.LedgerAccount.AccountPurpose.SYSTEM_ACCOUNT;
 import static ee.tuleva.onboarding.ledger.LedgerAccount.AccountType.ASSET;
 import static ee.tuleva.onboarding.ledger.LedgerAccount.AssetType.EUR;
@@ -16,9 +17,15 @@ import static org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTE
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwner;
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerBalanceEmbeddable;
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerRepository;
+import ee.tuleva.onboarding.event.EventLog;
+import ee.tuleva.onboarding.event.EventLogRepository;
 import ee.tuleva.onboarding.ledger.LedgerAccount;
 import ee.tuleva.onboarding.ledger.LedgerEntry;
 import ee.tuleva.onboarding.ledger.LedgerTransaction;
+import ee.tuleva.onboarding.mandate.Mandate;
+import ee.tuleva.onboarding.mandate.MandateRepository;
+import ee.tuleva.onboarding.mandate.details.RejoinCancellationMandateDetails;
+import ee.tuleva.onboarding.mandate.details.RejoinMandateDetails;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.user.member.Member;
@@ -30,7 +37,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
@@ -62,6 +71,8 @@ class OpenInViewRelianceDetectorIntegrationTest {
   @Autowired UserRepository userRepository;
   @Autowired MemberRepository memberRepository;
   @Autowired UnitOwnerRepository unitOwnerRepository;
+  @Autowired EventLogRepository eventLogRepository;
+  @Autowired MandateRepository mandateRepository;
   @Autowired JdbcClient jdbcClient;
   @Autowired OpenInViewRelianceRecorder recorder;
 
@@ -70,6 +81,7 @@ class OpenInViewRelianceDetectorIntegrationTest {
   Member member;
   UUID ledgerAccountId;
   UUID ledgerTransactionId;
+  Long eventLogId;
   UnitOwner unitOwner;
 
   @BeforeEach
@@ -129,6 +141,11 @@ class OpenInViewRelianceDetectorIntegrationTest {
     jdbcClient
         .sql("DELETE FROM ledger.account WHERE id = :id")
         .param("id", ledgerAccountId)
+        .update();
+    jdbcClient.sql("DELETE FROM event_log WHERE id = :id").param("id", eventLogId).update();
+    jdbcClient
+        .sql("DELETE FROM mandate WHERE user_id = :userId")
+        .param("userId", user.getId())
         .update();
     jdbcClient
         .sql("DELETE FROM member WHERE user_id = :userId")
@@ -201,6 +218,125 @@ class OpenInViewRelianceDetectorIntegrationTest {
     assertThat(reportedFor("/change-flushed-by-later-transaction"))
         .extracting(OpenInViewReliance::kind, OpenInViewReliance::entity)
         .containsExactly(tuple(CHANGE_SAVED_BY_LATER_TRANSACTION, "User"));
+  }
+
+  @Test
+  void jsonColumnWhoseNumbersOnlyReadBackAsAnotherTypeIsNotReportedAsAChange() {
+    duringRequest(
+        "/json-numbers-read-back-as-another-type",
+        () -> {
+          ledgerTransactionId =
+              inTransaction(() -> recordTransactionOnTheTestAccount(decimalMetadata())).getId();
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(kindsReportedFor("/json-numbers-read-back-as-another-type")).isEmpty();
+  }
+
+  @Test
+  void mandateWhoseJsonDetailsHaveNoEqualsIsNotReportedWhenALaterTransactionFlushes() {
+    duringRequest(
+        "/json-details-without-equals",
+        () -> {
+          inTransaction(() -> mandateRepository.save(rejoinMandate()));
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(kindsReportedFor("/json-details-without-equals")).isEmpty();
+  }
+
+  @Test
+  void mandateDetailsReplacedBetweenTransactionsAreReported() {
+    duringRequest(
+        "/json-details-replaced-between-transactions",
+        () -> {
+          var saved = inTransaction(() -> mandateRepository.save(rejoinMandate()));
+          saved.setDetails(new RejoinCancellationMandateDetails());
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(reportedFor("/json-details-replaced-between-transactions"))
+        .extracting(OpenInViewReliance::kind, OpenInViewReliance::entity)
+        .containsExactly(tuple(CHANGE_SAVED_BY_LATER_TRANSACTION, "Mandate"));
+  }
+
+  @Test
+  void changeInsideAJsonColumnMadeBetweenTransactionsIsReported() {
+    duringRequest(
+        "/json-changed-between-transactions",
+        () -> {
+          var recorded = inTransaction(() -> recordTransactionOnTheTestAccount(decimalMetadata()));
+          ledgerTransactionId = recorded.getId();
+          recorded.getMetadata().put("description", "changed between transactions");
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(reportedFor("/json-changed-between-transactions"))
+        .extracting(OpenInViewReliance::kind, OpenInViewReliance::entity)
+        .containsExactly(tuple(CHANGE_SAVED_BY_LATER_TRANSACTION, "LedgerTransaction"));
+  }
+
+  @Test
+  void changeToAnotherColumnOfAnEntityWhoseJsonOnlyReadsBackAsAnotherTypeIsReported() {
+    duringRequest(
+        "/json-entity-changed-in-another-column",
+        () -> {
+          var saved =
+              inTransaction(
+                  () ->
+                      eventLogRepository.save(
+                          EventLog.builder()
+                              .type("OPEN_IN_VIEW_RELIANCE_TEST")
+                              .principal(unitOwner.getPersonalId())
+                              .timestamp(Instant.parse("2026-11-30T08:00:00Z"))
+                              .data(decimalMetadata())
+                              .build()));
+          eventLogId = saved.getId();
+          saved.setType("OPEN_IN_VIEW_RELIANCE_TEST_CHANGED");
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(reportedFor("/json-entity-changed-in-another-column"))
+        .extracting(OpenInViewReliance::kind, OpenInViewReliance::entity)
+        .containsExactly(tuple(CHANGE_SAVED_BY_LATER_TRANSACTION, "EventLog"));
+  }
+
+  @Test
+  void decimalChangeInsideAJsonColumnBeyondDoublePrecisionIsReported() {
+    duringRequest(
+        "/json-decimal-changed-beyond-double-precision",
+        () -> {
+          var recorded =
+              inTransaction(
+                  () ->
+                      recordTransactionOnTheTestAccount(
+                          new HashMap<>(Map.of("navPerUnit", new BigDecimal("1.0")))));
+          ledgerTransactionId = recorded.getId();
+          recorded.getMetadata().put("navPerUnit", new BigDecimal("1.0000000000000001"));
+          inTransaction(() -> memberRepository.count());
+        });
+
+    assertThat(reportedFor("/json-decimal-changed-beyond-double-precision"))
+        .extracting(OpenInViewReliance::kind, OpenInViewReliance::entity)
+        .containsExactly(tuple(CHANGE_SAVED_BY_LATER_TRANSACTION, "LedgerTransaction"));
+  }
+
+  @Test
+  void entityWhoseJsonOnlyReadsBackAsAnotherTypeFoundAgainAndChangedIsNotReported() {
+    duringRequest(
+        "/json-entity-found-again-and-changed",
+        () -> {
+          ledgerTransactionId =
+              inTransaction(() -> recordTransactionOnTheTestAccount(decimalMetadata())).getId();
+          inTransaction(
+              () ->
+                  entityManager
+                      .find(LedgerTransaction.class, ledgerTransactionId)
+                      .getMetadata()
+                      .put("description", "changed after it was found again"));
+        });
+
+    assertThat(kindsReportedFor("/json-entity-found-again-and-changed")).isEmpty();
   }
 
   @Test
@@ -674,16 +810,35 @@ class OpenInViewRelianceDetectorIntegrationTest {
   }
 
   private UUID recordTwoEntriesOnTheTestAccount() {
+    return recordTransactionOnTheTestAccount(new HashMap<>()).getId();
+  }
+
+  private LedgerTransaction recordTransactionOnTheTestAccount(Map<String, Object> metadata) {
     var ledgerTransaction =
         LedgerTransaction.builder()
             .transactionType(ADJUSTMENT)
             .transactionDate(Instant.parse("2026-11-30T08:00:00Z"))
+            .metadata(metadata)
             .build();
     var account = findLedgerAccount();
     ledgerTransaction.getEntries().add(entry(ledgerTransaction, account, "10.00"));
     ledgerTransaction.getEntries().add(entry(ledgerTransaction, account, "-10.00"));
     entityManager.persist(ledgerTransaction);
-    return ledgerTransaction.getId();
+    return ledgerTransaction;
+  }
+
+  private Mandate rejoinMandate() {
+    return Mandate.builder()
+        .user(user)
+        .address(countryFixture().build())
+        .metadata(new HashMap<>())
+        .details(new RejoinMandateDetails())
+        .build();
+  }
+
+  private static Map<String, Object> decimalMetadata() {
+    return new HashMap<>(
+        Map.of("units", new BigDecimal("2"), "navPerUnit", new BigDecimal("2.50")));
   }
 
   private static LedgerEntry entry(

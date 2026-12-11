@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.config.openinview;
 
+import static ee.tuleva.onboarding.config.jsoncolumn.JsonColumnChanges.withoutUnchangedJson;
 import static org.hibernate.engine.spi.Status.DELETED;
 import static org.hibernate.engine.spi.Status.GONE;
 
@@ -76,8 +77,10 @@ record SessionEntities(SessionImplementor session) {
     var values = persister.getValues(entity);
     var loaded = entry.getLoadedState();
     try {
-      return persister.findDirty(values, loaded, entity, session) != null
-          || hasChangedCollection(values, loaded, persister.getPropertyTypes());
+      var types = persister.getPropertyTypes();
+      return hasChangedProperty(
+              persister.findDirty(values, loaded, entity, session), values, loaded, types)
+          || hasChangedCollection(values, loaded, types);
     } catch (TransientObjectException referencesAnUnsavedEntity) {
       return true;
     }
@@ -89,6 +92,11 @@ record SessionEntities(SessionImplementor session) {
       return lazy.isUninitialized() ? null : lazy.getImplementation();
     }
     return entity;
+  }
+
+  private static boolean hasChangedProperty(
+      int @Nullable [] dirty, Object[] values, Object[] loaded, Type[] types) {
+    return dirty != null && withoutUnchangedJson(dirty, values, loaded, types).length > 0;
   }
 
   private boolean hasChangedCollection(Object[] values, Object[] loaded, Type[] types) {

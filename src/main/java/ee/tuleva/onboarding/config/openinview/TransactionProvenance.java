@@ -55,6 +55,14 @@ class TransactionProvenance {
     return obtainedIn.getOrDefault(key, NO_TRANSACTION) != transaction;
   }
 
+  @Nullable EntityKey carriedKey(SessionEntities entities, @Nullable Object entity) {
+    if (entities.isDeleted(entity)) {
+      return null;
+    }
+    var key = entities.keyOf(entity);
+    return key != null && isCarried(entities, key) ? key : null;
+  }
+
   boolean isCarriedOutOfReach(SessionEntities entities, EntityKey key) {
     return isCarried(entities, key) && reachedIn.getOrDefault(key, NO_TRANSACTION) != transaction;
   }

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.mandate.email;
 
+import static ee.tuleva.onboarding.auth.ClientOrigin.UNKNOWN;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUserNonMember;
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleFundPensionOpeningMandate;
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleMandateWithPaymentRate;
@@ -74,6 +75,6 @@ class PreviousContactNoticeSenderTest {
 
   private MandateBatchSignatureStored signed(List<Mandate> mandates) {
     return new MandateBatchSignatureStored(
-        user, aSavedMandateBatch(mandates), Locale.ENGLISH, SIGNED_AT);
+        user, aSavedMandateBatch(mandates), Locale.ENGLISH, SIGNED_AT, UNKNOWN);
   }
 }

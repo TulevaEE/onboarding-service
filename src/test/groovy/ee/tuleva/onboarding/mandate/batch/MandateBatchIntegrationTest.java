@@ -25,6 +25,7 @@ import static java.time.ZoneOffset.UTC;
 import static java.util.Locale.ENGLISH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -87,6 +88,8 @@ import ee.tuleva.onboarding.user.RecentlyReplacedEmails;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.withdrawals.WithdrawalEligibilityDto;
 import ee.tuleva.onboarding.withdrawals.WithdrawalEligibilityService;
+import ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverMeasuredBeforeSigningReturns;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -103,6 +106,7 @@ import org.mockito.ArgumentMatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.util.Streamable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -121,6 +125,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureRestTestClient
 @TestPropertySource(
     properties = "cloudflare.worker-secret=" + MandateBatchIntegrationTest.WORKER_SECRET)
+@Import(PayoutTakeoverMeasuredBeforeSigningReturns.class)
 class MandateBatchIntegrationTest {
 
   private static final String OLD_EMAIL = "old-address@example.com";
@@ -148,6 +153,7 @@ class MandateBatchIntegrationTest {
   @Autowired private SecurityContextRunner securityContextRunner;
   @Autowired private EmailPersistenceService emailPersistenceService;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private EntityManager entityManager;
   @Autowired private EventLogRepository eventLogRepository;
 
   @MockitoBean private EpisService episService;
@@ -166,6 +172,7 @@ class MandateBatchIntegrationTest {
   void cleanup() {
     RequestContextHolder.resetRequestAttributes();
     ClockHolder.setDefaultClock();
+    jdbcClient.sql("DELETE FROM mandate_batch_takeover_check").update();
     mandateProcessRepository.deleteAll();
     mandateRepository.deleteAll();
     mandateBatchRepository.deleteAll();
@@ -995,6 +1002,25 @@ class MandateBatchIntegrationTest {
     completeAsOwner(batch);
     then(emailService).should().send(argThat(addressedTo(NEW_EMAIL)), eq("withdrawal_batch_en"));
     then(emailService).should(times(1)).send(any(), eq("previous_contact_activity_en"));
+  }
+
+  @Test
+  void signingAPayoutBatchRecordsItsTakeoverVerdictWithEveryCheckAnswered() {
+    var batch = signedWithdrawalBatchPensionikeskusRejects(Set.of());
+
+    assertThat(
+            entityManager
+                .createQuery(
+                    "SELECT takeoverCheck FROM MandateBatchTakeoverCheck takeoverCheck"
+                        + " WHERE takeoverCheck.mandateBatchId = :mandateBatchId")
+                .setParameter("mandateBatchId", batch.getId())
+                .getResultList())
+        .singleElement()
+        .satisfies(
+            takeoverCheck -> {
+              assertThat(takeoverCheck).extracting("verdict").hasToString("WOULD_SEND");
+              assertThat(takeoverCheck).extracting("failedChecks", MAP).isEmpty();
+            });
   }
 
   @Test

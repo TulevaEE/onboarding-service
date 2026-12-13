@@ -585,7 +585,8 @@ public class MandateBatchServiceTest {
           .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
-              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
+              new MandateBatchSignatureStored(
+                  user, mandateBatch, Locale.ENGLISH, SIGNED_AT, SIGNED_FROM));
       verifyNoMoreInteractions(applicationEventPublisher);
     }
 
@@ -766,7 +767,8 @@ public class MandateBatchServiceTest {
           .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
-              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
+              new MandateBatchSignatureStored(
+                  user, mandateBatch, Locale.ENGLISH, SIGNED_AT, SIGNED_FROM));
       verifyNoMoreInteractions(applicationEventPublisher);
     }
 
@@ -930,7 +932,8 @@ public class MandateBatchServiceTest {
           .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       verify(applicationEventPublisher)
           .publishEvent(
-              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
+              new MandateBatchSignatureStored(
+                  user, mandateBatch, Locale.ENGLISH, SIGNED_AT, SIGNED_FROM));
       verifyNoMoreInteractions(applicationEventPublisher);
     }
 
@@ -954,19 +957,25 @@ public class MandateBatchServiceTest {
           user.getId(), mandateBatch.getId(), session, "signature", Locale.ENGLISH);
 
       var inOrder =
-          inOrder(mandateProcessor, mandateBatchProcessingPoller, applicationEventPublisher);
+          inOrder(
+              mandateProcessor,
+              clientConnection,
+              mandateBatchProcessingPoller,
+              applicationEventPublisher);
       then(mandateProcessor).should(inOrder).start(user, mandate);
+      then(clientConnection).should(inOrder).origin();
       then(mandateBatchProcessingPoller)
           .should(inOrder)
           .startPollingForBatchProcessingFinished(mandateBatch, Locale.ENGLISH, SIGNED_FROM);
       then(applicationEventPublisher)
           .should(inOrder)
           .publishEvent(
-              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
+              new MandateBatchSignatureStored(
+                  user, mandateBatch, Locale.ENGLISH, SIGNED_AT, SIGNED_FROM));
     }
 
     @Test
-    void aSignedBatchIsAnnouncedEvenWhenSubmittingItsApplicationsFails() {
+    void aSignedBatchIsAnnouncedWithoutAnOriginWhenSubmittingItsApplicationsFailsBeforeItIsRead() {
       Mandate mandate = samplePartialWithdrawalMandate();
       MandateBatch mandateBatch = MandateBatchFixture.aSavedMandateBatch(List.of(mandate));
       mandateBatch.setStatus(INITIALIZED);
@@ -990,7 +999,8 @@ public class MandateBatchServiceTest {
       then(applicationEventPublisher)
           .should()
           .publishEvent(
-              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT));
+              new MandateBatchSignatureStored(user, mandateBatch, Locale.ENGLISH, SIGNED_AT, null));
+      then(clientConnection).shouldHaveNoInteractions();
     }
 
     @Test

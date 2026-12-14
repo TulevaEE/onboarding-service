@@ -271,6 +271,25 @@ class TradePrepModeSuggestionIT {
             INVESTMENT);
   }
 
+  @Test
+  void
+      aCalculationFailingInARunTheDashboardStarted_postsTheSummary_sinceTheDashboardGetsNoReason() {
+    TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
+
+    summaryNotifier.notifyReady(
+        List.of(new PreparedFund(tuv100, new CommandOutcome.Failed())),
+        new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            Trades 09.12 · calculation failed, nothing is ready
+            TUV100 · calculation failed: Price missing: isin=IE00BFG1TM61
+            Inputs: all present.""",
+            INVESTMENT);
+  }
+
   private TransactionCommand givenAFailedCalculationOf(TulevaFund fund, String errorMessage) {
     return commandRepository.save(
         TransactionCommand.builder()

@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.investment.transaction.PreTradeCheck.VENUE_AN
 import static ee.tuleva.onboarding.investment.transaction.PreTradeSeverity.ERROR;
 import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -125,18 +126,22 @@ class PreTradeCheckGate {
     if (executionRepository.existsForFundUpdatedSince(batch.getFund(), calculatedAt)) {
       throw recalculate(batch, "executions of the fund were booked after it was calculated");
     }
-    if (commandRepository
-        .existsByFundAndAsOfDateAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
-            batch.getFund(),
-            LocalDate.now(clock.withZone(TALLINN)),
-            CommandStatus.CALCULATED,
-            SuggestedMode.NO_TRADES,
-            calculatedAt)) {
+    if (aLaterRunOfTheFundFoundNoTradesNeeded(batch.getFund(), calculatedAt)) {
       throw new TransactionBatchRefusedException(
           ("Discard the batch, a later calculation of the fund found that no trades are needed"
                   + " (recalculate if the inputs have changed since): batchId=%s, fund=%s")
               .formatted(batch.getId(), batch.getFund()));
     }
+  }
+
+  private boolean aLaterRunOfTheFundFoundNoTradesNeeded(TulevaFund fund, Instant calculatedAt) {
+    return commandRepository
+        .existsByFundAndAsOfDateAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
+            fund,
+            LocalDate.now(clock.withZone(TALLINN)),
+            CommandStatus.CALCULATED,
+            SuggestedMode.NO_TRADES,
+            calculatedAt);
   }
 
   private static TransactionBatchRefusedException recalculate(

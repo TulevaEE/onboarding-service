@@ -9,8 +9,7 @@ sealed interface CommandOutcome
     permits ProcessCommandResult,
         CommandOutcome.StoppedByInputGates,
         CommandOutcome.NoTrades,
-        CommandOutcome.Failed,
-        CommandOutcome.ProcessingThrew {
+        CommandOutcome.Failed {
 
   default List<TransactionOrder> orders() {
     return List.of();
@@ -36,6 +35,4 @@ sealed interface CommandOutcome
   record NoTrades(ModeSuggestion suggestion) implements CommandOutcome {}
 
   record Failed() implements CommandOutcome {}
-
-  record ProcessingThrew() implements CommandOutcome {}
 }

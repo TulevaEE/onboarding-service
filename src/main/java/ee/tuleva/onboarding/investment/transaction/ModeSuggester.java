@@ -136,10 +136,7 @@ class ModeSuggester {
                     shortfallMissingThePayout(freeCash, deadlineMiss)
                         + ": Sell (fast) covers the payout first, Rebalance does not choose sales"
                         + " by when they settle")
-            .orElseGet(
-                () ->
-                    "Free cash %s is below zero, Rebalance sells for it too"
-                        .formatted(EuroText.of(freeCash))));
+            .orElseGet(() -> "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
   }
 
   private ModeSuggestion byTheCash(FundTransactionInput input, LocalDate asOfDate) {

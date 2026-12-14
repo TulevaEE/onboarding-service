@@ -154,7 +154,7 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void aModelRebalanceInItsWarning_suggestsRebalanceOverSell_andSaysItSellsForTheShortfallToo() {
+  void aModelRebalanceInItsWarning_suggestsRebalanceOverSell_andNamesTheShortfallAlongside() {
     given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
     given(rebalanceWindows.current(TUK75, TRADE_DATE))
         .willReturn(Optional.of(window(null, List.of())));
@@ -164,8 +164,7 @@ class ModeSuggesterTest {
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
                 "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
-                    + " were sent: deadline 02.02.2027; Free cash EUR -1.00 is below zero,"
-                    + " Rebalance sells for it too"));
+                    + " were sent: deadline 02.02.2027; Free cash EUR -1.00 is below zero"));
   }
 
   @Test
@@ -289,7 +288,7 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void aHardLimitBreach_suggestsRebalanceBeforeSell_andSaysItSellsForTheShortfallToo() {
+  void aHardLimitBreach_suggestsRebalanceBeforeSell_andNamesTheShortfallAlongside() {
     given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
 
@@ -298,7 +297,7 @@ class ModeSuggesterTest {
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
                 "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%;"
-                    + " Free cash EUR -1.00 is below zero, Rebalance sells for it too"));
+                    + " Free cash EUR -1.00 is below zero"));
   }
 
   @Test

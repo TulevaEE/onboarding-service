@@ -213,6 +213,7 @@ class KidCalculationAdminControllerTest {
                                 new BigDecimal("0.0051"),
                                 new BigDecimal("0.0281"),
                                 new BigDecimal("0.0230"))),
+                        "{\"transactionCostId\": 7, \"ongoingCharges\": 0.00446}",
                         new KidPublication(
                             TKF100,
                             JANUARY,
@@ -254,6 +255,7 @@ class KidCalculationAdminControllerTest {
                            "returnPerYearBeforeCosts": 0.0281,
                            "returnPerYearAfterCosts": 0.0230}
                         ],
+                        "costComposition": {"transactionCostId": 7, "ongoingCharges": 0.00446},
                         "published": {
                           "fund": "TKF100",
                           "month": "2026-01",

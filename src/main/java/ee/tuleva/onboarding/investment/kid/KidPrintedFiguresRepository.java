@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.kid;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
+import static java.util.stream.Collectors.toMap;
 
 import java.util.List;
 import java.util.Map;
@@ -64,5 +65,25 @@ class KidPrintedFiguresRepository {
         .list()
         .stream()
         .collect(groupingBy(Map.Entry::getKey, mapping(Map.Entry::getValue, toList())));
+  }
+
+  Map<Long, String> findCostCompositions(List<Long> calculationIds) {
+    if (calculationIds.isEmpty()) {
+      return Map.of();
+    }
+    return jdbcClient
+        .sql(
+            """
+            SELECT calculation_id, CAST(cost_composition AS varchar) AS cost_composition
+            FROM investment_kid_cost
+            WHERE calculation_id IN (:calculationIds) AND cost_composition IS NOT NULL
+            """)
+        .param("calculationIds", calculationIds)
+        .query(
+            (rs, rowNum) ->
+                Map.entry(rs.getLong("calculation_id"), rs.getString("cost_composition")))
+        .list()
+        .stream()
+        .collect(toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 }

@@ -35,6 +35,7 @@ class KidCalculationReader {
     var ids = latest.stream().map(StoredKidCalculation::id).toList();
     var scenarios = printedFigures.findPrintedScenarios(ids);
     var costs = printedFigures.findPrintedCosts(ids);
+    var compositions = printedFigures.findCostCompositions(ids);
     var published = publications.findPublications(fund, first, last);
     return Optional.of(
         latest.stream()
@@ -49,6 +50,7 @@ class KidCalculationReader {
                         calculation.ocf(),
                         scenarios.getOrDefault(calculation.id(), List.of()),
                         costs.getOrDefault(calculation.id(), List.of()),
+                        compositions.get(calculation.id()),
                         published.get(calculation.month())))
             .toList());
   }

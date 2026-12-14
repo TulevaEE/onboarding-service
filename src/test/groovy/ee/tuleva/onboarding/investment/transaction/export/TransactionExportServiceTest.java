@@ -12,6 +12,7 @@ import static ee.tuleva.onboarding.time.TestClockHolder.now;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ee.tuleva.onboarding.fund.FundAccounts;
 import ee.tuleva.onboarding.investment.transaction.*;
@@ -183,6 +184,38 @@ class TransactionExportServiceTest {
                 + ";"
                 + fundAccounts.cashAccount(TUK00)
                 + ";EUR;SUBS;;;SEB Fund Y;IE00FUND2;;;50000;;");
+  }
+
+  @Test
+  void generateSebFundExport_refusesAFundOrderForAnInstrumentWithNoDisplayName() {
+    var batch = buildBatch();
+    var named =
+        buildOrder(batch, TUK75, "IE00FUND1", BUY, FUND, SEB, new BigDecimal("75000"), null);
+    var unnamed =
+        buildOrder(batch, TUK00, "IE00FUND2", BUY, FUND, SEB, new BigDecimal("50000"), null);
+
+    assertThatThrownBy(
+            () ->
+                service.generateSebFundExport(
+                    List.of(named, unnamed), Map.of("IE00FUND1", "SEB Fund X")))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void generateFtEtfExport_refusesAnFtOrderForAnInstrumentWithNoDisplayName() {
+    var batch = buildBatch();
+    var named = buildOrder(batch, TUK75, "IE00FT", BUY, ETF, FT, new BigDecimal("200000"), 800L);
+    var unnamed =
+        buildOrder(batch, TUV100, "IE00FU", SELL, ETF, FT, new BigDecimal("150000"), 600L);
+
+    assertThatThrownBy(
+            () ->
+                service.generateFtEtfExport(
+                    List.of(named, unnamed),
+                    Map.of("IE00FT", "iShares ESG MSCI"),
+                    Map.of("IE00FT", "ESGM GY", "IE00FU", "ESGU GY"),
+                    LocalDate.of(2026, 1, 15)))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   private List<String> csvLines(byte[] csv) {
@@ -473,7 +506,11 @@ class TransactionExportServiceTest {
             buildOrder(batch, TKF100, "IE00SEB", BUY, ETF, SEB, new BigDecimal("50000"), 200L));
 
     byte[] xlsx =
-        service.generateFtEtfExport(orders, Map.of(), Map.of(), LocalDate.of(2026, 1, 15));
+        service.generateFtEtfExport(
+            orders,
+            Map.of("IE00FT", "FT one", "IE00FU", "FT two"),
+            Map.of(),
+            LocalDate.of(2026, 1, 15));
 
     try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(xlsx))) {
       var totalRow = workbook.getSheetAt(0).getRow(3);

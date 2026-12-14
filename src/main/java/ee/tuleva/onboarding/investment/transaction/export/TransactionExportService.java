@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -138,6 +139,14 @@ public class TransactionExportService {
     return String.join(CSV_DELIMITER, cells);
   }
 
+  private static String displayNameOf(String isin, Map<String, String> displayNamesByIsin) {
+    return Optional.ofNullable(displayNamesByIsin.get(isin))
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    "Traded instrument has no display name in instrument_reference: isin=" + isin));
+  }
+
   private String sebFundDataRow(TransactionOrder order, Map<String, String> displayNamesByIsin) {
     boolean isSell = order.getTransactionType() != BUY;
     String[] cells = new String[SEB_FUND_HEADERS.length];
@@ -148,7 +157,7 @@ public class TransactionExportService {
     cells[3] = fundAccounts.cashAccount(order.getFund());
     cells[4] = "EUR";
     cells[5] = isSell ? "REDM" : "SUBS";
-    cells[8] = displayNamesByIsin.getOrDefault(order.getInstrumentIsin(), "");
+    cells[8] = displayNameOf(order.getInstrumentIsin(), displayNamesByIsin);
     cells[9] = order.getInstrumentIsin();
     if (isSell) {
       if (order.getOrderQuantity() != null) {
@@ -220,7 +229,7 @@ public class TransactionExportService {
         if (aggregation.settlementDate != null) {
           createDateCell(row, 4, aggregation.settlementDate, dateStyle);
         }
-        row.createCell(5).setCellValue(displayNamesByIsin.getOrDefault(aggregation.isin, ""));
+        row.createCell(5).setCellValue(displayNameOf(aggregation.isin, displayNamesByIsin));
         row.createCell(6).setCellValue(aggregation.isin);
         row.createCell(7).setCellValue(aggregation.totalAmount.doubleValue());
         createFundQuantityCell(row, 8, aggregation.quantityByFund.getOrDefault(TKF100, ZERO));

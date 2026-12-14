@@ -64,7 +64,8 @@ class BrokerFileGeneratorTest {
     var tuk00Fund =
         buildOrder(batch, TUK00, "LU00C", BUY, FUND, SEB, new BigDecimal("75000"), null);
     var orders = List.of(tukEtf, tuvEtf, tuk00Fund);
-    Map<String, String> displayNames = Map.of("IE00FT", "iShares ESG MSCI");
+    Map<String, String> displayNames =
+        Map.of("IE00FT", "iShares ESG MSCI", "LU00C", "Index Fund C");
     Map<String, String> bbgTickers = Map.of("IE00FT", "ESGM GY");
 
     Map<ExportFile, byte[]> files =

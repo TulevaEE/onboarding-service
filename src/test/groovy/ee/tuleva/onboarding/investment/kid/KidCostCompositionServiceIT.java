@@ -252,12 +252,13 @@ class KidCostCompositionServiceIT {
             new BigDecimal("0.00240000"),
             RebateBasis.NET,
             new BigDecimal("0.00010000"),
+            BigDecimal.ZERO,
             totalOcf,
             COMPLETE_CHECKS.equals(checks),
             checks,
             new OcfAudit(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null)),
+                null, null, null, null)),
         List.of());
   }
 

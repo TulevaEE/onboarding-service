@@ -289,6 +289,7 @@ class OcfPublicationServiceTest {
         snapshot.underlyingFundCostNet(),
         snapshot.rebateBasis(),
         TRANSACTION_COSTS_IN_THE_CALCULATION,
+        snapshot.bankChargesRate(),
         snapshot.totalOcf(),
         snapshot.complete(),
         snapshot.checks(),

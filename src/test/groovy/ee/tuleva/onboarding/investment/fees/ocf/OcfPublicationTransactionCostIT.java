@@ -28,7 +28,8 @@ class OcfPublicationTransactionCostIT {
   private static final String PUBLISHED_IN = "KID 12.01.2027";
   private static final OcfAudit NO_AUDIT =
       new OcfAudit(
-          null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+          null, null, null);
 
   @Autowired private OcfPublicationService service;
   @Autowired private OcfSnapshotRepository snapshots;
@@ -54,6 +55,7 @@ class OcfPublicationTransactionCostIT {
             new BigDecimal("0.00240000"),
             RebateBasis.NET,
             new BigDecimal("0.00010000"),
+            BigDecimal.ZERO,
             new BigDecimal("0.00450000"),
             true,
             "{\"gaps\":[]}",

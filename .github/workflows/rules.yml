@@ -47,10 +47,13 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/CashKnownToArrive.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/BreachSeverity.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckNotifier.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckResult.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckService.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitSeverity.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/NavReportPositionProvider.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionBreach.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/rebalance/Deviation.java

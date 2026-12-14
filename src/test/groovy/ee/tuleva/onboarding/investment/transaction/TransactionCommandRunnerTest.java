@@ -286,7 +286,7 @@ class TransactionCommandRunnerTest {
                         && prepared.stream()
                             .map(TradePrepSummaryNotifier.PreparedFund::outcome)
                             .toList()
-                            .equals(List.of(drafted, new CommandOutcome.Failed()))),
+                            .equals(List.of(drafted, new CommandOutcome.ProcessingThrew()))),
             eq(ADMIN));
   }
 

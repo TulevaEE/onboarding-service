@@ -96,7 +96,7 @@ class TransactionCommandRunner {
     try {
       return preparationService.processCommand(command);
     } catch (RuntimeException e) {
-      prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
+      prepared.add(new PreparedFund(command, new CommandOutcome.ProcessingThrew()));
       command.undoTheRun(before);
       preparationService.recordFailedRun(command, e);
       throw e;

@@ -65,7 +65,8 @@ class InstrumentNamesLookupTest {
         .willReturn(List.of(labelled));
     given(instruments.findByIsin("IE0000000001")).willReturn(Optional.empty());
 
-    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE).labels()).isEmpty();
+    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE).displayNames())
+        .isEmpty();
   }
 
   @Test

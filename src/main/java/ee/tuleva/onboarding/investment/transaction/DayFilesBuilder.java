@@ -44,7 +44,7 @@ class DayFilesBuilder {
     Map<ExportFile, byte[]> brokerFiles =
         brokerFileGenerator.generate(
             theDaysOrdersAsSent,
-            theDaysNames.labels(),
+            theDaysNames.displayNames(),
             theDaysNames.rics(),
             theDaysNames.bbgTickers(),
             tradeDate);

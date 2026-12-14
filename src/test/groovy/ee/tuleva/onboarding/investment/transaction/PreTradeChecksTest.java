@@ -233,7 +233,13 @@ class PreTradeChecksTest {
             null,
             List.of());
     return new PreTradeDraft(
-        command, input, input, result, new CalculatedOrders(orders, Map.of(), List.of()), batch);
+        command,
+        input,
+        input,
+        new CalculationInputs(null, null, null, null, null),
+        result,
+        new CalculatedOrders(orders, Map.of(), List.of()),
+        batch);
   }
 
   private static SettlementTimingWarning warning(

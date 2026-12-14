@@ -30,7 +30,7 @@ class ChildOnboardingAbandonmentReminderSender {
             reminder.parentEmail(), templateName, mergeVars(reminder), TAGS);
 
     emailService
-        .attemptSendFromBackgroundJob(reminder.parent(), message, templateName)
+        .attemptSendFromBackgroundJob(message, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

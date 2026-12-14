@@ -1,13 +1,10 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
-import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -20,17 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class TransactionPreparationService {
 
   private final TransactionInputService inputService;
-  private final TradeCalculationEngine calculationEngine;
   private final TransactionBatchRepository batchRepository;
   private final TransactionOrderRepository orderRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TransactionCommandRepository commandRepository;
-  private final TransactionOrderFactory orderFactory;
   private final SettlementTimingWarningService settlementTimingWarningService;
   private final TradePrepInputGates inputGates;
-  private final CalculationInputReader calculationInputReader;
   private final PreTradeChecks preTradeChecks;
   private final ModeSuggester modeSuggester;
+  private final DraftBatchCalculator draftBatchCalculator;
   private final Clock clock;
 
   @Transactional(isolation = REPEATABLE_READ)
@@ -48,7 +43,7 @@ public class TransactionPreparationService {
       GateCheck gates = inputGates.verify(command);
       input = gatherInput(command, gates);
       FundTransactionInput modelInput = input;
-      var choice = modeSuggester.choose(command, modelInput);
+      ModeSuggester.ModeChoice choice = modeSuggester.choose(command, modelInput);
       if (choice.needsNoTrades()) {
         return noTrades(command, modelInput, choice);
       }
@@ -56,51 +51,29 @@ public class TransactionPreparationService {
           VenueOverrides.appliedTo(modelInput, command.getVenueOverrides())
               .excluding(command.getExcludeIsins());
 
-      var inputReports =
-          calculationInputReader.read(
-              command.getFund(), command.getAsOfDate(), input.positionDate());
-      var result = calculationEngine.calculate(input, choice.modeToCalculate());
-
-      TransactionBatch draft =
-          TransactionBatch.builder()
-              .fund(command.getFund())
-              .status(BatchStatus.DRAFT)
-              .createdBy(actorOf(command))
-              .createdAt(calculationStartedAt)
-              .metadata(
-                  Map.of(
-                      "commandId",
-                      command.getId(),
-                      "mode",
-                      choice.modeToCalculate().name(),
-                      AS_OF_DATE,
-                      command.getAsOfDate().toString(),
-                      CalculationInputs.KEY,
-                      inputReports.payload()))
-              .build();
-      var calculated =
-          orderFactory.createOrders(
-              draft, result, command.getAsOfDate(), Instant.now(clock), gates.pricing());
-      batchRepository.save(draft);
-      batch = draft;
-      orderRepository.saveAll(calculated.orders());
+      PreTradeDraft draft =
+          draftBatchCalculator.calculate(
+              command,
+              modelInput,
+              input,
+              choice.modeToCalculate(),
+              gates.pricing(),
+              calculationStartedAt);
+      batchRepository.save(draft.batch());
+      batch = draft.batch();
+      orderRepository.saveAll(draft.calculated().orders());
 
       auditEventRepository.save(
           TransactionAuditEvent.builder()
               .batch(batch)
               .eventType("CALCULATION_COMPLETED")
-              .actor(actorOf(command))
+              .actor(command.actorOrSystem())
               .createdAt(Instant.now(clock))
               .payload(
                   TransactionCommandPayloads.completed(
-                      command,
                       gates,
-                      input,
-                      inputReports,
-                      result,
-                      calculated,
-                      preTradeChecks.onTheDraft(
-                          new PreTradeDraft(command, modelInput, input, result, calculated, draft)),
+                      draft,
+                      preTradeChecks.onTheDraft(draft),
                       TransactionAuditPayloads.serializeSettlementWarnings(
                           settlementTimingWarningService.activeWarnings(command.getFund())),
                       choice.suggestionPayload()))
@@ -116,9 +89,9 @@ public class TransactionPreparationService {
           "Command processed: id={}, batchId={}, orderCount={}",
           command.getId(),
           batch.getId(),
-          calculated.orders().size());
+          draft.calculated().orders().size());
 
-      return new ProcessCommandResult(batch, calculated.orders());
+      return new ProcessCommandResult(batch, draft.calculated().orders());
 
     } catch (RuntimeException e) {
       CommandOutcome outcome = loggedOutcomeOf(command, e);
@@ -151,7 +124,7 @@ public class TransactionPreparationService {
         TransactionAuditEvent.builder()
             .eventType(TransactionAuditEvent.NO_TRADES_SUGGESTED)
             .dedupKey(String.valueOf(command.getId()))
-            .actor(actorOf(command))
+            .actor(command.actorOrSystem())
             .createdAt(Instant.now(clock))
             .payload(choice.noTradesPayload(command, input))
             .build());
@@ -187,7 +160,7 @@ public class TransactionPreparationService {
             .batch(batch)
             .eventType("CALCULATION_FAILED")
             .dedupKey(String.valueOf(command.getId()))
-            .actor(actorOf(command))
+            .actor(command.actorOrSystem())
             .createdAt(Instant.now(clock))
             .payload(TransactionCommandPayloads.failed(command, input, e))
             .build());
@@ -211,9 +184,5 @@ public class TransactionPreparationService {
                     command.getAsOfDate(),
                     command.getManualAdjustments(),
                     gates.pricing()));
-  }
-
-  private static String actorOf(TransactionCommand command) {
-    return command.getActor() == null ? "system" : command.getActor();
   }
 }

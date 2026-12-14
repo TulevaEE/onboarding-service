@@ -690,7 +690,7 @@ class DeutscheBoerseValueRetrieverTest {
     server
         .expect(
             requestTo(
-                "https://api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
+                "https://mobile-api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
                     + isin
                     + "&resolution=1D&from=1794265200&to=1794437999"))
         .andRespond(
@@ -1007,7 +1007,7 @@ class DeutscheBoerseValueRetrieverTest {
     server
         .expect(
             requestTo(
-                "https://api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
+                "https://mobile-api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
                     + isin
                     + "&resolution=1D&from=1784239200&to=1784584799"))
         .andRespond(withSuccess(NO_BARS, APPLICATION_JSON));
@@ -1160,7 +1160,7 @@ class DeutscheBoerseValueRetrieverTest {
   }
 
   private static String chartHistoryUrl(String isin, String startDate, String endDate) {
-    return "https://api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
+    return "https://mobile-api.live.deutsche-boerse.com/v1/tradingview/history?symbol=XETR:"
         + isin
         + "&resolution=1D&from="
         + LocalDate.parse(startDate).atStartOfDay(XETRA_TIMEZONE).toEpochSecond()

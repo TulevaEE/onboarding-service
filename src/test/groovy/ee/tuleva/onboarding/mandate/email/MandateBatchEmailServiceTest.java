@@ -587,7 +587,7 @@ class MandateBatchEmailServiceTest {
             List.of("mandate_batch", "pillar_2", "fund_pension_opening", "partial_withdrawal"));
 
     when(emailPersistenceService.hasEmailsForMandateBatch(mandateBatch.getId())).thenReturn(false);
-    when(emailService.send(user, message, "withdrawal_batch_en"))
+    when(emailService.send(message, "withdrawal_batch_en"))
         .thenReturn(Optional.of(mandrillResponse));
     when(emailService.newMandrillMessage(
             eq(user.getEmail()),
@@ -650,7 +650,7 @@ class MandateBatchEmailServiceTest {
                 "partial_withdrawal"));
 
     when(emailPersistenceService.hasEmailsForMandateBatch(mandateBatch.getId())).thenReturn(false);
-    when(emailService.send(user, message, "withdrawal_batch_en"))
+    when(emailService.send(message, "withdrawal_batch_en"))
         .thenReturn(Optional.of(mandrillResponse));
     when(emailService.newMandrillMessage(
             eq(user.getEmail()),
@@ -717,7 +717,7 @@ class MandateBatchEmailServiceTest {
         .thenReturn(ErrorsResponse.ofSingleError("123", "Error"));
 
     when(emailPersistenceService.hasEmailsForMandateBatch(mandateBatch.getId())).thenReturn(false);
-    when(emailService.sendFromBackgroundJob(user, message, "batch_failed_en"))
+    when(emailService.sendFromBackgroundJob(message, "batch_failed_en"))
         .thenReturn(Optional.of(mandrillResponse));
 
     when(emailService.newMandrillMessage(
@@ -758,7 +758,7 @@ class MandateBatchEmailServiceTest {
 
     mandateBatchEmailService.sendMandateBatch(user, mandateBatch, Locale.ENGLISH);
 
-    verify(emailService, times(0)).send(any(), any(), any());
+    verify(emailService, times(0)).send(any(), any());
     verify(emailPersistenceService, times(0)).save(any(), any(), any(), any());
   }
 
@@ -782,7 +782,7 @@ class MandateBatchEmailServiceTest {
 
     mandateBatchEmailService.sendMandateBatchFailedEmail(user, mandateBatch, Locale.ENGLISH);
 
-    verify(emailService, times(0)).sendFromBackgroundJob(any(), any(), any());
+    verify(emailService, times(0)).sendFromBackgroundJob(any(), any());
     verify(emailPersistenceService, times(0)).save(any(), any(), any(), any());
   }
 }

@@ -43,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
@@ -404,14 +405,24 @@ class RedemptionHoldServiceTest {
     assertThat(request.hasActiveHold()).isFalse();
     verify(redemptionStatusService).changeStatus(requestId, VERIFIED);
     verify(notifier).notifyReleased(requestId);
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
   }
 
   @ParameterizedTest
-  @EnumSource(
-      value = RedemptionRequest.Status.class,
-      names = {"RESERVED", "VERIFIED", "PAYOUT_HELD", "FAILED"})
-  void releaseFrozen_refusesAHoldWhichTheAmlAppReleases(RedemptionRequest.Status status) {
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "RESERVED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app once the redemption is verified",
+        "VERIFIED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app",
+        "PAYOUT_HELD | Only a frozen redemption (a sanctions hit) is released here, a held payout"
+            + " is released in the AML app",
+        "FAILED | Only a frozen redemption (a sanctions hit) is released here, a held payout is"
+            + " released in the AML app"
+      })
+  void releaseFrozen_refusesAHoldWhichTheAmlAppReleases(
+      RedemptionRequest.Status status, String refusal) {
     runTransactionsInline();
     var requestId = UUID.randomUUID();
     var request =
@@ -426,12 +437,7 @@ class RedemptionHoldServiceTest {
 
     assertThatThrownBy(() -> service.releaseFrozen(requestId, "Ops", "reviewed"))
         .isInstanceOf(RedemptionReleaseRefusedException.class)
-        .hasMessage(
-            "Only a frozen redemption (a sanctions hit) is released here, a held payout is"
-                + " released in the AML app once the redemption is verified: id="
-                + requestId
-                + ", status="
-                + status);
+        .hasMessage(refusal + ": id=" + requestId + ", status=" + status);
 
     assertThat(request.hasActiveHold()).isTrue();
     assertThat(request.getReviewedBy()).isNull();
@@ -511,7 +517,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getRequeuedAt()).isNull();
     assertThat(request.getHoldReasons()).containsExactly(PEP);
     verify(redemptionStatusService, never()).changeStatus(any(), any());
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(notifier).notifyReleased(request.getId());
   }
 
@@ -529,7 +535,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getReviewedAt()).isEqualTo(TestClockHolder.now);
     var inOrder = inOrder(payoutService, notifier);
     inOrder.verify(payoutService).claimReleasedPayout(request);
-    inOrder.verify(payoutService).paidOutReleased(request);
+    inOrder.verify(payoutService).trySendReleasedPayout(request);
     inOrder.verify(notifier).notifyReleased(request.getId());
     verify(notifier, never()).notifyPayoutNotCompleted(any());
     verify(redemptionStatusService, never()).changeStatus(any(), any());
@@ -547,7 +553,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.getStatus()).isEqualTo(FAILED);
     verify(notifier).notifyPayoutNotCompleted(request.getId());
     verify(notifier, never()).notifyReleased(any());
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(redemptionStatusService, never()).changeStatus(any(), any());
   }
 
@@ -708,7 +714,7 @@ class RedemptionHoldServiceTest {
     assertThat(request.hasActiveHold()).isFalse();
     assertThat(request.getReviewedBy()).isEqualTo(BY);
     assertThat(request.getStatus()).isEqualTo(PAYOUT_HELD);
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verify(notifier).notifyPayoutNotCompleted(request.getId());
     verify(notifier, never()).notifyReleased(any());
   }
@@ -723,7 +729,7 @@ class RedemptionHoldServiceTest {
     assertThatThrownBy(() -> service.release(approvedRelease(request.getId(), HOLD_AT, "PEP")))
         .isSameAs(failure);
 
-    verify(payoutService, never()).paidOutReleased(any());
+    verify(payoutService, never()).trySendReleasedPayout(any());
     verifyNoInteractions(notifier);
   }
 
@@ -832,7 +838,7 @@ class RedemptionHoldServiceTest {
   }
 
   private void sendingOnlyOutsideTheReleaseTransaction(RedemptionRequest request, boolean paid) {
-    given(payoutService.paidOutReleased(request))
+    given(payoutService.trySendReleasedPayout(request))
         .willAnswer(
             invocation -> {
               assertThat(inTransaction).isFalse();

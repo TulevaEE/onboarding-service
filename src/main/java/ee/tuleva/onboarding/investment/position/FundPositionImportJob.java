@@ -13,7 +13,6 @@ import ee.tuleva.onboarding.investment.check.health.HealthCheckResult;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckService;
 import ee.tuleva.onboarding.investment.event.FundPositionsImported;
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
-import ee.tuleva.onboarding.investment.event.RunFundPositionImportRequested;
 import ee.tuleva.onboarding.investment.position.FundPositionImportService.ImportResult;
 import ee.tuleva.onboarding.investment.position.parser.SebFundPositionParser;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
@@ -72,12 +71,7 @@ public class FundPositionImportJob {
         .isPresent();
   }
 
-  @EventListener(RunFundPositionImportRequested.class)
-  public void onFundPositionImportRequested() {
-    runImportPipeline();
-  }
-
-  private void runImportPipeline() {
+  void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
     runImport().reportTo(pipelineTracker);
 

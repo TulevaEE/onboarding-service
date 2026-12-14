@@ -81,7 +81,7 @@ public class PipelineNotifier {
       message.append("\n").append(formatStep(step));
     }
 
-    for (var stepName : steps) {
+    for (var stepName : stepsFromWhereItStarted(pipeline, steps)) {
       if (!completedStepNames.contains(stepName)) {
         message.append("\n⏭\uFE0F %s (skipped)".formatted(stepName));
       }
@@ -89,10 +89,21 @@ public class PipelineNotifier {
 
     var failed = pipeline.firstFailure().orElseThrow();
     message
-        .append("\n\nChain stopped. ")
+        .append(stoppedTheChain(pipeline, steps) ? "\n\nChain stopped. " : "\n\n")
         .append(RetriggerHint.forFailedStep(pipeline, failed.getName()));
 
     notificationService.sendMessage(message.toString(), INVESTMENT);
+  }
+
+  private static boolean stoppedTheChain(PipelineRun pipeline, List<String> steps) {
+    var lastRan = pipeline.getSteps().getLast();
+    return lastRan.getStatus() != PipelineRun.StepStatus.COMPLETED
+        && !lastRan.getName().equals(steps.getLast());
+  }
+
+  private static List<String> stepsFromWhereItStarted(PipelineRun pipeline, List<String> steps) {
+    var firstRan = steps.indexOf(pipeline.getSteps().getFirst().getName());
+    return steps.subList(Math.max(firstRan, 0), steps.size());
   }
 
   private boolean isDuplicateHealthCheckBlock(PipelineRun pipeline) {

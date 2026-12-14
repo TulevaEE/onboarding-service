@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WA
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_CREDIT;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNRECOGNISED_MANAGEMENT_COMPANY_DEBIT;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -24,6 +25,8 @@ import ee.tuleva.onboarding.banking.statement.BankStatementBalance;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.StatementPeriod;
 import ee.tuleva.onboarding.banking.statement.TransactionType;
+import ee.tuleva.onboarding.ledger.BankCharge;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.TradeSettlementDetails;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
@@ -50,6 +53,7 @@ class PensionFundStatementProcessorTest {
 
   @Mock private PensionFundEntryClassifier classifier;
   @Mock private FundBankLedger fundBankLedger;
+  @Mock private BankReversals bankReversals;
   @Mock private PaymentCheckService paymentCheckService;
 
   @InjectMocks private PensionFundStatementProcessor processor;
@@ -67,7 +71,62 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
+  }
+
+  @Test
+  void overdraftInterest_isChargedToTheStatementFund() {
+    var entry = entry(new BigDecimal("-1.25"), "arvelduskrediidi intress");
+    when(classifier.classify(entry)).thenReturn(new PensionFundEntryClassifier.OverdraftInterest());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordCharge(
+            eq(BankCharge.OVERDRAFT_INTEREST),
+            eq(TUK75),
+            eq(new BigDecimal("-1.25")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("arvelduskrediidi intress"));
+  }
+
+  @Test
+  void aReversal_isBookedAgainstItsOriginal() {
+    var entry = entry(new BigDecimal("0.06"), "Teenustasu RD313060795 tagastus");
+    when(classifier.classify(entry)).thenReturn(new PensionFundEntryClassifier.Reversal());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(bankReversals)
+        .recordReversal(
+            eq(TUK75),
+            eq(new BigDecimal("0.06")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("Teenustasu RD313060795 tagastus"));
+  }
+
+  @Test
+  void anInvoiceOfTheFormerDepositary_isBookedAsItsFeeNotAsABankFee() {
+    var entry = entry(new BigDecimal("-140.00"), "Arve nr 03-03-2026-3");
+    when(classifier.classify(entry))
+        .thenReturn(new PensionFundEntryClassifier.FormerDepositaryFee());
+
+    processor.process(statementWith(entry), TUK75_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordCharge(
+            eq(BankCharge.FORMER_DEPOSITARY_FEE),
+            eq(TUK75),
+            eq(new BigDecimal("-140.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("Arve nr 03-03-2026-3"));
   }
 
   @Test
@@ -304,12 +363,14 @@ class PensionFundStatementProcessorTest {
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TUK75),
             eq(new BigDecimal("-5.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -393,7 +454,8 @@ class PensionFundStatementProcessorTest {
             null,
             "INTR",
             null,
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.process(statementWith(entry), TUK75_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -407,7 +469,8 @@ class PensionFundStatementProcessorTest {
 
     processor.process(statementWith(entry), TUK75_ACCOUNT);
 
-    verify(fundBankLedger, never()).recordInterestReceived(any(), any(), any(), any(), any());
+    verify(fundBankLedger, never())
+        .recordInterestReceived(any(), any(), any(), any(), any(), any());
     verifyNoInteractions(classifier);
   }
 
@@ -424,7 +487,8 @@ class PensionFundStatementProcessorTest {
             null,
             "OTHR",
             Instant.parse("2025-10-01T20:59:59.999999Z"),
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.process(statementWith(entry), TUK75_ACCOUNT))
         .isInstanceOf(IllegalStateException.class);
@@ -566,7 +630,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -603,7 +668,8 @@ class PensionFundStatementProcessorTest {
             eq(new BigDecimal("2.00")),
             any(UUID.class),
             eq(FUND_INVESTMENT_CASH_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -653,7 +719,8 @@ class PensionFundStatementProcessorTest {
         null,
         null,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        false);
+        false,
+        ORIGINAL);
   }
 
   private BankStatement statementWith(BankStatementEntry... entries) {
@@ -676,7 +743,8 @@ class PensionFundStatementProcessorTest {
         null,
         null,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry entryWithCounterparty(
@@ -695,6 +763,7 @@ class PensionFundStatementProcessorTest {
         null,
         subFamilyCode,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        ORIGINAL);
   }
 }

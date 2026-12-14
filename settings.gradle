@@ -1,1 +1,2 @@
 rootProject.name = 'onboarding-service'
+enableFeaturePreview('GROOVY_COMPILATION_AVOIDANCE')

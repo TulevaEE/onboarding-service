@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Import;
   SavingsFundLedgerStackConfiguration.class,
   EpisUnitCountLedgerRecorder.class,
   FundBankLedger.class,
+  BankReversals.class,
   NavFeeAccrualLedger.class,
   NavLedgerRepository.class,
   RegistrarCashFlowRepository.class,

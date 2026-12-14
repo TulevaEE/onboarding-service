@@ -60,12 +60,14 @@ class TradeSettlementBookingsTest {
   void bookedSince_leavesOutTradesBookedBeforeTheDayAndBookingsOfOtherKinds() {
     bookTrade("DLA0553690", new BigDecimal("-209025.86"), LocalDate.of(2026, 4, 30), randomUUID());
     bookTrade("DLA0553685", new BigDecimal("-995377.50"), LocalDate.of(2026, 5, 1), randomUUID());
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-5.00"),
         randomUUID(),
         FUND_INVESTMENT_CASH_CLEARING,
-        LocalDate.of(2026, 5, 2));
+        LocalDate.of(2026, 5, 2),
+        "Teenustasu");
 
     assertThat(tradeSettlementBookings.bookedSince(LocalDate.of(2026, 5, 1)))
         .extracting(TradeSettlementBooking::brokerReference)

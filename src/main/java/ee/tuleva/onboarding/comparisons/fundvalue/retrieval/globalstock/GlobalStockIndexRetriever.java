@@ -7,6 +7,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.retrieval.ComparisonIndexRetri
 import ee.tuleva.onboarding.ftp.FtpClient;
 import ee.tuleva.onboarding.ftp.FtpClientFactory;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -76,15 +77,10 @@ public class GlobalStockIndexRetriever implements ComparisonIndexRetriever {
 
         try {
           log.debug("Downloading " + PATH + fileName);
-          InputStream fileStream = ftpClient.downloadFileStream(PATH + fileName);
-          Optional<MonthRecord> optionalRecord = findInZip(fileStream, SECURITY_ID);
-          optionalRecord.ifPresent(monthRecord -> updateMonthRecord(monthRecordMap, monthRecord));
-          fileStream.close();
+          byte[] file = downloadToTheEnd(ftpClient, PATH + fileName);
           log.debug("Downloaded " + PATH + fileName);
-
-          log.debug("Waiting for pending commands");
-          ftpClient.completePendingCommand();
-          log.debug("Finished all pending commands");
+          findInZip(new ByteArrayInputStream(file), SECURITY_ID)
+              .ifPresent(monthRecord -> updateMonthRecord(monthRecordMap, monthRecord));
         } catch (RuntimeException e) {
           log.error("Unable to parse file: " + fileName, e);
         }
@@ -99,6 +95,17 @@ public class GlobalStockIndexRetriever implements ComparisonIndexRetriever {
       }
     }
     return extractValuesFromRecords(monthRecordMap);
+  }
+
+  private static byte[] downloadToTheEnd(FtpClient ftpClient, String path) throws IOException {
+    byte[] file;
+    try (InputStream download = ftpClient.downloadFileStream(path)) {
+      file = download.readAllBytes();
+    }
+    if (!ftpClient.completePendingCommand()) {
+      throw new IllegalStateException("FTP transfer did not complete: path=" + path);
+    }
+    return file;
   }
 
   private List<FundValue> extractValuesFromRecords(Map<String, MonthRecord> monthRecords) {

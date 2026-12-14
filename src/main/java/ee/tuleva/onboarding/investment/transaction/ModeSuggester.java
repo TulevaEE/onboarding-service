@@ -164,7 +164,7 @@ class ModeSuggester {
   }
 
   private static Optional<String> hardLimitBreaches(FundTransactionInput input) {
-    if (input.grossAssetValue().signum() <= 0) {
+    if (input.netAssetValue().signum() <= 0) {
       return Optional.empty();
     }
     ProjectedPortfolio held = ProjectedPortfolio.of(input, List.of());
@@ -172,14 +172,13 @@ class ModeSuggester {
         input.positionLimits().entrySet().stream()
             .sorted(Map.Entry.comparingByKey())
             .filter(
-                limit ->
-                    isOverItsHardLimit(held.shareOfAssetsBefore(limit.getKey()), limit.getValue()))
+                limit -> isOverItsHardLimit(held.navShareBefore(limit.getKey()), limit.getValue()))
             .map(
                 limit ->
-                    "%s is over its hard limit: %s of the fund's assets, hard limit %s"
+                    "%s is over its hard limit: %s of the fund's NAV, hard limit %s"
                         .formatted(
                             limit.getKey(),
-                            percent(held.shareOfAssetsBefore(limit.getKey())),
+                            percent(held.navShareBefore(limit.getKey())),
                             percent(limit.getValue().hardLimit())))
             .toList();
     return breaches.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", breaches));

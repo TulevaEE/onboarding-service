@@ -1549,11 +1549,12 @@ describe("one run: S3 first, then Drive", () => {
     expect(drive.names()).toEqual(["TULEVA_pos_raport_20261020_US.csv", "TULEVA_pos_raport_20261020.csv"]);
   });
 
-  test("processNewEmails tells Slack about the S3 failure after the Drive copy", () => {
+  test("processNewEmails tells Slack about an S3 failure that repeats, after the Drive copy", () => {
     const drive = fakeDrive();
     const thread = fakeThread([sebMessage("m1", [fakeAttachment("TULEVA_pos_raport_20261020.csv", "A;1\n")])], []);
     const setup = awsAndDrive(drive);
     setup.properties.SLACK_WEBHOOK_URL = "https://hooks.example/x";
+    setup.properties.failed_runs_in_a_row = "2";
     const fakes = installAppsScriptFakes(Object.assign(setup, { threads: [thread], s3Status: 403 }));
 
     expect(() => processNewEmails()).toThrow("S3 upload failed");
@@ -1728,6 +1729,254 @@ describe("one run: S3 first, then Drive", () => {
     expect(fakes.s3Keys).toEqual([]);
     expect(drive.currentUsCopiesFor("tuleva_pos", "20261020").map((f) => f.content())).toEqual(["B,2\n"]);
     expect(drive.currentUsCopiesFor("tuleva_pos", "20261021").map((f) => f.content())).toEqual(["C,3\n"]);
+  });
+});
+
+describe("Slack hears of a failed run only once it repeats", () => {
+  const slackAndDrive = (drive, threads, extra = {}) =>
+    installAppsScriptFakes(
+      Object.assign(
+        {
+          properties: Object.assign(
+            {
+              AWS_ACCESS_KEY_ID: "test-key",
+              AWS_SECRET_ACCESS_KEY: "test-secret",
+              DRIVE_SEB_REPORT_FOLDER_ID: "folder-1",
+              SLACK_WEBHOOK_URL: "https://hooks.example/x",
+            },
+            extra.properties,
+          ),
+          folders: { "folder-1": drive.folder },
+          threads,
+        },
+        extra.s3Status ? { s3Status: extra.s3Status } : {},
+      ),
+    );
+  const positionsThread = () => fakeThread([sebMessage("m1", [fakeAttachment("TULEVA_pos_raport_20261020.csv", "A;1\n")])], []);
+  const failingRun = () => expect(() => processNewEmails()).toThrow("S3 upload failed");
+
+  test("a failed run that the next run clears posts nothing", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    failingRun();
+
+    fakes.s3.status = 200;
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([]);
+    expect(fakes.s3Keys).toEqual(["seb/2026-10-20_positions.csv"]);
+  });
+
+  test("the third failed run in a row tells Slack, naming the error and the count", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    failingRun();
+    failingRun();
+    expect(fakes.slack).toEqual([]);
+
+    failingRun();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("Uncaught error in `processNewEmails` (failed runs in a row: 3): `S3 upload failed: 403")]);
+  });
+
+  test("a completed run between two failures starts the count again", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    failingRun();
+    failingRun();
+    fakes.s3.status = 200;
+    processNewEmails();
+
+    fakes.s3.status = 403;
+    GmailApp.search = () => [fakeThread([sebMessage("m2", [fakeAttachment("TULEVA_pos_raport_20261021.csv", "B;2\n")])], [])];
+    failingRun();
+    failingRun();
+
+    expect(fakes.slack).toEqual([]);
+  });
+
+  test("a Drive copy that fails once and goes through on the next run posts nothing", () => {
+    const drive = fakeDrive();
+    drive.failures["createFile TULEVA_pos_raport_20261020.csv"] = true;
+    const fakes = slackAndDrive(drive, [positionsThread()]);
+    processNewEmails();
+
+    delete drive.failures["createFile TULEVA_pos_raport_20261020.csv"];
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([]);
+    expect(drive.currentUsCopiesFor("tuleva_pos", "20261020").map((f) => f.content())).toEqual(["A,1\n"]);
+  });
+
+  test("a Drive copy failing three runs in a row tells Slack once", () => {
+    const drive = fakeDrive();
+    drive.failures["createFile TULEVA_pos_raport_20261020.csv"] = true;
+    const fakes = slackAndDrive(drive, [positionsThread()]);
+
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("an SEB report is not in Drive yet: `Drive failed: createFile TULEVA_pos_raport_20261020.csv`")]);
+  });
+
+  test("after Slack was told, the first completed run says the uploader works again, and the next one says nothing", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    failingRun();
+    failingRun();
+    failingRun();
+
+    fakes.s3.status = 200;
+    processNewEmails();
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([
+      expect.stringContaining("Uncaught error in `processNewEmails` (failed runs in a row: 3)"),
+      expect.stringContaining("`processNewEmails` completed again after 3 failed runs in a row"),
+    ]);
+  });
+
+  test("when the count cannot be saved, the first failure goes to Slack at once", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    const scriptProperties = PropertiesService.getScriptProperties;
+    PropertiesService.getScriptProperties = () => {
+      const props = scriptProperties();
+      const setProperty = props.setProperty;
+      props.setProperty = (key, value) => {
+        if (key === "failed_runs_in_a_row") throw new Error("Property storage full");
+        setProperty(key, value);
+      };
+      return props;
+    };
+
+    failingRun();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("Uncaught error in `processNewEmails` (failed runs in a row: 1)")]);
+  });
+
+  test("a recovery message Slack does not take is posted by the next completed run", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403 });
+    failingRun();
+    failingRun();
+    failingRun();
+
+    fakes.s3.status = 200;
+    fakes.slackResponses.push(500);
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([
+      expect.stringContaining("Uncaught error in `processNewEmails` (failed runs in a row: 3)"),
+      expect.stringContaining("`processNewEmails` completed again after 3 failed runs in a row"),
+    ]);
+  });
+
+  test("after the all-clear, the same Drive failure coming back reaches Slack again that day", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()]);
+    const openFolder = DriveApp.getFolderById;
+    const driveUnavailable = () => {
+      DriveApp.getFolderById = () => {
+        throw new Error("Drive unavailable");
+      };
+    };
+    driveUnavailable();
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+    DriveApp.getFolderById = openFolder;
+    processNewEmails();
+
+    driveUnavailable();
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([
+      expect.stringContaining("SEB reports could not be saved to Drive: `Drive unavailable`"),
+      expect.stringContaining("`processNewEmails` completed again after 3 failed runs in a row"),
+      expect.stringContaining("SEB reports could not be saved to Drive: `Drive unavailable`"),
+    ]);
+  });
+
+  test("the all-clear names the catch-up for e-mails that left the 2-day window meanwhile", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403, properties: { failed_runs_in_a_row: "3" } });
+    fakes.s3.status = 200;
+
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("processHistoricalEmails")]);
+  });
+
+  test("an order e-mail copy search that fails once and works on the next run posts nothing", () => {
+    let orderSearchFails = true;
+    const fakes = slackAndDrive(fakeDrive(), (query) => {
+      if (query === orderEmailCopyQuery(2) && orderSearchFails) throw new Error("Gmail operation not allowed. ");
+      return [];
+    });
+    processNewEmails();
+
+    orderSearchFails = false;
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([]);
+  });
+
+  test("an order e-mail copy search failing three runs in a row tells Slack", () => {
+    const fakes = slackAndDrive(fakeDrive(), (query) => {
+      if (query === orderEmailCopyQuery(2)) throw new Error("Gmail operation not allowed. ");
+      return [];
+    });
+
+    processNewEmails();
+    processNewEmails();
+    processNewEmails();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("order e-mail copies could not be searched in funds@")]);
+  });
+
+  test.each([
+    ["thread", () => ({ getId: () => "thread-9", getMessages: () => { throw new Error("Gmail operation not allowed. "); } })],
+    [
+      "message",
+      () => ({
+        getId: () => "thread-9",
+        getMessages: () => [{ getId: () => "18f0a00000000009", getFrom: () => { throw new Error("Gmail operation not allowed. "); } }],
+      }),
+    ],
+  ])("an order e-mail copy %s that cannot be read counts as a failed run, so no all-clear is posted while it stays unread", (name, unreadable) => {
+    const fakes = slackAndDrive(fakeDrive(), (query) => (query === orderEmailCopyQuery(2) ? [unreadable()] : []), {
+      properties: { failed_runs_in_a_row: "3" },
+    });
+
+    processNewEmails();
+
+    expect(fakes.slack.filter((text) => text.includes("completed again"))).toEqual([]);
+    expect(fakes.props.failed_runs_in_a_row).toBe("4");
+  });
+
+  test("a run started by hand leaves the count of failed scheduled runs as it was", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { properties: { failed_runs_in_a_row: "2" } });
+
+    processHistoricalEmails();
+
+    expect(fakes.props.failed_runs_in_a_row).toBe("2");
+  });
+
+  test("an unreadable failure count lets the first failure through to Slack", () => {
+    const fakes = slackAndDrive(fakeDrive(), [positionsThread()], { s3Status: 403, properties: { failed_runs_in_a_row: "not a number" } });
+
+    failingRun();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("Uncaught error in `processNewEmails`")]);
+  });
+
+  test("a catch-up run started by hand reports a Drive failure at once", () => {
+    const drive = fakeDrive();
+    drive.failures["createFile TULEVA_pos_raport_20261020.csv"] = true;
+    const fakes = slackAndDrive(drive, [positionsThread()]);
+
+    processHistoricalEmails();
+
+    expect(fakes.slack).toEqual([expect.stringContaining("an SEB report is not in Drive yet")]);
   });
 });
 

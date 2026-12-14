@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.banking.seb.processor;
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.banking.statement.TransactionType.CREDIT;
 import static ee.tuleva.onboarding.banking.statement.TransactionType.DEBIT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.BANK_ADJUSTMENT;
@@ -17,6 +18,7 @@ import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry.CounterPartyDetails;
+import ee.tuleva.onboarding.ledger.BankCharge;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.LedgerTransaction;
 import ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType;
@@ -78,7 +80,9 @@ public class SuspenseReclassificationService {
             suspense.getExternalReference(), "Suspense transaction missing external reference");
     var bookingDate = suspense.getTransactionDate().atZone(ESTONIAN_ZONE).toLocalDate();
 
-    return switch (classifier.classify(syntheticEntry(suspense, cashAmount))) {
+    var entry = syntheticEntry(suspense, cashAmount);
+
+    return switch (classifier.classify(entry)) {
       case PensionFundEntryClassifier.RegistrarContribution() ->
           reclassifyInto(REGISTRAR_CONTRIBUTION, fund, cashAmount, externalReference, bookingDate);
       case PensionFundEntryClassifier.RegistrarPayout() ->
@@ -98,13 +102,44 @@ public class SuspenseReclassificationService {
           reclassifyInto(OWN_ACCOUNT_TRANSFER, fund, cashAmount, externalReference, bookingDate);
       case PensionFundEntryClassifier.BankFee() ->
           reclassifyInto(BANK_FEE, fund, cashAmount, externalReference, bookingDate);
+      case PensionFundEntryClassifier.FormerDepositaryFee() ->
+          bookOnce(
+              BANK_FEE,
+              externalReference,
+              () ->
+                  fundBankLedger.recordCharge(
+                      BankCharge.FORMER_DEPOSITARY_FEE,
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
       case PensionFundEntryClassifier.InterestReceived() ->
           bookOnce(
               INTEREST_RECEIVED,
               externalReference,
               () ->
                   fundBankLedger.recordInterestReceived(
-                      fund, cashAmount, externalReference, UNCLASSIFIED_BANK_ENTRY, bookingDate));
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
+      case PensionFundEntryClassifier.OverdraftInterest() ->
+          bookOnce(
+              INTEREST_RECEIVED,
+              externalReference,
+              () ->
+                  fundBankLedger.recordCharge(
+                      BankCharge.OVERDRAFT_INTEREST,
+                      fund,
+                      cashAmount,
+                      externalReference,
+                      UNCLASSIFIED_BANK_ENTRY,
+                      bookingDate,
+                      entry.remittanceInformation()));
       case PensionFundEntryClassifier.BankAdjustment() ->
           bookOnce(
               BANK_ADJUSTMENT,
@@ -127,6 +162,7 @@ public class SuspenseReclassificationService {
                       bookingDate));
       case PensionFundEntryClassifier.UnrecognisedManagementCompanyCredit(),
           PensionFundEntryClassifier.UnrecognisedManagementCompanyDebit(),
+          PensionFundEntryClassifier.Reversal(),
           PensionFundEntryClassifier.Unclassified _ ->
           null;
     };
@@ -177,7 +213,8 @@ public class SuspenseReclassificationService {
         null,
         (String) metadata.get("subFamilyCode"),
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private static @Nullable CounterPartyDetails counterpartyDetails(Map<String, Object> metadata) {

@@ -156,7 +156,7 @@ public class RedemptionHoldService {
   private record Released(Status from, Optional<RedemptionRequest> claimedPayout) {}
 
   private ReleaseOutcome payOutReleased(UUID id, Optional<RedemptionRequest> claimedPayout) {
-    if (claimedPayout.filter(payoutService::paidOutReleased).isPresent()) {
+    if (claimedPayout.filter(payoutService::trySendReleasedPayout).isPresent()) {
       notifier.notifyReleased(id);
       return RELEASED;
     }

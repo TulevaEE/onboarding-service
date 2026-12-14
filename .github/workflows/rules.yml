@@ -49,6 +49,7 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckService.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitSeverity.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/NavReportPositionProvider.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
@@ -68,6 +69,7 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeChargedToFundPolicy.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ManagementFeeCalculator.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfCalculationService.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfHolding.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ocf/UnderlyingFeeCapCheck.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
@@ -77,6 +79,7 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/TwoConfirmationsRule.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/PreTradeCheckGate.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/ProjectedLimitsCheck.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/FundTransactionInput.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/CashAfterTradesCheck.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/Actor.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/AdminTokenAuthenticator.java
@@ -88,6 +91,8 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSends.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/SentOrderEmails.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/AfterSendChecks.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/ModeSuggester.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderRouter.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java
@@ -117,6 +122,7 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavAlertJob.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavDeadline.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavPublisher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavReleaseApproval.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavRevision.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/ContactChangeCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/LargePayoutCheck.java

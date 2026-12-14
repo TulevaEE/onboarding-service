@@ -431,6 +431,15 @@ ledger:
 
 contact-change:
   replaced-email-notice-window: 28d
+
+payout-takeover:
+  contact-changed-within: 72h
+  new-iban-within: 30d
+  large-payout-percentage-above: 80
+  signals-that-hold: 2
+  check-timeout: 5s
+  threads: 2
+  queue-capacity: 100
 ---
 spring:
   config:

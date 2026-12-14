@@ -443,7 +443,9 @@ class EffectiveRiskLevelsTest {
               ofSeconds(1),
               ofSeconds(1),
               ofSeconds(1),
-              ofSeconds(5));
+              ofSeconds(5),
+              ofSeconds(5),
+              ofSeconds(118));
       var effectiveRiskLevels =
           new EffectiveRiskLevels(
               new EffectiveRiskLevelClient(
@@ -669,7 +671,9 @@ class EffectiveRiskLevelsTest {
                 ofSeconds(1),
                 ofSeconds(2),
                 ofSeconds(1),
-                ofSeconds(5))),
+                ofSeconds(5),
+                ofSeconds(5),
+                ofSeconds(118))),
         clock);
   }
 }

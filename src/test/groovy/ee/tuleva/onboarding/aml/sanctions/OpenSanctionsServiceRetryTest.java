@@ -28,7 +28,11 @@ import org.springframework.web.client.ResourceAccessException;
 
 @RestClientTest(OpenSanctionsService.class)
 @TestPropertySource(
-    properties = {"opensanctions.url=https://dummyUrl", "opensanctions.retry-delay=1ms"})
+    properties = {
+      "opensanctions.url=https://dummyUrl",
+      "opensanctions.retry-delay=1ms",
+      "aml-service.screening.enabled=false"
+    })
 class OpenSanctionsServiceRetryTest {
 
   private static final String MATCH_URL =

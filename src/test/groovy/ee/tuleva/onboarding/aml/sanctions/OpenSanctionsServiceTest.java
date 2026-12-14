@@ -29,7 +29,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestClientTest(OpenSanctionsService.class)
-@TestPropertySource(properties = "opensanctions.url=https://dummyUrl")
+@TestPropertySource(
+    properties = {"opensanctions.url=https://dummyUrl", "aml-service.screening.enabled=false"})
 class OpenSanctionsServiceTest {
 
   @Autowired private OpenSanctionsService openSanctionsService;

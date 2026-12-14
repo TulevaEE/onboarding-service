@@ -74,7 +74,7 @@ class PaymentEmailServiceSpec extends Specification {
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", mergeVars, tags, {
       it.size() == 1 && it.first.getName() == mandateAttachments.first.getName() && it.first.getContent() == mandateAttachments.first.getContent()
     }) >> message
-    1 * emailService.send(user, message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, decision.tag())
   }
 
@@ -99,7 +99,7 @@ class PaymentEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", mergeVars, ["pillar_3.1", "mandate", "payment"], []) >> message
-    1 * emailService.send(user, message, "third_pillar_payment_success_mandate_en") >> Optional.empty()
+    1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.empty()
   }
 
   def "a third pillar gift keeps the giver's own payment reminder and leaves their mandate out of the email"() {
@@ -112,7 +112,7 @@ class PaymentEmailServiceSpec extends Specification {
     then:
     0 * emailPersistenceService.cancel(_, _)
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", _, _, []) >> new MandrillMessage()
-    1 * emailService.send(user, _, "third_pillar_payment_success_mandate_en") >> Optional.empty()
+    1 * emailService.send(_, "third_pillar_payment_success_mandate_en") >> Optional.empty()
   }
 
   def "a third pillar payment email with no nudge carries no nudge tag"() {
@@ -130,7 +130,7 @@ class PaymentEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", _, ["pillar_3.1", "mandate", "payment"], []) >> message
-    1 * emailService.send(user, message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, null)
   }
 
@@ -154,7 +154,7 @@ class PaymentEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "savings_fund_payment_success_person_en", mergeVars, ["savings_fund"]) >> message
-    1 * emailService.send(user, message, "savings_fund_payment_success_person_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "savings_fund_payment_success_person_en") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, email.emailType(), mandrillResponse.status, null)
   }
 
@@ -179,7 +179,7 @@ class PaymentEmailServiceSpec extends Specification {
     paymentEmailService.sendSavingsFundPaymentEmail(user, email, decision, locale)
 
     then:
-    1 * emailService.send(user, message, templateName) >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, templateName) >> Optional.of(mandrillResponse)
     1 * emailService.newMandrillMessage(user.email, templateName, mergeVars + email.mergeVars(), tags) >> message
     1 * emailPersistenceService.save(user, mandrillResponse.id, email.emailType(), mandrillResponse.status, decision.tag())
 
@@ -213,7 +213,7 @@ class PaymentEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, "savings_fund_payment_failed_en", mergeVars, tags) >> message
-    1 * emailService.send(user, message, "savings_fund_payment_failed_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "savings_fund_payment_failed_en") >> Optional.of(mandrillResponse)
     1 * emailPersistenceService.save(user, mandrillResponse.id, SAVINGS_FUND_PAYMENT_FAIL, mandrillResponse.status, null)
   }
 
@@ -234,7 +234,7 @@ class PaymentEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.newMandrillMessage(user.email, templateName, mergeVars, ["savings_fund"]) >> message
-    1 * emailService.send(user, message, templateName) >> Optional.empty()
+    1 * emailService.send(message, templateName) >> Optional.empty()
 
     where:
     email                                                                                            | templateName
@@ -265,7 +265,7 @@ class PaymentEmailServiceSpec extends Specification {
     paymentEmailService.sendSavingsFundPaymentEmail(user, SavingsFundPaymentEmail.success(SavingsFundAccountHolder.child("Kid Tester", CHILD_LINK_ID)), decision, locale)
 
     then:
-    1 * emailService.send(user, message, "savings_fund_payment_success_child_en") >> Optional.of(mandrillResponse)
+    1 * emailService.send(message, "savings_fund_payment_success_child_en") >> Optional.of(mandrillResponse)
     1 * emailService.newMandrillMessage(user.email, "savings_fund_payment_success_child_en", mergeVars, tags) >> message
     1 * emailPersistenceService.save(user, mandrillResponse.id, SAVINGS_FUND_PAYMENT_SUCCESS_CHILD, mandrillResponse.status, decision.tag())
   }

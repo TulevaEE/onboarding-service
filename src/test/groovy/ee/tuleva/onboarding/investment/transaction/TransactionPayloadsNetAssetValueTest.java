@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-class TransactionPayloadsGrossAssetValueTest {
+class TransactionPayloadsNetAssetValueTest {
 
   private static final FundTransactionInput INPUT =
       FundTransactionInput.builder()
@@ -35,21 +35,21 @@ class TransactionPayloadsGrossAssetValueTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void theInputRecordsTheGrossAssetValueAndEachPositionsShareOfIt() {
+  void theInputRecordsTheNetAssetValueAndEachPositionsShareOfIt() {
     var payload = TransactionInputPayloads.serializeInput(INPUT, Map.of());
 
-    assertThat(payload).containsEntry("grossAssetValue", "1100000");
+    assertThat(payload).containsEntry("netAssetValue", "1050000");
     assertThat((List<Map<String, Object>>) payload.get("positions"))
         .extracting(position -> position.get("currentWeight"))
-        .containsExactly("0.500000", "0.400000");
+        .containsExactly("0.523810", "0.419048");
     assertThat((List<Map<String, Object>>) payload.get("excludedPositions"))
         .extracting(position -> position.get("currentWeight"))
-        .containsExactly("0.009091");
+        .containsExactly("0.009524");
   }
 
   @Test
   @SuppressWarnings("unchecked")
-  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheGrossAssetValue() {
+  void theModelDriftMeasuresWeightsAndTargetsAsSharesOfTheNetAssetValue() {
     var trades =
         List.of(
             new TradeCalculation("IE00A", new BigDecimal("-55000"), new BigDecimal("0.450000"), OK),
@@ -64,12 +64,47 @@ class TransactionPayloadsGrossAssetValueTest {
         .satisfiesExactly(
             indexFund ->
                 assertThat(indexFund)
-                    .containsEntry("targetWeight", "0.450000")
-                    .containsEntry("weightBefore", "0.500000"),
+                    .containsEntry("targetWeight", "0.471429")
+                    .containsEntry("weightBefore", "0.523810"),
             otherFund ->
                 assertThat(otherFund)
-                    .containsEntry("targetWeight", "0.450000")
-                    .containsEntry("weightBefore", "0.400000"),
-            excluded -> assertThat(excluded).containsEntry("weightBefore", "0.009091"));
+                    .containsEntry("targetWeight", "0.471429")
+                    .containsEntry("weightBefore", "0.419048"),
+            excluded -> assertThat(excluded).containsEntry("weightBefore", "0.009524"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void aNetAssetValueBelowZeroRecordsNoShares_ratherThanNegativeWeights() {
+    var liabilitiesAboveTheAssets =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(INPUT.positions())
+            .excludedPositions(INPUT.excludedPositions())
+            .modelWeights(INPUT.modelWeights())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(new BigDecimal("1200000"))
+            .receivables(new BigDecimal("100000"))
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .build();
+    var result =
+        new FundCalculationResult(
+            TUK75,
+            REBALANCE,
+            liabilitiesAboveTheAssets,
+            List.of(),
+            new BigDecimal("-110000"),
+            null,
+            List.of());
+
+    var payload = TransactionInputPayloads.serializeInput(liabilitiesAboveTheAssets, Map.of());
+    var drift = TransactionAuditPayloads.serializeModelDrift(liabilitiesAboveTheAssets, result);
+
+    assertThat((List<Map<String, Object>>) payload.get("positions"))
+        .allSatisfy(position -> assertThat(position).doesNotContainKey("currentWeight"));
+    assertThat((List<Map<String, Object>>) drift.get("positions"))
+        .allSatisfy(position -> assertThat(position).doesNotContainKey("weightBefore"));
   }
 }

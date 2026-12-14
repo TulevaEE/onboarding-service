@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,10 +74,17 @@ class FundBankLedgerTest {
     var clearingBefore = getSystemAccount(INCOMING_PAYMENTS_CLEARING, TKF100).getBalance();
 
     var transaction =
-        fundBankLedger.recordBankFee(
-            TKF100, amount, externalReference, INCOMING_PAYMENTS_CLEARING, BOOKING_DATE);
+        fundBankLedger.recordCharge(
+            BankCharge.BANK_FEE,
+            TKF100,
+            amount,
+            externalReference,
+            INCOMING_PAYMENTS_CLEARING,
+            BOOKING_DATE,
+            "Teenustasu");
 
-    assertThat(transaction.getMetadata().get("operationType")).isEqualTo("BANK_FEE");
+    assertThat(transaction.getMetadata())
+        .isEqualTo(Map.of("operationType", "BANK_FEE", "description", "Teenustasu"));
     assertThat(transaction.getExternalReference()).isEqualTo(externalReference);
     assertThat(deltaSince(bankFeeBefore, getSystemAccount(SystemAccount.BANK_FEE, TKF100)))
         .isEqualByComparingTo(amount.negate());
@@ -94,14 +102,73 @@ class FundBankLedgerTest {
 
     var transaction =
         fundBankLedger.recordInterestReceived(
-            TKF100, amount, externalReference, INCOMING_PAYMENTS_CLEARING, BOOKING_DATE);
+            TKF100, amount, externalReference, INCOMING_PAYMENTS_CLEARING, BOOKING_DATE, "Intress");
 
-    assertThat(transaction.getMetadata().get("operationType")).isEqualTo("INTEREST_RECEIVED");
+    assertThat(transaction.getMetadata())
+        .isEqualTo(Map.of("operationType", "INTEREST_RECEIVED", "description", "Intress"));
     assertThat(transaction.getExternalReference()).isEqualTo(externalReference);
     assertThat(deltaSince(clearingBefore, getSystemAccount(INCOMING_PAYMENTS_CLEARING, TKF100)))
         .isEqualByComparingTo(amount);
     assertThat(deltaSince(interestIncomeBefore, getSystemAccount(INTEREST_INCOME, TKF100)))
         .isEqualByComparingTo(amount.negate());
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void
+      recordOverdraftInterest_chargesTheInterestTheBankDebitedToTheFundsOverdraftInterestAccount() {
+    var amount = new BigDecimal("-1.25");
+    var externalReference = randomUUID();
+    var clearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
+    var interestIncomeBefore = getSystemAccount(INTEREST_INCOME, TUK75).getBalance();
+
+    var transaction =
+        fundBankLedger.recordCharge(
+            BankCharge.OVERDRAFT_INTEREST,
+            TUK75,
+            amount,
+            externalReference,
+            FUND_INVESTMENT_CASH_CLEARING,
+            BOOKING_DATE,
+            "arvelduskrediidi intress");
+
+    assertThat(transaction.getMetadata())
+        .isEqualTo(
+            Map.of(
+                "operationType", "INTEREST_RECEIVED", "description", "arvelduskrediidi intress"));
+    assertThat(transaction.getExternalReference()).isEqualTo(externalReference);
+    assertThat(getSystemAccount(OVERDRAFT_INTEREST, TUK75).getBalance())
+        .isEqualByComparingTo("1.25");
+    assertThat(deltaSince(clearingBefore, getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75)))
+        .isEqualByComparingTo(amount);
+    assertThat(deltaSince(interestIncomeBefore, getSystemAccount(INTEREST_INCOME, TUK75))).isZero();
+    verifyDoubleEntry(transaction);
+  }
+
+  @Test
+  void recordFormerDepositaryFee_booksTheInvoiceOnTheFormerDepositaryFeeAccountNotAsABankFee() {
+    var cashBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUV100).getBalance();
+    var bankFeeBefore = getSystemAccount(SystemAccount.BANK_FEE, TUV100).getBalance();
+
+    var transaction =
+        fundBankLedger.recordCharge(
+            BankCharge.FORMER_DEPOSITARY_FEE,
+            TUV100,
+            new BigDecimal("-515.45"),
+            randomUUID(),
+            FUND_INVESTMENT_CASH_CLEARING,
+            BOOKING_DATE,
+            "Arve nr 18-03-2026-1");
+
+    assertThat(transaction.getTransactionType()).isEqualTo(BANK_FEE);
+    assertThat(transaction.getMetadata())
+        .isEqualTo(Map.of("operationType", "BANK_FEE", "description", "Arve nr 18-03-2026-1"));
+    assertThat(getSystemAccount(FORMER_DEPOSITARY_FEE, TUV100).getBalance())
+        .isEqualByComparingTo("515.45");
+    assertThat(deltaSince(cashBefore, getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUV100)))
+        .isEqualByComparingTo("-515.45");
+    assertThat(deltaSince(bankFeeBefore, getSystemAccount(SystemAccount.BANK_FEE, TUV100)))
+        .isZero();
     verifyDoubleEntry(transaction);
   }
 
@@ -279,8 +346,14 @@ class FundBankLedgerTest {
     var cashClearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
     var bankFeeTkf100Before = getSystemAccount(SystemAccount.BANK_FEE, TKF100).getBalance();
 
-    fundBankLedger.recordBankFee(
-        TUK75, new BigDecimal("-2.50"), randomUUID(), FUND_INVESTMENT_CASH_CLEARING, BOOKING_DATE);
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
+        TUK75,
+        new BigDecimal("-2.50"),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        BOOKING_DATE,
+        "Teenustasu");
     var tradeSettlement =
         fundBankLedger.recordTradeSettlement(
             TUK75,
@@ -313,12 +386,14 @@ class FundBankLedgerTest {
   @Test
   void hasLedgerEntry_checksReferenceAndTransactionType() {
     var externalReference = randomUUID();
-    fundBankLedger.recordBankFee(
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
         TKF100,
         new BigDecimal("-1.50"),
         externalReference,
         INCOMING_PAYMENTS_CLEARING,
-        BOOKING_DATE);
+        BOOKING_DATE,
+        "Teenustasu");
 
     assertThat(fundBankLedger.hasLedgerEntry(externalReference, BANK_FEE)).isTrue();
     assertThat(fundBankLedger.hasLedgerEntry(randomUUID(), BANK_FEE)).isFalse();
@@ -541,8 +616,14 @@ class FundBankLedgerTest {
   void seedOpeningBalanceIfFirstStatement_skipsWhenTheCashAccountAlreadyHasEntries() {
     var cashClearingBefore = getSystemAccount(FUND_INVESTMENT_CASH_CLEARING, TUK75).getBalance();
 
-    fundBankLedger.recordBankFee(
-        TUK75, new BigDecimal("-1.00"), randomUUID(), FUND_INVESTMENT_CASH_CLEARING, BOOKING_DATE);
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
+        TUK75,
+        new BigDecimal("-1.00"),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        BOOKING_DATE,
+        "Teenustasu");
 
     fundBankLedger.seedOpeningBalanceIfFirstStatement(
         TUK75, new BigDecimal("123456.78"), LocalDate.of(2026, 1, 31));
@@ -556,8 +637,14 @@ class FundBankLedgerTest {
   void hasBankEntries_turnsTrueWithTheCashAccountsFirstEntry() {
     assertThat(fundBankLedger.hasBankEntries(TUK75)).isFalse();
 
-    fundBankLedger.recordBankFee(
-        TUK75, new BigDecimal("-1.00"), randomUUID(), FUND_INVESTMENT_CASH_CLEARING, BOOKING_DATE);
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
+        TUK75,
+        new BigDecimal("-1.00"),
+        randomUUID(),
+        FUND_INVESTMENT_CASH_CLEARING,
+        BOOKING_DATE,
+        "Teenustasu");
 
     assertThat(fundBankLedger.hasBankEntries(TUK75)).isTrue();
     assertThat(fundBankLedger.hasBankEntries(TUK00)).isFalse();

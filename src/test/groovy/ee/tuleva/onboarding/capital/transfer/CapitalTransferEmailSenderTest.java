@@ -58,7 +58,7 @@ class CapitalTransferEmailSenderTest {
             eq(List.of("capital-transfer")),
             eq(List.<MandrillMessage.MessageContent>of())))
         .thenReturn(new MandrillMessage());
-    when(emailService.send(eq(recipient), any(), eq("capital_transfer_buyer_to_sign_et")))
+    when(emailService.send(any(), eq("capital_transfer_buyer_to_sign_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
 
     emailSender.sendContractEmail(recipient, CAPITAL_TRANSFER_BUYER_TO_SIGN, contract);
@@ -92,7 +92,7 @@ class CapitalTransferEmailSenderTest {
             eq(List.of("capital-transfer")),
             argThat(attachments -> attachments.size() == 1)))
         .thenReturn(new MandrillMessage());
-    when(emailService.send(eq(recipient), any(), eq("capital_transfer_confirmed_by_buyer_et")))
+    when(emailService.send(any(), eq("capital_transfer_confirmed_by_buyer_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
 
     emailSender.sendContractEmail(recipient, CAPITAL_TRANSFER_CONFIRMED_BY_BUYER, contract);
@@ -126,7 +126,7 @@ class CapitalTransferEmailSenderTest {
             eq(List.of("capital-transfer")),
             argThat(attachments -> attachments.size() == 1)))
         .thenReturn(new MandrillMessage());
-    when(emailService.send(eq(recipient), any(), eq("capital_transfer_confirmed_by_seller_et")))
+    when(emailService.send(any(), eq("capital_transfer_confirmed_by_seller_et")))
         .thenReturn(Optional.of(new MandrillMessageStatus()));
 
     emailSender.sendContractEmail(recipient, CAPITAL_TRANSFER_CONFIRMED_BY_SELLER, contract);

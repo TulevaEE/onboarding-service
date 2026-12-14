@@ -281,18 +281,22 @@ describe("uploading the funds@ copies of trade order e-mails", () => {
     expect(Object.keys(fakes.props).filter((key) => key.startsWith("order_email_copy:"))).toEqual(["order_email_copy:recent"]);
   });
 
-  test("a copy S3 rejects is retried by the next run, Slack hears once a day, and the run does not fail", () => {
+  test("a copy S3 rejects is retried by every run, Slack hears from the third failed run on, once a day, and the run does not fail", () => {
     const fakes = installFakes({
       threads: [thread([orderEmail()])],
       properties: { SLACK_WEBHOOK_URL: "https://hooks.example/x" },
       failingS3Prefixes: ["order-email-copies/"],
     });
 
+    const orderCopyAlerts = () => fakes.slack.filter((text) => text.includes("order e-mail copy"));
+    processNewEmails();
+    processNewEmails();
+    expect(orderCopyAlerts()).toEqual([]);
     processNewEmails();
     processNewEmails();
 
     expect(fakes.props["order_email_copy:" + GMAIL_ID]).toBeUndefined();
-    expect(fakes.slack.filter((text) => text.includes("order e-mail copy"))).toHaveLength(1);
+    expect(orderCopyAlerts()).toHaveLength(1);
   });
 
   test("a report upload that fails does not keep the copies from S3", () => {

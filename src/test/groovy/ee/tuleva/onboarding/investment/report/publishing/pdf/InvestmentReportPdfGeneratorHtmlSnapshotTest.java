@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.investment.report.publishing.pdf;
 
+import static java.util.Locale.Category.DISPLAY;
+import static java.util.Locale.Category.FORMAT;
+
 import au.com.origin.snapshots.Expect;
 import au.com.origin.snapshots.junit5.SnapshotExtension;
 import java.math.BigDecimal;
@@ -21,16 +24,22 @@ class InvestmentReportPdfGeneratorHtmlSnapshotTest {
       new InvestmentReportPdfGenerator(templateEngine);
   private Expect expect;
   private Locale originalLocale;
+  private Locale originalFormatLocale;
+  private Locale originalDisplayLocale;
 
   @BeforeEach
   void fixDefaultLocale() {
     originalLocale = Locale.getDefault();
+    originalFormatLocale = Locale.getDefault(FORMAT);
+    originalDisplayLocale = Locale.getDefault(DISPLAY);
     Locale.setDefault(Locale.US);
   }
 
   @AfterEach
   void restoreDefaultLocale() {
     Locale.setDefault(originalLocale);
+    Locale.setDefault(FORMAT, originalFormatLocale);
+    Locale.setDefault(DISPLAY, originalDisplayLocale);
   }
 
   @Test

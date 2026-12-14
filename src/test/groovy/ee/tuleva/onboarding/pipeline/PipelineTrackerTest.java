@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.pipeline;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,36 @@ class PipelineTrackerTest {
     assertThat(run.hasFailure()).isTrue();
     assertThat(run.firstFailure()).isPresent();
     assertThat(run.firstFailure().get().getError()).isEqualTo("something broke");
+  }
+
+  @Test
+  void runningStepsAfterFailedFailsOnlyTheRunningStepsStartedAfterThatStep() {
+    tracker.start(PipelineRun.PipelineType.IMPORT, "test");
+    tracker.stepStarted("Report Import");
+    tracker.stepStarted("Position Import");
+    tracker.stepCompleted("Position Import");
+    tracker.stepStarted("Fee Accrual Sync");
+
+    assertThat(tracker.runningStepsAfterFailed("Report Import", "sync failed")).isTrue();
+    assertThat(tracker.current().getSteps())
+        .extracting(
+            PipelineRun.StepResult::getName,
+            PipelineRun.StepResult::getStatus,
+            PipelineRun.StepResult::getError)
+        .containsExactly(
+            tuple("Report Import", PipelineRun.StepStatus.RUNNING, null),
+            tuple("Position Import", PipelineRun.StepStatus.COMPLETED, null),
+            tuple("Fee Accrual Sync", PipelineRun.StepStatus.FAILED, "sync failed"));
+  }
+
+  @Test
+  void runningStepsAfterFailedSaysWhenNoStepWasLeftRunning() {
+    tracker.start(PipelineRun.PipelineType.IMPORT, "test");
+    tracker.stepStarted("Report Import");
+    tracker.stepStarted("Position Import");
+    tracker.stepCompleted("Position Import");
+
+    assertThat(tracker.runningStepsAfterFailed("Report Import", "fetch failed")).isFalse();
   }
 
   @Test
@@ -129,6 +160,7 @@ class PipelineTrackerTest {
     tracker.stepStarted("Step A");
     tracker.stepCompleted("Step A");
     tracker.stepFailed("Step B", "error");
+    tracker.runningStepsAfterFailed("Step A", "error");
 
     assertThat(tracker.current()).isNull();
   }

@@ -87,7 +87,8 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void claimReleasedPayout_marksItRedeemedThenPaidOutReleasedSendsItUnderTheBatchThatFundedIt() {
+  void
+      claimReleasedPayout_marksItRedeemedThenTrySendReleasedPayoutSendsItUnderTheBatchThatFundedIt() {
     var user = sampleUser().build();
     var party = new PartyId(PERSON, user.getPersonalCode());
     var requestId = UUID.fromString("2db696b5-00ee-4937-87b4-8192c675e4b5");
@@ -98,7 +99,7 @@ class RedemptionPayoutServiceTest {
         .willReturn(Optional.of("John Smith"));
 
     assertThat(service.claimReleasedPayout(request)).isTrue();
-    assertThat(service.paidOutReleased(request)).isTrue();
+    assertThat(service.trySendReleasedPayout(request)).isTrue();
 
     var expectedPayment =
         PaymentRequest.tulevaPaymentBuilder("2db696b500ee493787b48192c675e4b5")
@@ -139,7 +140,7 @@ class RedemptionPayoutServiceTest {
   }
 
   @Test
-  void paidOutReleased_isFalseAndTheRequestFailedWhenThePayoutCannotBeSent() {
+  void trySendReleasedPayout_isFalseAndTheRequestFailedWhenThePayoutCannotBeSent() {
     var user = sampleUser().build();
     var party = new PartyId(PERSON, user.getPersonalCode());
     var requestId = UUID.randomUUID();
@@ -149,7 +150,7 @@ class RedemptionPayoutServiceTest {
         .willReturn(Optional.empty());
     given(userRepository.findByPersonalCode(user.getPersonalCode())).willReturn(Optional.empty());
 
-    assertThat(service.paidOutReleased(request)).isFalse();
+    assertThat(service.trySendReleasedPayout(request)).isFalse();
 
     verify(eventPublisher, never()).publishEvent(any(RequestPaymentEvent.class));
     verify(redemptionStatusService).changeStatus(requestId, FAILED);

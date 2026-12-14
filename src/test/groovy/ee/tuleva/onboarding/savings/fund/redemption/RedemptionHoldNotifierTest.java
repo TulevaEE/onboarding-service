@@ -164,6 +164,18 @@ class RedemptionHoldNotifierTest {
   }
 
   @Test
+  void notifyReleaseNotApplied_saysItIsRetriedAndPointsToTheErrorLog() {
+    assertThat(notifier.notifyReleaseNotApplied(REQUEST_ID, 7L)).isTrue();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: a redemption release from the AML app failed on two polls in a row and is"
+                + " retried every 5 minutes: id=2db696b5-00ee-4937-87b4-8192c675e4b5, releaseId=7."
+                + " Check the error log.",
+            AML);
+  }
+
+  @Test
   void notifyHold_reportsADeliveryFailureInsteadOfThrowing() {
     var request =
         redemptionRequestFixture()

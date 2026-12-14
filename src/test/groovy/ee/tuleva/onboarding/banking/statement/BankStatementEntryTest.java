@@ -684,4 +684,70 @@ class BankStatementEntryTest {
       assertThat(result.subFamilyCode()).isEqualTo("BOOK");
     }
   }
+
+  @Nested
+  class ReversalIndicatorExtraction {
+
+    @Test
+    void aStatementEntryTheBankMarksAsAReversalIsOne() {
+      var entry = camt053Entry();
+      entry.setRvslInd(true);
+
+      assertThat(BankStatementEntry.from(entry, TALLINN).isReversal()).isTrue();
+    }
+
+    @Test
+    void aStatementEntryWithoutTheReversalIndicatorIsNotAReversal() {
+      assertThat(BankStatementEntry.from(camt053Entry(), TALLINN).isReversal()).isFalse();
+    }
+
+    @Test
+    void aStatementEntryWithAFalseReversalIndicatorIsNotAReversal() {
+      var entry = camt053Entry();
+      entry.setRvslInd(false);
+
+      assertThat(BankStatementEntry.from(entry, TALLINN).isReversal()).isFalse();
+    }
+
+    @Test
+    void anIntradayReportEntryTheBankMarksAsAReversalIsOne() {
+      var remittanceInfo = new RemittanceInformation5();
+      remittanceInfo.getUstrd().add("Teenustasu 1 tagastus");
+      var transaction = new EntryTransaction2();
+      transaction.setRmtInf(remittanceInfo);
+      var entryDetails = new EntryDetails1();
+      entryDetails.getTxDtls().add(transaction);
+      var amount = new ActiveOrHistoricCurrencyAndAmount();
+      amount.setValue(new BigDecimal("0.06"));
+      amount.setCcy("EUR");
+      var entry = new ReportEntry2();
+      entry.setAmt(amount);
+      entry.setCdtDbtInd(CreditDebitCode.CRDT);
+      entry.setNtryRef("EXT-001");
+      entry.getNtryDtls().add(entryDetails);
+      entry.setRvslInd(true);
+
+      assertThat(BankStatementEntry.from(entry, RECEIVED_BEFORE).isReversal()).isTrue();
+    }
+
+    private ee.tuleva.onboarding.banking.iso20022.camt053.ReportEntry2 camt053Entry() {
+      var remittanceInfo =
+          new ee.tuleva.onboarding.banking.iso20022.camt053.RemittanceInformation5();
+      remittanceInfo.getUstrd().add("Teenustasu 1 tagastus");
+      var transaction = new ee.tuleva.onboarding.banking.iso20022.camt053.EntryTransaction2();
+      transaction.setRmtInf(remittanceInfo);
+      var entryDetails = new ee.tuleva.onboarding.banking.iso20022.camt053.EntryDetails1();
+      entryDetails.getTxDtls().add(transaction);
+      var amount =
+          new ee.tuleva.onboarding.banking.iso20022.camt053.ActiveOrHistoricCurrencyAndAmount();
+      amount.setValue(new BigDecimal("0.06"));
+      amount.setCcy("EUR");
+      var entry = new ee.tuleva.onboarding.banking.iso20022.camt053.ReportEntry2();
+      entry.setAmt(amount);
+      entry.setCdtDbtInd(ee.tuleva.onboarding.banking.iso20022.camt053.CreditDebitCode.CRDT);
+      entry.setNtryRef("EXT-001");
+      entry.getNtryDtls().add(entryDetails);
+      return entry;
+    }
+  }
 }

@@ -8,18 +8,19 @@ import java.time.LocalDate;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Data;
+import org.jspecify.annotations.Nullable;
 
 @Data
 @Builder
 public class WithdrawalApplicationDetails implements ApplicationDetails {
 
-  private final String depositAccountIBAN;
+  private final @Nullable String depositAccountIBAN;
   private final Instant cancellationDeadline;
   private final LocalDate fulfillmentDate;
   private final ApplicationType type;
 
   public WithdrawalApplicationDetails(
-      String depositAccountIBAN,
+      @Nullable String depositAccountIBAN,
       Instant cancellationDeadline,
       LocalDate fulfillmentDate,
       ApplicationType type) {

@@ -68,6 +68,11 @@ public enum SystemAccount {
   // Fund operations - expenses
   MANAGEMENT_FEE(EXPENSE, EUR, FUND_OPERATIONS, "Management fee payments from fund account"),
   MANAGEMENT_FEE_REBATE(INCOME, EUR, FUND_OPERATIONS, "Management fee rebates from fund providers"),
+  FORMER_DEPOSITARY_FEE(
+      EXPENSE,
+      EUR,
+      FUND_OPERATIONS,
+      "Invoices of the fund's former depositary bank, paid after the move to SEB"),
   UNDERLYING_FUND_MANAGEMENT_FEE(
       EXPENSE,
       EUR,
@@ -77,7 +82,17 @@ public enum SystemAccount {
   // Bank operations
   BANK_FEE(EXPENSE, EUR, BANK_RECONCILIATION, "Bank transaction fees"),
   INTEREST_INCOME(INCOME, EUR, BANK_RECONCILIATION, "Interest income from bank accounts"),
+  OVERDRAFT_INTEREST(
+      EXPENSE,
+      EUR,
+      BANK_RECONCILIATION,
+      "Overdraft interest the bank charged on the fund's accounts"),
   BANK_ADJUSTMENT(EXPENSE, EUR, BANK_RECONCILIATION, "Bank adjustments"),
+  UNPAIRED_BANK_REVERSAL(
+      EXPENSE,
+      EUR,
+      BANK_RECONCILIATION,
+      "Reversals by the bank whose original entry was not found in the ledger"),
 
   TRADE_CASH_SETTLEMENT(ASSET, EUR, BANK_RECONCILIATION, "Trade cash settlements"),
   TRADE_UNIT_SETTLEMENT(ASSET, FUND_UNIT, BANK_RECONCILIATION, "Trade unit settlements"),

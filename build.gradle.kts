@@ -213,6 +213,7 @@ dependencies {
         exclude(module = "spock-core")
         exclude(module = "junit-vintage-engine")
     }
+    testImplementation("org.junit.platform:junit-platform-launcher")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
@@ -249,34 +250,19 @@ dependencyManagement {
 
 tasks {
     test {
-        testLogging {
-            events =
-                setOf(
-                    FAILED,
-                    SKIPPED,
-                    STANDARD_OUT,
-                    STANDARD_ERROR,
-                )
-            showCauses = true
-            showExceptions = true
-            showStackTraces = true
-            exceptionFormat = FULL
-        }
-        useJUnitPlatform()
-        shouldRunAfter(spotlessCheck)
-
-        inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
-
         val databaseLeftovers = layout.buildDirectory.dir("metrics/db-leftovers")
         outputs.dir(databaseLeftovers)
         doFirst { databaseLeftovers.get().asFile.deleteRecursively() }
 
+        val stateLeftovers = layout.buildDirectory.dir("metrics/state-leftovers")
+        outputs.dir(stateLeftovers)
+        doFirst { stateLeftovers.get().asFile.deleteRecursively() }
+
         // Enable parallel test execution for faster builds
-        // CI fork count is set via -DmaxParallelForks in .circleci/config.yml
         maxParallelForks =
             (System.getProperty("maxParallelForks")?.toIntOrNull())
                 ?: if (System.getenv("CI") == "true") {
-                    2 // default, overridden by -DmaxParallelForks in CI
+                    2
                 } else {
                     3 // fewer forks = better Spring context cache reuse
                 }
@@ -289,6 +275,7 @@ tasks {
 
     jacocoTestReport {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         reports {
             xml.required.set(true)
             html.required.set(true)
@@ -309,6 +296,74 @@ tasks {
         exclude { element -> element.file.path.contains("generated-sources") }
     }
 
+    val testShards = providers.gradleProperty("testShards").map(String::toInt).orNull
+    val testShard = providers.gradleProperty("testShard").map(String::toInt).orNull
+    val testJvmsPerShard = providers.gradleProperty("testJvmsPerShard").map(String::toInt).orNull
+    if (testShards != null && testShard != null && testJvmsPerShard != null) {
+        val testJvms = testShards * testJvmsPerShard
+        val recordedTestSeconds =
+            providers
+                .gradleProperty("testTimings")
+                .flatMap { providers.fileContents(layout.projectDirectory.file(it)).asText }
+                .orElse("")
+                .get()
+        val testJvmOfTestClass = balanceTestClassesAcrossTestJvms(recordedTestSeconds, testJvms)
+        val testJvmTasks =
+            List(testJvmsPerShard) { jvmOfShard ->
+                val testJvm = testShard * testJvmsPerShard + jvmOfShard
+                register<Test>("testJvm$jvmOfShard") {
+                    description = "Runs the test classes the shard plan gives test JVM $testJvm of $testJvms"
+                    testClassesDirs =
+                        sourceSets.test
+                            .get()
+                            .output.classesDirs
+                    classpath = sourceSets.test.get().runtimeClasspath
+                    maxParallelForks = 1
+                    outputs.cacheIf { false }
+                    useJUnitPlatform { excludeTags("architecture") }
+                    exclude { element ->
+                        if (element.isDirectory) {
+                            false
+                        } else {
+                            val testClass = element.path.substringBefore('$').removeSuffix(".class")
+                            (testJvmOfTestClass[testClass] ?: Math.floorMod(testClass.hashCode(), testJvms)) != testJvm
+                        }
+                    }
+                }
+            }
+        register("testShard") {
+            description = "Runs this shard's test JVMs side by side"
+            dependsOn(testJvmTasks)
+        }
+    }
+
+    register<Test>("architectureTest") {
+        description = "Runs the tests that read the compiled classes' structure, which need no database"
+        testClassesDirs =
+            sourceSets.test
+                .get()
+                .output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        useJUnitPlatform { includeTags("architecture") }
+        extensions.configure<JacocoTaskExtension> { isEnabled = false }
+    }
+
+    register<JavaExec>("springContextGroups") {
+        description = "Groups the test classes Spring runs on one cached context, for the CI test shard plan"
+        val report = layout.buildDirectory.file("metrics/spring-context-groups.tsv")
+        val testClassesDirs =
+            sourceSets.test
+                .get()
+                .output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "ee.tuleva.onboarding.testsupport.SpringContextGroups"
+        inputs.files(testClassesDirs)
+        outputs.file(report)
+        argumentProviders.add(
+            CommandLineArgumentProvider { testClassesDirs.map { it.path } + report.get().asFile.path },
+        )
+    }
+
     register<Exec>("scorecard") {
         dependsOn(test, jacocoTestReport, named("pmdMain"))
         commandLine("python3", "scripts/scorecard.py")
@@ -316,6 +371,7 @@ tasks {
 
     jacocoTestCoverageVerification {
         dependsOn(test)
+        executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")).include("test.exec", "*-shard-*.exec"))
         violationRules {
             rule {
                 element = "PACKAGE"
@@ -479,13 +535,16 @@ tasks {
 
         val bindingsFile = file("$projectDir/src/main/resources/jaxb-bindings.xjb")
 
-        inputs.dir(iso20022Dir)
-        inputs.dir(ariregisterDir)
-        inputs.file(bindingsFile)
+        inputs.files(configurations["xjc"]).withNormalizer(ClasspathNormalizer::class.java)
+        inputs.dir(iso20022Dir).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(ariregisterDir).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.file(bindingsFile).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(iso20022OutputDir)
         outputs.dir(ariregisterOutputDir)
+        outputs.cacheIf { true }
 
         doLast {
+            iso20022OutputDir.deleteRecursively()
             iso20022OutputDir.mkdirs()
             iso20022Schemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -494,6 +553,7 @@ tasks {
                         "-cp",
                         xjcClasspath,
                         "com.sun.tools.xjc.XJCFacade",
+                        "-no-header",
                         "-extension",
                         "-d",
                         iso20022OutputDir.absolutePath,
@@ -506,6 +566,7 @@ tasks {
                 }
             }
 
+            ariregisterOutputDir.deleteRecursively()
             ariregisterOutputDir.mkdirs()
             ariregisterSchemas.forEach { (schemaFile, packageName) ->
                 execOps.exec {
@@ -515,6 +576,7 @@ tasks {
                         "-cp",
                         xjcClasspath,
                         "com.sun.tools.xjc.XJCFacade",
+                        "-no-header",
                         "-nv",
                         "-extension",
                         "-d",
@@ -564,6 +626,7 @@ tasks.withType<JavaCompile> {
     options.compilerArgs.add("1000")
 //    options.compilerArgs.add("-Werror")
     options.errorprone {
+        enabled.set(providers.gradleProperty("skipErrorProne").map { it != "true" }.orElse(true))
         disableAllChecks = true
         error("NullAway")
         option("NullAway:OnlyNullMarked", "true")
@@ -573,24 +636,102 @@ tasks.withType<JavaCompile> {
 }
 
 tasks.withType<GroovyCompile> {
-    // The joint Groovy/Java compile of the whole test tree runs in Gradle's compiler worker, whose
-    // default heap (a quarter of the CircleCI Large container, 2 GB) no longer holds it. The
-    // worker stays resident through the tests, which already fill the 8 GB, so no more than this.
+    // The joint Groovy/Java compile of the whole test tree runs in Gradle's compiler worker, which
+    // outgrew the 2 GB default heap of an 8 GB machine. The worker stays resident through the
+    // tests, so it gets what the compile needs and no more.
     groovyOptions.forkOptions.memoryMaximumSize = "3g"
 }
 
 tasks.withType<Test> {
+    testLogging {
+        events =
+            setOf(
+                FAILED,
+                SKIPPED,
+                STANDARD_OUT,
+                STANDARD_ERROR,
+            )
+        showCauses = true
+        showExceptions = true
+        showStackTraces = true
+        exceptionFormat = FULL
+    }
+    useJUnitPlatform()
+    shouldRunAfter(tasks.spotlessCheck)
+    extensions.configure<JacocoTaskExtension> {
+        includes = listOf("ee.tuleva.*", "db.migration.*")
+    }
+    inputs.property("springProfiles", providers.environmentVariable("SPRING_PROFILES_ACTIVE").orElse(""))
     jvmArgs(
         "-XX:+UseParallelGC",
+        "-XX:+UseCompactObjectHeaders",
         "-XX:+HeapDumpOnOutOfMemoryError",
         "-XX:HeapDumpPath=/tmp/heapdump.hprof",
     )
     systemProperty("user.timezone", "UTC")
     // Spring keeps 32 contexts per fork by default; 32 full application contexts no longer fit in 2 GB
     systemProperty("spring.test.context.cache.maxSize", "16")
-    // CircleCI Large (Docker): 8GB RAM, 2 forks × 2GB = 4GB, leaves 4GB for OS/Gradle/PostgreSQL
+    // GitHub-hosted ubuntu-latest (public repository): 16GB RAM, 2 test JVMs × 2GB = 4GB, leaves the
+    // rest for OS/Gradle/PostgreSQL
     // Local dev: 16GB RAM, 3 forks × 2GB = 6GB, leaves 10GB for OS/IDE
     maxHeapSize = "2g"
     // A test JVM gets ~4x slower per Spring context after ~300 test classes as contexts accumulate; recycle it
     forkEvery = 250
 }
+
+fun balanceTestClassesAcrossTestJvms(
+    recordedTestSeconds: String,
+    testJvms: Int,
+): Map<String, Int> {
+    val groups =
+        recordedTestSeconds
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .map { line ->
+                line.split('\t').let {
+                    RecordedTestClass(
+                        testClass = it[0],
+                        seconds = it[1].toDouble(),
+                        springContextGroup = it[2],
+                        contextStartSeconds = it[3].toDouble(),
+                    )
+                }
+            }.groupBy { it.springContextGroup }
+            .values
+    val secondsOfOneTestJvm = groups.sumOf { it.secondsInOneTestJvm() } / testJvms
+    val testJvmSeconds = DoubleArray(testJvms)
+    return groups
+        .flatMap { group -> splitIntoShares(group, secondsOfOneTestJvm) }
+        .sortedWith(
+            compareByDescending<List<RecordedTestClass>> { it.secondsInOneTestJvm() }.thenBy { it.first().testClass },
+        ).flatMap { classes ->
+            val testJvm = testJvmSeconds.indices.minBy { testJvmSeconds[it] }
+            testJvmSeconds[testJvm] += classes.secondsInOneTestJvm()
+            classes.map { it.testClass to testJvm }
+        }.toMap()
+}
+
+fun splitIntoShares(
+    group: List<RecordedTestClass>,
+    secondsOfOneTestJvm: Double,
+): List<List<RecordedTestClass>> {
+    val shares = Math.ceil(group.secondsInOneTestJvm() / secondsOfOneTestJvm).toInt().coerceAtLeast(1)
+    val shareSeconds = DoubleArray(shares)
+    val classesOfShare = List(shares) { mutableListOf<RecordedTestClass>() }
+    val longestFirst = compareByDescending<RecordedTestClass> { it.seconds }.thenBy { it.testClass }
+    group.sortedWith(longestFirst).forEach { testClass ->
+        val share = shareSeconds.indices.minBy { shareSeconds[it] }
+        shareSeconds[share] += testClass.seconds
+        classesOfShare[share] += testClass
+    }
+    return classesOfShare.filter { it.isNotEmpty() }
+}
+
+fun List<RecordedTestClass>.secondsInOneTestJvm() = sumOf { it.seconds } + first().contextStartSeconds
+
+data class RecordedTestClass(
+    val testClass: String,
+    val seconds: Double,
+    val springContextGroup: String,
+    val contextStartSeconds: Double,
+)

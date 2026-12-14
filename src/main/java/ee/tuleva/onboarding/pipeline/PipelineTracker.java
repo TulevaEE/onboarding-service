@@ -68,6 +68,11 @@ public class PipelineTracker {
     }
   }
 
+  public boolean runningStepsAfterFailed(String stepName, @Nullable String error) {
+    var run = CURRENT.get();
+    return run != null && run.runningStepsAfterFailed(stepName, error);
+  }
+
   public @Nullable PipelineRun current() {
     return CURRENT.get();
   }

@@ -69,10 +69,17 @@ public class TradeCalculationEngine {
           "Gross portfolio value cannot be negative: fund=%s, grossPortfolioValue=%s"
               .formatted(input.fund().name(), input.grossPortfolioValue().toPlainString()));
     }
-    if (input.grossAssetValue().signum() < 0) {
+    if (input.assetsLeftAfterTheReservedPayouts().signum() < 0) {
       throw new IllegalArgumentException(
-          "Gross asset value cannot be negative: fund=%s, grossAssetValue=%s"
-              .formatted(input.fund().name(), input.grossAssetValue().toPlainString()));
+          ("Liabilities and reserved payouts cannot exceed the fund's assets: fund=%s,"
+                  + " assetsLeftAfterTheReservedPayouts=%s")
+              .formatted(
+                  input.fund().name(), input.assetsLeftAfterTheReservedPayouts().toPlainString()));
+    }
+    if (input.netAssetValue().signum() < 0) {
+      throw new IllegalArgumentException(
+          "Net asset value cannot be negative: fund=%s, netAssetValue=%s"
+              .formatted(input.fund().name(), input.netAssetValue().toPlainString()));
     }
   }
 

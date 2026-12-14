@@ -486,14 +486,14 @@ class PositionBankReconciliationCheckerTest {
   }
 
   @Test
-  void cannotRunOnAMondayUntilTheWeekendsBankStatementsAreProcessedToo() {
+  void cannotRunOnAMondayUntilEveryWeekendDayHasABankClosingBalanceToo() {
     var friday = LocalDate.of(2026, 11, 13);
     var monday = LocalDate.of(2026, 11, 16);
     inputsInPlace(TUK75, friday, monday, "1.60000");
     given(
-            bankStatementBalances.hasAProcessedStatementForEveryDay(
-                investmentAccount(TUK75), LocalDate.of(2026, 11, 14), monday))
-        .willReturn(false);
+            bankStatementBalances.closingBalance(
+                investmentAccount(TUK75), LocalDate.of(2026, 11, 15)))
+        .willReturn(Optional.empty());
 
     var findings =
         checker.check(
@@ -508,11 +508,11 @@ class PositionBankReconciliationCheckerTest {
             notRun(
                 TUK75,
                 REGISTRAR_MONEY,
-                "No processed bank statement for every day from 2026-11-14 to 2026-11-16"),
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"),
             notRun(
                 TUK75,
                 TRADE_SETTLEMENT,
-                "No processed bank statement for every day from 2026-11-14 to 2026-11-16"));
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"));
   }
 
   @Test
@@ -520,10 +520,6 @@ class PositionBankReconciliationCheckerTest {
     given(bankAccounts.findAll(TUK75)).willReturn(List.of(investmentAccount(TUK75)));
     given(bankStatementBalances.closingBalance(investmentAccount(TUK75), FRIDAY))
         .willReturn(Optional.of(new BigDecimal("1000000.00")));
-    given(
-            bankStatementBalances.hasAProcessedStatementForEveryDay(
-                investmentAccount(TUK75), FRIDAY, FRIDAY))
-        .willReturn(true);
     given(
             investmentParameters.findLatestValueIfPresent(
                 POSITION_BANK_RECONCILIATION_THRESHOLD, FRIDAY))
@@ -774,14 +770,14 @@ class PositionBankReconciliationCheckerTest {
   private void inputsInPlace(
       TulevaFund fund, LocalDate precedingNavDay, LocalDate navDate, String nav) {
     lenient().when(bankAccounts.findAll(fund)).thenReturn(List.of(investmentAccount(fund)));
-    lenient()
-        .when(bankStatementBalances.closingBalance(investmentAccount(fund), navDate))
-        .thenReturn(Optional.of(new BigDecimal("1000000.00")));
-    lenient()
-        .when(
-            bankStatementBalances.hasAProcessedStatementForEveryDay(
-                investmentAccount(fund), precedingNavDay.plusDays(1), navDate))
-        .thenReturn(true);
+    precedingNavDay
+        .plusDays(1)
+        .datesUntil(navDate.plusDays(1))
+        .forEach(
+            day ->
+                lenient()
+                    .when(bankStatementBalances.closingBalance(investmentAccount(fund), day))
+                    .thenReturn(Optional.of(new BigDecimal("1000000.00"))));
     lenient()
         .when(
             investmentParameters.findLatestValueIfPresent(

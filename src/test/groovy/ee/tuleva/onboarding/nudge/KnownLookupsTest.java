@@ -23,6 +23,7 @@ class KnownLookupsTest {
   @Mock private SecondPillarLeaverStatus leaverStatus;
   @Mock private RecurringContributionStatus recurringStatus;
   @Mock private SavingsFundSaverStatus saverStatus;
+  @Mock private SavingsFundRefusals savingsFundRefusals;
   @Mock private TaxHeadroom taxHeadroom;
   @Mock private ActingParties actingParties;
   @Mock private UserContacts userContacts;

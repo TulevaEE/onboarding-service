@@ -56,6 +56,7 @@ class NudgeDecisionServiceTest {
   @Mock private SecondPillarEarlyWithdrawals earlyWithdrawals;
   @Mock private RecurringContributionStatus recurringStatus;
   @Mock private SavingsFundSaverStatus saverStatus;
+  @Mock private SavingsFundRefusals savingsFundRefusals;
   @Mock private TaxHeadroom taxHeadroom;
   @Mock private SavingsFundFeeRate savingsFundFeeRate;
   @Mock private FeeComparisonCalculator feeComparisonCalculator;
@@ -90,6 +91,7 @@ class NudgeDecisionServiceTest {
                 earlyWithdrawals,
                 recurringStatus,
                 saverStatus,
+                savingsFundRefusals,
                 taxHeadroom,
                 actingParties,
                 savingsFundFeeRate,
@@ -175,6 +177,15 @@ class NudgeDecisionServiceTest {
 
     assertThat(service.decide(member, self, THIRD_PILLAR_PAYMENT))
         .isEqualTo(NudgeDecision.savingsFund(new BigDecimal("0.28")));
+  }
+
+  @Test
+  void aPersonWeHaveRefusedIsNotInvitedToTheSavingsFund() {
+    given(saverStatus.savesFor(any())).willReturn(false);
+    given(savingsFundRefusals.hasRefused(member.getPersonalCode())).willReturn(true);
+
+    assertThat(service.decide(member, self, THIRD_PILLAR_PAYMENT))
+        .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
   }
 
   @Test

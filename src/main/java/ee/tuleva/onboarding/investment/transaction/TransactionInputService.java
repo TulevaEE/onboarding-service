@@ -129,7 +129,11 @@ public class TransactionInputService {
         accruedFeeReader.accruedFees(fund, asOfDate, FeeType.MANAGEMENT, inputWarnings);
     BigDecimal depotFee =
         accruedFeeReader.accruedFees(fund, asOfDate, FeeType.DEPOT, inputWarnings);
-    TransactionParameters parameters = transactionParameterLoader.load(fund, asOfDate);
+    TransactionParameters parameters =
+        transactionParameterLoader.load(
+            fund,
+            asOfDate,
+            positions.stream().map(PositionSnapshot::isin).filter(Objects::nonNull).toList());
 
     BigDecimal securityValue =
         positions.stream()

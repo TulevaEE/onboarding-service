@@ -29,7 +29,8 @@ final class SavingsNudges {
   private static boolean savingsFundDecidable(NudgeInputs in) {
     return PensionNudges.secondPillarDecidable(in)
         && PensionNudges.thirdPillarDecidable(in)
-        && in.savesInSavingsFund().isKnown();
+        && in.savesInSavingsFund().isKnown()
+        && in.refusedByTheSavingsFund().isNo();
   }
 
   static Optional<NudgeDecision> savingsFundRecurring(NudgeInputs in) {

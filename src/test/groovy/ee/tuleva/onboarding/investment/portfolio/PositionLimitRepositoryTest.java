@@ -141,38 +141,45 @@ class PositionLimitRepositoryTest {
   }
 
   @Test
-  void findLatestByFundAsOf_resolvesPerIsinEffectiveDate() {
+  void findLatestByFundAsOf_returnsOnlyTheNewestWholeVersionSoADroppedIsinHasNoLimit() {
     var originalDate = LocalDate.of(2025, 6, 30);
     var updatedDate = LocalDate.of(2025, 11, 7);
 
+    entityManager.persist(limit(originalDate, "IE00DROPPED0"));
+    entityManager.persist(limit(originalDate, "IE00KEPT0000"));
+    entityManager.persist(limit(updatedDate, "IE00KEPT0000"));
+    entityManager.persist(limit(updatedDate, "IE00NEW00000"));
     entityManager.persist(
         PositionLimit.builder()
-            .effectiveDate(originalDate)
-            .fund(TUK75)
-            .isin("IE00UNCHANGED")
-            .provider(ISHARES)
-            .softLimitPercent(new BigDecimal("0.10"))
-            .hardLimitPercent(new BigDecimal("0.12"))
-            .build());
-    entityManager.persist(
-        PositionLimit.builder()
-            .effectiveDate(updatedDate)
-            .fund(TUK75)
-            .isin("IE00NEW")
-            .provider(XTRACKERS)
-            .softLimitPercent(new BigDecimal("0.15"))
-            .hardLimitPercent(new BigDecimal("0.18"))
+            .effectiveDate(LocalDate.of(2026, 1, 1))
+            .fund(TUK00)
+            .isin("IE00OTHER000")
+            .softLimitPercent(new BigDecimal("10"))
+            .hardLimitPercent(new BigDecimal("12"))
             .build());
     entityManager.flush();
 
     var beforeBoth = repository.findLatestByFundAsOf(TUK75, LocalDate.of(2025, 6, 29));
     var afterFirst = repository.findLatestByFundAsOf(TUK75, LocalDate.of(2025, 8, 1));
-    var afterBoth = repository.findLatestByFundAsOf(TUK75, LocalDate.of(2025, 12, 1));
+    var afterBoth = repository.findLatestByFundAsOf(TUK75, LocalDate.of(2026, 2, 1));
 
     assertThat(beforeBoth).isEmpty();
-    assertThat(afterFirst).hasSize(1);
-    assertThat(afterFirst.getFirst().getIsin()).isEqualTo("IE00UNCHANGED");
-    assertThat(afterBoth).hasSize(2);
-    assertThat(afterBoth).extracting("isin").containsExactlyInAnyOrder("IE00UNCHANGED", "IE00NEW");
+    assertThat(afterFirst)
+        .extracting("isin")
+        .containsExactlyInAnyOrder("IE00DROPPED0", "IE00KEPT0000");
+    assertThat(afterBoth)
+        .extracting("isin")
+        .containsExactlyInAnyOrder("IE00KEPT0000", "IE00NEW00000");
+    assertThat(afterBoth).extracting("effectiveDate").containsOnly(updatedDate);
+  }
+
+  private static PositionLimit limit(LocalDate effectiveDate, String isin) {
+    return PositionLimit.builder()
+        .effectiveDate(effectiveDate)
+        .fund(TUK75)
+        .isin(isin)
+        .softLimitPercent(new BigDecimal("10"))
+        .hardLimitPercent(new BigDecimal("12"))
+        .build();
   }
 }

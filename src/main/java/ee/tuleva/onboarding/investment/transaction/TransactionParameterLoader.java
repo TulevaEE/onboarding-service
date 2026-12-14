@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
-import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.investment.portfolio.FundLimit;
 import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
@@ -13,13 +12,12 @@ import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -35,8 +33,9 @@ class TransactionParameterLoader {
   private final ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
   private final FundLimitRepository fundLimitRepository;
   private final PositionLimitRepository positionLimitRepository;
+  private final InstrumentTradingSettings instrumentTradingSettings;
 
-  TransactionParameters load(TulevaFund fund, LocalDate asOfDate) {
+  TransactionParameters load(TulevaFund fund, LocalDate asOfDate, Collection<String> heldIsins) {
     List<ModelPortfolioAllocation> allocations = getModelAllocations(fund, asOfDate);
     List<ModelPortfolioAllocation> previousAllocations = getPreviousAllocations(fund, asOfDate);
     List<ModelWeight> modelWeights = toModelWeights(allocations);
@@ -46,10 +45,10 @@ class TransactionParameterLoader {
     BigDecimal cashBuffer = required(fund, limit.getReserveSoft(), "reserveSoft");
     BigDecimal minTransaction = required(fund, limit.getMinTransaction(), "minTransaction");
     Map<String, PositionLimitSnapshot> positionLimits = getPositionLimits(fund, asOfDate);
-    Set<String> fastSellIsins = getFastSellIsins(allocations, previousAllocations);
-    Map<String, InstrumentType> instrumentTypes =
-        getInstrumentTypes(allocations, previousAllocations);
-    Map<String, OrderVenue> orderVenues = getOrderVenues(allocations, previousAllocations);
+    requireAHardLimitForEveryWeightedInstrument(fund, asOfDate, modelWeights, positionLimits);
+    var tradingSettings =
+        instrumentTradingSettings.of(
+            isinsOf(allocations, previousAllocations), heldIsins, asOfDate);
     return new TransactionParameters(
         modelWeights,
         modelEffectiveDate,
@@ -57,9 +56,9 @@ class TransactionParameterLoader {
         limit.getReserveHard(),
         minTransaction,
         positionLimits,
-        fastSellIsins,
-        instrumentTypes,
-        orderVenues);
+        tradingSettings.fastSell(),
+        tradingSettings.types(),
+        tradingSettings.venues());
   }
 
   private List<ModelPortfolioAllocation> getModelAllocations(TulevaFund fund, LocalDate asOfDate) {
@@ -95,6 +94,26 @@ class TransactionParameterLoader {
     if (totalWeight.subtract(ONE).abs().compareTo(MODEL_WEIGHT_SUM_TOLERANCE) > 0) {
       throw new IllegalStateException(
           "Model weights do not sum to 1: fund=" + fund + ", sum=" + totalWeight.toPlainString());
+    }
+  }
+
+  private static void requireAHardLimitForEveryWeightedInstrument(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      List<ModelWeight> modelWeights,
+      Map<String, PositionLimitSnapshot> positionLimits) {
+    List<String> uncapped =
+        modelWeights.stream()
+            .filter(weight -> weight.weight().signum() > 0)
+            .map(ModelWeight::isin)
+            .filter(isin -> !positionLimits.containsKey(isin))
+            .sorted()
+            .toList();
+    if (!uncapped.isEmpty()) {
+      throw new TransactionBatchRefusedException(
+          ("Model instrument has no hard limit in force, store its position limit first:"
+                  + " fund=%s, asOfDate=%s, isins=%s")
+              .formatted(fund.name(), asOfDate, uncapped));
     }
   }
 
@@ -139,52 +158,12 @@ class TransactionParameterLoader {
     return percent.movePointLeft(2);
   }
 
-  private Set<String> getFastSellIsins(
+  private static List<String> isinsOf(
       List<ModelPortfolioAllocation> current, List<ModelPortfolioAllocation> previous) {
-    var merged =
-        new HashSet<>(
-            previous.stream()
-                .filter(ModelPortfolioAllocation::isFastSell)
-                .map(ModelPortfolioAllocation::getIsin)
-                .collect(toSet()));
-    current.stream()
-        .filter(ModelPortfolioAllocation::isFastSell)
+    return Stream.concat(current.stream(), previous.stream())
         .map(ModelPortfolioAllocation::getIsin)
-        .forEach(merged::add);
-    return merged;
-  }
-
-  private Map<String, InstrumentType> getInstrumentTypes(
-      List<ModelPortfolioAllocation> current, List<ModelPortfolioAllocation> previous) {
-    var merged =
-        new HashMap<>(
-            previous.stream()
-                .filter(a -> a.getInstrumentType() != null)
-                .collect(
-                    Collectors.toMap(
-                        ModelPortfolioAllocation::getIsin,
-                        ModelPortfolioAllocation::getInstrumentType,
-                        (a, b) -> b)));
-    current.stream()
-        .filter(a -> a.getInstrumentType() != null)
-        .forEach(a -> merged.put(a.getIsin(), a.getInstrumentType()));
-    return merged;
-  }
-
-  private Map<String, OrderVenue> getOrderVenues(
-      List<ModelPortfolioAllocation> current, List<ModelPortfolioAllocation> previous) {
-    var merged =
-        new HashMap<>(
-            previous.stream()
-                .filter(a -> a.getOrderVenue() != null)
-                .collect(
-                    Collectors.toMap(
-                        ModelPortfolioAllocation::getIsin,
-                        ModelPortfolioAllocation::getOrderVenue,
-                        (a, b) -> b)));
-    current.stream()
-        .filter(a -> a.getOrderVenue() != null)
-        .forEach(a -> merged.put(a.getIsin(), a.getOrderVenue()));
-    return merged;
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
   }
 }

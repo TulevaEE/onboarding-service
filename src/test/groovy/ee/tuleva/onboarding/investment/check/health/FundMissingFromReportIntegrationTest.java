@@ -132,6 +132,7 @@ class FundMissingFromReportIntegrationTest {
   @MockitoBean OpenTradeSource openTradeSource;
   @MockitoBean UnsettledTradesChecker unsettledTradesChecker;
   @MockitoBean BankBalanceChecker bankBalanceChecker;
+  @MockitoBean PositionBankReconciliationChecker positionBankReconciliationChecker;
 
   @AfterEach
   void resetClock() {

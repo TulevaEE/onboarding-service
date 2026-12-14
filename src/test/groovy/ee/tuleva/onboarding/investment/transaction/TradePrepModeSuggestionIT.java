@@ -273,11 +273,11 @@ class TradePrepModeSuggestionIT {
 
   @Test
   void
-      aCalculationFailingInARunTheDashboardStarted_postsTheSummary_sinceTheDashboardGetsNoReason() {
+      aCalculationThrowingToTheDashboardThatStartedIt_postsTheSummary_sinceTheDashboardGetsNoReason() {
     TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
 
     summaryNotifier.notifyReady(
-        List.of(new PreparedFund(tuv100, new CommandOutcome.Failed())),
+        List.of(new PreparedFund(tuv100, new CommandOutcome.ProcessingThrew())),
         new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
 
     then(notificationService)
@@ -288,6 +288,17 @@ class TradePrepModeSuggestionIT {
             TUV100 · calculation failed: Price missing: isin=IE00BFG1TM61
             Inputs: all present.""",
             INVESTMENT);
+  }
+
+  @Test
+  void aCalculationFailingInARunTheDashboardStarted_postsNothing_sinceTheReplyCarriesTheReason() {
+    TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
+
+    summaryNotifier.notifyReady(
+        List.of(new PreparedFund(tuv100, new CommandOutcome.Failed())),
+        new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
+
+    then(notificationService).shouldHaveNoInteractions();
   }
 
   private TransactionCommand givenAFailedCalculationOf(TulevaFund fund, String errorMessage) {

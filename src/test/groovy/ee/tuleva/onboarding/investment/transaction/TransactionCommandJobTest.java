@@ -88,7 +88,9 @@ class TransactionCommandJobTest {
 
     verify(summaryNotifier)
         .notifyReady(
-            List.of(new TradePrepSummaryNotifier.PreparedFund(tuk75, new CommandOutcome.Failed())));
+            List.of(
+                new TradePrepSummaryNotifier.PreparedFund(
+                    tuk75, new CommandOutcome.ProcessingThrew())));
   }
 
   @Test

@@ -57,7 +57,7 @@ class TradePrepSummaryNotifier {
   private static boolean theDashboardCannotShowWhyACalculationFailed(List<PreparedFund> prepared) {
     return prepared.stream()
         .map(PreparedFund::outcome)
-        .anyMatch(CommandOutcome.Failed.class::isInstance);
+        .anyMatch(CommandOutcome.ProcessingThrew.class::isInstance);
   }
 
   private void send(LocalDate asOfDate, List<PreparedFund> prepared) {
@@ -97,7 +97,7 @@ class TradePrepSummaryNotifier {
       case NoTrades noTrades ->
           new TradePrepSummary.NoTrades(command.getFund(), noTrades.suggestion());
       case StoppedByInputGates ignored -> new Stopped(command.getFund());
-      case CommandOutcome.Failed ignored ->
+      case CommandOutcome.Failed _, CommandOutcome.ProcessingThrew _ ->
           new Failed(command.getFund(), command.getErrorMessage());
     };
   }

@@ -101,8 +101,9 @@ class PositionLimitCheckerTest {
   @EnumSource(
       value = TulevaFund.class,
       names = {"TUK75", "TUK00", "TUV100"})
-  void aPensionFundHoldingWithNoLimitRowAboveTheThirtyPercentLegalCapIsAHardBreach(
-      TulevaFund pensionFund) {
+  void
+      aPensionFundHoldingWithNoLimitRowAboveTheThirtyPercentLegalCapIsAWarningUntilTheCheckHasRunInProduction(
+          TulevaFund pensionFund) {
     var heldWithoutARow = position(pensionFund, "IE00UNKNOWN", "Unlisted fund", "300001");
     var limit = positionLimit("IE00B4L5Y983", "iShares MSCI World", 15, 20);
 
@@ -120,7 +121,7 @@ class PositionLimitCheckerTest {
                 new BigDecimal("30.0001"),
                 new BigDecimal("30"),
                 new BigDecimal("30"),
-                HARD,
+                SOFT,
                 LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
   }
 
@@ -146,7 +147,8 @@ class PositionLimitCheckerTest {
   }
 
   @Test
-  void aTkf100HoldingWithNoLimitRowAboveTheTwentyPercentLegalCapIsAHardBreach() {
+  void
+      aTkf100HoldingWithNoLimitRowAboveTheTwentyPercentLegalCapIsAWarningUntilTheCheckHasRunInProduction() {
     var heldWithoutARow = position(TKF100, "IE00UNKNOWN", "Unlisted fund", "200001");
 
     var breaches =
@@ -162,7 +164,7 @@ class PositionLimitCheckerTest {
                 new BigDecimal("20.0001"),
                 new BigDecimal("20"),
                 new BigDecimal("20"),
-                HARD,
+                SOFT,
                 LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
   }
 

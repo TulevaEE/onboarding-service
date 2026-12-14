@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -107,45 +108,65 @@ class ModeSuggester {
   }
 
   ModeSuggestion suggest(FundTransactionInput input, LocalDate asOfDate) {
-    Optional<String> hardLimitBreaches = hardLimitBreaches(input);
-    return moreUrgentThanAHardLimitBreach(input, asOfDate)
-        .map(suggestion -> hardLimitBreaches.map(suggestion::alongside).orElse(suggestion))
-        .or(() -> hardLimitBreaches.map(breaches -> new ModeSuggestion(REBALANCE, breaches)))
-        .orElseGet(() -> byTheCashToInvest(input));
+    return rebalanceDue(input, asOfDate)
+        .map(rebalance -> withAShortfall(rebalance, input, asOfDate))
+        .orElseGet(() -> byTheCash(input, asOfDate));
   }
 
-  private Optional<ModeSuggestion> moreUrgentThanAHardLimitBreach(
-      FundTransactionInput input, LocalDate asOfDate) {
+  private Optional<ModeSuggestion> rebalanceDue(FundTransactionInput input, LocalDate asOfDate) {
+    List<String> reasons =
+        Stream.of(hardLimitBreaches(input), modelRebalanceDue(input, asOfDate))
+            .flatMap(Optional::stream)
+            .toList();
+    return reasons.isEmpty()
+        ? Optional.empty()
+        : Optional.of(new ModeSuggestion(REBALANCE, String.join("; ", reasons)));
+  }
+
+  private ModeSuggestion withAShortfall(
+      ModeSuggestion rebalance, FundTransactionInput input, LocalDate asOfDate) {
     BigDecimal freeCash = input.freeCash();
-    boolean belowZero = freeCash.compareTo(SHORTFALL_THE_ENGINE_SELLS_FOR) < 0;
-    if (belowZero) {
-      Optional<SettlementTimingWarning> deadlineMiss = slowSaleMissesThePayout(input, asOfDate);
-      if (deadlineMiss.isPresent()) {
-        return Optional.of(
-            new ModeSuggestion(
-                SELL_FAST,
-                "Free cash %s is below zero, and an index fund sale placed today settles on %s,"
-                        .formatted(
-                            EuroText.of(freeCash), date(deadlineMiss.get().sellSettlementDate()))
-                    + " after the PEVA/RAVA execution on "
-                    + date(deadlineMiss.get().deadlineDate())));
-      }
+    if (!isAShortfall(freeCash)) {
+      return rebalance;
     }
-    Optional<RebalanceWindow> rebalance = openRebalanceWithoutOrders(input, asOfDate);
-    if (rebalance.isPresent()) {
-      return Optional.of(
-          new ModeSuggestion(
-              REBALANCE,
-              "The model portfolio of %s is not rebalanced yet and no Rebalance orders were sent:"
-                      .formatted(date(rebalance.get().modelEffectiveDate()))
-                  + " deadline "
-                  + date(rebalance.get().deadline())));
+    return rebalance.alongside(
+        slowSaleMissesThePayout(input, asOfDate)
+            .map(
+                deadlineMiss ->
+                    shortfallMissingThePayout(freeCash, deadlineMiss)
+                        + ": Sell (fast) covers the payout first, Rebalance does not choose sales"
+                        + " by when they settle")
+            .orElseGet(
+                () ->
+                    "Free cash %s is below zero, Rebalance sells for it too"
+                        .formatted(EuroText.of(freeCash))));
+  }
+
+  private ModeSuggestion byTheCash(FundTransactionInput input, LocalDate asOfDate) {
+    BigDecimal freeCash = input.freeCash();
+    if (!isAShortfall(freeCash)) {
+      return byTheCashToInvest(input);
     }
-    if (belowZero) {
-      return Optional.of(
-          new ModeSuggestion(SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
-    }
-    return Optional.empty();
+    return slowSaleMissesThePayout(input, asOfDate)
+        .map(
+            deadlineMiss ->
+                new ModeSuggestion(SELL_FAST, shortfallMissingThePayout(freeCash, deadlineMiss)))
+        .orElseGet(
+            () ->
+                new ModeSuggestion(
+                    SELL, "Free cash %s is below zero".formatted(EuroText.of(freeCash))));
+  }
+
+  private static boolean isAShortfall(BigDecimal freeCash) {
+    return freeCash.compareTo(SHORTFALL_THE_ENGINE_SELLS_FOR) < 0;
+  }
+
+  private static String shortfallMissingThePayout(
+      BigDecimal freeCash, SettlementTimingWarning deadlineMiss) {
+    return "Free cash %s is below zero, and an index fund sale placed today settles on %s,"
+            .formatted(EuroText.of(freeCash), date(deadlineMiss.sellSettlementDate()))
+        + " after the PEVA/RAVA execution on "
+        + date(deadlineMiss.deadlineDate());
   }
 
   private static ModeSuggestion byTheCashToInvest(FundTransactionInput input) {
@@ -198,12 +219,18 @@ class ModeSuggester {
         .findFirst();
   }
 
-  private Optional<RebalanceWindow> openRebalanceWithoutOrders(
-      FundTransactionInput input, LocalDate asOfDate) {
+  private Optional<String> modelRebalanceDue(FundTransactionInput input, LocalDate asOfDate) {
     return rebalanceWindows
         .current(input.fund(), asOfDate)
         .filter(window -> !window.closed())
-        .filter(window -> window.sentRebalanceOrders().isEmpty());
+        .filter(window -> window.sentRebalanceOrders().isEmpty())
+        .filter(RebalanceWindow::warningStarted)
+        .map(
+            window ->
+                "The model portfolio of %s is not rebalanced yet and no Rebalance orders were sent:"
+                        .formatted(date(window.modelEffectiveDate()))
+                    + " deadline "
+                    + date(window.deadline()));
   }
 
   private static String date(LocalDate date) {

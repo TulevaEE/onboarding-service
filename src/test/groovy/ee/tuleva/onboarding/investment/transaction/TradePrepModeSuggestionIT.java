@@ -49,6 +49,7 @@ class TradePrepModeSuggestionIT {
   private static final LocalDate PREVIOUS_MODEL = LocalDate.of(2026, 6, 1);
   private static final LocalDate NEW_MODEL = LocalDate.of(2026, 11, 2);
   private static final LocalDate TRADE_DATE = LocalDate.of(2026, 12, 9);
+  private static final LocalDate IN_THE_REBALANCE_WARNING = LocalDate.of(2027, 1, 20);
 
   @MockitoBean SettlementTimingWarningService settlementTimingWarningService;
 
@@ -64,11 +65,20 @@ class TradePrepModeSuggestionIT {
   @Autowired EntityManager entityManager;
 
   @Test
-  void aNewModelTheFundIsStillOutsideOf_suggestsRebalanceEvenWithCashToInvest() {
+  void aNewModelTheFundIsStillOutsideOf_beforeItsRebalanceWarning_letsTheCashDecide() {
     givenTuv100ModelSwitchesToNewWorld();
     givenNav(LocalDate.of(2026, 12, 8), Map.of(WORLD, "790000", EMERGING, "200000"));
 
-    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), TRADE_DATE))
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void aNewModelTheFundIsStillOutsideOf_inItsRebalanceWarning_suggestsRebalanceOverBuy() {
+    givenTuv100ModelSwitchesToNewWorld();
+    givenNav(LocalDate.of(2027, 1, 19), Map.of(WORLD, "790000", EMERGING, "200000"));
+
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), IN_THE_REBALANCE_WARNING))
         .isEqualTo(
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
@@ -79,19 +89,19 @@ class TradePrepModeSuggestionIT {
   @Test
   void onceTheRebalanceOrdersAreSent_theCashDecidesAgain() {
     givenTuv100ModelSwitchesToNewWorld();
-    givenNav(LocalDate.of(2026, 12, 8), Map.of(WORLD, "790000", EMERGING, "200000"));
-    givenASentOrderOfARebalanceRun(LocalDate.of(2026, 12, 7));
+    givenNav(LocalDate.of(2027, 1, 19), Map.of(WORLD, "790000", EMERGING, "200000"));
+    givenASentOrderOfARebalanceRun(LocalDate.of(2027, 1, 18));
 
-    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), TRADE_DATE).mode())
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), IN_THE_REBALANCE_WARNING).mode())
         .isEqualTo(SuggestedMode.BUY);
   }
 
   @Test
   void aNavBackInLineWithTheNewModel_closesTheRebalance() {
     givenTuv100ModelSwitchesToNewWorld();
-    givenNav(LocalDate.of(2026, 12, 8), Map.of(NEW_WORLD, "790000", EMERGING, "200000"));
+    givenNav(LocalDate.of(2027, 1, 19), Map.of(NEW_WORLD, "790000", EMERGING, "200000"));
 
-    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), TRADE_DATE).mode())
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), IN_THE_REBALANCE_WARNING).mode())
         .isEqualTo(SuggestedMode.BUY);
   }
 

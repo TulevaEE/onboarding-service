@@ -33,10 +33,14 @@ public record RebalanceWindow(
     if (deadlinePassed()) {
       return anOrderSentByTheDeadlineStillAwaitsConfirmation() ? AWAITING_EXECUTION : FAIL;
     }
-    if (!checkDate.isBefore(warningFrom)) {
+    if (warningStarted()) {
       return WARNING;
     }
     return INFO;
+  }
+
+  public boolean warningStarted() {
+    return !checkDate.isBefore(warningFrom);
   }
 
   public boolean closed() {

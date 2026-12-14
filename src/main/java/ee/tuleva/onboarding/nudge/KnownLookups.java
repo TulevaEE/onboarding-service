@@ -21,6 +21,7 @@ class KnownLookups {
   private final SecondPillarEarlyWithdrawals earlyWithdrawals;
   private final RecurringContributionStatus recurringStatus;
   private final SavingsFundSaverStatus saverStatus;
+  private final SavingsFundRefusals savingsFundRefusals;
   private final TaxHeadroom taxHeadroom;
   private final ActingParties actingParties;
   private final SavingsFundFeeRate savingsFundFeeRate;
@@ -54,6 +55,10 @@ class KnownLookups {
 
   Known savesFor(NudgeAccount account) {
     return known("savesFor", () -> saverStatus.savesFor(account));
+  }
+
+  Known refusedByTheSavingsFund(String personalCode) {
+    return known("refusedByTheSavingsFund", () -> savingsFundRefusals.hasRefused(personalCode));
   }
 
   Known savesForAnyRepresentedParty(String personalCode, Known ownSaver) {

@@ -2,6 +2,8 @@ package ee.tuleva.onboarding.party;
 
 import static ee.tuleva.onboarding.event.TrackableEventType.MINOR_CUSTODY_VERIFICATION;
 import static ee.tuleva.onboarding.party.CustodyVerification.Outcome.CHILD_NOT_ALIVE;
+import static ee.tuleva.onboarding.party.RecordedGuardianCitizenship.GUARDIAN_CITIZENSHIP;
+import static ee.tuleva.onboarding.party.RecordedGuardianCitizenship.GUARDIAN_PERSONAL_CODE;
 import static java.util.Collections.unmodifiableMap;
 import static java.util.Objects.requireNonNull;
 
@@ -70,9 +72,9 @@ public class ChildOnboardingService {
       @Nullable String guardianCitizenship) {
     var evidence = new LinkedHashMap<String, Object>(verification.evidenceWithCitizenships());
     if (verification.isVerified()) {
-      evidence.put("guardianPersonalCode", guardianPersonalCode);
+      evidence.put(GUARDIAN_PERSONAL_CODE, guardianPersonalCode);
       if (guardianCitizenship != null) {
-        evidence.put("guardianCitizenship", guardianCitizenship);
+        evidence.put(GUARDIAN_CITIZENSHIP, guardianCitizenship);
       }
     }
     return unmodifiableMap(evidence);
@@ -158,9 +160,9 @@ public class ChildOnboardingService {
         new LinkedHashMap<String, Object>(
             guardianLinkEvidence(
                 CUSTODY_VOUCHED_FOR_BY_GUARDIAN_LINK, guardianship, wardResult.messageId()));
-    evidence.put("guardianPersonalCode", guardianship.getParentPersonalCode());
+    evidence.put(GUARDIAN_PERSONAL_CODE, guardianship.getParentPersonalCode());
     if (guardianCitizenship != null) {
-      evidence.put("guardianCitizenship", guardianCitizenship);
+      evidence.put(GUARDIAN_CITIZENSHIP, guardianCitizenship);
     }
     return CustodyVerification.withCitizenships(evidence, wardResult.data());
   }

@@ -35,6 +35,7 @@ class OfflineNudgeInputsTest {
   @Mock private SecondPillarEarlyWithdrawals earlyWithdrawals;
   @Mock private RecurringContributionStatus recurringStatus;
   @Mock private SavingsFundSaverStatus saverStatus;
+  @Mock private SavingsFundRefusals savingsFundRefusals;
   @Mock private TaxHeadroom taxHeadroom;
   @Mock private ActingParties actingParties;
   @Mock private SavingsFundFeeRate savingsFundFeeRate;
@@ -57,6 +58,7 @@ class OfflineNudgeInputsTest {
             earlyWithdrawals,
             recurringStatus,
             saverStatus,
+            savingsFundRefusals,
             taxHeadroom,
             actingParties,
             savingsFundFeeRate,

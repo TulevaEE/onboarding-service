@@ -34,7 +34,13 @@ class DayFilesFingerprintTest {
   private static final LocalDate TRADE_DATE = LocalDate.of(2026, 1, 15);
   private static final LocalDate ETF_SETTLEMENT = LocalDate.of(2026, 1, 19);
   private static final Map<String, String> LABELS =
-      Map.of("IE00FT0000A1", "FT World ESG", "IE00SEB000C3", "SEB Emerging");
+      Map.of(
+          "IE00FT0000A1", "FT World ESG",
+          "IE00SEB000C3", "SEB Emerging",
+          "LU00FUND00E5", "SEB Fund E",
+          "IE00FT0000D4", "FT Developed",
+          "IE00SEB000F6", "SEB Frontier",
+          "LU00FUND00G7", "SEB Fund G");
   private static final Map<String, String> RICS = Map.of("IE00SEB000C3", "SEM.DE");
   private static final Map<String, String> BBG_TICKERS = Map.of("IE00FT0000A1", "FTW GY");
 

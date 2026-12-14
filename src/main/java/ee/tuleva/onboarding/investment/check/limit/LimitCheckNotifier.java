@@ -32,38 +32,32 @@ class LimitCheckNotifier {
   }
 
   void notifyBackfillFailed(Exception failure) {
-    try {
-      notificationService.sendMessage(
-          ("🛑 Limit check backfill FAILED — the re-run that repairs missed days did not complete,"
-                  + " so gaps will persist until it succeeds: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
-    } catch (Exception e) {
-      log.error("Failed to send limit check backfill failure notification", e);
-    }
+    sendFailure(
+        "🛑 Limit check backfill FAILED — the re-run that repairs missed days did not complete,"
+            + " so gaps will persist until it succeeds: error=%s",
+        failure);
   }
 
   void notifyGapFillFailed(Exception failure) {
-    try {
-      notificationService.sendMessage(
-          ("🛑 Limit check gap fill FAILED — the days with no check were not repaired and will be"
-                  + " retried tomorrow: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
-    } catch (Exception e) {
-      log.error("Failed to send limit check gap fill failure notification", e);
-    }
+    sendFailure(
+        "🛑 Limit check gap fill FAILED — the days with no check were not repaired and will be"
+            + " retried tomorrow: error=%s",
+        failure);
   }
 
   void notifyPositionSyncFailed(Exception failure) {
+    sendFailure(
+        "⚠️ Fee accrual position sync failed before the limit check gap fill — the checks below"
+            + " ran against the positions already stored: error=%s",
+        failure);
+  }
+
+  private void sendFailure(String messageTemplate, Exception failure) {
     try {
-      notificationService.sendMessage(
-          ("⚠️ Fee accrual position sync failed before the limit check gap fill — the checks below"
-                  + " ran against the positions already stored: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
+      notificationService.sendMessage(messageTemplate.formatted(failure.getMessage()), INVESTMENT);
     } catch (Exception e) {
-      log.error("Failed to send limit check position sync failure notification", e);
+      log.error(
+          "Failed to send limit check failure notification: failure={}", failure.getMessage(), e);
     }
   }
 
@@ -85,7 +79,8 @@ class LimitCheckNotifier {
     var worst = SOFT;
 
     for (var result : run.results()) {
-      worst = worse(worst, appendResultBreaches(body, result));
+      worst = worse(worst, appendPositionBreaches(body, result));
+      worst = worse(worst, appendReserveBreach(body, result));
     }
 
     var message =
@@ -137,9 +132,7 @@ class LimitCheckNotifier {
     if (lines.isEmpty()) {
       return;
     }
-    message
-        .append(message.isEmpty() ? "" : "\n\n")
-        .append("⚠️ Held without a limit row, checked against the legal cap instead:");
+    appendSection(message, "⚠️ Held without a limit row, checked against the legal cap instead:");
     lines.forEach(message::append);
   }
 
@@ -154,29 +147,20 @@ class LimitCheckNotifier {
     }
     var fundNames =
         run.fundsNotChecked().stream().map(TulevaFund::getCode).collect(Collectors.joining(", "));
-    message
-        .append(message.isEmpty() ? "" : "\n\n")
-        .append("⏸ Not checked: %s — no limits were verified for these".formatted(fundNames));
+    appendSection(
+        message, "⏸ Not checked: %s — no limits were verified for these".formatted(fundNames));
   }
 
   private void appendUnfilledGaps(StringBuilder message, LimitCheckRun run) {
     if (run.unfilledGaps().isEmpty()) {
       return;
     }
-    message
-        .append(message.isEmpty() ? "" : "\n\n")
-        .append("⏸ Not checked — no limits were verified for these days:");
+    appendSection(message, "⏸ Not checked — no limits were verified for these days:");
     run.unfilledGaps().forEach(gap -> message.append("\n  ").append(gap.describe()));
   }
 
-  private BreachSeverity appendResultBreaches(StringBuilder body, LimitCheckResult result) {
-    if (!result.hasBreaches()) {
-      return OK;
-    }
-    var worst = OK;
-    worst = worse(worst, appendPositionBreaches(body, result));
-    worst = worse(worst, appendReserveBreach(body, result));
-    return worst;
+  private void appendSection(StringBuilder message, String heading) {
+    message.append(message.isEmpty() ? "" : "\n\n").append(heading);
   }
 
   private BreachSeverity appendPositionBreaches(StringBuilder body, LimitCheckResult result) {

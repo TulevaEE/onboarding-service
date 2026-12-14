@@ -117,9 +117,9 @@ class TransactionExportServiceTest {
     var etfOrder =
         buildOrder(batch, TKF100, "IE00ETF", BUY, ETF, SEB, new BigDecimal("100000"), 500L);
 
-    var labelsByIsin = Map.of("LU00FUND", "SEB Fund X");
+    var displayNamesByIsin = Map.of("LU00FUND", "SEB Fund X");
 
-    byte[] csv = service.generateSebFundExport(List.of(fundOrder, etfOrder), labelsByIsin);
+    byte[] csv = service.generateSebFundExport(List.of(fundOrder, etfOrder), displayNamesByIsin);
 
     List<String> lines = csvLines(csv);
 
@@ -272,12 +272,15 @@ class TransactionExportServiceTest {
     var sebOrder =
         buildOrder(batch, TKF100, "IE00SEB", BUY, ETF, SEB, new BigDecimal("50000"), 200L);
 
-    var labelsByIsin = Map.of("IE00FT", "iShares ESG MSCI");
+    var displayNamesByIsin = Map.of("IE00FT", "iShares ESG MSCI");
     var bbgByIsin = Map.of("IE00FT", "ESGM GY");
 
     byte[] xlsx =
         service.generateFtEtfExport(
-            List.of(tkfOrder, tukOrder, tuvOrder, sebOrder), labelsByIsin, bbgByIsin, tradeDate);
+            List.of(tkfOrder, tukOrder, tuvOrder, sebOrder),
+            displayNamesByIsin,
+            bbgByIsin,
+            tradeDate);
 
     assertThat(xlsx).isNotEmpty();
 

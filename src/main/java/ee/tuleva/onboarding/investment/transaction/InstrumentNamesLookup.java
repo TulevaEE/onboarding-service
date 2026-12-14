@@ -128,13 +128,13 @@ class InstrumentNamesLookup {
   }
 
   record InstrumentNames(
-      Map<String, String> labels, Map<String, String> rics, Map<String, String> bbgTickers) {
+      Map<String, String> displayNames, Map<String, String> rics, Map<String, String> bbgTickers) {
 
     static final InstrumentNames NONE = new InstrumentNames(Map.of(), Map.of(), Map.of());
 
     InstrumentNames orElse(InstrumentNames other) {
       return new InstrumentNames(
-          firstWins(labels, other.labels),
+          firstWins(displayNames, other.displayNames),
           firstWins(rics, other.rics),
           firstWins(bbgTickers, other.bbgTickers));
     }

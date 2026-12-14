@@ -64,11 +64,11 @@ class BrokerFileGeneratorTest {
     var tuk00Fund =
         buildOrder(batch, TUK00, "LU00C", BUY, FUND, SEB, new BigDecimal("75000"), null);
     var orders = List.of(tukEtf, tuvEtf, tuk00Fund);
-    Map<String, String> labels = Map.of("IE00FT", "iShares ESG MSCI");
+    Map<String, String> displayNames = Map.of("IE00FT", "iShares ESG MSCI");
     Map<String, String> bbgTickers = Map.of("IE00FT", "ESGM GY");
 
     Map<ExportFile, byte[]> files =
-        generator.generate(orders, labels, Map.of(), bbgTickers, tradeDate);
+        generator.generate(orders, displayNames, Map.of(), bbgTickers, tradeDate);
 
     assertThat(files).containsOnlyKeys(FT_ETF, SEB_FUND, UUID_WORKBOOK);
     try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(files.get(FT_ETF)))) {
@@ -79,7 +79,7 @@ class BrokerFileGeneratorTest {
       assertThat(theOneEtfRow.getCell(10).getNumericCellValue()).isEqualTo(600.0);
     }
     assertThat(csvLines(files.get(SEB_FUND)))
-        .isEqualTo(csvLines(service.generateSebFundExport(orders, labels)));
+        .isEqualTo(csvLines(service.generateSebFundExport(orders, displayNames)));
   }
 
   @Test

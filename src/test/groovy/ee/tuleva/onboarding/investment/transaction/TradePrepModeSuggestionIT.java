@@ -273,21 +273,14 @@ class TradePrepModeSuggestionIT {
 
   @Test
   void
-      aCalculationThrowingToTheDashboardThatStartedIt_postsTheSummary_sinceTheDashboardGetsNoReason() {
+      aCalculationThrowingToTheDashboardThatStartedIt_postsNothing_sinceTheTradesPageShowsTheStoredReason() {
     TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
 
     summaryNotifier.notifyReady(
         List.of(new PreparedFund(tuv100, new CommandOutcome.ProcessingThrew())),
         new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
 
-    then(notificationService)
-        .should()
-        .sendMessage(
-            """
-            Trades 09.12 · calculation failed, nothing is ready
-            TUV100 · calculation failed: Price missing: isin=IE00BFG1TM61
-            Inputs: all present.""",
-            INVESTMENT);
+    then(notificationService).shouldHaveNoInteractions();
   }
 
   @Test

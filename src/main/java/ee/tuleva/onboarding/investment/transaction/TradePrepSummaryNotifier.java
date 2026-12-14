@@ -44,20 +44,13 @@ class TradePrepSummaryNotifier {
   }
 
   void notifyReady(List<PreparedFund> prepared, Actor startedBy) {
-    if (!theDashboardPostsItsOwnSummaryOfTheVersion(startedBy)
-        || theDashboardCannotShowWhyACalculationFailed(prepared)) {
+    if (!theDashboardPostsItsOwnSummaryOfTheVersion(startedBy)) {
       notifyReady(prepared);
     }
   }
 
   private static boolean theDashboardPostsItsOwnSummaryOfTheVersion(Actor startedBy) {
     return startedBy instanceof StatementOperator;
-  }
-
-  private static boolean theDashboardCannotShowWhyACalculationFailed(List<PreparedFund> prepared) {
-    return prepared.stream()
-        .map(PreparedFund::outcome)
-        .anyMatch(CommandOutcome.ProcessingThrew.class::isInstance);
   }
 
   private void send(LocalDate asOfDate, List<PreparedFund> prepared) {

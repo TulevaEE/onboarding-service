@@ -17,6 +17,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -75,6 +76,14 @@ public class EpisReportUpload {
           "Upload without a data date: uploadId=" + id + ", reportType=" + reportType);
     }
     return dataDate;
+  }
+
+  YearMonth requiredPaymentMonth() {
+    if (paymentMonthStart == null) {
+      throw new IllegalStateException(
+          "Upload without a payment month: uploadId=" + id + ", reportType=" + reportType);
+    }
+    return YearMonth.from(paymentMonthStart);
   }
 
   EpisReportIngestionResult ingested(

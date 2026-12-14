@@ -2,18 +2,13 @@ package ee.tuleva.onboarding.investment.epis;
 
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
-import static java.math.RoundingMode.HALF_UP;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.joining;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -90,11 +85,11 @@ record PevaRavaLimitNotice(
                     .formatted(
                         fund.getCode(),
                         MONTH.format(dates.executionDate()),
-                        euros(limit.limit()),
+                        WholeEuros.format(limit.limit()),
                         DAY.format(dates.executionDate()),
-                        euros(limit.executionDayOutflow()),
+                        WholeEuros.format(limit.executionDayOutflow()),
                         DAY.format(dates.ravaPaymentDay()),
-                        euros(limit.nextDayOutflow())))
+                        WholeEuros.format(limit.nextDayOutflow())))
         .orElseGet(() -> noLimitLine(fund));
   }
 
@@ -122,7 +117,8 @@ record PevaRavaLimitNotice(
             .flatMap(
                 fund ->
                     Optional.ofNullable(limits.get(fund))
-                        .map(limit -> fund.getCode() + " " + euros(limit.limit()) + " €")
+                        .map(
+                            limit -> fund.getCode() + " " + WholeEuros.format(limit.limit()) + " €")
                         .stream())
             .collect(joining(", "));
     return figures.isEmpty()
@@ -150,13 +146,5 @@ record PevaRavaLimitNotice(
 
   private static String uploadState(@Nullable LocalDate uploadedOn) {
     return uploadedOn == null ? "puudub" : "laaditud " + DAY.format(uploadedOn);
-  }
-
-  private static String euros(BigDecimal amount) {
-    DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(Locale.ROOT);
-    symbols.setGroupingSeparator(' ');
-    DecimalFormat format = new DecimalFormat("#,##0", symbols);
-    format.setRoundingMode(HALF_UP);
-    return format.format(amount);
   }
 }

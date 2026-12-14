@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -13,4 +14,11 @@ public interface TransactionCommandRepository extends JpaRepository<TransactionC
   List<TransactionCommand> findByStatus(CommandStatus status);
 
   long countByFundAndAsOfDateAndStatus(TulevaFund fund, LocalDate asOfDate, CommandStatus status);
+
+  boolean existsByFundAndAsOfDateAndStatusAndSuggestedModeAndModeIsNullAndProcessedAtGreaterThan(
+      TulevaFund fund,
+      LocalDate asOfDate,
+      CommandStatus status,
+      SuggestedMode suggestedMode,
+      Instant processedAfter);
 }

@@ -33,6 +33,7 @@ class NudgeInputsFixture {
         .savingsFundRecurring(YES)
         .savesInSavingsFund(YES)
         .savingsFundSaver(YES)
+        .refusedByTheSavingsFund(Known.NO)
         .taxHeadroom(NO)
         .feeComparison(null)
         .savingsFundFeePercent(0.28)

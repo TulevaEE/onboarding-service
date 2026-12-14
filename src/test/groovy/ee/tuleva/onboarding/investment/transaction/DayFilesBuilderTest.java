@@ -15,6 +15,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.DayFiles.SendingBatch;
@@ -56,7 +57,8 @@ class DayFilesBuilderTest {
             orderRepository,
             settlementDateCalculator,
             brokerFileGenerator,
-            new InstrumentNamesLookup(modelPortfolioAllocationRepository),
+            new InstrumentNamesLookup(
+                modelPortfolioAllocationRepository, mock(InstrumentReferenceRepository.class)),
             new TransactionOrderFactory(
                 positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class))));
   }

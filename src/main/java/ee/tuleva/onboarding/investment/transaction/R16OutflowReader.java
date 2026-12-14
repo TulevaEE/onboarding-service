@@ -13,6 +13,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
+import ee.tuleva.onboarding.investment.epis.R16BufferRoom;
 import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
 import ee.tuleva.onboarding.investment.epis.R16FundFlow;
 import ee.tuleva.onboarding.investment.epis.R16PaymentDates;
@@ -99,11 +100,7 @@ class R16OutflowReader {
   }
 
   private static BigDecimal belowTheHardReserve(BigDecimal stillToPay, R16Reserves reserves) {
-    BigDecimal hard = reserves.hard();
-    if (hard == null) {
-      return stillToPay;
-    }
-    return ZERO.max(stillToPay.subtract(reserves.soft().subtract(hard)));
+    return new R16BufferRoom(reserves.soft(), reserves.hard()).belowTheHardReserve(stillToPay);
   }
 
   private Set<RegistrarPayoutReason> typesBooked(R16FundFlow flow, CashHorizon horizon) {

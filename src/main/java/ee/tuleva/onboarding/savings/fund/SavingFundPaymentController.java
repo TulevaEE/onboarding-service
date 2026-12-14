@@ -6,7 +6,6 @@ import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.locale.LocaleService;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.payment.event.SavingsPaymentCancelledEvent;
-import ee.tuleva.onboarding.savings.SavingsFundOnboardingService;
 import ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus;
 import ee.tuleva.onboarding.user.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,7 +31,7 @@ public class SavingFundPaymentController {
   private final SavingFundPaymentRepository savingFundPaymentRepository;
   private final IbanWhitelistService ibanWhitelistService;
   private final SavingFundPaymentCancellationService savingFundPaymentCancellationService;
-  private final SavingsFundOnboardingService savingsFundOnboardingService;
+  private final ShownOnboardingStatus shownOnboardingStatus;
   private final LegalEntitySavingsFundOnboardingService legalEntitySavingsFundOnboardingService;
   private final LocaleService localeService;
   private final ApplicationEventPublisher eventPublisher;
@@ -59,21 +58,16 @@ public class SavingFundPaymentController {
   @GetMapping("/onboarding/status")
   public Map<String, Optional<SavingsFundOnboardingStatus>> getSavingsFundOnboardingStatus(
       @AuthenticationPrincipal AuthenticatedPerson authenticatedPerson) {
-    SavingsFundOnboardingStatus status =
-        savingsFundOnboardingService.getOnboardingStatus(PartyId.from(authenticatedPerson));
-    return Map.of(
-        "status", Optional.ofNullable(status).map(SavingsFundOnboardingStatus::shownToTheSaver));
+    return Map.of("status", shownOnboardingStatus.of(PartyId.from(authenticatedPerson)));
   }
 
   @Operation(summary = "Get the natural person's savings fund onboarding status, ignoring role")
   @GetMapping("/onboarding/status/person")
   public Map<String, Optional<SavingsFundOnboardingStatus>> getPersonOnboardingStatus(
       @AuthenticationPrincipal AuthenticatedPerson authenticatedPerson) {
-    SavingsFundOnboardingStatus status =
-        savingsFundOnboardingService.getOnboardingStatus(
-            new PartyId(PERSON, authenticatedPerson.getPersonalCode()));
     return Map.of(
-        "status", Optional.ofNullable(status).map(SavingsFundOnboardingStatus::shownToTheSaver));
+        "status",
+        shownOnboardingStatus.of(new PartyId(PERSON, authenticatedPerson.getPersonalCode())));
   }
 
   @Operation(summary = "Get legal entity savings fund onboarding status by registry code")

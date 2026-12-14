@@ -47,3 +47,13 @@ H2-compatible SQL file to this directory.
 ## Adding a new fund
 
 Add the fund code and ISIN mapping to the `case` block in `export-snapshot.sh`.
+
+## Trading exceptions
+
+Trade prep reads an instrument's venue and fast sell from its type's default
+(ETF → FT with fast sell, FUND → SEB without) plus
+`investment_instrument_trading_exception`, not from the model rows. The model
+rows of `TKF100_2026-02-10.sql` still carry the venue and fast sell production
+held on that day, so `TKF100_2026-02-10_trading_exceptions.sql` stores the
+ones that differ from the defaults as exceptions, and the broker files the
+test expects stay those of the snapshot day.

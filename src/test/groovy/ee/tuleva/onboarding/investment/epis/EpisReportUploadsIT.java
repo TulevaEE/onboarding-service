@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -36,7 +37,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({EpisReportStackConfiguration.class, PevaRavaFlowService.class})
+@Import({EpisReportStackConfiguration.class, PevaRavaFlowService.class, R16StatusService.class})
 class EpisReportUploadsIT {
 
   private static final ZoneId TALLINN = ZoneId.of("Europe/Tallinn");
@@ -50,6 +51,7 @@ class EpisReportUploadsIT {
   @Autowired private EpisReportUploadRepository uploadRepository;
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private R16FlowCalculationService r16Flows;
+  @Autowired private R16StatusService r16Status;
   @Autowired private R45ReportService r45Reports;
   @Autowired private PevaRavaFlowService pevaRavaFlows;
   @Autowired private FundNavQueryService fundNavQueryService;
@@ -81,20 +83,19 @@ class EpisReportUploadsIT {
     assertThat(uploadsOf(R16_FORECASTED_PAYMENTS))
         .extracting("id", "content", "paymentMonthStart", "uploadedBy", "uploadedAt")
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(
+            tuple(
                 first.uploadId(),
                 r16Csv("2026 08", "1000,000"),
                 LocalDate.of(2026, 8, 1),
                 "operator-a",
                 FIRST_UPLOAD),
-            org.assertj.core.groups.Tuple.tuple(
+            tuple(
                 second.uploadId(),
                 r16Csv("2026 08", "2000,000"),
                 LocalDate.of(2026, 8, 1),
                 "operator-b",
                 SECOND_UPLOAD));
     assertThat(fondimaksedUnits(r16Flows.calculateThisMonthsFlows(TUK75, AS_OF))).contains(2000);
-    assertThat(fondimaksedUnits(r16Flows.calculateFlows(TUK75, AS_OF))).contains(2000);
   }
 
   @Test
@@ -107,7 +108,6 @@ class EpisReportUploadsIT {
     service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "2000,000"), "operator-a");
 
     assertThat(r16Flows.calculateThisMonthsFlows(TUK00, AS_OF)).isEmpty();
-    assertThat(r16Flows.calculateFlows(TUK00, AS_OF)).isEmpty();
     assertThat(fondimaksedUnits(r16Flows.calculateThisMonthsFlows(TUK75, AS_OF))).contains(2000);
   }
 
@@ -121,9 +121,52 @@ class EpisReportUploadsIT {
         .extracting("paymentMonthStart")
         .containsExactly(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 7, 1));
     assertThat(fondimaksedUnits(r16Flows.calculateThisMonthsFlows(TUK75, AS_OF))).contains(1000);
-    assertThat(fondimaksedUnits(r16Flows.calculateFlows(TUK75, AS_OF))).contains(1000);
+    assertThat(r16Flows.newestLoadedPaymentMonth()).contains(YearMonth.of(2026, 8));
     assertThat(r16Flows.isLoaded(YearMonth.of(2026, 7))).isTrue();
     assertThat(r16Flows.isLoaded(YearMonth.of(2026, 8))).isTrue();
+  }
+
+  @Test
+  void anEarlierMonthsR16UploadedThisMonthIsNotShownAsThisMonthsAndThisMonthsIsNamedMissing() {
+    clock.fixAt(Instant.parse("2026-12-09T08:00:00Z"), TALLINN);
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), "operator-a");
+
+    assertThat(r16Status.status())
+        .extracting(R16FundStatus::totalOutflowEur, R16FundStatus::paymentDeadline)
+        .containsOnly(tuple(null, null));
+    assertThat(r16Status.missingThisMonthsR16())
+        .contains(new MissingThisMonthsR16(YearMonth.of(2026, 12), YearMonth.of(2026, 8)));
+  }
+
+  @Test
+  void thisMonthsR16IsShownWhileANewerMonthIsAlsoLoadedAndNothingIsMissing() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), "operator-a");
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), "operator-a");
+
+    R16FundStatus tuk75 =
+        r16Status.status().stream()
+            .filter(status -> status.fund() == TUK75)
+            .findFirst()
+            .orElseThrow();
+    assertThat(tuk75.fondimaksedUnits()).isEqualByComparingTo("1000");
+    assertThat(tuk75.paymentDeadline()).isEqualTo(LocalDate.of(2026, 8, 17));
+    assertThat(r16Status.missingThisMonthsR16()).isEmpty();
+  }
+
+  @Test
+  void afterThisMonthsPaymentWindowClosesTheStatusShowsNextMonthsR16() {
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 08", "1000,000"), "operator-a");
+    service.ingestReport(R16_FORECASTED_PAYMENTS, r16Csv("2026 09", "2000,000"), "operator-a");
+    clock.fixAt(Instant.parse("2026-08-21T14:30:00Z"), TALLINN);
+
+    R16FundStatus tuk75 =
+        r16Status.status().stream()
+            .filter(status -> status.fund() == TUK75)
+            .findFirst()
+            .orElseThrow();
+    assertThat(tuk75.fondimaksedUnits()).isEqualByComparingTo("2000");
+    assertThat(tuk75.paymentDeadline()).isEqualTo(LocalDate.of(2026, 9, 15));
+    assertThat(r16Status.missingThisMonthsR16()).isEmpty();
   }
 
   @Test

@@ -226,7 +226,7 @@ jobs:
               sleep 10
             done
             if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
-            gh run watch "$run" -R "$REPO" --interval 30 >/dev/null 2>&1 || true
+            until [ "$(gh run view "$run" -R "$REPO" --json status --jq .status)" = completed ]; do sleep 30; done
             conclusion=$(gh run view "$run" -R "$REPO" --json conclusion --jq .conclusion)
           }
           run_rules "$PUBLISH" "$request"

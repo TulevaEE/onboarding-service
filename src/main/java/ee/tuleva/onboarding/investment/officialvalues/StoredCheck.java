@@ -37,8 +37,7 @@ record StoredCheck(
         document, commit, version, effectiveFrom, pr, protokoll, kind, documentRows);
   }
 
-  /** Read as the checker reads them, so a padded fund code names the same fund. */
-  Set<TulevaFund> funds() {
+  Set<TulevaFund> fundsAsTheCheckerReadsThem() {
     return IntStream.range(0, documentRows.size())
         .mapToObj(index -> new DocumentRow(index + 1, documentRows.get(index)).fund())
         .collect(toSet());

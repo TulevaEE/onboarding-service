@@ -48,10 +48,8 @@ jobs:
   test:
     name: test (${{ matrix.shard }})
     if: github.event_name != 'merge_group'
+    needs: plan
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -79,19 +77,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' || strategy.job-index != 0 }}
-      - name: Download the timings the plan job hands every shard, once it has uploaded them
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the timings the plan job hands every shard
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-timings
+      - name: Record which timings the shard planned from
         run: |
-          for _ in $(seq 90); do
-            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name test-timings; then
-              mkdir -p build/metrics
-              sha256sum test-timings.tsv > "build/metrics/test-timings-shard-${{ matrix.shard }}.sha256"
-              exit 0
-            fi
-            sleep 2
-          done
-          exit 1
+          mkdir -p build/metrics
+          sha256sum test-timings.tsv > "build/metrics/test-timings-shard-${{ matrix.shard }}.sha256"
       - name: Test
         run: |
           timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { cat /tmp/postgres-start.log; docker logs postgres; exit 1; }

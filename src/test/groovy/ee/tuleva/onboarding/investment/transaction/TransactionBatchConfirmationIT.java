@@ -718,6 +718,24 @@ class TransactionBatchConfirmationIT {
   }
 
   @Test
+  void aFirstConfirmedDraftThatALaterNoTradesRunSupersedesBeforeTheSend_isNotSent() {
+    Long batchId = draftOfTheFundCalculatedAt(NOW.minusSeconds(900));
+    service.giveFirstConfirmation(batchId, currentVersion(batchId), PORTFOLIO_MANAGER);
+    calculatedAt(TUK75, TODAY, NO_TRADES_SUGGESTED, NOW.minusSeconds(300));
+
+    assertThatThrownBy(
+            () ->
+                service.confirmAndSend(
+                    List.of(new ReviewedBatch(batchId, currentVersion(batchId))), FUND_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(batchRepository.findById(batchId))
+        .get()
+        .extracting(TransactionBatch::getStatus)
+        .isEqualTo(DRAFT);
+    then(batchFinalizer).shouldHaveNoInteractions();
+  }
+
+  @Test
   void aSaleThatNowSettlesAfterThePevaRavaExecution_blocksConfirmation() {
     TransactionOrder sale = draftOrderInABatchPreparedBy(PORTFOLIO_MANAGER);
     Long batchId = sale.getBatch().getId();

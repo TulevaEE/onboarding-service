@@ -61,7 +61,7 @@ class PositionBankReconciliationCheckerTest {
 
   private static final LocalDate THURSDAY = LocalDate.of(2026, 11, 12);
   private static final LocalDate FRIDAY = LocalDate.of(2026, 11, 13);
-  private static final BigDecimal SHARE_OF_NET_ASSETS = new BigDecimal("0.00005");
+  private static final BigDecimal SHARE_OF_NET_ASSETS = new BigDecimal("0.00001");
 
   @Mock RegistrarCashFlowRepository registrarCashFlows;
   @Mock TradeSettlementBookings tradeSettlements;

@@ -105,6 +105,35 @@ class ReplacedContactsIT {
     assertThat(replacedContacts.anyBetween(user.getIdOrThrow(), FROM, UNTIL)).isFalse();
   }
 
+  @Test
+  void theLatestReplacementUntilAMomentIsTheLastOneAtOrBeforeIt() {
+    var user = persistedUser("38812121215");
+    recordChange(user, PHONE, "+37255555555", "+37251111111", UNTIL.minus(500, HOURS));
+    recordChange(user, EMAIL, "old@replaced.example.com", "new@replaced.example.com", UNTIL);
+    recordChange(user, PHONE, "+37251111111", "+37252222222", UNTIL.plusSeconds(1));
+
+    assertThat(replacedContacts.latestUntil(user.getIdOrThrow(), UNTIL)).contains(UNTIL);
+  }
+
+  @Test
+  void aLetterCaseChangeIsNotTheLatestReplacement() {
+    var user = persistedUser("38812121215");
+    recordChange(user, PHONE, "+37255555555", "+37251111111", FROM);
+    recordChange(user, EMAIL, "same@replaced.example.com", "Same@Replaced.Example.com", BETWEEN);
+
+    assertThat(replacedContacts.latestUntil(user.getIdOrThrow(), UNTIL)).contains(FROM);
+  }
+
+  @Test
+  void someoneWhoOnlyEverAddedAContactHasReplacedNone() {
+    var user = persistedUser("38812121215");
+    var otherUser = persistedUser("38501010002");
+    recordChange(user, PHONE, null, "+37251111111", BETWEEN);
+    recordChange(otherUser, EMAIL, "old@replaced.example.com", "new@replaced.example.com", BETWEEN);
+
+    assertThat(replacedContacts.latestUntil(user.getIdOrThrow(), UNTIL)).isEmpty();
+  }
+
   private User persistedUser(String personalCode) {
     return entityManager.persistAndFlush(
         User.builder().firstName("Test").lastName("Person").personalCode(personalCode).build());

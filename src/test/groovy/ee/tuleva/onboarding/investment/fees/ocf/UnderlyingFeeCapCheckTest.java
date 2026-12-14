@@ -10,7 +10,6 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Se
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
-import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,7 +66,7 @@ class UnderlyingFeeCapCheckTest {
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
               TKF100: prospectus caps not checked, no cap for its underlying funds is stored
-              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
+              TKF100 weighted average of the underlying funds: ongoing charges above the 0.15% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -134,7 +133,7 @@ class UnderlyingFeeCapCheckTest {
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
               TUK75: prospectus caps not checked, the check failed; see the logs
-              TUK00 XX0000000001: net ongoing charges above the 0.25% prospectus cap
+              TUK00 XX0000000001: ongoing charges above the 0.25% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -150,7 +149,7 @@ class UnderlyingFeeCapCheckTest {
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75 XX0000000001: net ongoing charges above the 0.125% prospectus cap
+              TUK75 XX0000000001: ongoing charges above the 0.125% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -166,8 +165,72 @@ class UnderlyingFeeCapCheckTest {
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75 XX0000000001: net ongoing charges above the 0.25% prospectus cap
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
               TUK75: prospectus caps checked only against an earlier NAV's holdings; the month-end NAV is not published
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aHoldingIsCheckedOnItsPublishedOcfWhenARebateBringsItsNetOcfUnderTheCap() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holding(TUK75, "0.0030", "0.0024")));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aHoldingIsCheckedOnItsNetOcfWhenASeparatelyInvoicedFeeLiftsItAboveThePublishedOcf() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holding(TUK75, "0.0024", "0.0026")));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aHoldingWhosePublishedAndNetOcfAreBothWithinTheCapIsNotReported() {
+    givenCaps(TUK75, Optional.of(new BigDecimal("0.0025")), Optional.empty());
+
+    check.check(NOVEMBER, List.of(holding(TUK75, "0.0025", "0.0019")));
+
+    then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  @Test
+  void theWeightedAverageWeighsEachHoldingsHigherOfItsPublishedAndNetOcf() {
+    givenCaps(TKF100, Optional.of(new BigDecimal("0.0035")), Optional.of(new BigDecimal("0.0015")));
+
+    check.check(
+        NOVEMBER,
+        List.of(
+            holding(
+                TKF100,
+                List.of(
+                    heldAt("0.5", "XX0000000001", "0.0020", "0.0010"),
+                    heldAt("0.5", "XX0000000002", "0.0010", "0.0014")))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TKF100 weighted average of the underlying funds: ongoing charges above the 0.15% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -193,24 +256,24 @@ class UnderlyingFeeCapCheckTest {
         .willReturn(weighted);
   }
 
-  private static OcfRunOutcome holding(TulevaFund fund, String netOcf) {
-    return holding(
-        fund,
-        List.of(
-            new OcfHolding(
-                ONE,
-                new ApplicableRate(
-                    "XX0000000001",
-                    1L,
-                    1L,
-                    new BigDecimal("0.0030"),
-                    new BigDecimal(netOcf),
-                    AGREEMENT,
-                    null))));
+  private static OcfRunOutcome holding(TulevaFund fund, String ongoingCharges) {
+    return holding(fund, ongoingCharges, ongoingCharges);
   }
 
-  private static OcfRunOutcome holdingWithoutTheMonthEndNav(TulevaFund fund, String netOcf) {
-    var computed = (Computed) holding(fund, netOcf);
+  private static OcfRunOutcome holding(TulevaFund fund, String publishedOcf, String netOcf) {
+    return holding(fund, List.of(heldAt("1", "XX0000000001", publishedOcf, netOcf)));
+  }
+
+  private static OcfHolding heldAt(String weight, String isin, String publishedOcf, String netOcf) {
+    return new OcfHolding(
+        new BigDecimal(weight),
+        new ApplicableRate(
+            isin, 1L, 1L, new BigDecimal(publishedOcf), new BigDecimal(netOcf), AGREEMENT, null));
+  }
+
+  private static OcfRunOutcome holdingWithoutTheMonthEndNav(
+      TulevaFund fund, String ongoingCharges) {
+    var computed = (Computed) holding(fund, ongoingCharges);
     return new Computed(
         computed.fund(),
         computed.month(),

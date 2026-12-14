@@ -52,6 +52,7 @@ public class HealthCheckService {
   private final OpenTradeSource openTradeSource;
   private final UnsettledTradesChecker unsettledTradesChecker;
   private final BankBalanceChecker bankBalanceChecker;
+  private final PositionBankReconciliationChecker positionBankReconciliationChecker;
 
   private @Nullable BigDecimal navFlowThreshold(LocalDate navDate) {
     return investmentParameterRepository
@@ -168,6 +169,9 @@ public class HealthCheckService {
             fund, navDate, liabilities, receivables, tradeList, previousTradeList));
     findings.addAll(liabilityRecognitionChecker.check(fund, navDate, liabilities));
     findings.addAll(bankBalanceChecker.check(fund, navDate, filterByType(positions, CASH)));
+    findings.addAll(
+        positionBankReconciliationChecker.check(
+            fund, navDate, positions, previousPositions, tradeChanges));
     findings.addAll(
         quantityChangeChecker.check(fund, securities, previousSecurities, tradeChanges));
     findings.addAll(

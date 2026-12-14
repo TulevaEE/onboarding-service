@@ -66,7 +66,7 @@ public class PreviousContactNotices {
           emailService.newMandrillMessage(
               recipient.email(), templateName, recipient.mergeVars(), TAGS);
       emailService
-          .send(user, message, templateName)
+          .send(message, templateName)
           .ifPresent(
               response ->
                   emailPersistenceService.save(user, response.getId(), type, response.getStatus()));

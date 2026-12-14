@@ -28,6 +28,7 @@ import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.fund.FundAccounts;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
@@ -114,7 +115,8 @@ class TransactionBatchFinalizerDayFilesTest {
             orderRepository,
             settlementDateCalculator,
             new BrokerFileGenerator(exportService),
-            new InstrumentNamesLookup(modelPortfolioAllocationRepository),
+            new InstrumentNamesLookup(
+                modelPortfolioAllocationRepository, mock(InstrumentReferenceRepository.class)),
             new TransactionOrderFactory(
                 positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class))));
     finalizer =

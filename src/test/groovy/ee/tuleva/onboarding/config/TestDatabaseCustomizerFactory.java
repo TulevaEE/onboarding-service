@@ -17,8 +17,8 @@ import org.springframework.test.context.MergedContextConfiguration;
  * <p>{@code customizeContext} only runs on a context cache miss, so each distinct cached context
  * gets exactly one database and cannot see rows written by another context or another fork.
  *
- * <p>Under the "pg" profile the server is a Testcontainers instance, under "ci" it is the CircleCI
- * service container. Without either profile tests run on H2 and this customizer does nothing.
+ * <p>Under the "pg" profile the server is a Testcontainers instance, under "ci" it is the CI job's
+ * Postgres container. Without either profile tests run on H2 and this customizer does nothing.
  */
 public class TestDatabaseCustomizerFactory implements ContextCustomizerFactory {
 

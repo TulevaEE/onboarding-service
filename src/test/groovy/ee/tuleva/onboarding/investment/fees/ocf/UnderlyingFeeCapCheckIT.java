@@ -40,24 +40,74 @@ class UnderlyingFeeCapCheckIT {
   @MockitoBean private OperationsNotificationService notificationService;
 
   @Test
-  void aPensionFundHoldingWithNetOngoingChargesAboveTheProspectusCapIsReported() {
-    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026"))));
+  void aPensionFundHoldingWithOngoingChargesAboveTheProspectusCapIsReported() {
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026", "0.0026"))));
 
     then(notificationService)
         .should()
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TUK75 XX0000000001: net ongoing charges above the 0.25% prospectus cap
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
 
   @Test
-  void netOngoingChargesExactlyAtTheProspectusCapAreWithinIt() {
-    check.check(NOVEMBER, List.of(holding(TUV100, hold("1.0", "XX0000000002", "0.0025"))));
+  void aHoldingWhoseRebateBringsItsNetOcfUnderTheCapIsStillReportedOnItsPublishedOcf() {
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0030", "0.0024"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aHoldingWhoseSeparatelyInvoicedFeeLiftsItsNetOcfAboveTheCapIsReportedOnItsNetOcf() {
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0024", "0.0026"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TUK75 XX0000000001: ongoing charges above the 0.25% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
+  }
+
+  @Test
+  void aPublishedOcfExactlyAtTheProspectusCapIsWithinItWhateverTheRebate() {
+    check.check(
+        NOVEMBER, List.of(holding(TUV100, hold("1.0", "XX0000000002", "0.0025", "0.0019"))));
 
     then(notificationService).should(never()).sendMessage(any(), any(), any());
+  }
+
+  @Test
+  void
+      aSupplementaryFundWhoseRebatesBringTheWeightedNetOcfUnderTheCapIsStillReportedOnThePublishedOcfs() {
+    check.check(
+        NOVEMBER,
+        List.of(
+            holding(
+                TKF100,
+                hold("0.5", "XX0000000003", "0.0018", "0.0012"),
+                hold("0.4", "XX0000000004", "0.0016", "0.0010"))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ❌ UNDERLYING FUND FEE CAPS: month=2026-11
+              TKF100 weighted average of the underlying funds: ongoing charges above the 0.15% prospectus cap
+              Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
+            INVESTMENT, ERROR);
   }
 
   @Test
@@ -67,15 +117,15 @@ class UnderlyingFeeCapCheckIT {
         List.of(
             holding(
                 TKF100,
-                hold("0.5", "XX0000000003", "0.0020"),
-                hold("0.4", "XX0000000004", "0.0012"))));
+                hold("0.5", "XX0000000003", "0.0020", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012", "0.0012"))));
 
     then(notificationService)
         .should()
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-11
-              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
+              TKF100 weighted average of the underlying funds: ongoing charges above the 0.15% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -87,8 +137,8 @@ class UnderlyingFeeCapCheckIT {
         List.of(
             holding(
                 TKF100,
-                hold("0.5", "XX0000000003", "0.0015"),
-                hold("0.4", "XX0000000004", "0.0012"))));
+                hold("0.5", "XX0000000003", "0.0015", "0.0015"),
+                hold("0.4", "XX0000000004", "0.0012", "0.0012"))));
 
     then(notificationService).should(never()).sendMessage(any(), any(), any());
   }
@@ -97,7 +147,7 @@ class UnderlyingFeeCapCheckIT {
   void aWithdrawnCapForTheUnderlyingFundsIsReportedAsNotChecked() {
     withdraw("UNDERLYING_FUND_ONGOING_CHARGES_CAP", "TUK75");
 
-    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026"))));
+    check.check(NOVEMBER, List.of(holding(TUK75, hold("1.0", "XX0000000001", "0.0026", "0.0026"))));
 
     then(notificationService)
         .should()
@@ -119,8 +169,8 @@ class UnderlyingFeeCapCheckIT {
         List.of(
             holding(
                 TKF100,
-                hold("0.5", "XX0000000003", "0.0020"),
-                hold("0.4", "XX0000000004", "0.0012"))));
+                hold("0.5", "XX0000000003", "0.0020", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012", "0.0012"))));
 
     then(notificationService).should(never()).sendMessage(any(), any(), any());
   }
@@ -133,15 +183,15 @@ class UnderlyingFeeCapCheckIT {
             holding(
                 TKF100,
                 APRIL_BEFORE_THE_JUNE_PROSPECTUS,
-                hold("0.5", "XX0000000003", "0.0020"),
-                hold("0.4", "XX0000000004", "0.0012"))));
+                hold("0.5", "XX0000000003", "0.0020", "0.0020"),
+                hold("0.4", "XX0000000004", "0.0012", "0.0012"))));
 
     then(notificationService)
         .should()
         .sendMessage(
             """
             ❌ UNDERLYING FUND FEE CAPS: month=2026-04
-              TKF100 weighted average of the underlying funds: net ongoing charges above the 0.15% prospectus cap
+              TKF100 weighted average of the underlying funds: ongoing charges above the 0.15% prospectus cap
               Check the fund's fees and the model portfolio (sisekord 4 p 2.4.3.9).""",
             INVESTMENT, ERROR);
   }
@@ -159,11 +209,11 @@ class UnderlyingFeeCapCheckIT {
         .update();
   }
 
-  private static OcfHolding hold(String weight, String isin, String netOcf) {
+  private static OcfHolding hold(String weight, String isin, String publishedOcf, String netOcf) {
     return new OcfHolding(
         new BigDecimal(weight),
         new ApplicableRate(
-            isin, 1L, 1L, new BigDecimal("0.0030"), new BigDecimal(netOcf), AGREEMENT, null));
+            isin, 1L, 1L, new BigDecimal(publishedOcf), new BigDecimal(netOcf), AGREEMENT, null));
   }
 
   private static OcfRunOutcome holding(TulevaFund fund, OcfHolding... holdings) {

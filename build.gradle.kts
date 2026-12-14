@@ -259,11 +259,10 @@ tasks {
         doFirst { stateLeftovers.get().asFile.deleteRecursively() }
 
         // Enable parallel test execution for faster builds
-        // CI fork count is set via -DmaxParallelForks in .circleci/config.yml
         maxParallelForks =
             (System.getProperty("maxParallelForks")?.toIntOrNull())
                 ?: if (System.getenv("CI") == "true") {
-                    2 // default, overridden by -DmaxParallelForks in CI
+                    2
                 } else {
                     3 // fewer forks = better Spring context cache reuse
                 }
@@ -637,9 +636,9 @@ tasks.withType<JavaCompile> {
 }
 
 tasks.withType<GroovyCompile> {
-    // The joint Groovy/Java compile of the whole test tree runs in Gradle's compiler worker, whose
-    // default heap (a quarter of the CircleCI Large container, 2 GB) no longer holds it. The
-    // worker stays resident through the tests, which already fill the 8 GB, so no more than this.
+    // The joint Groovy/Java compile of the whole test tree runs in Gradle's compiler worker, which
+    // outgrew the 2 GB default heap of an 8 GB machine. The worker stays resident through the
+    // tests, so it gets what the compile needs and no more.
     groovyOptions.forkOptions.memoryMaximumSize = "3g"
 }
 
@@ -672,7 +671,8 @@ tasks.withType<Test> {
     systemProperty("user.timezone", "UTC")
     // Spring keeps 32 contexts per fork by default; 32 full application contexts no longer fit in 2 GB
     systemProperty("spring.test.context.cache.maxSize", "16")
-    // CircleCI Large (Docker): 8GB RAM, 2 forks × 2GB = 4GB, leaves 4GB for OS/Gradle/PostgreSQL
+    // GitHub-hosted ubuntu-latest (public repository): 16GB RAM, 2 test JVMs × 2GB = 4GB, leaves the
+    // rest for OS/Gradle/PostgreSQL
     // Local dev: 16GB RAM, 3 forks × 2GB = 6GB, leaves 10GB for OS/IDE
     maxHeapSize = "2g"
     // A test JVM gets ~4x slower per Spring context after ~300 test classes as contexts accumulate; recycle it

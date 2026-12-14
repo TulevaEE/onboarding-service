@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.officialvalues;
 
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.MONITORING_THRESHOLD_NOT_BELOW_LIMIT;
+import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ReasonCode.NEGATIVE_POSITION_LIMIT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.HARD_LIMIT_PERCENT;
 import static ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.ValueField.SOFT_LIMIT_PERCENT;
 import static ee.tuleva.onboarding.investment.officialvalues.ValueComparison.IN_FUND_ISIN_AND_FIELD_ORDER;
@@ -16,7 +17,6 @@ import ee.tuleva.onboarding.investment.officialvalues.OfficialValuesCheck.Reason
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -48,6 +48,7 @@ class PositionLimitValues {
         Stream.of(
                 DocumentRows.shapeReasons(limits),
                 DocumentRows.isinsNotIn(instruments, limits),
+                negativeLimits(limits),
                 monitoringThresholdsNotBelowLimit(limits),
                 comparisons.stream().flatMap(Comparison::overwrite))
             .flatMap(identity())
@@ -76,8 +77,24 @@ class PositionLimitValues {
             .collect(toMap(PositionLimit::getIsin, identity(), (first, second) -> second));
     var isins = new TreeSet<>(inDocument.keySet());
     isins.addAll(inForce.keySet());
+    var documentDate = inDocument.isEmpty() ? null : asOf;
     return isins.stream()
-        .map(isin -> new Comparison(fund, isin, inDocument.get(isin), inForce.get(isin)));
+        .map(
+            isin ->
+                new Comparison(fund, isin, documentDate, inDocument.get(isin), inForce.get(isin)));
+  }
+
+  private static Stream<Reason> negativeLimits(List<DocumentLimit> limits) {
+    return limits.stream()
+        .filter(limit -> limit.soft().signum() < 0 || limit.hard().signum() < 0)
+        .map(
+            limit ->
+                new Reason(
+                    NEGATIVE_POSITION_LIMIT,
+                    limit.fund(),
+                    limit.isin(),
+                    "softLimitPercent=%s, hardLimitPercent=%s"
+                        .formatted(limit.soft().toPlainString(), limit.hard().toPlainString())));
   }
 
   private static Stream<Reason> monitoringThresholdsNotBelowLimit(List<DocumentLimit> limits) {
@@ -89,6 +106,7 @@ class PositionLimitValues {
   private record Comparison(
       TulevaFund fund,
       String isin,
+      @Nullable LocalDate documentDate,
       @Nullable DocumentLimit inDocument,
       @Nullable PositionLimit inForce) {
 
@@ -110,27 +128,12 @@ class PositionLimitValues {
     }
 
     Stream<Reason> overwrite() {
-      if (inDocument == null
-          || inForce == null
-          || !inDocument.effectiveDate().equals(inForce.getEffectiveDate())
+      if (inForce == null
+          || !inForce.getEffectiveDate().equals(documentDate)
           || differences().findAny().isEmpty()) {
         return Stream.empty();
       }
       return Stream.of(new Reason(DATABASE_HOLDS_ANOTHER_VALUE_FOR_THIS_DATE, fund, isin));
-    }
-  }
-
-  private record DocumentLimit(
-      TulevaFund fund, String isin, LocalDate effectiveDate, BigDecimal soft, BigDecimal hard)
-      implements IsinRow {
-
-    static DocumentLimit of(DocumentRow row) {
-      return new DocumentLimit(
-          row.fund(),
-          row.isin(),
-          row.effectiveDate(),
-          row.decimal("softLimitPercent"),
-          row.decimal("hardLimitPercent"));
     }
   }
 }

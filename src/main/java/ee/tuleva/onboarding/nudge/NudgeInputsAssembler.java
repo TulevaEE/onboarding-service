@@ -67,6 +67,7 @@ class NudgeInputsAssembler {
         .savingsFundRecurring(savingsFundRecurring)
         .savesInSavingsFund(savesInSavingsFund)
         .savingsFundSaver(savingsFundSaver)
+        .refusedByTheSavingsFund(lookups.refusedByTheSavingsFund(user.getPersonalCode()))
         .taxHeadroom(pillars.thirdPillarActive() ? lookups.taxHeadroom(user) : Known.NO)
         .feeComparison(feeComparison(user, conversion))
         .savingsFundFeePercent(lookups.savingsFundFeePercent())

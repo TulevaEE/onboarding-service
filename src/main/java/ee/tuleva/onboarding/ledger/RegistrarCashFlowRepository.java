@@ -65,7 +65,7 @@ public class RegistrarCashFlowRepository {
       ORDER BY t.transaction_date, t.id
       """;
 
-  private static final String OUTGOING_ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN =
+  private static final String STILL_IN_SUSPENSE_BOOKED_BETWEEN =
       """
       SELECT COUNT(*)
       FROM ledger.entry e
@@ -74,7 +74,7 @@ public class RegistrarCashFlowRepository {
       WHERE a.name = :suspenseAccount
         AND a.purpose = 'SYSTEM_ACCOUNT'
         AND t.transaction_type = CAST(:suspenseType AS ledger.transaction_type)
-        AND e.amount > 0
+        %s
         AND t.transaction_date >= :fromInclusive
         AND t.transaction_date < :toExclusive
         AND NOT EXISTS (
@@ -82,6 +82,12 @@ public class RegistrarCashFlowRepository {
           WHERE resolved.external_reference = t.external_reference
             AND resolved.transaction_type <> t.transaction_type)
       """;
+
+  private static final String OUTGOING_ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN =
+      STILL_IN_SUSPENSE_BOOKED_BETWEEN.formatted("AND e.amount > 0");
+
+  private static final String ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN =
+      STILL_IN_SUSPENSE_BOOKED_BETWEEN.formatted("");
 
   private final JdbcClient jdbcClient;
 
@@ -123,8 +129,20 @@ public class RegistrarCashFlowRepository {
 
   public int countOutgoingEntriesStillInSuspense(
       TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
+    return countStillInSuspense(
+        OUTGOING_ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN, fund, fromInclusive, toInclusive);
+  }
+
+  public int countEntriesStillInSuspense(
+      TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
+    return countStillInSuspense(
+        ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN, fund, fromInclusive, toInclusive);
+  }
+
+  private int countStillInSuspense(
+      String sql, TulevaFund fund, LocalDate fromInclusive, LocalDate toInclusive) {
     return jdbcClient
-        .sql(OUTGOING_ENTRIES_STILL_IN_SUSPENSE_BOOKED_BETWEEN)
+        .sql(sql)
         .param("suspenseAccount", SystemAccount.UNCLASSIFIED_BANK_ENTRY.getAccountName(fund))
         .param("suspenseType", UNCLASSIFIED_BANK_ENTRY.name())
         .param("fromInclusive", startOf(fromInclusive))

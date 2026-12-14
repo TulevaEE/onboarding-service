@@ -1477,7 +1477,7 @@ class RedemptionIntegrationTest {
     var currentEmail = testUser.getEmail();
     willReturn(Optional.of(acceptedFor(currentEmail)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(currentEmail)), eq("savings_fund_redemption_person_en"));
+        .send(argThat(addressedTo(currentEmail)), eq("savings_fund_redemption_person_en"));
 
     redemptionService.createRedemptionRequest(
         testAuthenticatedPerson, new BigDecimal("10.00"), EUR, VALID_IBAN);
@@ -1499,10 +1499,7 @@ class RedemptionIntegrationTest {
             any());
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(testUser.getPersonalCode())),
-            argThat(addressedTo(currentEmail)),
-            eq("savings_fund_redemption_person_en"));
+        .send(argThat(addressedTo(currentEmail)), eq("savings_fund_redemption_person_en"));
     assertThat(
             emailPersistenceService.hasPendingOrSentEmail(testUser, SAVINGS_FUND_REDEMPTION_PERSON))
         .isTrue();
@@ -1519,14 +1516,11 @@ class RedemptionIntegrationTest {
 
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(testUser.getPersonalCode())),
-            argThat(addressedTo(replacedEmail)),
-            eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(replacedEmail)), eq("previous_contact_activity_en"));
     then(emailService)
         .should()
-        .send(any(), argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_person_en"));
-    then(emailService).should(times(1)).send(any(), any(), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_person_en"));
+    then(emailService).should(times(1)).send(any(), eq("previous_contact_activity_en"));
   }
 
   @Test
@@ -1539,8 +1533,8 @@ class RedemptionIntegrationTest {
 
     then(emailService)
         .should()
-        .send(any(), argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_person_en"));
-    then(emailService).should(never()).send(any(), any(), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_person_en"));
+    then(emailService).should(never()).send(any(), eq("previous_contact_activity_en"));
   }
 
   @Test
@@ -1555,8 +1549,8 @@ class RedemptionIntegrationTest {
     TestTransaction.flagForRollback();
     TestTransaction.end();
 
-    then(emailService).should(never()).send(any(), any(), eq("savings_fund_redemption_person_en"));
-    then(emailService).should(never()).send(any(), any(), eq("previous_contact_activity_en"));
+    then(emailService).should(never()).send(any(), eq("savings_fund_redemption_person_en"));
+    then(emailService).should(never()).send(any(), eq("previous_contact_activity_en"));
   }
 
   @Test
@@ -1573,10 +1567,10 @@ class RedemptionIntegrationTest {
             .build();
     willReturn(Optional.of(acceptedFor(NEW_EMAIL)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_company_et"));
+        .send(argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_company_et"));
     willReturn(Optional.of(acceptedFor(replacedEmail)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(replacedEmail)), eq("previous_contact_activity_et"));
+        .send(argThat(addressedTo(replacedEmail)), eq("previous_contact_activity_et"));
 
     redemptionService.createRedemptionRequest(
         boardMember, new BigDecimal("1234.56"), EUR, VALID_IBAN);
@@ -1601,16 +1595,10 @@ class RedemptionIntegrationTest {
             any());
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(PERSONAL_CODE)),
-            argThat(addressedTo(NEW_EMAIL)),
-            eq("savings_fund_redemption_company_et"));
+        .send(argThat(addressedTo(NEW_EMAIL)), eq("savings_fund_redemption_company_et"));
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(PERSONAL_CODE)),
-            argThat(addressedTo(replacedEmail)),
-            eq("previous_contact_activity_et"));
+        .send(argThat(addressedTo(replacedEmail)), eq("previous_contact_activity_et"));
     assertThat(
             emailPersistenceService.hasPendingOrSentEmail(
                 testUser, SAVINGS_FUND_REDEMPTION_COMPANY))
@@ -2226,9 +2214,9 @@ class RedemptionIntegrationTest {
   }
 
   private void keepEveryEmailAwayFromMandrill() {
+    willReturn(Optional.empty()).given(emailService).send(any(), any());
     willReturn(Optional.empty()).given(emailService).send(any(), any(), any());
-    willReturn(Optional.empty()).given(emailService).send(any(), any(), any(), any());
-    willReturn(Optional.empty()).given(emailService).attemptSend(any(), any(), any());
+    willReturn(Optional.empty()).given(emailService).attemptSend(any(), any());
     willReturn(false).given(emailService).sendSystemEmail(any());
     willReturn(Optional.empty()).given(emailService).cancelScheduledEmail(any());
   }

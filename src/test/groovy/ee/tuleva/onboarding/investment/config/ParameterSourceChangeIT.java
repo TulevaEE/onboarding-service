@@ -32,6 +32,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
   ParameterChangeController.class,
   ParameterSourceController.class,
   ParameterChanges.class,
+  InstrumentTradingExceptions.class,
   ParameterChangeStore.class,
   ParameterSources.class,
   ParameterSourceStore.class,

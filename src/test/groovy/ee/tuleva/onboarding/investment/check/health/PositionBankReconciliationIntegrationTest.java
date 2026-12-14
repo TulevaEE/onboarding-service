@@ -90,6 +90,42 @@ class PositionBankReconciliationIntegrationTest {
   }
 
   @Test
+  void staysQuietOnARemainderOfAThousandthOfAPercentOfNetAssetsAndWarnsOnceMoneyTakesItAbove() {
+    storeStatement(FRIDAY);
+    contribution("16200.00", FRIDAY);
+    var findingsAtTheThreshold =
+        checker.check(
+            TUK75,
+            FRIDAY,
+            report(FRIDAY, "1010000.000"),
+            report(THURSDAY, "1000000.000"),
+            OpenTradeChanges.between(TUK75, THURSDAY, trades(), FRIDAY, trades()));
+
+    contribution("50.00", FRIDAY);
+    var findingsAboveTheThreshold =
+        checker.check(
+            TUK75,
+            FRIDAY,
+            report(FRIDAY, "1010000.000"),
+            report(THURSDAY, "1000000.000"),
+            OpenTradeChanges.between(TUK75, THURSDAY, trades(), FRIDAY, trades()));
+
+    assertThat(findingsAtTheThreshold).isEmpty();
+    assertThat(findingsAboveTheThreshold)
+        .containsExactly(
+            new HealthCheckFinding(
+                TUK75,
+                REGISTRAR_MONEY,
+                WARNING,
+                "Unit change and registrar money differ by -250.00 (0.001% of net assets),"
+                    + " NAV too high. Units 10000.000 × NAV 1.60000 of 2026-11-12 = 16000.00;"
+                    + " registrar money on the bank: in 16250.00, out 0.00; change in unit"
+                    + " receivables 0.00, in redemption payables 0.00. Ask SEB whether a payable"
+                    + " of redeemed units, or units for money received, are missing from the"
+                    + " report before the NAV"));
+  }
+
+  @Test
   void warnsWhenARavaPayoutLeftTheBankWithNoUnitsCancelledAndCountsTheEntriesStillInSuspense() {
     storeStatement(FRIDAY);
     payout("5928441.07", FRIDAY, "RAVA osakute lunastamine");

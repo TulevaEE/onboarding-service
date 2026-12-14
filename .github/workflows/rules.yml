@@ -215,19 +215,27 @@ jobs:
             echo "::warning::The rules branch $ref is not merged into main yet; merging it there publishes the docs"
           fi
           echo "Checking against the rules branch $ref"
-          gh api -X POST "repos/$REPO/actions/workflows/generate.yml/dispatches" \
-            -f "ref=$ref" -f "inputs[onboarding_sha]=$SHA" -f "inputs[publish]=$PUBLISH" -f "inputs[request_id]=$request" >/dev/null
-          run=""
-          for _ in $(seq 1 30); do
-            run=$(gh run list -R "$REPO" -w generate.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle \
-              --jq ".[] | select(.displayTitle | endswith(\"$request\")) | .databaseId" | head -n1)
-            [ -n "$run" ] && break
-            sleep 10
-          done
-          if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
-          if gh run watch "$run" -R "$REPO" --exit-status --interval 30 >/dev/null 2>&1; then
-            echo "Rules match this commit"
-          else
-            echo "Rules do not match this commit; see the private repository"
-            exit 1
+          run_rules() {
+            gh api -X POST "repos/$REPO/actions/workflows/generate.yml/dispatches" \
+              -f "ref=$ref" -f "inputs[onboarding_sha]=$SHA" -f "inputs[publish]=$1" -f "inputs[request_id]=$2" >/dev/null
+            run=""
+            for _ in $(seq 1 30); do
+              run=$(gh run list -R "$REPO" -w generate.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle \
+                --jq ".[] | select(.displayTitle | endswith(\" $2\")) | .databaseId" | head -n1)
+              [ -n "$run" ] && break
+              sleep 10
+            done
+            if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
+            gh run watch "$run" -R "$REPO" --interval 30 >/dev/null 2>&1 || true
+            conclusion=$(gh run view "$run" -R "$REPO" --json conclusion --jq .conclusion)
+          }
+          run_rules "$PUBLISH" "$request"
+          if [ "$conclusion" = cancelled ] && [ "$PUBLISH" = true ]; then
+            echo "::notice::A later publishing run replaced this one in the private repository's queue; checking this commit without publishing"
+            run_rules false "$request-check"
           fi
+          case "$conclusion" in
+            success) echo "Rules match this commit" ;;
+            failure) echo "Rules do not match this commit; see the private repository"; exit 1 ;;
+            *) echo "The rules run ended as '${conclusion:-unknown}', not as a verdict on this commit; rerun this job"; exit 1 ;;
+          esac

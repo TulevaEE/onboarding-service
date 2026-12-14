@@ -334,7 +334,8 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
-  void aHeldFundWithNoLimitRowAboveThePensionFundLegalCapOfThirtyPercentIsAHardBreach() {
+  void
+      aHeldFundWithNoLimitRowAboveThePensionFundLegalCapOfThirtyPercentIsAWarningUntilTheCheckHasRunInProduction() {
     givenAHoldingWithoutALimitRow(TUK75, 3_040_000);
 
     assertThat(positionBreach(TUK75, HELD_WITHOUT_A_LIMIT_ROW))
@@ -348,7 +349,7 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("30.40"),
                 new BigDecimal("30"),
                 new BigDecimal("30"),
-                HARD,
+                SOFT,
                 LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
   }
 
@@ -360,7 +361,8 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
-  void aTkf100HoldingWithNoLimitRowAboveItsLegalCapOfTwentyPercentIsAHardBreach() {
+  void
+      aTkf100HoldingWithNoLimitRowAboveItsLegalCapOfTwentyPercentIsAWarningUntilTheCheckHasRunInProduction() {
     givenAHoldingWithoutALimitRow(TKF100, 2_040_000);
 
     assertThat(positionBreach(TKF100, HELD_WITHOUT_A_LIMIT_ROW))
@@ -374,7 +376,7 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("20.40"),
                 new BigDecimal("20"),
                 new BigDecimal("20"),
-                HARD,
+                SOFT,
                 LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
   }
 
@@ -413,7 +415,8 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
-  void aHeldFundWithNoLimitRowAboveTheLegalCapIsReportedAsALimitBreach() {
+  void
+      aHeldFundWithNoLimitRowAboveTheLegalCapIsPostedAsAWarningNamingItsWeightAndTheCapNotAsAHardBreach() {
     givenAHoldingWithoutALimitRow(TUK75, 3_040_000);
 
     limitCheckNotifier.notify(limitCheckService.runChecksForFunds(List.of(TUK75)));
@@ -422,9 +425,9 @@ class LimitCheckIntegrationTest {
         .should()
         .sendMessage(
             """
-            🛑 LIMIT BREACH DETECTED
+            ⚠️ LIMIT BREACH DETECTED
 
-            🛑 [HARD] POSITION TUK75 2026-03-02: Emerging markets fund (IE000QWCYQT0)=30.4000%, \
+            ⚠️ [SOFT] POSITION TUK75 2026-03-02: Emerging markets fund (IE000QWCYQT0)=30.4000%, \
             no limit row, legal cap=30%""",
             INVESTMENT);
   }

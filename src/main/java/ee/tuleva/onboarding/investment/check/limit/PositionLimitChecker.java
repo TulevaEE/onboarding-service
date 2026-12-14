@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.OK;
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.SOFT;
 import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
 import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LEGAL_CAP_WITHOUT_A_LIMIT_ROW;
 import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
@@ -22,6 +25,8 @@ class PositionLimitChecker {
 
   private static final BigDecimal IFS_125_LG_1_PENSION_FUND_CAP_PER_FUND = new BigDecimal("30");
   private static final BigDecimal IFS_117_LG_1_CAP_PER_FUND = new BigDecimal("20");
+  private static final BreachSeverity
+      ABOVE_THE_LEGAL_CAP_WARNS_UNTIL_THE_CHECK_HAS_RUN_IN_PRODUCTION = SOFT;
 
   List<PositionBreach> check(
       TulevaFund fund,
@@ -80,8 +85,14 @@ class PositionLimitChecker {
         actualPercent,
         legalCap,
         legalCap,
-        positionSeverity(new Reading(actualPercent, legalCap, legalCap)),
+        legalCapSeverity(actualPercent, legalCap),
         LEGAL_CAP_WITHOUT_A_LIMIT_ROW);
+  }
+
+  private static BreachSeverity legalCapSeverity(BigDecimal actualPercent, BigDecimal legalCap) {
+    return positionSeverity(new Reading(actualPercent, legalCap, legalCap)) == HARD
+        ? ABOVE_THE_LEGAL_CAP_WARNS_UNTIL_THE_CHECK_HAS_RUN_IN_PRODUCTION
+        : OK;
   }
 
   private static BigDecimal legalCapPerFund(TulevaFund fund) {

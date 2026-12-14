@@ -269,19 +269,19 @@ class LimitCheckNotifierTest {
   }
 
   @Test
-  void aHoldingWithoutALimitRowAboveTheLegalCapIsAHardBreachNamingTheLegalCap() {
+  void aHoldingWithoutALimitRowAboveTheLegalCapIsAWarningLineNamingItsWeightAndTheLegalCap() {
     var result =
         new LimitCheckResult(
-            TUK75, CHECK_DATE, List.of(heldWithoutALimitRow("31.0000", HARD)), null, null);
+            TUK75, CHECK_DATE, List.of(heldWithoutALimitRow("31.0000", SOFT)), null, null);
 
     notifier.notify(LimitCheckRun.of(List.of(result)));
 
     verify(notificationService)
         .sendMessage(
             """
-            🛑 LIMIT BREACH DETECTED
+            ⚠️ LIMIT BREACH DETECTED
 
-            🛑 [HARD] POSITION TUK75 2026-03-04: Unlisted fund (IE00UNKNOWN)=31.0000%, \
+            ⚠️ [SOFT] POSITION TUK75 2026-03-04: Unlisted fund (IE00UNKNOWN)=31.0000%, \
             no limit row, legal cap=30%""",
             INVESTMENT);
   }

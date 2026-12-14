@@ -7,6 +7,7 @@ import static java.math.RoundingMode.HALF_UP;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import ee.tuleva.onboarding.fund.FundAccounts;
+import ee.tuleva.onboarding.investment.transaction.TransactionBatchRefusedException;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -143,8 +144,10 @@ public class TransactionExportService {
     return Optional.ofNullable(displayNamesByIsin.get(isin))
         .orElseThrow(
             () ->
-                new IllegalStateException(
-                    "Traded instrument has no display name in instrument_reference: isin=" + isin));
+                new TransactionBatchRefusedException(
+                    "Instrument has no display name in instrument_reference, so its broker file"
+                        + " cannot name it: add it there first: isin="
+                        + isin));
   }
 
   private String sebFundDataRow(TransactionOrder order, Map<String, String> displayNamesByIsin) {

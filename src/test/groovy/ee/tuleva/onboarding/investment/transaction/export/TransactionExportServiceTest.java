@@ -198,7 +198,7 @@ class TransactionExportServiceTest {
             () ->
                 service.generateSebFundExport(
                     List.of(named, unnamed), Map.of("IE00FUND1", "SEB Fund X")))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   @Test
@@ -215,7 +215,7 @@ class TransactionExportServiceTest {
                     Map.of("IE00FT", "iShares ESG MSCI"),
                     Map.of("IE00FT", "ESGM GY", "IE00FU", "ESGU GY"),
                     LocalDate.of(2026, 1, 15)))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   private List<String> csvLines(byte[] csv) {

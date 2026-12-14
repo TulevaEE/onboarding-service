@@ -218,6 +218,35 @@ class R16FlowRecalcJobTest {
   }
 
   @Test
+  void saysTheCheckCouldNotRunWhenThePayoutsCannotBeRead() {
+    given(publicHolidays.isWorkingDay(TODAY)).willReturn(true);
+    given(statusService.status()).willThrow(new IllegalStateException("NAV not found"));
+
+    job.run();
+
+    verify(notificationService)
+        .sendMessage(
+            "📤 R16 prognoositud pensionimaksed – 2026-06-11\n"
+                + "R16 kontroll ebaõnnestus: vaata logi",
+            INVESTMENT);
+  }
+
+  @Test
+  void saysTheCheckCouldNotRunWhenItCannotTellWhetherThisMonthsR16IsLoaded() {
+    given(publicHolidays.isWorkingDay(TODAY)).willReturn(true);
+    given(statusService.missingThisMonthsR16())
+        .willThrow(new IllegalStateException("database unavailable"));
+
+    job.run();
+
+    verify(notificationService)
+        .sendMessage(
+            "📤 R16 prognoositud pensionimaksed – 2026-06-11\n"
+                + "R16 kontroll ebaõnnestus: vaata logi",
+            INVESTMENT);
+  }
+
+  @Test
   void runsOnRequestedEvent() {
     given(publicHolidays.isWorkingDay(TODAY)).willReturn(false);
 

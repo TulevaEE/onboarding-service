@@ -47,11 +47,20 @@ class R16FlowRecalcJob {
       log.info("Skipping R16 flow recalculation on non-working day: today={}", today);
       return;
     }
+    try {
+      message(today).ifPresent(message -> notificationService.sendMessage(message, INVESTMENT));
+    } catch (RuntimeException e) {
+      log.error("R16 check failed: today={}", today, e);
+      notificationService.sendMessage(
+          header(today) + "\nR16 kontroll ebaõnnestus: vaata logi", INVESTMENT);
+    }
+  }
+
+  private Optional<String> message(LocalDate today) {
     Optional<MissingThisMonthsR16> missing = statusService.missingThisMonthsR16();
     if (missing.isPresent()) {
       log.info("This month's R16 is missing: today={}, missing={}", today, missing.get());
-      notificationService.sendMessage(missingMessage(today, missing.get()), INVESTMENT);
-      return;
+      return Optional.of(missingMessage(today, missing.get()));
     }
     List<R16FundStatus> payoutsBeforeSellBy =
         statusService.status().stream()
@@ -59,7 +68,7 @@ class R16FlowRecalcJob {
             .toList();
     if (payoutsBeforeSellBy.isEmpty()) {
       log.info("No R16 payout before its sell-by date to compare: today={}", today);
-      return;
+      return Optional.empty();
     }
     List<String> warnings =
         payoutsBeforeSellBy.stream().flatMap(status -> warning(status, today).stream()).toList();
@@ -68,9 +77,9 @@ class R16FlowRecalcJob {
           "Every R16 payout fits in the cash buffer: today={}, funds={}",
           today,
           payoutsBeforeSellBy.stream().map(status -> status.fund().getCode()).toList());
-      return;
+      return Optional.empty();
     }
-    notificationService.sendMessage(header(today) + "\n" + String.join("\n", warnings), INVESTMENT);
+    return Optional.of(header(today) + "\n" + String.join("\n", warnings));
   }
 
   private Optional<String> warning(R16FundStatus status, LocalDate today) {

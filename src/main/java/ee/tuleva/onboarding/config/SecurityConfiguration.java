@@ -96,8 +96,7 @@ public class SecurityConfiguration {
                     .access(unlessWard(hasAuthority(USER)))
                     .requestMatchers(writesTo("/v1/**"))
                     .access(unlessWard(hasAuthority(USER)))
-                    .requestMatchers(
-                        GET, "/v1/me/capital", "/v1/me/capital/events", "/v1/capital/total")
+                    .requestMatchers("/v1/me/capital", "/v1/me/capital/events", "/v1/capital/total")
                     .hasAuthority(MEMBER)
                     .requestMatchers(MEMBER_PATHS)
                     .hasAuthority(MEMBER)
@@ -117,7 +116,7 @@ public class SecurityConfiguration {
                     .permitAll()
                     .requestMatchers(GET, "/v1/status")
                     .permitAll()
-                    .requestMatchers(GET, "/v1/members/lookup")
+                    .requestMatchers("/v1/members/lookup")
                     .hasAuthority(MEMBER)
                     .requestMatchers(GET, "/v1/payments/success")
                     .permitAll()

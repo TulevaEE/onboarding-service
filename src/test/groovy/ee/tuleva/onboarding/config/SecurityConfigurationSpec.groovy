@@ -356,6 +356,14 @@ class SecurityConfigurationSpec extends Specification {
     refusedGets.findAll { pattern -> grantsAWard(HEAD, pattern) }.isEmpty()
   }
 
+  def "a non-member is refused a HEAD wherever it is refused the GET"() {
+    given:
+    def refusedGets = routes(GET).findAll { pattern -> !grantsANonMember(GET, pattern) }
+
+    expect:
+    refusedGets.findAll { pattern -> grantsANonMember(HEAD, pattern) }.isEmpty()
+  }
+
   def "no public route reads who is logged in"() {
     given:
     def publicRoutesReadingThePerson = handlerMapping.handlerMethods.findAll { info, handler ->
@@ -495,6 +503,10 @@ class SecurityConfigurationSpec extends Specification {
   private boolean grantsAWard(HttpMethod method, String pattern) {
     def authorities = [USER, WARD, MEMBER].collect { new SimpleGrantedAuthority(it) }
     grants(new UsernamePasswordAuthenticationToken(samplePerson, wardMemberToken, authorities), method, pattern)
+  }
+
+  private boolean grantsANonMember(HttpMethod method, String pattern) {
+    grants(authenticationOf(userToken), method, pattern)
   }
 
   private boolean grants(Authentication authentication, HttpMethod method, String pattern) {

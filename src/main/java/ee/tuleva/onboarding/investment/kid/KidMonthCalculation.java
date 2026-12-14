@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.kid;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonRawValue;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
@@ -15,6 +16,7 @@ record KidMonthCalculation(
     @Nullable OcfBasis ocf,
     List<PrintedScenario> scenarios,
     List<PrintedCost> costs,
+    @JsonRawValue @Nullable String costComposition,
     @Nullable KidPublication published) {
 
   @JsonProperty

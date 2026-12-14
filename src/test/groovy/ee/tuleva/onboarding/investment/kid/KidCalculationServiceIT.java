@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -48,6 +49,7 @@ class KidCalculationServiceIT {
 
   @Autowired private KidCalculationService service;
   @Autowired private KidCalculationRepository repository;
+  @Autowired private KidCalculationReader reader;
   @Autowired private TransactionCostRepository transactionCosts;
   @Autowired private JdbcFundValueRepository fundValues;
   @Autowired private JdbcClient jdbcClient;
@@ -205,6 +207,24 @@ class KidCalculationServiceIT {
                 .add(rowOf(composition, "transactionCosts", "costEur")))
         .isEqualByComparingTo(firstYear.printedTotalCostsEur());
     assertThat(storedCostRow(SEPTEMBER, 5).costComposition()).isNull();
+  }
+
+  @Test
+  void theMonthsCalculationIsReadWithItsTableTwo() {
+    fundValues.saveAll(SyntheticIndexSeries.weekdayCloses("MSCI_ACWI"));
+    var figure = transactionCostFigure();
+    kidFigureCalculatedFrom(YearMonth.of(2026, 8), LocalDate.of(2026, 9, 18), figure.id());
+
+    service.calculateTheMissingMonths();
+
+    var september =
+        reader
+            .read(TKF100, Optional.of(SEPTEMBER), Optional.of(SEPTEMBER))
+            .orElseThrow()
+            .getFirst();
+    assertThat(september.costComposition())
+        .isNotNull()
+        .isEqualTo(storedCostRow(SEPTEMBER, 1).costComposition());
   }
 
   @Test

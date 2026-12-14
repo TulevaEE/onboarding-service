@@ -63,7 +63,7 @@ public class TransactionCommandJob {
       prepared.add(new PreparedFund(command, preparationService.processCommand(command)));
     } catch (RuntimeException e) {
       log.error("Unexpected error processing command: id={}", command.getId(), e);
-      prepared.add(new PreparedFund(command, new CommandOutcome.ProcessingThrew()));
+      prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
       command.undoTheRun(before);
       preparationService.recordFailedRun(command, e);
     }

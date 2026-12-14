@@ -251,7 +251,7 @@ class TradePrepModeSuggestionIT {
   }
 
   @Test
-  void aRunWhereEveryCalculationFailed_postsASummarySayingSo_withEachFundsStoredReason() {
+  void aScheduledRunWhereEveryCalculationFailed_postsASummarySayingSo_withEachFundsStoredReason() {
     TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
     TransactionCommand tuk00 = givenAFailedCalculationOf(TUK00, "Fund limit missing: fund=TUK00");
 
@@ -273,18 +273,7 @@ class TradePrepModeSuggestionIT {
 
   @Test
   void
-      aCalculationThrowingToTheDashboardThatStartedIt_postsNothing_sinceTheTradesPageShowsTheStoredReason() {
-    TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
-
-    summaryNotifier.notifyReady(
-        List.of(new PreparedFund(tuv100, new CommandOutcome.ProcessingThrew())),
-        new Actor.StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"));
-
-    then(notificationService).shouldHaveNoInteractions();
-  }
-
-  @Test
-  void aCalculationFailingInARunTheDashboardStarted_postsNothing_sinceTheReplyCarriesTheReason() {
+      aCalculationFailingInARunTheDashboardStarted_postsNothing_sinceTheTradesPageShowsTheStoredReason() {
     TransactionCommand tuv100 = givenAFailedCalculationOf(TUV100, "Price missing: isin=" + WORLD);
 
     summaryNotifier.notifyReady(

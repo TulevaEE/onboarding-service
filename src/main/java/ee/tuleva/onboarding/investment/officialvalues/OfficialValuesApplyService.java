@@ -43,7 +43,7 @@ class OfficialValuesApplyService {
             .filter(check -> check.kind() != MODEL_PORTFOLIO)
             .map(check -> Map.entry(check, apply(check)))
             .filter(attempt -> attempt.getValue() == Attempt.FAILED)
-            .flatMap(attempt -> attempt.getKey().funds().stream())
+            .flatMap(attempt -> attempt.getKey().fundsAsTheCheckerReadsThem().stream())
             .collect(toSet());
     due.stream()
         .filter(check -> check.kind() == MODEL_PORTFOLIO)
@@ -52,7 +52,7 @@ class OfficialValuesApplyService {
 
   private void applyUnlessItsFundsLimitFailed(
       StoredCheck model, Set<TulevaFund> fundsWithAFailedLimit) {
-    if (Collections.disjoint(model.funds(), fundsWithAFailedLimit)) {
+    if (Collections.disjoint(model.fundsAsTheCheckerReadsThem(), fundsWithAFailedLimit)) {
       apply(model);
       return;
     }
@@ -60,7 +60,7 @@ class OfficialValuesApplyService {
         "Official values model left for the next run, a limit check of its fund failed to apply"
             + " first: checkId={}, funds={}",
         model.id(),
-        model.funds());
+        model.fundsAsTheCheckerReadsThem());
   }
 
   private Attempt apply(StoredCheck check) {

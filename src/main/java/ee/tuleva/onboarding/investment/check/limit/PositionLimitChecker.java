@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.LimitSeverity.positionSeverity;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LEGAL_CAP_WITHOUT_A_LIMIT_ROW;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
 
 import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
@@ -18,6 +20,9 @@ import org.springframework.stereotype.Component;
 @Component
 class PositionLimitChecker {
 
+  private static final BigDecimal IFS_125_LG_1_PENSION_FUND_CAP_PER_FUND = new BigDecimal("30");
+  private static final BigDecimal IFS_117_LG_1_CAP_PER_FUND = new BigDecimal("20");
+
   List<PositionBreach> check(
       TulevaFund fund,
       List<FundPosition> positions,
@@ -32,41 +37,60 @@ class PositionLimitChecker {
         limits.stream().collect(Collectors.toMap(PositionLimit::getIsin, Function.identity()));
 
     return positions.stream()
-        .filter(p -> limitsByIsin.containsKey(p.getAccountId()))
+        .filter(p -> p.getAccountId() != null)
         .map(
             p -> {
-              String isin =
-                  Objects.requireNonNull(
-                      p.getAccountId(), "Position matched a limit but has no isin: position=" + p);
-              var limit =
-                  Objects.requireNonNull(
-                      limitsByIsin.get(isin), "Position limit missing: isin=" + isin);
+              String isin = Objects.requireNonNull(p.getAccountId());
               var marketValue =
                   Objects.requireNonNull(
                       p.getMarketValue(), "Position has no market value: isin=" + isin);
               var actualPercent = percentOf(marketValue, grossAssetValue);
-              var severity = determineSeverity(actualPercent, limit);
-              var label =
-                  Objects.requireNonNull(
-                      limit.getLabel(), "Position limit missing label: isin=" + limit.getIsin());
-              return new PositionBreach(
-                  fund,
-                  isin,
-                  label,
-                  actualPercent,
-                  limit.getSoftLimitPercent(),
-                  limit.getHardLimitPercent(),
-                  severity);
+              var limit = limitsByIsin.get(isin);
+              return limit == null
+                  ? checkedAgainstTheLegalCap(fund, p, isin, actualPercent)
+                  : checkedAgainstItsRow(fund, isin, actualPercent, limit);
             })
         .toList();
   }
 
-  private BigDecimal percentOf(BigDecimal value, BigDecimal total) {
-    return value.multiply(BigDecimal.valueOf(100)).divide(total, 4, RoundingMode.HALF_UP);
+  private PositionBreach checkedAgainstItsRow(
+      TulevaFund fund, String isin, BigDecimal actualPercent, PositionLimit limit) {
+    var label =
+        Objects.requireNonNull(
+            limit.getLabel(), "Position limit missing label: isin=" + limit.getIsin());
+    return new PositionBreach(
+        fund,
+        isin,
+        label,
+        actualPercent,
+        limit.getSoftLimitPercent(),
+        limit.getHardLimitPercent(),
+        positionSeverity(
+            new Reading(actualPercent, limit.getSoftLimitPercent(), limit.getHardLimitPercent())),
+        LIMIT_ROW);
   }
 
-  private BreachSeverity determineSeverity(BigDecimal actualPercent, PositionLimit limit) {
-    return positionSeverity(
-        new Reading(actualPercent, limit.getSoftLimitPercent(), limit.getHardLimitPercent()));
+  private PositionBreach checkedAgainstTheLegalCap(
+      TulevaFund fund, FundPosition position, String isin, BigDecimal actualPercent) {
+    var legalCap = legalCapPerFund(fund);
+    return new PositionBreach(
+        fund,
+        isin,
+        position.getAccountName(),
+        actualPercent,
+        legalCap,
+        legalCap,
+        positionSeverity(new Reading(actualPercent, legalCap, legalCap)),
+        LEGAL_CAP_WITHOUT_A_LIMIT_ROW);
+  }
+
+  private static BigDecimal legalCapPerFund(TulevaFund fund) {
+    return fund.isSavingsFund()
+        ? IFS_117_LG_1_CAP_PER_FUND
+        : IFS_125_LG_1_PENSION_FUND_CAP_PER_FUND;
+  }
+
+  private BigDecimal percentOf(BigDecimal value, BigDecimal total) {
+    return value.multiply(BigDecimal.valueOf(100)).divide(total, 4, RoundingMode.HALF_UP);
   }
 }

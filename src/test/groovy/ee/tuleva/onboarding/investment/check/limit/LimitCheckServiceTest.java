@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.OK;
 import static ee.tuleva.onboarding.investment.check.limit.CheckType.*;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
 import static ee.tuleva.onboarding.investment.position.AccountType.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -185,7 +186,8 @@ class LimitCheckServiceTest {
             new BigDecimal("10"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            OK);
+            OK,
+            LIMIT_ROW);
     when(positionLimitChecker.check(
             eq(fund), eq(List.of(position)), eq(grossAssetValue), anyList()))
         .thenReturn(List.of(positionBreach));

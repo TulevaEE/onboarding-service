@@ -1,18 +1,22 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LEGAL_CAP_WITHOUT_A_LIMIT_ROW;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.RoundingMode.HALF_UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.check.limit.LimitCheckRun.UnfilledGap;
@@ -26,6 +30,7 @@ import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrderRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionPreparationService;
 import ee.tuleva.onboarding.investment.transaction.TransactionType;
+import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
@@ -59,6 +64,7 @@ class LimitCheckIntegrationTest {
   private static final Instant PUBLISHED_AT = Instant.parse("2026-03-02T14:00:00Z");
   private static final String INDEX_FUND = "IE00BFG1TM61";
   private static final String OTHER_FUND = "IE00BKPTWY98";
+  private static final String HELD_WITHOUT_A_LIMIT_ROW = "IE000QWCYQT0";
   private static final LocalDate SWITCH_DAY = LocalDate.of(2026, 2, 10);
   private static final Clock SWITCH_DAY_MORNING =
       Clock.fixed(Instant.parse("2026-02-09T23:00:00Z"), ZoneId.of("Europe/Tallinn"));
@@ -77,6 +83,8 @@ class LimitCheckIntegrationTest {
   @Autowired private EntityManager entityManager;
   @Autowired private TransactionPreparationService transactionPreparationService;
   @Autowired private TransactionCommandRepository transactionCommandRepository;
+  @Autowired private LimitCheckNotifier limitCheckNotifier;
+  @Autowired private OperationsNotificationService notificationService;
 
   @BeforeEach
   void setUp() {
@@ -282,7 +290,8 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("30.40"),
                 new BigDecimal("29.65"),
                 new BigDecimal("30"),
-                HARD));
+                HARD,
+                LIMIT_ROW));
   }
 
   @Test
@@ -300,7 +309,8 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("29.50"),
                 new BigDecimal("29.65"),
                 new BigDecimal("30"),
-                OK));
+                OK,
+                LIMIT_ROW));
   }
 
   @Test
@@ -319,7 +329,104 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("29.90"),
                 new BigDecimal("29.65"),
                 new BigDecimal("30"),
-                SOFT));
+                SOFT,
+                LIMIT_ROW));
+  }
+
+  @Test
+  void aHeldFundWithNoLimitRowAboveThePensionFundLegalCapOfThirtyPercentIsAHardBreach() {
+    givenAHoldingWithoutALimitRow(TUK75, 3_040_000);
+
+    assertThat(positionBreach(TUK75, HELD_WITHOUT_A_LIMIT_ROW))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new PositionBreach(
+                TUK75,
+                HELD_WITHOUT_A_LIMIT_ROW,
+                "Emerging markets fund",
+                new BigDecimal("30.40"),
+                new BigDecimal("30"),
+                new BigDecimal("30"),
+                HARD,
+                LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
+  }
+
+  @Test
+  void aHeldFundWithNoLimitRowAtOrBelowThePensionFundLegalCapOfThirtyPercentIsNoBreach() {
+    givenAHoldingWithoutALimitRow(TUK75, 3_000_000);
+
+    assertThat(positionBreach(TUK75, HELD_WITHOUT_A_LIMIT_ROW).severity()).isEqualTo(OK);
+  }
+
+  @Test
+  void aTkf100HoldingWithNoLimitRowAboveItsLegalCapOfTwentyPercentIsAHardBreach() {
+    givenAHoldingWithoutALimitRow(TKF100, 2_040_000);
+
+    assertThat(positionBreach(TKF100, HELD_WITHOUT_A_LIMIT_ROW))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new PositionBreach(
+                TKF100,
+                HELD_WITHOUT_A_LIMIT_ROW,
+                "Emerging markets fund",
+                new BigDecimal("20.40"),
+                new BigDecimal("20"),
+                new BigDecimal("20"),
+                HARD,
+                LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
+  }
+
+  @Test
+  void aTkf100HoldingWithNoLimitRowAtOrBelowItsLegalCapOfTwentyPercentIsNoBreach() {
+    givenAHoldingWithoutALimitRow(TKF100, 2_000_000);
+
+    assertThat(positionBreach(TKF100, HELD_WITHOUT_A_LIMIT_ROW).severity()).isEqualTo(OK);
+  }
+
+  @Test
+  void aHeldFundWithNoLimitRowWithinTheLegalCapIsNamedInTheSummaryInsteadOfWithinLimits() {
+    givenAHoldingWithoutALimitRow(TUK75, 2_950_000);
+
+    limitCheckNotifier.notify(limitCheckService.runChecksForFunds(List.of(TUK75)));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            ⚠️ Held without a limit row, checked against the legal cap instead:
+              TUK75 2026-03-02: Emerging markets fund (IE000QWCYQT0)=29.5000%, legal cap=30%""",
+            INVESTMENT);
+  }
+
+  @Test
+  void aHeldFundIsNoLongerNamedOnceItsLimitRowIsAdded() {
+    givenAHoldingWithoutALimitRow(TUK75, 2_950_000);
+    insertPositionLimit("TUK75", HELD_WITHOUT_A_LIMIT_ROW, "Emerging markets fund", 29.65, 30.0);
+
+    limitCheckNotifier.notify(limitCheckService.runChecksForFunds(List.of(TUK75)));
+
+    then(notificationService)
+        .should()
+        .sendMessage("✅ Limit check completed: TUK75 within limits on 2026-03-02", INVESTMENT);
+  }
+
+  @Test
+  void aHeldFundWithNoLimitRowAboveTheLegalCapIsReportedAsALimitBreach() {
+    givenAHoldingWithoutALimitRow(TUK75, 3_040_000);
+
+    limitCheckNotifier.notify(limitCheckService.runChecksForFunds(List.of(TUK75)));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            🛑 LIMIT BREACH DETECTED
+
+            🛑 [HARD] POSITION TUK75 2026-03-02: Emerging markets fund (IE000QWCYQT0)=30.4000%, \
+            no limit row, legal cap=30%""",
+            INVESTMENT);
   }
 
   @Test
@@ -347,7 +454,8 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("30.00"),
                 new BigDecimal("29.65"),
                 new BigDecimal("30"),
-                SOFT));
+                SOFT,
+                LIMIT_ROW));
   }
 
   @Test
@@ -385,7 +493,8 @@ class LimitCheckIntegrationTest {
                 new BigDecimal("30.40"),
                 new BigDecimal("29.65"),
                 new BigDecimal("30"),
-                HARD));
+                HARD,
+                LIMIT_ROW));
   }
 
   @Test
@@ -568,8 +677,12 @@ class LimitCheckIntegrationTest {
   }
 
   private PositionBreach positionBreach(String isin) {
+    return positionBreach(TUK75, isin);
+  }
+
+  private PositionBreach positionBreach(TulevaFund fund, String isin) {
     return limitCheckService.runChecks().results().stream()
-        .filter(result -> result.fund() == TUK75)
+        .filter(result -> result.fund() == fund)
         .findFirst()
         .orElseThrow()
         .positionBreaches()
@@ -577,6 +690,27 @@ class LimitCheckIntegrationTest {
         .filter(breach -> breach.isin().equals(isin))
         .findFirst()
         .orElseThrow();
+  }
+
+  private void givenAHoldingWithoutALimitRow(TulevaFund fund, long heldValue) {
+    var cash = 10_000_000 - heldValue;
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_fund_position
+            (nav_date, fund_code, account_type, account_name, account_id, market_value)
+            VALUES (:navDate, :fund, 'SECURITY', 'Emerging markets fund', :isin, :marketValue)
+            """)
+        .param("navDate", NAV_DATE)
+        .param("fund", fund.getCode())
+        .param("isin", HELD_WITHOUT_A_LIMIT_ROW)
+        .param("marketValue", BigDecimal.valueOf(heldValue))
+        .update();
+    insertFundPosition(fund.getCode(), NAV_DATE, "CASH", "CASH_ACCOUNT", cash);
+    var published = UUID.randomUUID();
+    insertNavReportRow(
+        fund, NAV_DATE, published, PUBLISHED_AT, "SECURITY", HELD_WITHOUT_A_LIMIT_ROW, heldValue);
+    insertNavReportRow(fund, NAV_DATE, published, PUBLISHED_AT, "CASH", null, cash);
   }
 
   private void insertFundWithLiabilities(long indexFundValue) {

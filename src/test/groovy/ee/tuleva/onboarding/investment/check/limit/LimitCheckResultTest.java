@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,7 +31,8 @@ class LimitCheckResultTest {
             new BigDecimal("16"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            SOFT);
+            SOFT,
+            LIMIT_ROW);
     var result = new LimitCheckResult(TUK75, CHECK_DATE, List.of(breach), null, null);
 
     assertThat(result.hasBreaches()).isTrue();
@@ -73,7 +75,8 @@ class LimitCheckResultTest {
             new BigDecimal("14"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            OK);
+            OK,
+            LIMIT_ROW);
     var reserveBreach =
         new ReserveBreach(
             TUK75, new BigDecimal("60000"), new BigDecimal("50000"), new BigDecimal("30000"), OK);

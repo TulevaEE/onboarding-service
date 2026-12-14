@@ -126,6 +126,46 @@ class PositionBankReconciliationIntegrationTest {
   }
 
   @Test
+  void warnsWhenATradeLeftTheListWithNoSettlementOnTheBankAndPassesOnceTheSettlementIsBooked() {
+    storeStatement(FRIDAY);
+    var tradeChanges =
+        OpenTradeChanges.between(
+            TUK75,
+            THURSDAY,
+            trades(trade(TUK75, "DLA1", MSCI_WORLD, BUY, "100", "50000.00")),
+            FRIDAY,
+            trades());
+    var findingsBefore =
+        checker.check(
+            TUK75,
+            FRIDAY,
+            report(FRIDAY, "1000000.000"),
+            report(THURSDAY, "1000000.000"),
+            tradeChanges);
+
+    tradeSettlement("-50000.00", "100", FRIDAY);
+    var findingsAfter =
+        checker.check(
+            TUK75,
+            FRIDAY,
+            report(FRIDAY, "1000000.000"),
+            report(THURSDAY, "1000000.000"),
+            tradeChanges);
+
+    assertThat(findingsBefore)
+        .containsExactly(
+            new HealthCheckFinding(
+                TUK75,
+                TRADE_SETTLEMENT,
+                WARNING,
+                "Trade settlements on the bank 0.00, trades that left SEB's trade list since"
+                    + " 2026-11-12 -50000.00 (sells 0.00, buys 50000.00), difference 50000.00. A"
+                    + " trade left the list with no settlement on the bank (cancelled?). Check it"
+                    + " with SEB before the NAV"));
+    assertThat(findingsAfter).isEmpty();
+  }
+
+  @Test
   void cannotRunUntilTheDaysBankStatementArrivesAndPassesOnceItHas() {
     contribution("16000.00", FRIDAY);
     var findingsBefore =
@@ -185,12 +225,12 @@ class PositionBankReconciliationIntegrationTest {
                 TUK75,
                 REGISTRAR_MONEY,
                 NOT_RUN,
-                "No processed bank statement for every day from 2026-11-14 to 2026-11-16"),
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"),
             new HealthCheckFinding(
                 TUK75,
                 TRADE_SETTLEMENT,
                 NOT_RUN,
-                "No processed bank statement for every day from 2026-11-14 to 2026-11-16"));
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"));
     assertThat(findingsWithTheWeekend)
         .containsExactly(
             new HealthCheckFinding(
@@ -220,7 +260,7 @@ class PositionBankReconciliationIntegrationTest {
             report(THURSDAY, "1000000.000"),
             OpenTradeChanges.between(TUK75, THURSDAY, trades(), FRIDAY, trades()));
 
-    storeCatchUpStatement("", contributionBookedOnFriday(), Instant.parse("2026-11-17T03:00:00Z"));
+    storeCatchUpStatement("", contributionBookedOn(FRIDAY), Instant.parse("2026-11-17T03:00:00Z"));
     var findingsOnceComplete =
         checker.check(
             TUK75,
@@ -243,6 +283,60 @@ class PositionBankReconciliationIntegrationTest {
                 NOT_RUN,
                 "2026-11-13 is inside a catch-up bank statement that is not complete or whose"
                     + " bookings do not add up day by day"));
+    assertThat(findingsOnceComplete).isEmpty();
+  }
+
+  @Test
+  void
+      cannotRunOnAMondayWhileTheWeekendCatchUpStatementHasOnlyItsFirstPageInAndPassesOnceComplete() {
+    var saturday = LocalDate.of(2026, 11, 14);
+    var sunday = LocalDate.of(2026, 11, 15);
+    given(fundNavValues.latestValueOnOrBefore(TUK75.getIsin(), FRIDAY))
+        .willReturn(Optional.of(new NavPoint(FRIDAY, new BigDecimal("1.60000"))));
+    storeStatement(MONDAY);
+    store(
+        saturday,
+        sunday,
+        catchUpStatement(
+            saturday,
+            sunday,
+            "<MsgPgntn><PgNb>1</PgNb><LastPgInd>false</LastPgInd></MsgPgntn>",
+            ""),
+        Instant.parse("2026-11-17T02:00:00Z"));
+    var findingsOnTheFirstPage =
+        checker.check(
+            TUK75,
+            MONDAY,
+            report(MONDAY, "1010000.000"),
+            report(FRIDAY, "1000000.000"),
+            OpenTradeChanges.between(TUK75, FRIDAY, trades(), MONDAY, trades()));
+
+    contribution("16000.00", saturday);
+    store(
+        saturday,
+        sunday,
+        catchUpStatement(saturday, sunday, "", contributionBookedOn(saturday)),
+        Instant.parse("2026-11-17T03:00:00Z"));
+    var findingsOnceComplete =
+        checker.check(
+            TUK75,
+            MONDAY,
+            report(MONDAY, "1010000.000"),
+            report(FRIDAY, "1000000.000"),
+            OpenTradeChanges.between(TUK75, FRIDAY, trades(), MONDAY, trades()));
+
+    assertThat(findingsOnTheFirstPage)
+        .containsExactly(
+            new HealthCheckFinding(
+                TUK75,
+                REGISTRAR_MONEY,
+                NOT_RUN,
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"),
+            new HealthCheckFinding(
+                TUK75,
+                TRADE_SETTLEMENT,
+                NOT_RUN,
+                "No complete bank statement for every day from 2026-11-14 to 2026-11-16"));
     assertThat(findingsOnceComplete).isEmpty();
   }
 
@@ -296,7 +390,7 @@ class PositionBankReconciliationIntegrationTest {
   }
 
   private void storeCatchUpStatement(String pagination, String bookings, Instant received) {
-    store(THURSDAY, MONDAY, catchUpStatement(pagination, bookings), received);
+    store(THURSDAY, MONDAY, catchUpStatement(THURSDAY, MONDAY, pagination, bookings), received);
   }
 
   private void store(
@@ -320,7 +414,8 @@ class PositionBankReconciliationIntegrationTest {
         .update();
   }
 
-  private static String catchUpStatement(String pagination, String bookings) {
+  private static String catchUpStatement(
+      LocalDate from, LocalDate to, String pagination, String bookings) {
     return """
         <?xml version="1.0" encoding="UTF-8"?>
         <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
@@ -351,11 +446,10 @@ class PositionBankReconciliationIntegrationTest {
           </BkToCstmrStmt>
         </Document>
         """
-        .formatted(
-            MONDAY.plusDays(1), THURSDAY, MONDAY, TUK75_INVESTMENT_IBAN, pagination, bookings);
+        .formatted(to.plusDays(1), from, to, TUK75_INVESTMENT_IBAN, pagination, bookings);
   }
 
-  private static String contributionBookedOnFriday() {
+  private static String contributionBookedOn(LocalDate day) {
     return """
         <Ntry>
           <NtryRef>contribution</NtryRef>
@@ -370,7 +464,7 @@ class PositionBankReconciliationIntegrationTest {
           </TxDtls></NtryDtls>
         </Ntry>
         """
-        .formatted(FRIDAY);
+        .formatted(day);
   }
 
   private static String statement(LocalDate statementDate) {

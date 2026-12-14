@@ -105,16 +105,21 @@ class PositionBankReconciliationChecker {
     if (bankStatementBalances.closingBalance(account, navDate).isEmpty()) {
       return Optional.of(withoutADayClosingBalance(account, navDate));
     }
-    if (!bankStatementBalances.hasAProcessedStatementForEveryDay(
-        account, precedingNavDay.plusDays(1), navDate)) {
+    if (!hasADayClosingBalanceForEveryDay(account, precedingNavDay.plusDays(1), navDate)) {
       return Optional.of(
-          "No processed bank statement for every day from %s to %s"
+          "No complete bank statement for every day from %s to %s"
               .formatted(precedingNavDay.plusDays(1), navDate));
     }
     if (threshold.isEmpty()) {
       return Optional.of("No reconciliation threshold in force on %s".formatted(navDate));
     }
     return Optional.empty();
+  }
+
+  private boolean hasADayClosingBalanceForEveryDay(
+      BankAccount account, LocalDate from, LocalDate to) {
+    return from.datesUntil(to)
+        .allMatch(day -> bankStatementBalances.closingBalance(account, day).isPresent());
   }
 
   private String withoutADayClosingBalance(BankAccount account, LocalDate navDate) {

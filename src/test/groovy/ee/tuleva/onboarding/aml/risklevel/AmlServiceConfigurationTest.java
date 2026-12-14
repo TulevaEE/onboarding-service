@@ -54,7 +54,9 @@ class AmlServiceConfigurationTest {
               ofMillis(500),
               ofSeconds(60),
               ofSeconds(1),
-              ofSeconds(5));
+              ofSeconds(5),
+              ofSeconds(60),
+              ofSeconds(60));
       var restClient =
           AmlServiceConfiguration.amlServiceRestClient(RestClient.builder(), properties);
 
@@ -68,13 +70,42 @@ class AmlServiceConfigurationTest {
   @ValueSource(strings = {"production", "test", "ci,test", "pg,test"})
   void warnsOnceOfWhatAMissingApiTokenStopsInEveryProfileThatHasAnAmlService(String profiles) {
     contextRunner()
-        .withPropertyValues("spring.profiles.active=" + profiles)
+        .withPropertyValues(
+            "spring.profiles.active=" + profiles, "aml-service.screening.enabled=false")
         .run(
             context -> {
               assertThat(context).hasSingleBean(AmlServiceProperties.class);
               assertThat(logAppender.list)
                   .extracting(ILoggingEvent::getLevel)
                   .containsExactly(WARN);
+            });
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"production", "test", "ci,test", "pg,test"})
+  void warnsAlsoThatScreeningFailsWithoutAnApiTokenWhenItGoesThroughAmlService(String profiles) {
+    contextRunner()
+        .withPropertyValues(
+            "spring.profiles.active=" + profiles, "aml-service.screening.enabled=true")
+        .run(
+            context -> {
+              assertThat(context).hasSingleBean(AmlServiceProperties.class);
+              assertThat(logAppender.list)
+                  .extracting(ILoggingEvent::getLevel)
+                  .containsExactly(WARN, WARN);
+            });
+  }
+
+  @Test
+  void warnsOfNothingWithAnApiTokenWhenScreeningGoesThroughAmlService() {
+    contextRunner()
+        .withPropertyValues(
+            "aml-service.api-token=test-api-token-of-at-least-thirty-two-characters",
+            "aml-service.screening.enabled=true")
+        .run(
+            context -> {
+              assertThat(context).hasSingleBean(AmlServiceProperties.class);
+              assertThat(logAppender.list).isEmpty();
             });
   }
 
@@ -113,6 +144,8 @@ class AmlServiceConfigurationTest {
             "aml-service.high-risk-connect-timeout=1s",
             "aml-service.high-risk-read-timeout=2s",
             "aml-service.kyc-onboarding-connect-timeout=1s",
-            "aml-service.kyc-onboarding-read-timeout=3s");
+            "aml-service.kyc-onboarding-read-timeout=3s",
+            "aml-service.screening-connect-timeout=5s",
+            "aml-service.screening-read-timeout=118s");
   }
 }

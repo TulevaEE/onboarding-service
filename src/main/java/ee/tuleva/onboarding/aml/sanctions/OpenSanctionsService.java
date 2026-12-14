@@ -10,8 +10,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.restclient.RestTemplateBuilder;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
@@ -27,8 +29,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 
+@Slf4j
 @Service
 @Profile("!dev")
+@Conditional(ScreeningAgainstYente.class)
 class OpenSanctionsService implements PepAndSanctionCheckService {
 
   private static final String ESTONIA = "ee";
@@ -51,6 +55,7 @@ class OpenSanctionsService implements PepAndSanctionCheckService {
     this.objectMapper = objectMapper;
     this.baseUrl = baseUrl;
     this.retryTemplate = new RetryTemplate(retryPolicy(retryDelay));
+    log.info("Sanctions and PEP screening goes to yente directly");
   }
 
   private static RetryPolicy retryPolicy(Duration retryDelay) {

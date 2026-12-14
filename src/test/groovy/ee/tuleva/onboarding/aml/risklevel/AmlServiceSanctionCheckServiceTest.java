@@ -1,0 +1,369 @@
+package ee.tuleva.onboarding.aml.risklevel;
+
+import static ee.tuleva.onboarding.aml.risklevel.AmlServiceSanctionCheckServiceConfiguration.screeningRetryTemplate;
+import static java.time.Duration.ofSeconds;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.http.HttpStatus.BAD_GATEWAY;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.client.ExpectedCount.once;
+import static org.springframework.test.web.client.ExpectedCount.times;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
+import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
+import ee.tuleva.onboarding.auth.principal.PersonImpl;
+import ee.tuleva.onboarding.country.Country;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+
+class AmlServiceSanctionCheckServiceTest {
+
+  private static final String BASE_URL = "https://aml-service.test";
+  private static final String PERSONS_URL = BASE_URL + "/v1/screenings/persons";
+  private static final String COMPANIES_URL = BASE_URL + "/v1/screenings/companies";
+  private static final String NAMES_URL = BASE_URL + "/v1/screenings/names";
+  private static final String API_TOKEN = "test-api-token-of-at-least-thirty-two-characters";
+
+  private static final String PERSON_RESULTS =
+      """
+      [
+        {
+          "id": "Q123",
+          "caption": "Peeter Meeter",
+          "schema": "Person",
+          "properties": {"topics": ["role.pep"], "country": ["ee"]},
+          "match": true,
+          "score": 0.97
+        }
+      ]
+      """;
+
+  private static final String PERSON_QUERY =
+      """
+      {
+        "schema": "Person",
+        "properties": {
+          "name": ["Peeter Meeter"],
+          "birthDate": ["1888-08-08"],
+          "country": ["ee", "fi"],
+          "gender": ["male"]
+        }
+      }
+      """;
+
+  private static final String COMPANY_RESULTS =
+      """
+      [
+        {
+          "id": "NK-company",
+          "caption": "Test Company OÜ",
+          "schema": "Company",
+          "properties": {"topics": ["sanction"], "country": ["ee"]},
+          "match": true,
+          "score": 0.91
+        }
+      ]
+      """;
+
+  private static final String COMPANY_QUERY =
+      """
+      {
+        "schema": "Company",
+        "properties": {
+          "name": ["Test Company OÜ"],
+          "registrationNumber": ["12345678"],
+          "country": ["ee"]
+        }
+      }
+      """;
+
+  private static final String NAME_QUERY =
+      """
+      {"schema": "LegalEntity", "properties": {"name": ["Test Payer"]}}
+      """;
+
+  private static final String PERSON_ANSWER = answer(PERSON_RESULTS, PERSON_QUERY);
+  private static final String COMPANY_ANSWER = answer(COMPANY_RESULTS, COMPANY_QUERY);
+  private static final String NAME_ANSWER = answer("[]", NAME_QUERY);
+
+  private static final ScreenedCompany COMPANY = new ScreenedCompany("Test Company OÜ", "12345678");
+
+  private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+  private final PersonImpl person = new PersonImpl("38888888888", "Peeter", "Meeter");
+
+  private final RestClient.Builder restClientBuilder = RestClient.builder().baseUrl(BASE_URL);
+  private final MockRestServiceServer server =
+      MockRestServiceServer.bindTo(restClientBuilder).build();
+  private final RestClient screeningRestClient = restClientBuilder.build();
+
+  @Test
+  void screensAPersonByCodeFullNameAndTheCountryCodesGivenWithTheBearerToken() {
+    server
+        .expect(once(), requestTo(PERSONS_URL))
+        .andExpect(method(POST))
+        .andExpect(header(AUTHORIZATION, "Bearer " + API_TOKEN))
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {
+                      "personalCode": "38888888888",
+                      "name": "Peeter Meeter",
+                      "countries": ["FI", "lv"]
+                    }
+                    """,
+                    true))
+        .andRespond(withSuccess(PERSON_ANSWER, APPLICATION_JSON));
+
+    service(API_TOKEN)
+        .match(
+            person,
+            Set.of(new Country("FI"), new Country("lv"), new Country(" "), new Country(null)));
+
+    server.verify();
+  }
+
+  @Test
+  void screensACompanyByRegistryCodeAndNameWithTheBearerToken() {
+    server
+        .expect(once(), requestTo(COMPANIES_URL))
+        .andExpect(method(POST))
+        .andExpect(header(AUTHORIZATION, "Bearer " + API_TOKEN))
+        .andExpect(
+            content().json("{\"registryCode\": \"12345678\", \"name\": \"Test Company OÜ\"}", true))
+        .andRespond(withSuccess(COMPANY_ANSWER, APPLICATION_JSON));
+
+    service(API_TOKEN).matchCompany(COMPANY);
+
+    server.verify();
+  }
+
+  @Test
+  void screensANameWithTheBearerToken() {
+    server
+        .expect(once(), requestTo(NAMES_URL))
+        .andExpect(method(POST))
+        .andExpect(header(AUTHORIZATION, "Bearer " + API_TOKEN))
+        .andExpect(content().json("{\"name\": \"Test Payer\"}", true))
+        .andRespond(withSuccess(NAME_ANSWER, APPLICATION_JSON));
+
+    service(API_TOKEN).matchName("Test Payer");
+
+    server.verify();
+  }
+
+  @Test
+  void givesThePersonsResultsAndQueryAsAmlServiceAnsweredThem() {
+    server.expect(requestTo(PERSONS_URL)).andRespond(withSuccess(PERSON_ANSWER, APPLICATION_JSON));
+
+    MatchResponse response = service(API_TOKEN).match(person, Set.of());
+
+    assertThat(response).isEqualTo(matchResponse(PERSON_RESULTS, PERSON_QUERY));
+  }
+
+  @Test
+  void givesTheCompanysResultsAndQueryAsAmlServiceAnsweredThem() {
+    server
+        .expect(requestTo(COMPANIES_URL))
+        .andRespond(withSuccess(COMPANY_ANSWER, APPLICATION_JSON));
+
+    MatchResponse response = service(API_TOKEN).matchCompany(COMPANY);
+
+    assertThat(response).isEqualTo(matchResponse(COMPANY_RESULTS, COMPANY_QUERY));
+  }
+
+  @Test
+  void givesANamesEmptyResultsAndQueryAsAmlServiceAnsweredThem() {
+    server.expect(requestTo(NAMES_URL)).andRespond(withSuccess(NAME_ANSWER, APPLICATION_JSON));
+
+    MatchResponse response = service(API_TOKEN).matchName("Test Payer");
+
+    assertThat(response).isEqualTo(matchResponse("[]", NAME_QUERY));
+  }
+
+  @Test
+  void failsOnABlankNameWhichAmlServiceRefusesToScreen() {
+    server
+        .expect(once(), requestTo(NAMES_URL))
+        .andExpect(content().json("{\"name\": \" \"}", true))
+        .andRespond(withStatus(BAD_REQUEST));
+
+    assertThatThrownBy(() -> service(API_TOKEN).matchName(" "))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {302, 400, 401, 404, 500, 502, 503, 504})
+  void failsWithoutAskingAgainOnAnAnswerThatIsNotASuccess(int status) {
+    server
+        .expect(once(), requestTo(PERSONS_URL))
+        .andRespond(
+            withStatus(HttpStatus.valueOf(status))
+                .contentType(APPLICATION_JSON)
+                .body(PERSON_ANSWER));
+
+    assertThatThrownBy(() -> service(API_TOKEN).match(person, Set.of()))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  @Test
+  void failsAfterAskingTwiceWhenTheConnectionIsRefused() {
+    server
+        .expect(times(2), requestTo(NAMES_URL))
+        .andRespond(withException(new ConnectException("Connection refused")));
+
+    assertThatThrownBy(() -> service(API_TOKEN).matchName("Test Payer"))
+        .isInstanceOf(ResourceAccessException.class);
+    server.verify();
+  }
+
+  @Test
+  void asksOnceMoreWhenConnectingTimesOut() {
+    server
+        .expect(requestTo(NAMES_URL))
+        .andRespond(withException(new HttpConnectTimeoutException("connect timed out")));
+    server.expect(requestTo(NAMES_URL)).andRespond(withSuccess(NAME_ANSWER, APPLICATION_JSON));
+
+    assertThat(service(API_TOKEN).matchName("Test Payer"))
+        .isEqualTo(matchResponse("[]", NAME_QUERY));
+    server.verify();
+  }
+
+  @Test
+  void failsWithoutAskingAgainWhenTheAnswerTimesOut() {
+    server
+        .expect(once(), requestTo(PERSONS_URL))
+        .andRespond(withException(new HttpTimeoutException("request timed out")));
+
+    assertThatThrownBy(() -> service(API_TOKEN).match(person, Set.of()))
+        .isInstanceOf(ResourceAccessException.class);
+    server.verify();
+  }
+
+  @Test
+  void failsWithoutAskingAgainOnAnotherIoError() {
+    server
+        .expect(once(), requestTo(PERSONS_URL))
+        .andRespond(withException(new IOException("connection reset")));
+
+    assertThatThrownBy(() -> service(API_TOKEN).match(person, Set.of()))
+        .isInstanceOf(ResourceAccessException.class);
+    server.verify();
+  }
+
+  @Test
+  void failsWithoutAskingAgainOnABadGateway() {
+    server.expect(once(), requestTo(PERSONS_URL)).andRespond(withStatus(BAD_GATEWAY));
+
+    assertThatThrownBy(() -> service(API_TOKEN).match(person, Set.of()))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "[]",
+        "{\"query\": {}}",
+        "{\"results\": []}",
+        "{\"results\": null, \"query\": {}}",
+        "{\"results\": [], \"query\": null}",
+        "{\"results\": {}, \"query\": {}}",
+        "{\"results\": [], \"query\": []}",
+        "{\"results\": [], \"query\": \"Test Payer\"}"
+      })
+  void failsOnAnAnswerWithoutResultsArrayAndQueryObject(String body) {
+    server.expect(once(), requestTo(NAMES_URL)).andRespond(withSuccess(body, APPLICATION_JSON));
+
+    assertThatThrownBy(() -> service(API_TOKEN).matchName("Test Payer"))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  @Test
+  void failsOnASuccessWithoutAnAnswer() {
+    server.expect(once(), requestTo(NAMES_URL)).andRespond(withSuccess());
+
+    assertThatThrownBy(() -> service(API_TOKEN).matchName("Test Payer"))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  @Test
+  void failsOnAnAnswerThatIsNotJson() {
+    server
+        .expect(once(), requestTo(NAMES_URL))
+        .andRespond(withSuccess("{\"results\": [", APPLICATION_JSON));
+
+    assertThatThrownBy(() -> service(API_TOKEN).matchName("Test Payer"))
+        .isInstanceOf(RestClientException.class);
+    server.verify();
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "   "})
+  void sendsNoRequestWithoutAnApiToken(@Nullable String apiToken) {
+    assertThatThrownBy(() -> service(apiToken).match(person, Set.of()))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service(apiToken).matchCompany(COMPANY))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service(apiToken).matchName("Test Payer"))
+        .isInstanceOf(IllegalStateException.class);
+    server.verify();
+  }
+
+  private static String answer(String results, String query) {
+    return "{\"results\": %s, \"query\": %s}".formatted(results, query);
+  }
+
+  private MatchResponse matchResponse(String results, String query) {
+    return new MatchResponse((ArrayNode) jsonMapper.readTree(results), jsonMapper.readTree(query));
+  }
+
+  private AmlServiceSanctionCheckService service(@Nullable String apiToken) {
+    return new AmlServiceSanctionCheckService(
+        screeningRestClient,
+        screeningRetryTemplate(),
+        new AmlServiceProperties(
+            BASE_URL,
+            apiToken,
+            ofSeconds(5),
+            ofSeconds(60),
+            ofSeconds(1),
+            ofSeconds(2),
+            ofSeconds(1),
+            ofSeconds(3),
+            ofSeconds(5),
+            ofSeconds(118)));
+  }
+}

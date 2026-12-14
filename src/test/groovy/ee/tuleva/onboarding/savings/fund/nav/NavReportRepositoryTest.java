@@ -151,6 +151,48 @@ class NavReportRepositoryTest {
   }
 
   @Test
+  void
+      aRerunOfADatePublishedBeforeTheInstrumentWasRenamed_replacesItsRowByIsinInsteadOfAddingASecond() {
+    var navDate = LocalDate.of(2026, 12, 11);
+    var beforeTheRename = UUID.randomUUID();
+    navReportRepository.replaceByNavDateAndFundCode(
+        navDate,
+        "TKF100",
+        List.of(
+            securityRow(
+                navDate,
+                beforeTheRename,
+                "iShares Developed World Screened Index Fund",
+                "1000.00")));
+    navReportRepository.markAsPublished(beforeTheRename);
+
+    var rerunAfterTheRename = UUID.randomUUID();
+    navReportRepository.replaceByNavDateAndFundCode(
+        navDate,
+        "TKF100",
+        List.of(
+            securityRow(
+                navDate,
+                rerunAfterTheRename,
+                "iShares Developed World Screened Index Fund (IE)",
+                "1100.00")));
+    navReportRepository.markAsPublished(rerunAfterTheRename);
+
+    assertThat(navReportRepository.findLatestByNavDateAndFundCode(navDate, "TKF100"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.getAccountId()).isEqualTo("IE00BFG1TM61");
+              assertThat(row.getAccountName())
+                  .isEqualTo("iShares Developed World Screened Index Fund (IE)");
+              assertThat(row.getCalculationId()).isEqualTo(rerunAfterTheRename);
+            });
+    assertThat(
+            navReportRepository.sumPublishedMarketValueByAccountType("TKF100", navDate, "SECURITY"))
+        .isEqualByComparingTo("1100.00");
+  }
+
+  @Test
   void markAsPublished_setsPublishedAt() {
     var navDate = LocalDate.of(2026, 4, 22);
     var calcId = UUID.randomUUID();
@@ -679,6 +721,21 @@ class NavReportRepositoryTest {
         unitsRow(navDate.minusDays(1), UUID.randomUUID(), "1.40660000", "16010000.00"));
 
     assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isFalse();
+  }
+
+  private static NavReportRow securityRow(
+      LocalDate navDate, UUID calculationId, String accountName, String marketValue) {
+    return NavReportRow.builder()
+        .navDate(navDate)
+        .fundCode("TKF100")
+        .accountType("SECURITY")
+        .accountName(accountName)
+        .accountId("IE00BFG1TM61")
+        .quantity(new BigDecimal("100.00"))
+        .marketPrice(new BigDecimal("10.00"))
+        .marketValue(new BigDecimal(marketValue))
+        .calculationId(calculationId)
+        .build();
   }
 
   private static NavReportRow unitsRow(

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -57,6 +58,7 @@ class TransactionBatchFinalizerTest {
   @Mock private TransactionExportService exportService;
   @Mock private BrokerFileGenerator brokerFileGenerator;
   @Mock private ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
+  @Mock private InstrumentReferenceRepository instruments;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private GoogleDriveProperties driveProperties;
   @Mock private TransactionExportUploader exportUploader;
@@ -86,8 +88,7 @@ class TransactionBatchFinalizerTest {
                 orderRepository,
                 settlementDateCalculator,
                 brokerFileGenerator,
-                new InstrumentNamesLookup(
-                    modelPortfolioAllocationRepository, mock(InstrumentReferenceRepository.class)),
+                new InstrumentNamesLookup(modelPortfolioAllocationRepository, instruments),
                 orderFactory),
             exportService,
             eventPublisher,
@@ -365,7 +366,6 @@ class TransactionBatchFinalizerTest {
         ModelPortfolioAllocation.builder()
             .fund(TUV100)
             .isin("IE00A")
-            .label("Old Label")
             .ticker("OLD.TICKER")
             .bbgTicker("OLD GY")
             .weight(new BigDecimal("0.50"))
@@ -375,7 +375,6 @@ class TransactionBatchFinalizerTest {
         ModelPortfolioAllocation.builder()
             .fund(TUV100)
             .isin("IE00A")
-            .label("New Label")
             .ticker("NEW.TICKER")
             .bbgTicker("NEW GY")
             .weight(new BigDecimal("0.60"))
@@ -397,7 +396,7 @@ class TransactionBatchFinalizerTest {
     verify(brokerFileGenerator)
         .generate(
             eq(List.of(order)),
-            argThat(labelsByIsin -> "New Label".equals(labelsByIsin.get("IE00A"))),
+            any(),
             argThat(ricByIsin -> "NEW.TICKER".equals(ricByIsin.get("IE00A"))),
             argThat(bbgByIsin -> "NEW GY".equals(bbgByIsin.get("IE00A"))),
             eq(LocalDate.of(2026, 1, 15)));
@@ -491,11 +490,15 @@ class TransactionBatchFinalizerTest {
     given(settlementDateCalculator.calculateSettlementDate(any(Instant.class), any(), any()))
         .willReturn(LocalDate.of(2026, 1, 19));
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, LocalDate.of(2026, 1, 15)))
-        .willReturn(List.of(allocation(TUK75, "IE00A", "ETF A")));
+        .willReturn(List.of(allocation(TUK75, "IE00A")));
     given(
             modelPortfolioAllocationRepository.findLatestByFundAsOf(
                 TUV100, LocalDate.of(2026, 1, 15)))
-        .willReturn(List.of(allocation(TUV100, "IE00B", "ETF B")));
+        .willReturn(List.of(allocation(TUV100, "IE00B")));
+    given(instruments.findByIsin("IE00A"))
+        .willReturn(Optional.of(instrument("IE00A").displayName("ETF A").build()));
+    given(instruments.findByIsin("IE00B"))
+        .willReturn(Optional.of(instrument("IE00B").displayName("ETF B").build()));
     given(exportService.generateOrdersExport(any())).willReturn(new byte[] {1});
     Map<ExportFile, byte[]> theDaysFiles = Map.of(ExportFile.FT_ETF, new byte[] {8, 9});
     given(
@@ -582,12 +585,12 @@ class TransactionBatchFinalizerTest {
         .build();
   }
 
-  private static ModelPortfolioAllocation allocation(TulevaFund fund, String isin, String label) {
+  private static ModelPortfolioAllocation allocation(TulevaFund fund, String isin) {
     String symbol = isin.substring(isin.length() - 1);
     return ModelPortfolioAllocation.builder()
         .fund(fund)
         .isin(isin)
-        .label(label)
+        .label("Model portfolio label, not the instrument's name")
         .ticker(symbol + ".DE")
         .bbgTicker(symbol + " GY")
         .weight(new BigDecimal("0.50"))

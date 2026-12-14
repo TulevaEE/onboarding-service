@@ -65,12 +65,7 @@ class InstrumentNamesLookup {
                 .sorted(NEWEST_FIRST)
                 .toList();
     return new InstrumentNames(
-        named(
-            isins,
-            lookupMap(mergedAllocations, ModelPortfolioAllocation::getLabel),
-            newestFirst,
-            ModelPortfolioAllocation::getLabel,
-            InstrumentReference::getDisplayName),
+        displayNames(isins),
         named(
             isins,
             lookupMap(mergedAllocations, ModelPortfolioAllocation::getTicker),
@@ -83,6 +78,17 @@ class InstrumentNamesLookup {
             newestFirst,
             ModelPortfolioAllocation::getBbgTicker,
             InstrumentReference::getBloombergTicker));
+  }
+
+  private Map<String, String> displayNames(List<String> isins) {
+    Map<String, String> names = new LinkedHashMap<>();
+    isins.forEach(
+        isin ->
+            instruments
+                .findByIsin(isin)
+                .map(InstrumentReference::getDisplayName)
+                .ifPresent(name -> names.put(isin, name)));
+    return Map.copyOf(names);
   }
 
   private Map<String, String> named(

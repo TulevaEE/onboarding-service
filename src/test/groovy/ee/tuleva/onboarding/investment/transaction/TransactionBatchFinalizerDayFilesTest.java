@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
@@ -54,6 +55,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.apache.poi.ss.usermodel.Cell;
@@ -97,6 +99,7 @@ class TransactionBatchFinalizerDayFilesTest {
   @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private SettlementDateCalculator settlementDateCalculator;
   @Mock private ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
+  @Mock private InstrumentReferenceRepository instruments;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private GoogleDriveProperties driveProperties;
   @Mock private CustodianOrderEmailSender custodianOrderEmailSender;
@@ -115,8 +118,7 @@ class TransactionBatchFinalizerDayFilesTest {
             orderRepository,
             settlementDateCalculator,
             new BrokerFileGenerator(exportService),
-            new InstrumentNamesLookup(
-                modelPortfolioAllocationRepository, mock(InstrumentReferenceRepository.class)),
+            new InstrumentNamesLookup(modelPortfolioAllocationRepository, instruments),
             new TransactionOrderFactory(
                 positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class))));
     finalizer =
@@ -562,16 +564,31 @@ class TransactionBatchFinalizerDayFilesTest {
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, TRADE_DATE))
         .willReturn(
             List.of(
-                allocation(TUK75, "IE00FT0000A1", "FT World ESG", "FTW.DE", "FTW GY"),
-                allocation(TUK75, "IE00FT0000B2", "FT Europe", "FTE.DE", "FTE GY"),
-                allocation(TUK75, "IE00SEB000D4", "SEB Small Cap", "SSC.DE", "SSC GY"),
-                allocation(TUK75, "LU00FUND00E5", "Index Fund E", null, null)));
+                allocation(TUK75, "IE00FT0000A1", "FTW.DE", "FTW GY"),
+                allocation(TUK75, "IE00FT0000B2", "FTE.DE", "FTE GY"),
+                allocation(TUK75, "IE00SEB000D4", "SSC.DE", "SSC GY"),
+                allocation(TUK75, "LU00FUND00E5", null, null)));
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, TRADE_DATE))
         .willReturn(
             List.of(
-                allocation(TUV100, "IE00FT0000A1", "FT World ESG", "FTW.DE", "FTW GY"),
-                allocation(TUV100, "IE00SEB000C3", "SEB Emerging", "SEM.DE", "SEM GY"),
-                allocation(TUV100, "LU00FUND00F6", "Index Fund F", null, null)));
+                allocation(TUV100, "IE00FT0000A1", "FTW.DE", "FTW GY"),
+                allocation(TUV100, "IE00SEB000C3", "SEM.DE", "SEM GY"),
+                allocation(TUV100, "LU00FUND00F6", null, null)));
+    givenTheReferenceNames(
+        Map.of(
+            "IE00FT0000A1", "FT World ESG",
+            "IE00FT0000B2", "FT Europe",
+            "IE00SEB000D4", "SEB Small Cap",
+            "LU00FUND00E5", "Index Fund E",
+            "IE00SEB000C3", "SEB Emerging",
+            "LU00FUND00F6", "Index Fund F"));
+  }
+
+  private void givenTheReferenceNames(Map<String, String> displayNamesByIsin) {
+    displayNamesByIsin.forEach(
+        (isin, displayName) ->
+            given(instruments.findByIsin(isin))
+                .willReturn(Optional.of(instrument(isin).displayName(displayName).build())));
   }
 
   private void givenTheOrderEmailIsPrepared() {
@@ -616,11 +633,11 @@ class TransactionBatchFinalizerDayFilesTest {
   }
 
   private static ModelPortfolioAllocation allocation(
-      TulevaFund fund, String isin, String label, String ticker, String bbgTicker) {
+      TulevaFund fund, String isin, String ticker, String bbgTicker) {
     return ModelPortfolioAllocation.builder()
         .fund(fund)
         .isin(isin)
-        .label(label)
+        .label("Model portfolio label, not the instrument's name")
         .ticker(ticker)
         .bbgTicker(bbgTicker)
         .weight(new BigDecimal("0.25"))

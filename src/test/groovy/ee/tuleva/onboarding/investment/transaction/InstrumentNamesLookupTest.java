@@ -31,25 +31,46 @@ class InstrumentNamesLookupTest {
   private final InstrumentNamesLookup lookup = new InstrumentNamesLookup(allocations, instruments);
 
   @Test
-  void theCurrentVersionsNamesAreTheOnesTheBrokerFilesKeepUsing() {
+  void theCurrentVersionsTickersAreTheOnesTheBrokerFilesKeepUsingButTheNameIsTheReferences() {
     var named = row(1L, CURRENT_VERSION, "IE0000000001", "Model label", "MDL.DE", "MDL GY");
     given(allocations.findLatestByFundAsOf(TKF100, TRADE_DATE)).willReturn(List.of(named));
     given(
             allocations.findByIsinInAndEffectiveDateLessThanEqual(
                 List.of("IE0000000001"), TRADE_DATE))
         .willReturn(List.of(named));
+    given(instruments.findByIsin("IE0000000001"))
+        .willReturn(
+            Optional.of(
+                instrument("IE0000000001")
+                    .displayName("Reference name")
+                    .ric("REF.DE")
+                    .bloombergTicker("REF GY")
+                    .build()));
 
     assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE))
         .isEqualTo(
             new InstrumentNames(
-                Map.of("IE0000000001", "Model label"),
+                Map.of("IE0000000001", "Reference name"),
                 Map.of("IE0000000001", "MDL.DE"),
                 Map.of("IE0000000001", "MDL GY")));
   }
 
   @Test
+  void anInstrumentMissingFromTheReferenceHasNoNameEvenWhenTheModelLabelsIt() {
+    var labelled = row(1L, CURRENT_VERSION, "IE0000000001", "Model label", "MDL.DE", "MDL GY");
+    given(allocations.findLatestByFundAsOf(TKF100, TRADE_DATE)).willReturn(List.of(labelled));
+    given(
+            allocations.findByIsinInAndEffectiveDateLessThanEqual(
+                List.of("IE0000000001"), TRADE_DATE))
+        .willReturn(List.of(labelled));
+    given(instruments.findByIsin("IE0000000001")).willReturn(Optional.empty());
+
+    assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE).labels()).isEmpty();
+  }
+
+  @Test
   void
-      aVersionWrittenWithWeightsOnlyTakesItsNamesFromTheNewestOlderModelRowThenFromTheInstrumentReference() {
+      aVersionWrittenWithWeightsOnlyTakesItsTickersFromTheNewestOlderModelRowThenFromTheInstrumentReference() {
     var weightsOnly = row(3L, CURRENT_VERSION, "IE0000000001", null, null, null);
     var olderWithALabel = row(2L, OLDER_VERSION, "IE0000000001", "Older label", null, null);
     var oldestWithATicker =
@@ -71,7 +92,7 @@ class InstrumentNamesLookupTest {
     assertThat(lookup.theDaysNames(List.of(batch()), List.of(), TRADE_DATE))
         .isEqualTo(
             new InstrumentNames(
-                Map.of("IE0000000001", "Older label"),
+                Map.of("IE0000000001", "Reference name"),
                 Map.of("IE0000000001", "OLD.DE"),
                 Map.of("IE0000000001", "REF GY")));
   }
@@ -114,6 +135,8 @@ class InstrumentNamesLookupTest {
             allocations.findByIsinInAndEffectiveDateLessThanEqual(
                 List.of("IE0000000001", "IE0000000009"), TRADE_DATE))
         .willReturn(List.of(inTheModel));
+    given(instruments.findByIsin("IE0000000001"))
+        .willReturn(Optional.of(instrument("IE0000000001").displayName("In the model").build()));
     given(instruments.findByIsin("IE0000000009"))
         .willReturn(
             Optional.of(
@@ -128,7 +151,7 @@ class InstrumentNamesLookupTest {
                 List.of(batch()), List.of("IE0000000001", "IE0000000009"), TRADE_DATE))
         .isEqualTo(
             new InstrumentNames(
-                Map.of("IE0000000001", "Model label", "IE0000000009", "Held, not in the model"),
+                Map.of("IE0000000001", "In the model", "IE0000000009", "Held, not in the model"),
                 Map.of("IE0000000001", "MOD.DE", "IE0000000009", "HELD.DE"),
                 Map.of("IE0000000001", "MOD GY", "IE0000000009", "HELD GY")));
   }

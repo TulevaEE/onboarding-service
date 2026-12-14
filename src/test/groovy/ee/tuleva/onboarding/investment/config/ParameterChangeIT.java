@@ -562,7 +562,7 @@ class ParameterChangeIT {
   void anInstrumentTradingExceptionThatNamesNothingOrCannotBeTradedAsNamedIsRefused()
       throws Exception {
     inTheInstrumentReference(ISIN, "FUND");
-    inTheInstrumentReference("ZZ0000000002", "BOND");
+    inTheInstrumentReference("ZZ0000000002", null);
 
     tradingException(
             "proposal-ite-4", "\"orderVenue\": null", "2026-12-07", SECOND_APPROVER_STATEMENT)

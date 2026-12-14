@@ -131,7 +131,8 @@ class SebReconciliationIntegrationTest {
         new BigDecimal("50.00"),
         randomUUID(),
         SystemAccount.FUND_INVESTMENT_CASH_CLEARING,
-        LocalDate.of(2025, 10, 2));
+        LocalDate.of(2025, 10, 2),
+        "Intress");
 
     // Bank statement for Oct 1 with closing balance = 1000.00 (no change)
     var xml = createFundInvestmentStatementWithClosingBalance("1000.00", "2025-10-01");

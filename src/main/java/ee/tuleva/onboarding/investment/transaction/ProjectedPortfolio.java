@@ -20,7 +20,7 @@ record ProjectedPortfolio(
     BigDecimal cashBefore,
     BigDecimal cashAfter,
     BigDecimal netAssets,
-    BigDecimal grossAssets) {
+    BigDecimal netAssetValue) {
 
   private static final int WEIGHT_SCALE = 10;
 
@@ -54,7 +54,7 @@ record ProjectedPortfolio(
         cash,
         cash.subtract(traded),
         securities.add(cash),
-        input.grossAssetValue());
+        input.netAssetValue());
   }
 
   private static BigDecimal signed(TransactionOrder order) {
@@ -78,12 +78,12 @@ record ProjectedPortfolio(
     return valuesAfter.getOrDefault(isin, ZERO);
   }
 
-  BigDecimal shareOfAssetsBefore(String isin) {
-    return valuesBefore.getOrDefault(isin, ZERO).divide(grossAssets, WEIGHT_SCALE, HALF_UP);
+  BigDecimal navShareBefore(String isin) {
+    return valuesBefore.getOrDefault(isin, ZERO).divide(netAssetValue, WEIGHT_SCALE, HALF_UP);
   }
 
-  BigDecimal shareOfAssetsAfter(String isin) {
-    return valuesAfter.getOrDefault(isin, ZERO).divide(grossAssets, WEIGHT_SCALE, HALF_UP);
+  BigDecimal navShareAfter(String isin) {
+    return valuesAfter.getOrDefault(isin, ZERO).divide(netAssetValue, WEIGHT_SCALE, HALF_UP);
   }
 
   BigDecimal cashWeightBefore() {

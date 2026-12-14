@@ -4,6 +4,8 @@ import static ee.tuleva.onboarding.banking.BankAccountType.DEPOSIT_EUR;
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.REVERSAL;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.ledger.SystemAccount.INCOMING_PAYMENTS_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
@@ -14,9 +16,13 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.banking.BankAccount;
+import ee.tuleva.onboarding.banking.BankEntryReference;
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
+import ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator;
 import ee.tuleva.onboarding.banking.statement.TransactionType;
+import ee.tuleva.onboarding.ledger.BankCharge;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.TradeSettlementDetails;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
@@ -40,6 +46,7 @@ class BankOperationProcessorTest {
       new BankAccount("EE123456789012345678", FUND_INVESTMENT_EUR, TKF100, "gw-test");
 
   @Mock FundBankLedger fundBankLedger;
+  @Mock BankReversals bankReversals;
   @Mock TradeSettlementParser tradeSettlementParser;
 
   @Mock PaymentCheckService paymentCheckService;
@@ -68,7 +75,81 @@ class BankOperationProcessorTest {
             eq(amount),
             any(UUID.class),
             eq(INCOMING_PAYMENTS_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
+  }
+
+  @Test
+  void processBankOperation_recordsInterestTheBankDebitsAsOverdraftInterest() {
+    var amount = new BigDecimal("-1.25");
+    var entry = createBankOperationEntry("INTR", amount, "arvelduskrediidi intress");
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordCharge(
+            eq(BankCharge.OVERDRAFT_INTEREST),
+            eq(TKF100),
+            eq(amount),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq("arvelduskrediidi intress"));
+    verify(fundBankLedger, never())
+        .recordInterestReceived(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void processBankOperation_booksAReversedServiceFeeAgainstItsOriginal() {
+    var amount = new BigDecimal("0.06");
+    var entry =
+        createBankOperationEntry("ADJT", amount, "Teenustasu RD313060795 tagastus", REVERSAL);
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(bankReversals)
+        .recordReversal(
+            TKF100,
+            amount,
+            BankEntryReference.of(FUND_INVESTMENT_ACCOUNT.iban(), "bank-op-ref"),
+            FUND_INVESTMENT_CASH_CLEARING,
+            LocalDate.of(2025, 10, 1),
+            "Teenustasu RD313060795 tagastus");
+    verify(fundBankLedger, never()).recordBankAdjustment(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void processBankOperation_parksAReversalOfAnUnknownOperationInSuspense() {
+    var entry = createBankOperationEntry("UNKN", new BigDecimal("10.00"), "tagastus", REVERSAL);
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordUnclassifiedBankEntry(
+            eq(TKF100),
+            eq(new BigDecimal("10.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq(new UnclassifiedEntryDetails(null, null, "tagastus", "UNKN")));
+    verify(bankReversals, never()).recordReversal(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void processBankOperation_parksAReversalWithoutATransactionCodeInSuspense() {
+    var entry = createBankOperationEntry(null, new BigDecimal("10.00"), "tagastus", REVERSAL);
+
+    processor.processBankOperation(entry, FUND_INVESTMENT_ACCOUNT);
+
+    verify(fundBankLedger)
+        .recordUnclassifiedBankEntry(
+            eq(TKF100),
+            eq(new BigDecimal("10.00")),
+            any(UUID.class),
+            eq(FUND_INVESTMENT_CASH_CLEARING),
+            eq(LocalDate.of(2025, 10, 1)),
+            eq(new UnclassifiedEntryDetails(null, null, "tagastus", null)));
+    verifyNoInteractions(bankReversals);
   }
 
   @Test
@@ -79,12 +160,14 @@ class BankOperationProcessorTest {
     processor.processBankOperation(entry, DEPOSIT_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TKF100),
             eq(amount),
             any(UUID.class),
             eq(INCOMING_PAYMENTS_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -110,7 +193,8 @@ class BankOperationProcessorTest {
 
     processor.processBankOperation(entry, DEPOSIT_ACCOUNT);
 
-    verify(fundBankLedger, never()).recordInterestReceived(any(), any(), any(), any(), any());
+    verify(fundBankLedger, never())
+        .recordInterestReceived(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -220,12 +304,14 @@ class BankOperationProcessorTest {
     processor.processBankOperation(entry, DEPOSIT_ACCOUNT);
 
     verify(fundBankLedger)
-        .recordBankFee(
+        .recordCharge(
+            eq(BankCharge.BANK_FEE),
             eq(TKF100),
             eq(amount),
             any(UUID.class),
             eq(INCOMING_PAYMENTS_CLEARING),
-            eq(LocalDate.of(2025, 10, 1)));
+            eq(LocalDate.of(2025, 10, 1)),
+            any());
   }
 
   @Test
@@ -484,7 +570,8 @@ class BankOperationProcessorTest {
             null,
             "OTHR",
             Instant.parse("2025-10-01T20:59:59.999999Z"),
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.processBankOperation(entry, DEPOSIT_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -505,7 +592,8 @@ class BankOperationProcessorTest {
             null,
             "INTR",
             null,
-            true);
+            true,
+            ORIGINAL);
 
     assertThatThrownBy(() -> processor.processBankOperation(entry, DEPOSIT_ACCOUNT))
         .isInstanceOf(IllegalStateException.class)
@@ -524,7 +612,8 @@ class BankOperationProcessorTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private BankStatementEntry createBankOperationEntry(String subFamilyCode, BigDecimal amount) {
@@ -533,6 +622,14 @@ class BankOperationProcessorTest {
 
   private BankStatementEntry createBankOperationEntry(
       String subFamilyCode, BigDecimal amount, String remittanceInformation) {
+    return createBankOperationEntry(subFamilyCode, amount, remittanceInformation, ORIGINAL);
+  }
+
+  private BankStatementEntry createBankOperationEntry(
+      String subFamilyCode,
+      BigDecimal amount,
+      String remittanceInformation,
+      ReversalIndicator reversalIndicator) {
     return new BankStatementEntry(
         null,
         amount,
@@ -543,6 +640,7 @@ class BankOperationProcessorTest {
         null,
         subFamilyCode,
         Instant.parse("2025-10-01T20:59:59.999999Z"),
-        true);
+        true,
+        reversalIndicator);
   }
 }

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.investment.check.fee;
 
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.investment.check.fee.FeeCheckSeverity.PASS;
 import static ee.tuleva.onboarding.investment.fees.FeeType.MANAGEMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -103,6 +104,7 @@ class CashSettlementCheckerIT {
         null,
         "ICDT",
         DEBITS_BOOKED,
-        true);
+        true,
+        ORIGINAL);
   }
 }

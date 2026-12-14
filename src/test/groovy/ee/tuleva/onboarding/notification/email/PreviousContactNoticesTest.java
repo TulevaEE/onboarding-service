@@ -76,7 +76,7 @@ class PreviousContactNoticesTest {
                     Map.of("emailChanged", true, "phoneChanged", false, "previousAddress", true)),
                 TAGS))
         .willReturn(message);
-    given(emailService.send(user, message, "contact_details_changed_en"))
+    given(emailService.send(message, "contact_details_changed_en"))
         .willReturn(Optional.of(accepted("old-message")));
 
     notices.onContactDetailsChanged(
@@ -118,9 +118,9 @@ class PreviousContactNoticesTest {
             emailService.newMandrillMessage(
                 "older@example.com", "previous_contact_activity_et", FIRST_NAME_ONLY, TAGS))
         .willReturn(toOlder);
-    given(emailService.send(user, toOld, "previous_contact_activity_et"))
+    given(emailService.send(toOld, "previous_contact_activity_et"))
         .willReturn(Optional.of(accepted("old-message")));
-    given(emailService.send(user, toOlder, "previous_contact_activity_et"))
+    given(emailService.send(toOlder, "previous_contact_activity_et"))
         .willReturn(Optional.of(accepted("older-message")));
 
     notices.sendActivityNotice(user, Locale.of("et"), SIGNED_AT);
@@ -149,9 +149,9 @@ class PreviousContactNoticesTest {
             emailService.newMandrillMessage(
                 "older@example.com", "previous_contact_activity_en", FIRST_NAME_ONLY, TAGS))
         .willReturn(toOlder);
-    given(emailService.send(user, toOld, "previous_contact_activity_en"))
+    given(emailService.send(toOld, "previous_contact_activity_en"))
         .willReturn(Optional.of(accepted("old-message")));
-    given(emailService.send(user, toOlder, "previous_contact_activity_en"))
+    given(emailService.send(toOlder, "previous_contact_activity_en"))
         .willReturn(Optional.of(accepted("older-message")));
     willThrow(new IllegalStateException())
         .given(emailPersistenceService)
@@ -175,8 +175,7 @@ class PreviousContactNoticesTest {
             emailService.newMandrillMessage(
                 "old@example.com", "previous_contact_activity_en", FIRST_NAME_ONLY, TAGS))
         .willReturn(message);
-    given(emailService.send(user, message, "previous_contact_activity_en"))
-        .willReturn(Optional.empty());
+    given(emailService.send(message, "previous_contact_activity_en")).willReturn(Optional.empty());
 
     notices.sendActivityNotice(user, Locale.ENGLISH, SIGNED_AT);
 

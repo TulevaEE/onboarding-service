@@ -63,7 +63,7 @@ public class CapitalTransferEmailSender {
             List.of("capital-transfer"),
             attachments);
 
-    Optional<MandrillMessageStatus> response = emailService.send(recipient, message, templateName);
+    Optional<MandrillMessageStatus> response = emailService.send(message, templateName);
     if (response.isPresent()) {
       var responseValue = response.get();
       emailPersistenceService.save(

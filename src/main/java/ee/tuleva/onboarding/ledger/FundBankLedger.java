@@ -68,24 +68,21 @@ public class FundBankLedger {
   }
 
   @Transactional
-  public LedgerTransaction recordBankFee(
+  public LedgerTransaction recordCharge(
+      BankCharge charge,
       TulevaFund fund,
       BigDecimal amount,
       UUID externalReference,
       SystemAccount clearingAccount,
-      LocalDate bookingDate) {
-    LedgerAccount bankFeeExpenseAccount = getSystemAccount(SystemAccount.BANK_FEE, fund);
-    LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
-
-    Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), BANK_FEE.name());
-
+      LocalDate bookingDate,
+      String description) {
     return ledgerTransactionService.createTransaction(
-        BANK_FEE,
+        charge.bookedAs(),
         transactionDate(bookingDate),
         externalReference,
-        metadata,
-        entry(bankFeeExpenseAccount, amount.negate()),
-        entry(clearingLedgerAccount, amount));
+        describedAs(charge.bookedAs(), description),
+        entry(getSystemAccount(charge.chargeAccount(), fund), amount.negate()),
+        entry(getSystemAccount(clearingAccount, fund), amount));
   }
 
   @Transactional
@@ -94,17 +91,16 @@ public class FundBankLedger {
       BigDecimal amount,
       UUID externalReference,
       SystemAccount clearingAccount,
-      LocalDate bookingDate) {
+      LocalDate bookingDate,
+      String description) {
     LedgerAccount clearingLedgerAccount = getSystemAccount(clearingAccount, fund);
     LedgerAccount interestIncomeAccount = getSystemAccount(SystemAccount.INTEREST_INCOME, fund);
-
-    Map<String, Object> metadata = Map.of(OPERATION_TYPE.getKey(), INTEREST_RECEIVED.name());
 
     return ledgerTransactionService.createTransaction(
         INTEREST_RECEIVED,
         transactionDate(bookingDate),
         externalReference,
-        metadata,
+        describedAs(INTEREST_RECEIVED, description),
         entry(clearingLedgerAccount, amount),
         entry(interestIncomeAccount, amount.negate()));
   }

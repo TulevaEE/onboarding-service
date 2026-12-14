@@ -144,6 +144,10 @@ public class TransactionCommand {
     return Optional.ofNullable(cash);
   }
 
+  String actorOrSystem() {
+    return actor == null ? "system" : actor;
+  }
+
   List<PriceDeviationConfirmation> sortedConfirmedPriceDeviations() {
     return confirmedPriceDeviations.stream()
         .sorted(Comparator.comparing(PriceDeviationConfirmation::isin))

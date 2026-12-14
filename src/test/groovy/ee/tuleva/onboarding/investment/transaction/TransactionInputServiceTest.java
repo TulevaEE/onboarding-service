@@ -310,6 +310,13 @@ class TransactionInputServiceTest {
             .add(breakdown.fundUnitsReservedValue());
     assertThat(liabilityComponents.add(new BigDecimal("700")))
         .isEqualByComparingTo(result.liabilities());
+    assertThat(result.liabilityBreakdown().reservedPayouts())
+        .isEqualByComparingTo(
+            breakdown
+                .pevaRava()
+                .add(breakdown.r16())
+                .add(ZERO.max(breakdown.r45Net().negate()))
+                .add(new BigDecimal("700")));
 
     BigDecimal receivableComponents =
         breakdown
@@ -814,6 +821,8 @@ class TransactionInputServiceTest {
 
     assertThat(result.liabilities()).isEqualByComparingTo(new BigDecimal("10000"));
     assertThat(result.freeCash()).isEqualByComparingTo(new BigDecimal("-10000"));
+    assertThat(result.liabilityBreakdown().reservedPayouts())
+        .isEqualByComparingTo(new BigDecimal("10000"));
   }
 
   @Test

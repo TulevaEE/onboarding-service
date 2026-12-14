@@ -84,8 +84,14 @@ class GeneralLedgerCoexistenceIntegrationTest {
     var bankEntryReference = UUID.nameUUIDFromBytes("TEST-ACCOUNT:entry-1".getBytes(UTF_8));
 
     assertThat(fundBankLedger.existsForExternalReference(bankEntryReference)).isFalse();
-    fundBankLedger.recordBankFee(
-        TKF100, new BigDecimal("1.50"), bankEntryReference, FUND_INVESTMENT_CASH_CLEARING, DATE);
+    fundBankLedger.recordCharge(
+        BankCharge.BANK_FEE,
+        TKF100,
+        new BigDecimal("1.50"),
+        bankEntryReference,
+        FUND_INVESTMENT_CASH_CLEARING,
+        DATE,
+        "Teenustasu");
     assertThat(fundBankLedger.existsForExternalReference(bankEntryReference)).isTrue();
   }
 

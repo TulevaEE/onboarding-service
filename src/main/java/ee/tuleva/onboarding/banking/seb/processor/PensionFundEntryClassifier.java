@@ -28,7 +28,10 @@ public class PensionFundEntryClassifier {
 
   public sealed interface Classification
       permits InterestReceived,
+          OverdraftInterest,
+          Reversal,
           BankFee,
+          FormerDepositaryFee,
           BankAdjustment,
           ManagementFeeRebate,
           UnrecognisedManagementCompanyCredit,
@@ -43,7 +46,13 @@ public class PensionFundEntryClassifier {
 
   public record InterestReceived() implements Classification {}
 
+  public record OverdraftInterest() implements Classification {}
+
+  public record Reversal() implements Classification {}
+
   public record BankFee() implements Classification {}
+
+  public record FormerDepositaryFee() implements Classification {}
 
   public record BankAdjustment() implements Classification {}
 
@@ -68,6 +77,21 @@ public class PensionFundEntryClassifier {
   public record Unclassified(String reason) implements Classification {}
 
   public Classification classify(BankStatementEntry entry) {
+    var classification = classifyAsBooked(entry);
+    return entry.isReversal() && isAChargeOrInterestTheBankReverses(classification)
+        ? new Reversal()
+        : classification;
+  }
+
+  private static boolean isAChargeOrInterestTheBankReverses(Classification classification) {
+    return classification instanceof InterestReceived
+        || classification instanceof OverdraftInterest
+        || classification instanceof BankFee
+        || classification instanceof FormerDepositaryFee
+        || classification instanceof BankAdjustment;
+  }
+
+  private Classification classifyAsBooked(BankStatementEntry entry) {
     var code = entry.subFamilyCode();
     if (code != null) {
       var byCode = classifyByCode(entry, code);
@@ -81,7 +105,7 @@ public class PensionFundEntryClassifier {
   private Optional<Classification> classifyByCode(BankStatementEntry entry, String code) {
     switch (code) {
       case "INTR" -> {
-        return Optional.of(new InterestReceived());
+        return Optional.of(interest(entry));
       }
       case "FEES", "COMM" -> {
         return Optional.of(new BankFee());
@@ -98,6 +122,10 @@ public class PensionFundEntryClassifier {
       return Optional.of(new ManagementFeeRebate());
     }
     return Optional.empty();
+  }
+
+  private static Classification interest(BankStatementEntry entry) {
+    return entry.amount().signum() < 0 ? new OverdraftInterest() : new InterestReceived();
   }
 
   private Classification classifyByCounterparty(BankStatementEntry entry, @Nullable String code) {
@@ -117,7 +145,7 @@ public class PensionFundEntryClassifier {
       return new OwnAccountTransfer();
     }
     if (sebAccountConfiguration.getBankFeeIbans().contains(details.getIban())) {
-      return new BankFee();
+      return new FormerDepositaryFee();
     }
     return new Unclassified("unknown counterparty");
   }

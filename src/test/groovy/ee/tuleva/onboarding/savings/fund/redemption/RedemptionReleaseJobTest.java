@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.ReleaseOutcome.SKIPPED;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.times;
 import static org.mockito.BDDMockito.willThrow;
 
 import ee.tuleva.onboarding.aml.RedemptionRelease;
@@ -24,6 +25,7 @@ class RedemptionReleaseJobTest {
 
   @Mock private RedemptionReleases redemptionReleases;
   @Mock private RedemptionHoldService redemptionHoldService;
+  @Mock private RedemptionHoldNotifier notifier;
   @InjectMocks private RedemptionReleaseJob job;
 
   private final RedemptionRelease ofAHeldPayout =
@@ -70,9 +72,7 @@ class RedemptionReleaseJobTest {
   void appliesTheOthersWhenOneFails() {
     given(redemptionReleases.pending())
         .willReturn(List.of(ofAHeldPayout, ofAHoldBeforeHoldTimes, ofAChangedHold));
-    willThrow(new IllegalStateException("payout could not be sent"))
-        .given(redemptionHoldService)
-        .release(ofAHeldPayout);
+    willThrow(notFound(ofAHeldPayout)).given(redemptionHoldService).release(ofAHeldPayout);
     given(redemptionHoldService.release(ofAHoldBeforeHoldTimes)).willReturn(RELEASED);
     given(redemptionHoldService.release(ofAChangedHold)).willReturn(SKIPPED);
 
@@ -80,6 +80,183 @@ class RedemptionReleaseJobTest {
 
     then(redemptionHoldService).should().release(ofAHoldBeforeHoldTimes);
     then(redemptionHoldService).should().release(ofAChangedHold);
+  }
+
+  @Test
+  void aFailureFollowedBySuccessTellsOpsNothing() {
+    given(redemptionReleases.pending()).willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout))
+        .willThrow(notFound(ofAHeldPayout))
+        .willReturn(RELEASED);
+
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aSecondFailureInARowTellsOpsOnceAndFurtherFailuresNothingMore() {
+    given(redemptionReleases.pending()).willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(true);
+
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+
+    then(redemptionHoldService).should(times(4)).release(ofAHeldPayout);
+    then(notifier)
+        .should(times(1))
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+  }
+
+  @Test
+  void aSecondFailureInARowTellsOpsAboutEachRelease() {
+    given(redemptionReleases.pending()).willReturn(List.of(ofAHeldPayout, ofAChangedHold));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAChangedHold)).willThrow(notFound(ofAChangedHold));
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(true);
+    given(notifier.notifyReleaseNotApplied(ofAChangedHold.requestId(), ofAChangedHold.releaseId()))
+        .willReturn(true);
+
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier)
+        .should()
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+    then(notifier)
+        .should()
+        .notifyReleaseNotApplied(ofAChangedHold.requestId(), ofAChangedHold.releaseId());
+  }
+
+  @Test
+  void aFailureAfterAnUndeliveredMessageTellsOpsAgain() {
+    given(redemptionReleases.pending()).willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(false)
+        .willReturn(true);
+
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier)
+        .should(times(2))
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+  }
+
+  @Test
+  void aSuccessClearsTheFailuresSoOnlyTwoNewFailuresInARowTellOpsAgain() {
+    given(redemptionReleases.pending()).willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout))
+        .willThrow(notFound(ofAHeldPayout), notFound(ofAHeldPayout))
+        .willReturn(SKIPPED)
+        .willThrow(notFound(ofAHeldPayout))
+        .willReturn(RELEASED_PAYOUT_FAILED)
+        .willThrow(notFound(ofAHeldPayout), notFound(ofAHeldPayout));
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(true);
+
+    for (int poll = 0; poll < 7; poll++) {
+      job.applyReleases();
+    }
+
+    then(notifier)
+        .should(times(2))
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+  }
+
+  @Test
+  void aPollWithoutTheReleaseClearsItsFailureSoTheNextFailureTellsOpsNothing() {
+    given(redemptionReleases.pending())
+        .willReturn(List.of(ofAHeldPayout))
+        .willReturn(List.of(ofAChangedHold))
+        .willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAChangedHold)).willReturn(RELEASED);
+
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void anEmptyPollClearsAFailureSoTheNextFailureTellsOpsNothing() {
+    given(redemptionReleases.pending())
+        .willReturn(List.of(ofAHeldPayout))
+        .willReturn(List.of())
+        .willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aFailedReadKeepsTheFailuresSoTheNextFailureTellsOps() {
+    given(redemptionReleases.pending())
+        .willReturn(List.of(ofAHeldPayout))
+        .willThrow(new IllegalStateException("aml-service is down"))
+        .willReturn(List.of(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(true);
+
+    job.applyReleases();
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier)
+        .should()
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+  }
+
+  @Test
+  void otherReleasesAppliedInTheSamePollsDoNotClearAFailure() {
+    given(redemptionReleases.pending())
+        .willReturn(List.of(ofAHoldBeforeHoldTimes, ofAHeldPayout, ofAChangedHold));
+    given(redemptionHoldService.release(ofAHoldBeforeHoldTimes)).willReturn(RELEASED);
+    given(redemptionHoldService.release(ofAHeldPayout)).willThrow(notFound(ofAHeldPayout));
+    given(redemptionHoldService.release(ofAChangedHold)).willReturn(SKIPPED);
+    given(notifier.notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId()))
+        .willReturn(true);
+
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier)
+        .should()
+        .notifyReleaseNotApplied(ofAHeldPayout.requestId(), ofAHeldPayout.releaseId());
+  }
+
+  @Test
+  void appliedOrSkippedReleasesTellOpsNothing() {
+    given(redemptionReleases.pending())
+        .willReturn(List.of(ofAHeldPayout, ofAHoldBeforeHoldTimes, ofAChangedHold));
+    given(redemptionHoldService.release(ofAHeldPayout)).willReturn(RELEASED);
+    given(redemptionHoldService.release(ofAHoldBeforeHoldTimes)).willReturn(RELEASED_PAYOUT_FAILED);
+    given(redemptionHoldService.release(ofAChangedHold)).willReturn(SKIPPED);
+
+    job.applyReleases();
+    job.applyReleases();
+
+    then(notifier).shouldHaveNoInteractions();
+  }
+
+  private static IllegalArgumentException notFound(RedemptionRelease release) {
+    return new IllegalArgumentException("Redemption request not found: id=" + release.requestId());
   }
 
   @Test

@@ -37,6 +37,7 @@
   "slowest10TestClassesSeconds": 172.5,
   "springBootTests": 80,
   "suiteWallTimeSeconds": null,
+  "testClassesLeakingState": 0,
   "testClassesLeavingRows": 0,
   "testClassesOver10Seconds": 10,
   "testClassesTotal": 1280,

@@ -5,6 +5,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static ee.tuleva.onboarding.testsupport.ProductionClasses.PRODUCTION_CLASSES;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
  * .java} on {@code investment.transaction} carries {@code @ApplicationModule}. This test enforces
  * the intended sub-module boundary directly with ArchUnit until such an annotation is added.
  */
+@Tag("architecture")
 class TransactionModuleBoundaryTest {
 
   private static final String TRANSACTION_PACKAGE = "ee.tuleva.onboarding.investment.transaction";

@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.notification.email;
 
+import static org.springframework.core.NestedExceptionUtils.getMostSpecificCause;
+
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
@@ -8,8 +10,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.retry.RetryListener;
 import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryState;
 import org.springframework.core.retry.RetryTemplate;
+import org.springframework.core.retry.Retryable;
 import org.springframework.web.client.ResourceAccessException;
 
 @Configuration
@@ -17,6 +22,7 @@ import org.springframework.web.client.ResourceAccessException;
 class MandrillConfiguration {
 
   private static final Duration FIRST_RETRY_DELAY = Duration.ofMillis(200);
+  private static final Duration PERSON_EMAIL_RETRY_DELAY = Duration.ofSeconds(1);
 
   @Bean
   @Nullable MandrillClient mandrillClient(
@@ -46,6 +52,23 @@ class MandrillConfiguration {
     return new RetryTemplate(policy);
   }
 
+  @Bean
+  static RetryTemplate personEmailRetryTemplate() {
+    return personEmailRetryTemplateWithFirstDelay(PERSON_EMAIL_RETRY_DELAY);
+  }
+
+  static RetryTemplate personEmailRetryTemplateWithFirstDelay(Duration retryDelay) {
+    var policy =
+        RetryPolicy.builder()
+            .predicate(MandrillHttp::promptlyFailedToReachMandrill)
+            .maxRetries(1)
+            .delay(retryDelay)
+            .build();
+    var retryTemplate = new RetryTemplate(policy);
+    retryTemplate.setRetryListener(new LogFailureBeforeRetry());
+    return retryTemplate;
+  }
+
   private static boolean mayBeSentAgain(Throwable failure) {
     return MandrillHttp.neverReachedMandrill(failure)
         || mandrillAnsweredWithAnError(failure)
@@ -59,5 +82,16 @@ class MandrillConfiguration {
   private static boolean failedBeforeAnyAnswer(Throwable failure) {
     return failure instanceof ResourceAccessException
         && MandrillHttp.causes(failure).noneMatch(HttpTimeoutException.class::isInstance);
+  }
+
+  private static class LogFailureBeforeRetry implements RetryListener {
+    @Override
+    public void beforeRetry(RetryPolicy retryPolicy, Retryable<?> retryable, RetryState state) {
+      var cause = getMostSpecificCause(state.getLastException());
+      log.warn(
+          "Email never reached Mandrill, sending it once more: reason={}, message={}",
+          cause.getClass().getSimpleName(),
+          cause.getMessage());
+    }
   }
 }

@@ -27,7 +27,21 @@ public record BankStatementEntry(
     @Nullable String endToEndId,
     @Nullable String subFamilyCode,
     @Nullable Instant receivedBefore,
-    boolean booked) {
+    boolean booked,
+    ReversalIndicator reversalIndicator) {
+
+  public enum ReversalIndicator {
+    ORIGINAL,
+    REVERSAL;
+
+    static ReversalIndicator of(@Nullable Boolean rvslInd) {
+      return Boolean.TRUE.equals(rvslInd) ? REVERSAL : ORIGINAL;
+    }
+  }
+
+  public boolean isReversal() {
+    return reversalIndicator == ReversalIndicator.REVERSAL;
+  }
 
   @RequiredArgsConstructor
   public static final class CounterPartyDetails {
@@ -91,7 +105,8 @@ public record BankStatementEntry(
         endToEndId,
         subFamilyCode,
         receivedBefore,
-        entry.getSts() == ee.tuleva.onboarding.banking.iso20022.camt053.EntryStatus2Code.BOOK);
+        entry.getSts() == ee.tuleva.onboarding.banking.iso20022.camt053.EntryStatus2Code.BOOK,
+        ReversalIndicator.of(entry.isRvslInd()));
   }
 
   @Nullable
@@ -149,7 +164,8 @@ public record BankStatementEntry(
         endToEndId,
         subFamilyCode,
         receivedBefore,
-        entry.getSts() == EntryStatus2Code.BOOK);
+        entry.getSts() == EntryStatus2Code.BOOK,
+        ReversalIndicator.of(entry.isRvslInd()));
   }
 
   @Nullable

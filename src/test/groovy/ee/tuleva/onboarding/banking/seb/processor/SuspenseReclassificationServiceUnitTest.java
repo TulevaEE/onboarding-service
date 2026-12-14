@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.banking.seb.processor;
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.BANK_FEE;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.TRADE_SETTLEMENT;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.UNCLASSIFIED_BANK_ENTRY;
@@ -112,7 +113,8 @@ class SuspenseReclassificationServiceUnitTest {
                     null,
                     "SUBS",
                     null,
-                    true)))
+                    true,
+                    ORIGINAL)))
         .willReturn(
             new PensionFundEntryClassifier.TradeSettlement(
                 new TradeSettlementInfo(
@@ -193,7 +195,8 @@ class SuspenseReclassificationServiceUnitTest {
             new BigDecimal("2.00"),
             transaction.getExternalReference(),
             SystemAccount.UNCLASSIFIED_BANK_ENTRY,
-            BOOKING_DATE);
+            BOOKING_DATE,
+            "Intress");
   }
 
   @Test

@@ -13,6 +13,8 @@ import ee.tuleva.onboarding.banking.check.payment.PaymentCheckType;
 import ee.tuleva.onboarding.banking.statement.BankStatement;
 import ee.tuleva.onboarding.banking.statement.BankStatementBalance;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
+import ee.tuleva.onboarding.ledger.BankCharge;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -34,6 +36,7 @@ public class PensionFundStatementProcessor {
 
   private final PensionFundEntryClassifier classifier;
   private final FundBankLedger fundBankLedger;
+  private final BankReversals bankReversals;
   private final PaymentCheckService paymentCheckService;
 
   public void process(BankStatement statement, BankAccount account) {
@@ -109,10 +112,47 @@ public class PensionFundStatementProcessor {
     switch (classifier.classify(entry)) {
       case PensionFundEntryClassifier.InterestReceived() ->
           fundBankLedger.recordInterestReceived(
-              fund, amount, externalReference, account.ledgerAccount(), bookingDate);
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
+      case PensionFundEntryClassifier.OverdraftInterest() ->
+          fundBankLedger.recordCharge(
+              BankCharge.OVERDRAFT_INTEREST,
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.BankFee() ->
-          fundBankLedger.recordBankFee(
-              fund, amount, externalReference, account.ledgerAccount(), bookingDate);
+          fundBankLedger.recordCharge(
+              BankCharge.BANK_FEE,
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
+      case PensionFundEntryClassifier.FormerDepositaryFee() ->
+          fundBankLedger.recordCharge(
+              BankCharge.FORMER_DEPOSITARY_FEE,
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
+      case PensionFundEntryClassifier.Reversal() ->
+          bankReversals.recordReversal(
+              fund,
+              amount,
+              externalReference,
+              account.ledgerAccount(),
+              bookingDate,
+              entry.remittanceInformation());
       case PensionFundEntryClassifier.BankAdjustment() ->
           fundBankLedger.recordBankAdjustment(
               fund, amount, externalReference, account.ledgerAccount(), bookingDate);

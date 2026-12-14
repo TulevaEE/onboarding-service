@@ -44,7 +44,7 @@ public class PaymentEmailService {
             decision.emailTags("pillar_3.1", "mandate", "payment"),
             payment.isGift() ? emptyList() : cancelReminderEmailsAndGetMandateAttachment(user));
     emailService
-        .send(user, mandrillMessage, templateName)
+        .send(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(
@@ -80,7 +80,7 @@ public class PaymentEmailService {
     MandrillMessage mandrillMessage =
         emailService.newMandrillMessage(user.getEmail(), templateName, mergeVars, tags);
     emailService
-        .send(user, mandrillMessage, templateName)
+        .send(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

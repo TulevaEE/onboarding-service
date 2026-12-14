@@ -1,17 +1,23 @@
 package ee.tuleva.onboarding.banking.seb.processor
 
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.REVERSAL
+
 import ee.tuleva.onboarding.banking.ManagementCompanies
 import ee.tuleva.onboarding.banking.processor.TradeSettlementParser
 import ee.tuleva.onboarding.banking.processor.TradeSettlementParser.TradeSettlementInfo
 import ee.tuleva.onboarding.banking.seb.SebAccountConfiguration
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.BankAdjustment
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.BankFee
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.FormerDepositaryFee
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.InterestReceived
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeePayment
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.ManagementFeeRebate
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.OverdraftInterest
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.OwnAccountTransfer
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarContribution
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.RegistrarPayout
+import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Reversal
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.TradeSettlement
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.Unclassified
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier.UnderlyingFundManagementFeePayment
@@ -68,6 +74,13 @@ class PensionFundEntryClassifierSpec extends Specification {
     where:
     description                              | entry                                                                              | expected
     "detail-less interest"                   | entry("INTR", 2.00, null, null, "intress")                                         | new InterestReceived()
+    "interest the bank debits is overdraft interest" | entry("INTR", -1.25, null, null, "arvelduskrediidi intress")              | new OverdraftInterest()
+    "a reversed service fee"                 | reversal("ADJT", 0.06, null, null, "Teenustasu RD313060795 tagastus")             | new Reversal()
+    "a reversed fee under its own code"      | reversal("FEES", 0.06, null, null, "Teenustasu tagastus")                         | new Reversal()
+    "a reversal of earned interest is no overdraft interest" | reversal("INTR", -5.00, null, null, "Intress tagastus")   | new Reversal()
+    "a reversed overdraft charge"            | reversal("INTR", 1.25, null, null, "Arvelduskrediidi intress tagastus")           | new Reversal()
+    "a reversed registrar payment stays the registrar's" | reversal("RCDT", 100.00, "AS Pensionikeskus", REGISTRAR_IBAN, "laekumine") | new RegistrarContribution()
+    "a reversed trade settlement stays a trade" | reversal("SUBS", 1071209.00, null, null, SUBS_BUY)                             | developedWorldSettlement("DLA0544429", 31426.66, 34.085995776)
     "detail-less bank fee"                   | entry("FEES", -5.00, null, null, "teenustasu")                                     | new BankFee()
     "commission as bank fee"                 | entry("COMM", -0.48, null, null, "komisjonitasu")                                  | new BankFee()
     "detail-less adjustment"                 | entry("ADJT", 0.50, null, null, "korrektsioon")                                    | new BankAdjustment()
@@ -107,7 +120,7 @@ class PensionFundEntryClassifierSpec extends Specification {
     "subfund redemption settlement"          | entry("REDM", 993343.12, null, null, REDM_SALE)                                    | developedWorldSettlement("DLA0695877", new BigDecimal("59145"), 33.295)
     "own account transfer in"                | entry("ESCT", 1633975.32, "TULEVA MAAILMA AKTSIATE PENSIONIFOND", OWN_ACCOUNT_IBAN, "Ülekanne fondi teisele kontole") | new OwnAccountTransfer()
     "own account transfer out"               | entry("ICDT", -50000.00, "TULEVA MAAILMA AKTSIATE PENSIONIFOND", OWN_ACCOUNT_IBAN, "Ülekanne fondi teisele kontole") | new OwnAccountTransfer()
-    "legacy bank service invoice"            | entry("ESCT", -140.00, "Swedbank AS", BANK_FEE_IBAN, "Arve nr 03-03-2026-3")       | new BankFee()
+    "an invoice of the former depositary bank is no bank fee" | entry("ESCT", -140.00, "Swedbank AS", BANK_FEE_IBAN, "Arve nr 03-03-2026-3") | new FormerDepositaryFee()
     "detailed ADJT from unknown party"       | entry("ADJT", 12.34, "Random Company OU", OTHER_IBAN, "korrektsioon")              | new Unclassified("unknown counterparty")
     "enriched kickback booking"              | entry("BOOK", 4370.58, "BlackRock AM", OTHER_IBAN, "Management fee kickback VP00001") | new ManagementFeeRebate()
     "detail-less kickback debit goes to suspense" | entry("BOOK", -4370.58, null, null, "Management fee kickback VP00001") | new Unclassified("subFamilyCode=BOOK")
@@ -122,6 +135,16 @@ class PensionFundEntryClassifierSpec extends Specification {
   static TradeSettlement developedWorldSettlement(
       String brokerReference, BigDecimal units, BigDecimal price) {
     new TradeSettlement(new TradeSettlementInfo(new TradeSettlementDetails(brokerReference, "IE00BFG1TM61", "BDWTEIA", "iShares Developed World Screened Index Fund", price), units))
+  }
+
+  static BankStatementEntry reversal(
+      String subFamilyCode, BigDecimal amount, String counterpartyName, String counterpartyIban,
+      String remittanceInformation) {
+    def original = entry(subFamilyCode, amount, counterpartyName, counterpartyIban, remittanceInformation)
+    new BankStatementEntry(
+        original.details(), original.amount(), original.currencyCode(), original.transactionType(),
+        original.remittanceInformation(), original.externalId(), original.endToEndId(),
+        original.subFamilyCode(), original.receivedBefore(), original.booked(), REVERSAL)
   }
 
   static BankStatementEntry entry(
@@ -139,6 +162,6 @@ class PensionFundEntryClassifierSpec extends Specification {
         "entry-ref",
         null,
         subFamilyCode,
-        null, true)
+        null, true, ORIGINAL)
   }
 }

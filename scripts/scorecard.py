@@ -9,6 +9,7 @@ Inputs (produced by ./gradlew test pmdMain, plus optional pitest):
   build/metrics/modulith.json           ModuleMetricsTest emitter
   build/metrics/cohesion.json           CohesionMetricsTest emitter (LCOM4)
   build/metrics/db-leftovers/*.jsonl    DatabaseLeftoverListener, one line per database test class
+  build/metrics/state-leftovers/*.jsonl GlobalStateLeftoverListener, one line per test class
   build/reports/pmd/main.xml            PMD complexity/cohesion ruleset
   build/reports/jacoco/test/jacocoTestReport.xml
   build/reports/pitest/mutations.xml    optional, full runs only
@@ -20,8 +21,9 @@ is not blocked). Everything else is informational trend data, including
 disconnectedClasses, whose ratchet CohesionMetricsTest owns in
 metrics/baseline.json.
 
-CI's scorecard job runs this against the build job's reports, so a regression
-fails on the branch that introduces it rather than on the next one to run it.
+CI's coverage job runs this once it has merged the test shards' reports, so a
+regression fails on the branch that introduces it rather than on the next one
+to run it.
 """
 
 import json
@@ -49,6 +51,7 @@ LOWER_IS_BETTER = [
     "unmarkedPackages",
     "springBootTests",
     "testClassesLeavingRows",
+    "testClassesLeakingState",
     "top15ClassLines",
     "overMockedTestShare",
     "interactionVerifyingTestShare",
@@ -180,10 +183,10 @@ def convention_metrics():
         text=True,
     ).stdout.splitlines()
     slow_tests = []
-    results = ROOT / "build" / "test-results" / "test"
+    results = ROOT / "build" / "test-results"
     if results.exists():
         import xml.etree.ElementTree as ET2
-        for f in results.glob("*.xml"):
+        for f in results.glob("*/*.xml"):
             try:
                 root = ET2.parse(f).getroot()
                 slow_tests.append((float(root.get("time", 0)), root.get("name", f.name)))
@@ -249,6 +252,21 @@ def database_leftover_metrics():
                 f" added={len(change['added'])}, removed={len(change['removed'])}"
             )
     return {"testClassesLeavingRows": len({finding["testClass"] for finding in findings})}
+
+
+def state_leftover_metrics():
+    findings = [
+        json.loads(line)
+        for report in sorted((ROOT / "build" / "metrics" / "state-leftovers").glob("*.jsonl"))
+        for line in report.open(encoding="utf-8", newline="\n")
+    ]
+    if not findings:
+        raise SystemExit("No state leftover reports found, run ./gradlew test first")
+    print(f"State leftovers: testClassesChecked={len(findings)}")
+    leaking = [finding for finding in findings if finding["leaks"]]
+    for finding in leaking:
+        print(f"State left behind by {finding['testClass']}: {', '.join(finding['leaks'])}")
+    return {"testClassesLeakingState": len({finding["testClass"] for finding in leaking})}
 
 
 def previous_scorecard():
@@ -331,6 +349,7 @@ def main():
         compiler_warning_metrics,
         cohesion_metrics,
         database_leftover_metrics,
+        state_leftover_metrics,
         test_quality_metrics,
     ]:
         current.update(collect())

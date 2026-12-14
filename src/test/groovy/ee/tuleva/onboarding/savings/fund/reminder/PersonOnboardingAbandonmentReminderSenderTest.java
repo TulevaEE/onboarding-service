@@ -43,7 +43,7 @@ class PersonOnboardingAbandonmentReminderSenderTest {
     var response = mandrillResponse("message-id", "sent");
     given(
             emailService.attemptSendFromBackgroundJob(
-                saver, message, "savings_fund_onboarding_abandonment_person_et"))
+                message, "savings_fund_onboarding_abandonment_person_et"))
         .willReturn(Optional.of(response));
 
     sender.send(reminder(ESTONIAN));
@@ -58,7 +58,7 @@ class PersonOnboardingAbandonmentReminderSenderTest {
     var response = mandrillResponse("message-id", "sent");
     given(
             emailService.attemptSendFromBackgroundJob(
-                saver, message, "savings_fund_onboarding_abandonment_person_en"))
+                message, "savings_fund_onboarding_abandonment_person_en"))
         .willReturn(Optional.of(response));
 
     sender.send(reminder(ENGLISH));
@@ -73,7 +73,7 @@ class PersonOnboardingAbandonmentReminderSenderTest {
     var response = mandrillResponse("message-id", "rejected");
     given(
             emailService.attemptSendFromBackgroundJob(
-                saver, message, "savings_fund_onboarding_abandonment_person_et"))
+                message, "savings_fund_onboarding_abandonment_person_et"))
         .willReturn(Optional.of(response));
 
     sender.send(reminder(ESTONIAN));
@@ -87,7 +87,7 @@ class PersonOnboardingAbandonmentReminderSenderTest {
     var message = message(ESTONIAN, "savings_fund_onboarding_abandonment_person_et", "0,28");
     given(
             emailService.attemptSendFromBackgroundJob(
-                saver, message, "savings_fund_onboarding_abandonment_person_et"))
+                message, "savings_fund_onboarding_abandonment_person_et"))
         .willReturn(Optional.empty());
 
     sender.send(reminder(ESTONIAN));

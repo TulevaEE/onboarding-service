@@ -121,8 +121,7 @@ class SriCalculator {
     var excessKurtosis = m2 > 0 ? (s4 / n) / (sigma * sigma * sigma * sigma) - 3.0 : 0.0;
 
     var valueAtRisk = valueAtRiskOverHoldingPeriod(sigma, skew, excessKurtosis);
-    var vev =
-        (Math.sqrt(Z * Z - 2 * valueAtRisk) - Z) / Math.sqrt(RECOMMENDED_HOLDING_PERIOD_YEARS);
+    var vev = valueAtRiskEquivalentVolatility(valueAtRisk);
     if (!Double.isFinite(vev)) {
       log.warn(
           "Skipping unusable risk indicator reference point: date={}, observations={}, sigma={},"
@@ -156,7 +155,7 @@ class SriCalculator {
                 HOLDING_PERIOD_TRADING_DAYS)));
   }
 
-  private double valueAtRiskOverHoldingPeriod(double sigma, double skew, double excessKurtosis) {
+  static double valueAtRiskOverHoldingPeriod(double sigma, double skew, double excessKurtosis) {
     var horizon = HOLDING_PERIOD_TRADING_DAYS;
     var rootHorizon = Math.sqrt(horizon);
     return -sigma
@@ -166,6 +165,10 @@ class SriCalculator {
                 + KURTOSIS_COEFFICIENT * (excessKurtosis / horizon)
                 - SKEW_SQUARED_COEFFICIENT * (skew * skew / horizon))
         - 0.5 * sigma * sigma * horizon;
+  }
+
+  static double valueAtRiskEquivalentVolatility(double valueAtRisk) {
+    return (Math.sqrt(Z * Z - 2 * valueAtRisk) - Z) / Math.sqrt(RECOMMENDED_HOLDING_PERIOD_YEARS);
   }
 
   private record DatedReturn(LocalDate date, LocalDate previousDate, double value) {}

@@ -88,6 +88,27 @@ class FtConfirmationImportJobTest {
   }
 
   @Test
+  void run_theSamePdfInTwoEmailsWrittenWithOtherDecimals_isVerifiedOnce() {
+    FtConfirmation otherDecimals =
+        new FtConfirmation(
+            TulevaFund.TKF100,
+            "IE00BFG1TM61",
+            LocalDate.of(2026, 1, 15),
+            new BigDecimal("2500.00"),
+            new BigDecimal("12.3456"));
+    givenPdfs(
+        "ft-confirmations/MID1-00_firstemail.pdf",
+        confirmation("IE00BFG1TM61"),
+        "ft-confirmations/MID1-00_secondemail.pdf",
+        otherDecimals);
+
+    job.run();
+
+    verify(verificationService)
+        .verifyAll(List.of(confirmation("IE00BFG1TM61")), FtConfirmationImportJob.JOB_ACTOR);
+  }
+
+  @Test
   void run_cancellationNamedLikeTheConfirmationItCancels_isVerifiedBesideIt() {
     givenPdfs(
         "ft-confirmations/MID1-00_firstemail.pdf", confirmation("IE00BFG1TM61"),

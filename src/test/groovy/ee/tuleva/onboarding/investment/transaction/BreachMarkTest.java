@@ -142,9 +142,11 @@ class BreachMarkTest {
   void aRealBreachAppliesOnlyToABatchThatBuysNoneOfItsInstrument_aTechnicalOneToAnyBatch() {
     var sellsIt = List.of(order(SELL, ISIN), order(BUY, OTHER_ISIN));
     var buysIt = List.of(order(SELL, OTHER_ISIN), order(BUY, ISIN));
+    var sellsAndBuysIt = List.of(order(SELL, ISIN), order(BUY, ISIN));
 
     assertThat(realBreach(ISIN).appliesTo(sellsIt)).isTrue();
     assertThat(realBreach(ISIN).appliesTo(buysIt)).isFalse();
+    assertThat(realBreach(ISIN).appliesTo(sellsAndBuysIt)).isFalse();
     assertThat(mark(POSITION_LIMIT, ISIN).appliesTo(buysIt)).isTrue();
   }
 

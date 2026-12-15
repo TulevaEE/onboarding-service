@@ -26,6 +26,14 @@ public class HardPositionBreaches {
         .reduce((later, earlier) -> earlier);
   }
 
+  public boolean clearedInACheckBetween(
+      TulevaFund fund, String isin, LocalDate from, LocalDate until) {
+    return limitCheckEventRepository
+        .findByFundAndCheckTypeAndCheckDateBetween(fund, POSITION, from, until)
+        .stream()
+        .anyMatch(check -> !isOverItsHardLimit(check, isin));
+  }
+
   private Stream<LimitCheckEvent> storedChecksFromTheLatestBack(TulevaFund fund, LocalDate asOf) {
     return Stream.iterate(
             latestCheck(fund, asOf),

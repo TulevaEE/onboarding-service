@@ -22,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 @NullMarked
 class BreachMarks {
 
+  static final String REAL_BREACH_MARKED = "REAL_BREACH_MARKED";
+  static final String FIRST_DETECTED_ON = "firstDetectedOn";
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
 
   private final TransactionBatchRepository batchRepository;
@@ -113,7 +115,7 @@ class BreachMarks {
   private static String auditEventOf(BreachMarkType type) {
     return switch (type) {
       case TECHNICAL -> "TECHNICAL_BREACH_MARKED";
-      case REAL_REBALANCE_FOLLOWS -> "REAL_BREACH_MARKED";
+      case REAL_REBALANCE_FOLLOWS -> REAL_BREACH_MARKED;
     };
   }
 
@@ -124,7 +126,7 @@ class BreachMarks {
       payload.put("isin", mark.isin());
     }
     payload.put("reason", mark.reason());
-    putDay(payload, "firstDetectedOn", mark.firstDetectedOn());
+    putDay(payload, FIRST_DETECTED_ON, mark.firstDetectedOn());
     putDay(payload, "rebalanceDueOn", mark.rebalanceDueOn());
     putDay(payload, "rebalanceOn", mark.rebalanceOn());
     return payload;

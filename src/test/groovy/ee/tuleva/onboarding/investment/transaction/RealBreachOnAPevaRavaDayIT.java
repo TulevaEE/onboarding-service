@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ee.tuleva.onboarding.investment.check.limit.HardPositionBreaches;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +28,8 @@ import org.springframework.context.annotation.Import;
 @Import({
   PevaRavaDayFixture.Stack.class,
   BreachMarks.class,
+  RebalanceDeadlines.class,
+  HardPositionBreaches.class,
   BatchConfirmations.class,
   TwoConfirmationsRule.class,
   AdminTokenAuthenticator.class,

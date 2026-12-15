@@ -7,10 +7,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 class BreachMarks {
 
   private static final ZoneId TALLINN = ZoneId.of(TIMEZONE);
-  private static final int WORKING_DAYS_WITHIN_WHICH_THE_REBALANCE_FOLLOWS = 2;
 
   private final TransactionBatchRepository batchRepository;
   private final TransactionCommandRepository commandRepository;
@@ -28,43 +30,53 @@ class BreachMarks {
   private final TransactionAuditEventRepository auditEventRepository;
   private final BatchConfirmations batchConfirmations;
   private final PreTradeCheckGate preTradeCheckGate;
+  private final RebalanceDeadlines rebalanceDeadlines;
   private final EstonianCalendar estonianCalendar;
   private final Clock clock;
 
   @Transactional
   BreachMark markTechnical(Long batchId, MarkTechnicalBreachRequest request, String actor) {
     return mark(
-        batchId,
+        DraftBatches.requireDraft(batchRepository, batchId),
         BreachMark.technical(
             request.kind(), request.isin(), request.reason(), actor, Instant.now(clock)));
   }
 
   @Transactional
   BreachMark markReal(Long batchId, MarkRealBreachRequest request, String actor) {
+    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, batchId);
     Instant markedAt = Instant.now(clock);
-    requireARebalanceWithinTwoWorkingDays(
-        batchId, request.rebalanceOn(), LocalDate.ofInstant(markedAt, TALLINN));
+    LocalDate markedOn = LocalDate.ofInstant(markedAt, TALLINN);
+    RebalanceDeadline deadline =
+        rebalanceDeadlines.forTheBreachOf(batch.getFund(), request.isin(), markedOn);
+    requireARebalanceInTime(batchId, request.rebalanceOn(), markedOn, deadline);
     return mark(
-        batchId,
+        batch,
         BreachMark.realWithRebalanceOn(
-            request.rebalanceOn(), request.isin(), request.reason(), actor, markedAt));
+            request.rebalanceOn(), deadline, request.isin(), request.reason(), actor, markedAt));
   }
 
-  private void requireARebalanceWithinTwoWorkingDays(
-      Long batchId, LocalDate rebalanceOn, LocalDate markedOn) {
-    LocalDate lastDay =
-        estonianCalendar.addBusinessDays(markedOn, WORKING_DAYS_WITHIN_WHICH_THE_REBALANCE_FOLLOWS);
-    if (rebalanceOn.isBefore(markedOn)
+  private void requireARebalanceInTime(
+      Long batchId, LocalDate rebalanceOn, LocalDate markedOn, RebalanceDeadline deadline) {
+    LocalDate firstDay = estonianCalendar.nextOrSameBusinessDay(markedOn);
+    LocalDate lastDay = Collections.max(List.of(firstDay, deadline.dueOn()));
+    if (rebalanceOn.isBefore(firstDay)
         || rebalanceOn.isAfter(lastDay)
         || !estonianCalendar.isBusinessDay(rebalanceOn)) {
       throw new TransactionBatchRefusedException(
-          "The Rebalance must follow on a working day from %s to %s: batchId=%s, rebalanceOn=%s"
-              .formatted(markedOn, lastDay, batchId, rebalanceOn));
+          "The Rebalance must follow on a working day from %s to %s: batchId=%s, rebalanceOn=%s, firstDetectedOn=%s, rebalanceDueOn=%s"
+              .formatted(
+                  firstDay,
+                  lastDay,
+                  batchId,
+                  rebalanceOn,
+                  deadline.firstDetectedOn(),
+                  deadline.dueOn()));
     }
   }
 
-  private BreachMark mark(Long batchId, BreachMark mark) {
-    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, batchId);
+  private BreachMark mark(TransactionBatch batch, BreachMark mark) {
+    Long batchId = batch.getId();
     if (preTradeCheckGate.recordedFor(batch).stream().noneMatch(mark::covers)) {
       throw new TransactionBatchRefusedException(
           "The calculation has no such breach to mark: batchId=%s, type=%s, kind=%s, isin=%s"
@@ -112,9 +124,15 @@ class BreachMarks {
       payload.put("isin", mark.isin());
     }
     payload.put("reason", mark.reason());
-    if (mark.rebalanceOn() != null) {
-      payload.put("rebalanceOn", mark.rebalanceOn().toString());
-    }
+    putDay(payload, "firstDetectedOn", mark.firstDetectedOn());
+    putDay(payload, "rebalanceDueOn", mark.rebalanceDueOn());
+    putDay(payload, "rebalanceOn", mark.rebalanceOn());
     return payload;
+  }
+
+  private static void putDay(Map<String, Object> payload, String name, @Nullable LocalDate day) {
+    if (day != null) {
+      payload.put(name, day.toString());
+    }
   }
 }

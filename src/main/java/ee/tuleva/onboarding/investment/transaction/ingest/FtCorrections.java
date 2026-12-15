@@ -24,7 +24,8 @@ record FtCorrections(List<FtConfirmation> confirmations) {
   }
 
   boolean isVoided(FtConfirmation confirmation) {
-    return confirmations.stream().anyMatch(confirmation::isCancelledBy);
+    long cancellations = confirmations.stream().filter(confirmation::isCancelledBy).count();
+    return cancellations > 0 && cancellations >= copiesOf(confirmation);
   }
 
   boolean newConfirmationsCoverEveryOrder(
@@ -43,9 +44,10 @@ record FtCorrections(List<FtConfirmation> confirmations) {
                         ? confirmations.stream()
                                 .noneMatch(other -> other.isCancelledBy(confirmation))
                             && awaitingReplacement.test(confirmation)
-                        : confirmations.stream()
-                            .filter(confirmation::isCancelledBy)
-                            .allMatch(awaitingReplacement)));
+                        : !isVoided(confirmation)
+                            || confirmations.stream()
+                                .filter(confirmation::isCancelledBy)
+                                .allMatch(awaitingReplacement)));
   }
 
   private List<FtConfirmation> newConfirmationsAfter(FtConfirmation cancellation) {
@@ -53,6 +55,10 @@ record FtCorrections(List<FtConfirmation> confirmations) {
         confirmations.stream()
             .filter(confirmation -> confirmation.isNewConfirmationAfter(cancellation))
             .filter(confirmation -> !isVoided(confirmation)));
+  }
+
+  private long copiesOf(FtConfirmation confirmation) {
+    return confirmations.stream().filter(confirmation::isTheSameConfirmationAs).count();
   }
 
   private static List<FtConfirmation> distinctTrades(Stream<FtConfirmation> confirmations) {

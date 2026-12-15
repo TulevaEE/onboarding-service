@@ -97,6 +97,11 @@ class FtConfirmationS3Source {
     }
   }
 
+  static String allocationIdOf(String key) {
+    String fileName = key.substring(key.lastIndexOf('/') + 1);
+    return fileName.split("[_.]", 2)[0];
+  }
+
   private static ListObjectsV2Request request(@Nullable String continuationToken) {
     ListObjectsV2Request.Builder request =
         ListObjectsV2Request.builder().bucket(BUCKET).prefix(PREFIX);

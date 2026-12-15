@@ -85,6 +85,10 @@ public record FtConfirmation(
         && isForTheSameFundAndDayAs(cancellation);
   }
 
+  public boolean isTheSameConfirmationAs(FtConfirmation other) {
+    return type == other.type && describesTheSameTradeAs(other);
+  }
+
   private boolean describesTheSameTradeAs(FtConfirmation other) {
     return isForTheSameFundAndDayAs(other)
         && quantity.compareTo(other.quantity) == 0

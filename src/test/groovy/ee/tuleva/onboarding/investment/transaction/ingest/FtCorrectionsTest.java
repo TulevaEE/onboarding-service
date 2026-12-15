@@ -36,6 +36,50 @@ class FtCorrectionsTest {
   }
 
   @Test
+  void confirmationFtCancelledAndSentAgainUnchanged_isNotVoided() {
+    FtConfirmation sentAgain = confirmation(NORMAL, "1000.00", "20.400");
+    FtCorrections corrections = FtCorrections.among(List.of(first, cancellation, sentAgain));
+
+    assertThat(corrections.isVoided(first)).isFalse();
+    assertThat(corrections.isVoided(sentAgain)).isFalse();
+  }
+
+  @Test
+  void confirmationSentTwiceAndCancelledTwice_isVoided() {
+    FtConfirmation sentAgain = confirmation(NORMAL, "1000", "20.40");
+    FtConfirmation cancelledAgain = confirmation(CANCELLATION, "1000", "20.40");
+    FtCorrections corrections =
+        FtCorrections.among(List.of(first, cancellation, sentAgain, cancelledAgain));
+
+    assertThat(corrections.isVoided(first)).isTrue();
+  }
+
+  @Test
+  void confirmationCancelledTwice_isVoided() {
+    FtConfirmation cancelledAgain = confirmation(CANCELLATION, "1000", "20.40");
+    FtCorrections corrections = FtCorrections.among(List.of(first, cancellation, cancelledAgain));
+
+    assertThat(corrections.isVoided(first)).isTrue();
+  }
+
+  @Test
+  void cancellationFollowedByTheSameConfirmationSentAgain_coversTheOneOrder() {
+    FtConfirmation sentAgain = confirmation(NORMAL, "1000", "20.40");
+    FtCorrections corrections = FtCorrections.among(List.of(first, cancellation, sentAgain));
+
+    assertThat(corrections.newConfirmationsCoverEveryOrder(cancellation, orders("1000"))).isTrue();
+  }
+
+  @Test
+  void confirmationSentAgainUnchangedAfterItsCancellation_standsOnceItsWindowHasPassed() {
+    FtConfirmation sentAgain = confirmation(NORMAL, "1000", "20.40");
+    FtCorrections corrections = FtCorrections.among(List.of(first, cancellation, sentAgain));
+
+    assertThat(corrections.standingConfirmations(awaitingReplacement -> false))
+        .containsExactly(first);
+  }
+
+  @Test
   void confirmationWithoutACancellation_isNotVoided() {
     FtCorrections corrections = FtCorrections.among(List.of(first, newConfirmation));
 

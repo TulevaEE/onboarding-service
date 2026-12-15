@@ -48,11 +48,11 @@ class PreTradeCheckGate {
     }
     requireCalculatedForToday(batch);
     requireNoOrderBookChangeSinceTheCalculation(batch);
-    List<TechnicalBreach> marked = technicalBreachesOf(batch);
+    List<BreachMark> marked = breachMarksApplyingTo(batch, orders);
     List<PreTradeFinding> errors = errorsOf(batch, orders);
     requireNoneLeftUnmarked(batch, errors, marked);
     return errors.stream()
-        .flatMap(error -> letThroughAsTechnical(batch, error, marked).stream())
+        .flatMap(error -> letThroughAsMarked(batch, error, marked).stream())
         .toList();
   }
 
@@ -66,11 +66,9 @@ class PreTradeCheckGate {
   }
 
   private static void requireNoneLeftUnmarked(
-      TransactionBatch batch, List<PreTradeFinding> errors, List<TechnicalBreach> marked) {
+      TransactionBatch batch, List<PreTradeFinding> errors, List<BreachMark> marked) {
     List<PreTradeFinding> blocking =
-        errors.stream()
-            .filter(error -> TechnicalBreach.warningFor(marked, error).isEmpty())
-            .toList();
+        errors.stream().filter(error -> BreachMark.warningFor(marked, error).isEmpty()).toList();
     if (!blocking.isEmpty()) {
       throw new TransactionBatchRefusedException(
           "A pre-trade check found an error, the batch cannot be confirmed: batchId=%s, errors=%s"
@@ -82,24 +80,25 @@ class PreTradeCheckGate {
     }
   }
 
-  private static Optional<PreTradeFinding> letThroughAsTechnical(
-      TransactionBatch batch, PreTradeFinding error, List<TechnicalBreach> marked) {
-    Optional<PreTradeFinding> warning = TechnicalBreach.warningFor(marked, error);
+  private static Optional<PreTradeFinding> letThroughAsMarked(
+      TransactionBatch batch, PreTradeFinding error, List<BreachMark> marked) {
+    Optional<PreTradeFinding> warning = BreachMark.warningFor(marked, error);
     warning.ifPresent(
-        technical ->
+        marking ->
             log.info(
-                "Pre-trade gate let a technical breach through: batchId={}, check={}, isin={}",
+                "Pre-trade gate let a marked breach through: batchId={}, check={}, isin={}",
                 batch.getId(),
-                technical.check().code(),
-                technical.isin()));
+                marking.check().code(),
+                marking.isin()));
     return warning;
   }
 
-  private List<TechnicalBreach> technicalBreachesOf(TransactionBatch batch) {
-    return commandRepository
-        .findByBatchId(batch.getId())
-        .map(TransactionCommand::getTechnicalBreaches)
-        .orElse(List.of());
+  private List<BreachMark> breachMarksApplyingTo(
+      TransactionBatch batch, List<TransactionOrder> orders) {
+    return commandRepository.findByBatchId(batch.getId()).stream()
+        .flatMap(command -> command.getBreachMarks().stream())
+        .filter(mark -> mark.appliesTo(orders))
+        .toList();
   }
 
   private void requireCalculatedForToday(TransactionBatch batch) {

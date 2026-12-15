@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DISCARDED;
+import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.CALCULATED;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
@@ -13,16 +14,20 @@ import static ee.tuleva.onboarding.investment.transaction.PreTradeFindingKind.PO
 import static ee.tuleva.onboarding.investment.transaction.PreTradeSeverity.WARNING;
 import static ee.tuleva.onboarding.investment.transaction.TransactionBatch.AS_OF_DATE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
+import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
+import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.SettableClock;
+import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -31,7 +36,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -44,7 +52,7 @@ import org.springframework.web.server.ResponseStatusException;
 @DataJpaTest
 @Transactional(propagation = NOT_SUPPORTED)
 @Import({
-  TechnicalBreachMarks.class,
+  BreachMarks.class,
   TransactionAdminService.class,
   BatchConfirmations.class,
   PreTradeCheckGate.class,
@@ -52,9 +60,11 @@ import org.springframework.web.server.ResponseStatusException;
   DraftSettlementTiming.class,
   TwoConfirmationsRule.class,
   AdminTokenAuthenticator.class,
-  TechnicalBreachMarkIT.Config.class
+  EstonianCalendar.class,
+  PublicHolidays.class,
+  BreachMarkIT.Config.class
 })
-class TechnicalBreachMarkIT {
+class BreachMarkIT {
 
   private static final String PREPARER = "operator-1";
   private static final String CONFIRMER = "operator-7";
@@ -62,10 +72,14 @@ class TechnicalBreachMarkIT {
   private static final LocalDate TODAY = LocalDate.parse("2026-12-09");
   private static final String BREACHED = "IE00000000A1";
   private static final String ALSO_BREACHED = "IE00000000B2";
+  private static final String SOLD = "IE00000000C3";
+  private static final LocalDate IN_TWO_WORKING_DAYS = LocalDate.parse("2026-12-11");
+  private static final String PAYOUT_FIRST = "The PEVA payout is covered first";
   private static final String LATE_PRICE = "The index price was published late, no real breach";
 
-  @Autowired private TechnicalBreachMarks marks;
+  @Autowired private BreachMarks marks;
   @Autowired private PreTradeCheckGate gate;
+  @Autowired private SettableClock clock;
   @Autowired private TransactionAdminService service;
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
@@ -96,9 +110,14 @@ class TechnicalBreachMarkIT {
     }
 
     @Bean
-    Clock clock() {
-      return Clock.fixed(NOW, ZoneOffset.UTC);
+    SettableClock clock() {
+      return new SettableClock();
     }
+  }
+
+  @BeforeEach
+  void setUp() {
+    clock.fixAt(NOW, ZoneOffset.UTC);
   }
 
   @AfterEach
@@ -113,7 +132,7 @@ class TechnicalBreachMarkIT {
   void aHardLimitBreachMarkedTechnicalWithAReason_isConfirmableWithAWarningNamingTheMark() {
     TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
 
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
 
     assertThat(gate.requireConfirmable(reloaded(batch)))
         .containsExactly(
@@ -132,7 +151,7 @@ class TechnicalBreachMarkIT {
   void anUnmarkedHardLimitBreach_blocksTheConfirmation_untilItIsMarkedToo() {
     TransactionBatch batch =
         calculated(TUK75, hardLimitBreachOf(BREACHED), hardLimitBreachOf(ALSO_BREACHED));
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
 
     assertThatThrownBy(
             () ->
@@ -140,7 +159,7 @@ class TechnicalBreachMarkIT {
                     batch.getId(), reloaded(batch).getVersion(), PREPARER))
         .isInstanceOf(TransactionBatchRefusedException.class);
 
-    marks.mark(batch.getId(), positionLimitOf(ALSO_BREACHED, LATE_PRICE), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(ALSO_BREACHED, LATE_PRICE), PREPARER);
 
     assertThat(gate.requireConfirmable(reloaded(batch)))
         .containsExactly(
@@ -151,10 +170,10 @@ class TechnicalBreachMarkIT {
   @Test
   void aFirstConfirmationGivenBeforeAMark_doesNotLetTheBatchBeSent_untilItIsGivenAgain() {
     TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, "A first reason"), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, "A first reason"), PREPARER);
     service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
 
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
 
     assertThatThrownBy(
             () ->
@@ -171,14 +190,14 @@ class TechnicalBreachMarkIT {
   @Test
   void aMarkOnVersionOne_doesNotApplyToTheRecalculatedVersionTwo() {
     TransactionBatch versionOne = calculated(TUK75, hardLimitBreachOf(BREACHED));
-    marks.mark(versionOne.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
+    marks.markTechnical(versionOne.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER);
     discard(versionOne);
 
     TransactionBatch versionTwo = calculated(TUK75, hardLimitBreachOf(BREACHED));
 
     assertThatThrownBy(() -> gate.requireConfirmable(reloaded(versionTwo)))
         .isInstanceOf(TransactionBatchRefusedException.class);
-    assertThat(commandOf(versionTwo).getTechnicalBreaches()).isEmpty();
+    assertThat(commandOf(versionTwo).getBreachMarks()).isEmpty();
   }
 
   @Test
@@ -186,7 +205,8 @@ class TechnicalBreachMarkIT {
     TransactionBatch marked = calculated(TUK75, cashBelowReserveHard());
     TransactionBatch otherFund = calculated(TUV100, cashBelowReserveHard());
 
-    marks.mark(marked.getId(), cashOf("Redemptions paid out before the cash report"), PREPARER);
+    marks.markTechnical(
+        marked.getId(), cashOf("Redemptions paid out before the cash report"), PREPARER);
 
     assertThat(gate.requireConfirmable(reloaded(marked)))
         .containsExactly(
@@ -201,11 +221,12 @@ class TechnicalBreachMarkIT {
     TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
     Long versionBefore = batch.getVersion();
 
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, "A first reason"), PREPARER);
-    marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), CONFIRMER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, "A first reason"), PREPARER);
+    marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), CONFIRMER);
 
-    assertThat(commandOf(batch).getTechnicalBreaches())
-        .containsExactly(new TechnicalBreach(POSITION_LIMIT, BREACHED, LATE_PRICE, CONFIRMER, NOW));
+    assertThat(commandOf(batch).getBreachMarks())
+        .containsExactly(
+            BreachMark.technical(POSITION_LIMIT, BREACHED, LATE_PRICE, CONFIRMER, NOW));
     assertThat(reloaded(batch).getVersion()).isGreaterThan(versionBefore);
     assertThat(
             auditEventRepository.findByBatchIdAndEventType(
@@ -219,11 +240,13 @@ class TechnicalBreachMarkIT {
     TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
 
     assertThatThrownBy(
-            () -> marks.mark(batch.getId(), positionLimitOf(ALSO_BREACHED, LATE_PRICE), PREPARER))
+            () ->
+                marks.markTechnical(
+                    batch.getId(), positionLimitOf(ALSO_BREACHED, LATE_PRICE), PREPARER))
         .isInstanceOf(TransactionBatchRefusedException.class);
-    assertThatThrownBy(() -> marks.mark(batch.getId(), cashOf(LATE_PRICE), PREPARER))
+    assertThatThrownBy(() -> marks.markTechnical(batch.getId(), cashOf(LATE_PRICE), PREPARER))
         .isInstanceOf(TransactionBatchRefusedException.class);
-    assertThat(commandOf(batch).getTechnicalBreaches()).isEmpty();
+    assertThat(commandOf(batch).getBreachMarks()).isEmpty();
   }
 
   @Test
@@ -238,16 +261,16 @@ class TechnicalBreachMarkIT {
             PreTradeFinding.error(
                 LIMITS, OWNERSHIP_LIMIT, BREACHED, "Ownership at its hard limit: " + BREACHED));
 
-    assertThatThrownBy(() -> marks.mark(batch.getId(), cashOf(LATE_PRICE), PREPARER))
+    assertThatThrownBy(() -> marks.markTechnical(batch.getId(), cashOf(LATE_PRICE), PREPARER))
         .isInstanceOf(TransactionBatchRefusedException.class);
     assertThatThrownBy(
             () ->
-                marks.mark(
+                marks.markTechnical(
                     batch.getId(),
                     new MarkTechnicalBreachRequest(OWNERSHIP_LIMIT, BREACHED, LATE_PRICE),
                     PREPARER))
         .isInstanceOf(TransactionBatchRefusedException.class);
-    assertThat(commandOf(batch).getTechnicalBreaches()).isEmpty();
+    assertThat(commandOf(batch).getBreachMarks()).isEmpty();
   }
 
   @Test
@@ -256,12 +279,206 @@ class TechnicalBreachMarkIT {
     discard(batch);
 
     assertThatThrownBy(
-            () -> marks.mark(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER))
+            () ->
+                marks.markTechnical(batch.getId(), positionLimitOf(BREACHED, LATE_PRICE), PREPARER))
         .isInstanceOf(ResponseStatusException.class);
-    assertThat(commandOf(batch).getTechnicalBreaches()).isEmpty();
+    assertThat(commandOf(batch).getBreachMarks()).isEmpty();
+  }
+
+  @Test
+  void aRealBreachMarkedWithItsRebalanceDay_isConfirmedTwiceAndSentWithAWarningNamingTheMark() {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, IN_TWO_WORKING_DAYS), PREPARER);
+
+    assertThat(gate.requireConfirmable(reloaded(batch)))
+        .containsExactly(
+            PreTradeFinding.warning(
+                LIMITS,
+                POSITION_LIMIT,
+                BREACHED,
+                "Marked as a real breach by operator-1, Rebalance follows on 11.12.2026: "
+                    + PAYOUT_FIRST
+                    + ". "
+                    + overIt()));
+    assertThatThrownBy(() -> send(batch, CONFIRMER)).isInstanceOf(ResponseStatusException.class);
+    service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
+    send(batch, CONFIRMER);
+    assertThat(reloaded(batch).getStatus()).isEqualTo(CONFIRMED);
+  }
+
+  @Test
+  void aRealBreachMark_isStoredApartFromATechnicalOne_withItsOwnAuditEvent() {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, IN_TWO_WORKING_DAYS), PREPARER);
+
+    assertThat(commandOf(batch).getBreachMarks())
+        .containsExactly(
+            BreachMark.realWithRebalanceOn(
+                IN_TWO_WORKING_DAYS, BREACHED, PAYOUT_FIRST, PREPARER, NOW));
+    assertThat(auditEventRepository.findByBatchIdAndEventType(batch.getId(), "REAL_BREACH_MARKED"))
+        .extracting(TransactionAuditEvent::getActor, TransactionAuditEvent::getPayload)
+        .containsExactly(
+            tuple(
+                PREPARER,
+                Map.of(
+                    "kind",
+                    "POSITION_LIMIT",
+                    "isin",
+                    BREACHED,
+                    "reason",
+                    PAYOUT_FIRST,
+                    "rebalanceOn",
+                    "2026-12-11")));
+    assertThat(
+            auditEventRepository.findByBatchIdAndEventType(
+                batch.getId(), "TECHNICAL_BREACH_MARKED"))
+        .isEmpty();
+  }
+
+  @Test
+  void aBatchThatBuysTheBreachedInstrument_cannotBeMarkedReal() {
+    TransactionBatch batch = calculated(TUK75, hardLimitBreachOf(BREACHED));
+
+    assertThatThrownBy(
+            () ->
+                marks.markReal(
+                    batch.getId(), realBreachOf(BREACHED, IN_TWO_WORKING_DAYS), PREPARER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(commandOf(batch).getBreachMarks()).isEmpty();
+  }
+
+  @Test
+  void aPurchaseOfTheBreachedInstrumentInTheBatchAfterTheMark_stopsTheFirstConfirmation() {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, IN_TWO_WORKING_DAYS), PREPARER);
+
+    orderIn(batch, BUY, BREACHED);
+
+    assertThatThrownBy(
+            () ->
+                service.giveFirstConfirmation(
+                    batch.getId(), reloaded(batch).getVersion(), PREPARER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+  }
+
+  @Test
+  void aPurchaseOfTheBreachedInstrumentInTheBatchAfterTheFirstConfirmation_stopsTheSend() {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, IN_TWO_WORKING_DAYS), PREPARER);
+    service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
+
+    orderIn(batch, BUY, BREACHED);
+
+    assertThatThrownBy(() -> send(batch, CONFIRMER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(reloaded(batch).getStatus()).isEqualTo(DRAFT);
+  }
+
+  @Test
+  void aRealBreachMark_leavesAnotherPositionsBreachBlocking_untilThatOneIsMarkedToo() {
+    TransactionBatch batch =
+        calculatedSellingOtherPositions(
+            hardLimitBreachOf(BREACHED), hardLimitBreachOf(ALSO_BREACHED));
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, TODAY), PREPARER);
+
+    assertThatThrownBy(() -> gate.requireConfirmable(reloaded(batch)))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    marks.markReal(batch.getId(), realBreachOf(ALSO_BREACHED, TODAY), PREPARER);
+
+    assertThat(gate.requireConfirmable(reloaded(batch))).hasSize(2);
+  }
+
+  @Test
+  void aRealBreachMark_leavesCashBelowReserveHardBlocking_untilThatIsMarkedTechnical() {
+    TransactionBatch batch =
+        calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED), cashBelowReserveHard());
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, TODAY), PREPARER);
+
+    assertThatThrownBy(() -> gate.requireConfirmable(reloaded(batch)))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+
+    marks.markTechnical(batch.getId(), cashOf("The cash report is late"), PREPARER);
+
+    assertThat(gate.requireConfirmable(reloaded(batch))).hasSize(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-12-08", "2026-12-12", "2026-12-14"})
+  void aRebalanceInThePastOnASaturdayOrLaterThanTwoWorkingDays_isRefused(LocalDate rebalanceOn) {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    assertThatThrownBy(
+            () -> marks.markReal(batch.getId(), realBreachOf(BREACHED, rebalanceOn), PREPARER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(commandOf(batch).getBreachMarks()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-12-09", "2026-12-10", "2026-12-11"})
+  void aRebalanceOnTheMarkingDayOrWithinTwoWorkingDaysOfIt_isAccepted(LocalDate rebalanceOn) {
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, rebalanceOn), PREPARER);
+
+    assertThat(commandOf(batch).getBreachMarks())
+        .extracting(BreachMark::rebalanceOn)
+        .containsExactly(rebalanceOn);
+  }
+
+  @Test
+  void theTwoWorkingDaysBeforeChristmasSkipTheHolidaysAndTheWeekend() {
+    clock.fixAt(Instant.parse("2026-12-23T09:00:00Z"), ZoneOffset.UTC);
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    assertThatThrownBy(
+            () ->
+                marks.markReal(
+                    batch.getId(), realBreachOf(BREACHED, LocalDate.of(2026, 12, 30)), PREPARER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, LocalDate.of(2026, 12, 29)), PREPARER);
+
+    assertThat(commandOf(batch).getBreachMarks()).hasSize(1);
+  }
+
+  private void send(TransactionBatch batch, String sender) {
+    service.confirmAndSend(
+        List.of(new ReviewedBatch(batch.getId(), reloaded(batch).getVersion())), sender);
+  }
+
+  private static MarkRealBreachRequest realBreachOf(String isin, LocalDate rebalanceOn) {
+    return new MarkRealBreachRequest(isin, PAYOUT_FIRST, rebalanceOn);
   }
 
   private TransactionBatch calculated(TulevaFund fund, PreTradeFinding... findings) {
+    TransactionBatch batch = calculatedWithoutOrders(fund, findings);
+    orderIn(batch, BUY, BREACHED);
+    return batch;
+  }
+
+  private TransactionBatch calculatedSellingOtherPositions(PreTradeFinding... findings) {
+    TransactionBatch batch = calculatedWithoutOrders(TUK75, findings);
+    orderIn(batch, SELL, SOLD);
+    return batch;
+  }
+
+  private void orderIn(TransactionBatch batch, TransactionType side, String isin) {
+    orderRepository.save(
+        TransactionOrder.builder()
+            .batch(batch)
+            .fund(batch.getFund())
+            .instrumentIsin(isin)
+            .transactionType(side)
+            .instrumentType(ETF)
+            .orderQuantity(new BigDecimal("100"))
+            .orderVenue(SEB)
+            .orderUuid(UUID.randomUUID())
+            .build());
+  }
+
+  private TransactionBatch calculatedWithoutOrders(TulevaFund fund, PreTradeFinding... findings) {
     TransactionBatch batch =
         batchRepository.save(
             TransactionBatch.builder()
@@ -289,17 +506,6 @@ class TechnicalBreachMarkIT {
                 Map.of(
                     "preTradeChecks",
                     new PreTradeCheckResult(List.of(findings), null, null).payload()))
-            .build());
-    orderRepository.save(
-        TransactionOrder.builder()
-            .batch(batch)
-            .fund(fund)
-            .instrumentIsin(BREACHED)
-            .transactionType(BUY)
-            .instrumentType(ETF)
-            .orderQuantity(new BigDecimal("100"))
-            .orderVenue(SEB)
-            .orderUuid(UUID.randomUUID())
             .build());
     return batch;
   }

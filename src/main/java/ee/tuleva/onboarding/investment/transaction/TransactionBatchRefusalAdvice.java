@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Slf4j
 @RestControllerAdvice(
-    assignableTypes = {TransactionCommandController.class, TechnicalBreachController.class})
+    assignableTypes = {TransactionCommandController.class, BreachMarkController.class})
 class TransactionBatchRefusalAdvice {
 
   @ExceptionHandler(TransactionBatchRefusedException.class)

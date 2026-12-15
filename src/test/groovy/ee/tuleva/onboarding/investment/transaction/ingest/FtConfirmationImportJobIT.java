@@ -228,9 +228,9 @@ class FtConfirmationImportJobIT {
     cancellationFirstSeenOnTheTradeDay();
     s3Holds(
         Map.of(
-            "ft-confirmations/TEST0002-00_first-email.pdf",
+            "ft-confirmations/TEST0002-00_firstemail.pdf",
             confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
-            "ft-confirmations/TEST0002-00_second-email.pdf",
+            "ft-confirmations/TEST0002-00_secondemail.pdf",
             confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
             "ft-confirmations/TEST0002-00_cancellation.pdf",
             confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));

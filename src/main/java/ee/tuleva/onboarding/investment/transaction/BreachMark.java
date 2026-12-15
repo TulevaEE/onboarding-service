@@ -28,6 +28,8 @@ public record BreachMark(
     PreTradeFindingKind kind,
     @Nullable String isin,
     String reason,
+    @JsonInclude(NON_NULL) @Nullable LocalDate firstDetectedOn,
+    @JsonInclude(NON_NULL) @Nullable LocalDate rebalanceDueOn,
     @JsonInclude(NON_NULL) @Nullable LocalDate rebalanceOn,
     String markedBy,
     Instant markedAt) {
@@ -42,6 +44,8 @@ public record BreachMark(
   public BreachMark {
     type = requireNonNullElse(type, ONLY_TYPE_BEFORE_REAL_BREACHES_WERE_MARKED);
     if (type == REAL_REBALANCE_FOLLOWS) {
+      requireNonNull(firstDetectedOn, "A real breach is marked with the day it was first detected");
+      requireNonNull(rebalanceDueOn, "A real breach is marked with the deadline of its Rebalance");
       requireNonNull(rebalanceOn, "A real breach is marked with the day its Rebalance follows");
     }
   }
@@ -52,13 +56,26 @@ public record BreachMark(
       String reason,
       String markedBy,
       Instant markedAt) {
-    return new BreachMark(TECHNICAL, kind, isin, reason, null, markedBy, markedAt);
+    return new BreachMark(TECHNICAL, kind, isin, reason, null, null, null, markedBy, markedAt);
   }
 
   static BreachMark realWithRebalanceOn(
-      LocalDate rebalanceOn, String isin, String reason, String markedBy, Instant markedAt) {
+      LocalDate rebalanceOn,
+      RebalanceDeadline deadline,
+      String isin,
+      String reason,
+      String markedBy,
+      Instant markedAt) {
     return new BreachMark(
-        REAL_REBALANCE_FOLLOWS, POSITION_LIMIT, isin, reason, rebalanceOn, markedBy, markedAt);
+        REAL_REBALANCE_FOLLOWS,
+        POSITION_LIMIT,
+        isin,
+        reason,
+        deadline.firstDetectedOn(),
+        deadline.dueOn(),
+        rebalanceOn,
+        markedBy,
+        markedAt);
   }
 
   static Optional<PreTradeFinding> warningFor(List<BreachMark> marks, PreTradeFinding finding) {
@@ -101,9 +118,20 @@ public record BreachMark(
     return switch (type) {
       case TECHNICAL -> "Marked as a technical breach by " + markedBy;
       case REAL_REBALANCE_FOLLOWS ->
-          "Marked as a real breach by %s, Rebalance follows on %s"
-              .formatted(markedBy, requireNonNull(rebalanceOn).format(DATE));
+          markedReal(
+              requireNonNull(firstDetectedOn),
+              requireNonNull(rebalanceDueOn),
+              requireNonNull(rebalanceOn));
     };
+  }
+
+  private String markedReal(LocalDate detectedOn, LocalDate dueOn, LocalDate followsOn) {
+    String marked =
+        "Marked as a real breach by %s, first detected on %s, Rebalance follows on %s"
+            .formatted(markedBy, detectedOn.format(DATE), followsOn.format(DATE));
+    return followsOn.isAfter(dueOn)
+        ? "%s, after its deadline of %s passed".formatted(marked, dueOn.format(DATE))
+        : marked;
   }
 
   private Set<PreTradeFindingKind> breachesThisTypeCovers() {

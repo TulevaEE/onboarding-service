@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.HARD;
+import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.SOFT;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DISCARDED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.DRAFT;
@@ -20,17 +22,21 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.calendar.EstonianCalendar;
+import ee.tuleva.onboarding.investment.check.limit.HardPositionBreaches;
+import ee.tuleva.onboarding.investment.check.limit.StoredPositionChecks;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +59,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional(propagation = NOT_SUPPORTED)
 @Import({
   BreachMarks.class,
+  RebalanceDeadlines.class,
+  HardPositionBreaches.class,
+  StoredPositionChecks.class,
   TransactionAdminService.class,
   BatchConfirmations.class,
   PreTradeCheckGate.class,
@@ -70,6 +79,12 @@ class BreachMarkIT {
   private static final String CONFIRMER = "operator-7";
   private static final Instant NOW = Instant.parse("2026-12-09T09:00:00Z");
   private static final LocalDate TODAY = LocalDate.parse("2026-12-09");
+  private static final LocalDate THURSDAY = LocalDate.parse("2026-12-03");
+  private static final LocalDate FRIDAY = LocalDate.parse("2026-12-04");
+  private static final LocalDate MONDAY = LocalDate.parse("2026-12-07");
+  private static final LocalDate TUESDAY = LocalDate.parse("2026-12-08");
+  private static final LocalDate TOMORROW = LocalDate.parse("2026-12-10");
+  private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
   private static final String BREACHED = "IE00000000A1";
   private static final String ALSO_BREACHED = "IE00000000B2";
   private static final String SOLD = "IE00000000C3";
@@ -80,6 +95,7 @@ class BreachMarkIT {
   @Autowired private BreachMarks marks;
   @Autowired private PreTradeCheckGate gate;
   @Autowired private SettableClock clock;
+  @Autowired private StoredPositionChecks positionChecks;
   @Autowired private TransactionAdminService service;
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
@@ -122,6 +138,7 @@ class BreachMarkIT {
 
   @AfterEach
   void cleanUp() {
+    positionChecks.deleteAll();
     auditEventRepository.deleteAll();
     orderRepository.deleteAll();
     commandRepository.deleteAll();
@@ -297,7 +314,8 @@ class BreachMarkIT {
                 LIMITS,
                 POSITION_LIMIT,
                 BREACHED,
-                "Marked as a real breach by operator-1, Rebalance follows on 11.12.2026: "
+                "Marked as a real breach by operator-1, first detected on 09.12.2026, Rebalance"
+                    + " follows on 11.12.2026: "
                     + PAYOUT_FIRST
                     + ". "
                     + overIt()));
@@ -316,7 +334,12 @@ class BreachMarkIT {
     assertThat(commandOf(batch).getBreachMarks())
         .containsExactly(
             BreachMark.realWithRebalanceOn(
-                IN_TWO_WORKING_DAYS, BREACHED, PAYOUT_FIRST, PREPARER, NOW));
+                IN_TWO_WORKING_DAYS,
+                new RebalanceDeadline(TODAY, IN_TWO_WORKING_DAYS),
+                BREACHED,
+                PAYOUT_FIRST,
+                PREPARER,
+                NOW));
     assertThat(auditEventRepository.findByBatchIdAndEventType(batch.getId(), "REAL_BREACH_MARKED"))
         .extracting(TransactionAuditEvent::getActor, TransactionAuditEvent::getPayload)
         .containsExactly(
@@ -329,6 +352,10 @@ class BreachMarkIT {
                     BREACHED,
                     "reason",
                     PAYOUT_FIRST,
+                    "firstDetectedOn",
+                    "2026-12-09",
+                    "rebalanceDueOn",
+                    "2026-12-11",
                     "rebalanceOn",
                     "2026-12-11")));
     assertThat(
@@ -441,6 +468,149 @@ class BreachMarkIT {
     marks.markReal(batch.getId(), realBreachOf(BREACHED, LocalDate.of(2026, 12, 29)), PREPARER);
 
     assertThat(commandOf(batch).getBreachMarks()).hasSize(1);
+  }
+
+  @Test
+  void aBreachTheDailyCheckFoundToday_countsTheTwoWorkingDaysFromToday() {
+    positionChecks.store(TUK75, BREACHED, SOFT, MONDAY);
+    positionChecks.store(TUK75, BREACHED, HARD, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  @Test
+  void aBreachTheDailyCheckFoundYesterday_countsTheTwoWorkingDaysFromYesterday() {
+    positionChecks.store(TUK75, BREACHED, HARD, MONDAY, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TUESDAY).withTheRebalanceDueOn(TOMORROW);
+  }
+
+  @Test
+  void aBreachWhoseTwoWorkingDaysEndToday_takesOnlyTodayAndIsNotOverdue() {
+    positionChecks.store(TUK75, BREACHED, HARD, FRIDAY, MONDAY, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(MONDAY).withTheRebalanceDueOn(TODAY);
+  }
+
+  @Test
+  void aBreachWhoseDeadlineHasPassed_takesOnlyTodayAndWarnsWhenTheDeadlineWas() {
+    positionChecks.store(TUK75, BREACHED, HARD, THURSDAY, FRIDAY, MONDAY, TUESDAY);
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    assertThatMarkingIsRefusedFor(batch, TOMORROW);
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, TODAY), PREPARER);
+
+    assertThat(commandOf(batch).getBreachMarks())
+        .containsExactly(
+            BreachMark.realWithRebalanceOn(
+                TODAY,
+                new RebalanceDeadline(FRIDAY, TUESDAY),
+                BREACHED,
+                PAYOUT_FIRST,
+                PREPARER,
+                NOW));
+    assertThat(gate.requireConfirmable(reloaded(batch)))
+        .containsExactly(
+            PreTradeFinding.warning(
+                LIMITS,
+                POSITION_LIMIT,
+                BREACHED,
+                "Marked as a real breach by operator-1, first detected on 04.12.2026, Rebalance"
+                    + " follows on 09.12.2026, after its deadline of 08.12.2026 passed: "
+                    + PAYOUT_FIRST
+                    + ". "
+                    + overIt()));
+    service.giveFirstConfirmation(batch.getId(), reloaded(batch).getVersion(), PREPARER);
+    send(batch, CONFIRMER);
+    assertThat(reloaded(batch).getStatus()).isEqualTo(CONFIRMED);
+  }
+
+  @Test
+  void aBreachWhoseDeadlineHasPassedMarkedOnASaturday_takesOnlyTheNextWorkingDay() {
+    positionChecks.store(TUK75, BREACHED, HARD, MONDAY, TUESDAY);
+    clock.fixAt(Instant.parse("2026-12-12T09:00:00Z"), ZoneOffset.UTC);
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+    assertThatMarkingIsRefusedFor(batch, LocalDate.of(2026, 12, 12));
+    assertThatMarkingIsRefusedFor(batch, LocalDate.of(2026, 12, 15));
+    marks.markReal(batch.getId(), realBreachOf(BREACHED, LocalDate.of(2026, 12, 14)), PREPARER);
+
+    assertThat(commandOf(batch).getBreachMarks()).hasSize(1);
+  }
+
+  @Test
+  void aBreachThatClearedAndCameBack_isFirstDetectedWhenItCameBack() {
+    positionChecks.store(TUK75, BREACHED, HARD, THURSDAY);
+    positionChecks.store(TUK75, BREACHED, SOFT, FRIDAY);
+    positionChecks.store(TUK75, BREACHED, HARD, MONDAY, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TUESDAY).withTheRebalanceDueOn(TOMORROW);
+  }
+
+  @Test
+  void aBreachOfAPositionThatWasSoldOffAndBoughtBack_isFirstDetectedWhenItCameBack() {
+    positionChecks.store(TUK75, BREACHED, HARD, FRIDAY);
+    positionChecks.storeWithoutPositions(TUK75, MONDAY);
+    positionChecks.store(TUK75, BREACHED, HARD, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  @Test
+  void aDayWithoutAStoredCheckInsideTheRun_doesNotStartItAgain() {
+    positionChecks.store(TUK75, BREACHED, HARD, FRIDAY, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(MONDAY).withTheRebalanceDueOn(TODAY);
+  }
+
+  @Test
+  void aBreachTheLatestCheckNoLongerHad_isFirstDetectedOnTheMarkingDay() {
+    positionChecks.store(TUK75, BREACHED, HARD, FRIDAY, MONDAY);
+    positionChecks.store(TUK75, BREACHED, SOFT, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  @Test
+  void anotherFundsOrAnotherPositionsBreach_saysNothingAboutWhenThisOneWasDetected() {
+    positionChecks.store(TUV100, BREACHED, HARD, FRIDAY, MONDAY, TUESDAY);
+    positionChecks.store(TUK75, ALSO_BREACHED, HARD, FRIDAY, MONDAY, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  private DetectedBreach assertThatTheBreachWasFirstDetected(LocalDate firstDetectedOn) {
+    return rebalanceDueOn -> {
+      TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));
+
+      assertThatMarkingIsRefusedFor(batch, rebalanceDueOn.plusDays(1));
+      marks.markReal(batch.getId(), realBreachOf(BREACHED, rebalanceDueOn), PREPARER);
+
+      assertThat(commandOf(batch).getBreachMarks())
+          .containsExactly(
+              BreachMark.realWithRebalanceOn(
+                  rebalanceDueOn,
+                  new RebalanceDeadline(firstDetectedOn, rebalanceDueOn),
+                  BREACHED,
+                  PAYOUT_FIRST,
+                  PREPARER,
+                  NOW));
+      assertThat(gate.requireConfirmable(reloaded(batch)))
+          .extracting(PreTradeFinding::text)
+          .singleElement(STRING)
+          .contains("first detected on " + firstDetectedOn.format(DATE))
+          .doesNotContain("passed");
+    };
+  }
+
+  private interface DetectedBreach {
+    void withTheRebalanceDueOn(LocalDate rebalanceDueOn);
+  }
+
+  private void assertThatMarkingIsRefusedFor(TransactionBatch batch, LocalDate rebalanceOn) {
+    assertThatThrownBy(
+            () -> marks.markReal(batch.getId(), realBreachOf(BREACHED, rebalanceOn), PREPARER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
   private void send(TransactionBatch batch, String sender) {

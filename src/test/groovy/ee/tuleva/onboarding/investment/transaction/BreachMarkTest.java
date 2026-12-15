@@ -12,10 +12,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class BreachMarkTest {
 
@@ -23,6 +27,8 @@ class BreachMarkTest {
   private static final String OTHER_ISIN = "IE00000000B2";
   private static final Instant MARKED_AT = Instant.parse("2026-12-09T09:00:00Z");
   private static final LocalDate REBALANCE_ON = LocalDate.of(2026, 12, 11);
+  private static final RebalanceDeadline DEADLINE =
+      new RebalanceDeadline(LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 11));
   private static final PreTradeFinding OVER_THE_HARD_LIMIT =
       PreTradeFinding.error(LIMITS, POSITION_LIMIT, ISIN, "Over its hard limit: " + ISIN);
   private static final PreTradeFinding BELOW_RESERVE_HARD =
@@ -123,6 +129,8 @@ class BreachMarkTest {
             PreTradeFindingKind.CASH_AFTER_TRADES,
             null,
             "The payout goes first",
+            DEADLINE.firstDetectedOn(),
+            DEADLINE.dueOn(),
             REBALANCE_ON,
             "operator-1",
             MARKED_AT);
@@ -148,8 +156,8 @@ class BreachMarkTest {
                 LIMITS,
                 POSITION_LIMIT,
                 ISIN,
-                "Marked as a real breach by operator-1, Rebalance follows on 11.12.2026: The payout"
-                    + " goes first. Over its hard limit: "
+                "Marked as a real breach by operator-1, first detected on 09.12.2026, Rebalance"
+                    + " follows on 11.12.2026: The payout goes first. Over its hard limit: "
                     + ISIN));
   }
 
@@ -161,19 +169,15 @@ class BreachMarkTest {
         .containsExactly(realBreach(ISIN));
   }
 
-  @Test
-  void aStoredRealBreachWithoutItsRebalanceDay_cannotBeRead() {
-    assertThatThrownBy(
-            () ->
-                new BreachMark(
-                    BreachMarkType.REAL_REBALANCE_FOLLOWS,
-                    POSITION_LIMIT,
-                    ISIN,
-                    "The payout goes first",
-                    null,
-                    "operator-1",
-                    MARKED_AT))
-        .isInstanceOf(NullPointerException.class);
+  @ParameterizedTest
+  @ValueSource(strings = {"firstDetectedOn", "rebalanceDueOn", "rebalanceOn"})
+  void aStoredRealBreachWithoutOneOfItsDays_cannotBeRead(String missingDay) {
+    ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    ObjectNode stored = mapper.valueToTree(realBreach(ISIN));
+    stored.remove(missingDay);
+
+    assertThatThrownBy(() -> mapper.treeToValue(stored, BreachMark.class))
+        .isInstanceOf(ValueInstantiationException.class);
   }
 
   @Test
@@ -193,7 +197,7 @@ class BreachMarkTest {
 
   private static BreachMark realBreach(String isin) {
     return BreachMark.realWithRebalanceOn(
-        REBALANCE_ON, isin, "The payout goes first", "operator-1", MARKED_AT);
+        REBALANCE_ON, DEADLINE, isin, "The payout goes first", "operator-1", MARKED_AT);
   }
 
   private static TransactionOrder order(TransactionType side, String isin) {

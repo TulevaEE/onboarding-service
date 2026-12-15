@@ -143,6 +143,7 @@ class BreachMarkControllerTest {
         .willReturn(
             BreachMark.realWithRebalanceOn(
                 REBALANCE_ON,
+                new RebalanceDeadline(LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 11)),
                 ISIN,
                 "The payout goes first",
                 "operator@tuleva.ee",
@@ -162,6 +163,7 @@ class BreachMarkControllerTest {
                     """
                     {"type": "REAL_REBALANCE_FOLLOWS", "kind": "POSITION_LIMIT",
                      "isin": "IE00BFG1TM61", "reason": "The payout goes first",
+                     "firstDetectedOn": "2026-12-09", "rebalanceDueOn": "2026-12-11",
                      "rebalanceOn": "2026-12-11", "markedBy": "operator@tuleva.ee",
                      "markedAt": "2026-12-09T09:00:00Z"}
                     """,

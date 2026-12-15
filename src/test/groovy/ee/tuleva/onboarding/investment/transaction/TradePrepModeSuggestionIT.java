@@ -13,9 +13,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.then;
 
 import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
+import ee.tuleva.onboarding.investment.config.InstrumentTradingExceptions;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.investment.portfolio.FundLimit;
+import ee.tuleva.onboarding.investment.portfolio.FundLimitRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
+import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
+import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository;
 import ee.tuleva.onboarding.investment.transaction.TradePrepSummaryNotifier.PreparedFund;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -38,7 +43,14 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import({InvestmentStackConfiguration.class, ModeSuggester.class, TradePrepSummaryNotifier.class})
+@Import({
+  InvestmentStackConfiguration.class,
+  ModeSuggester.class,
+  TradePrepSummaryNotifier.class,
+  TransactionParameterLoader.class,
+  InstrumentTradingSettings.class,
+  InstrumentTradingExceptions.class
+})
 @TestPropertySource(properties = "investment-operations.trade-page-url=https://ops.example/trades")
 class TradePrepModeSuggestionIT {
 
@@ -50,12 +62,17 @@ class TradePrepModeSuggestionIT {
   private static final LocalDate NEW_MODEL = LocalDate.of(2026, 11, 2);
   private static final LocalDate TRADE_DATE = LocalDate.of(2026, 12, 9);
   private static final LocalDate IN_THE_REBALANCE_WARNING = LocalDate.of(2027, 1, 20);
+  private static final LocalDate FIRST_WARNING_DAY = LocalDate.of(2027, 1, 18);
+  private static final LocalDate DEADLINE = LocalDate.of(2027, 2, 2);
 
   @MockitoBean SettlementTimingWarningService settlementTimingWarningService;
 
   @Autowired ModeSuggester modeSuggester;
   @Autowired TradePrepSummaryNotifier summaryNotifier;
   @Autowired ModelPortfolioAllocationRepository allocationRepository;
+  @Autowired FundLimitRepository fundLimitRepository;
+  @Autowired PositionLimitRepository positionLimitRepository;
+  @Autowired TransactionParameterLoader parameterLoader;
   @Autowired TransactionBatchRepository batchRepository;
   @Autowired TransactionOrderRepository orderRepository;
   @Autowired TransactionCommandRepository commandRepository;
@@ -84,6 +101,55 @@ class TradePrepModeSuggestionIT {
                 SuggestedMode.REBALANCE,
                 "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
                     + " were sent: deadline 02.02.2027"));
+  }
+
+  @Test
+  void aNewModelTheFundIsStillOutsideOf_suggestsRebalanceFromTheFirstWarningDay_notTheDayBefore() {
+    givenTuv100ModelSwitchesToNewWorld();
+    givenNav(LocalDate.of(2027, 1, 15), Map.of(WORLD, "790000", EMERGING, "200000"));
+
+    assertThat(
+            modeSuggester
+                .suggest(tuv100WithFreeCash("80000"), FIRST_WARNING_DAY.minusDays(1))
+                .mode())
+        .isEqualTo(SuggestedMode.BUY);
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), FIRST_WARNING_DAY).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
+  }
+
+  @Test
+  void aNewModelTheFundIsStillOutsideOf_onAndAfterItsDeadline_stillSuggestsRebalance() {
+    givenTuv100ModelSwitchesToNewWorld();
+    givenNav(LocalDate.of(2027, 2, 1), Map.of(WORLD, "790000", EMERGING, "200000"));
+
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), DEADLINE).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
+    assertThat(modeSuggester.suggest(tuv100WithFreeCash("80000"), DEADLINE.plusDays(1)).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
+  }
+
+  @Test
+  void aPositionOverItsStoredHardLimit_beforeTheModelsRebalanceWarning_suggestsRebalanceOverSell() {
+    givenTuv100ModelSwitchesToNewWorld();
+    givenNav(LocalDate.of(2026, 12, 8), Map.of(WORLD, "790000", EMERGING, "230000"));
+    givenLimits(NEW_MODEL, Map.of(NEW_WORLD, "85", EMERGING, "22"));
+
+    assertThat(modeSuggester.suggest(tuv100HoldingEmerging("230000", "-1000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "IE00BMDBMY19 is over its hard limit: 23.00% of the fund's NAV, hard limit 22.00%;"
+                    + " Free cash EUR -1,000.00 is below zero"));
+  }
+
+  @Test
+  void aPositionWithinItsStoredHardLimit_beforeTheModelsRebalanceWarning_leavesAShortfallToSell() {
+    givenTuv100ModelSwitchesToNewWorld();
+    givenNav(LocalDate.of(2026, 12, 8), Map.of(WORLD, "790000", EMERGING, "220000"));
+    givenLimits(NEW_MODEL, Map.of(NEW_WORLD, "85", EMERGING, "22"));
+
+    assertThat(modeSuggester.suggest(tuv100HoldingEmerging("220000", "-1000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.SELL);
   }
 
   @Test
@@ -361,6 +427,27 @@ class TradePrepModeSuggestionIT {
                     .build()));
   }
 
+  private void givenLimits(LocalDate effectiveDate, Map<String, String> hardLimitPercents) {
+    fundLimitRepository.save(
+        FundLimit.builder()
+            .fund(TUV100)
+            .effectiveDate(effectiveDate)
+            .reserveSoft(ZERO)
+            .reserveHard(ZERO)
+            .minTransaction(new BigDecimal("50000"))
+            .build());
+    hardLimitPercents.forEach(
+        (isin, hardLimitPercent) ->
+            positionLimitRepository.save(
+                PositionLimit.builder()
+                    .fund(TUV100)
+                    .effectiveDate(effectiveDate)
+                    .isin(isin)
+                    .softLimitPercent(new BigDecimal(hardLimitPercent).subtract(BigDecimal.ONE))
+                    .hardLimitPercent(new BigDecimal(hardLimitPercent))
+                    .build()));
+  }
+
   private void givenNav(LocalDate navDate, Map<String, String> securities) {
     UUID calculation = UUID.randomUUID();
     Instant publishedAt = navDate.plusDays(1).atTime(11, 30).atZone(TALLINN).toInstant();
@@ -412,17 +499,31 @@ class TradePrepModeSuggestionIT {
         .update();
   }
 
+  private FundTransactionInput tuv100HoldingEmerging(String marketValue, String freeCash) {
+    return tuv100(
+        List.of(new PositionSnapshot(EMERGING, new BigDecimal(marketValue))),
+        parameterLoader.load(TUV100, TRADE_DATE, List.of(EMERGING)).positionLimits(),
+        freeCash);
+  }
+
   private static FundTransactionInput tuv100WithFreeCash(String freeCash) {
+    return tuv100(List.of(), Map.of(), freeCash);
+  }
+
+  private static FundTransactionInput tuv100(
+      List<PositionSnapshot> positions,
+      Map<String, PositionLimitSnapshot> positionLimits,
+      String freeCash) {
     return FundTransactionInput.builder()
         .fund(TUV100)
-        .positions(List.of())
+        .positions(positions)
         .modelWeights(List.of())
         .grossPortfolioValue(new BigDecimal("1000000"))
         .cashBuffer(ZERO)
         .liabilities(ZERO)
         .freeCash(new BigDecimal(freeCash))
         .minTransactionThreshold(new BigDecimal("50000"))
-        .positionLimits(Map.of())
+        .positionLimits(positionLimits)
         .fastSellIsins(Set.of())
         .build();
   }

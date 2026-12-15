@@ -141,7 +141,7 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void anOpenRebalanceWithoutOrders_suggestsRebalanceOverBuy() {
+  void aModelRebalanceInItsWarning_suggestsRebalanceOverBuy() {
     given(rebalanceWindows.current(TUK75, TRADE_DATE))
         .willReturn(Optional.of(window(null, List.of())));
 
@@ -154,22 +154,83 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void anOpenRebalanceWithoutOrders_suggestsRebalanceOverSell() {
+  void aModelRebalanceInItsWarning_suggestsRebalanceOverSell_andNamesTheShortfallAlongside() {
     given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
     given(rebalanceWindows.current(TUK75, TRADE_DATE))
         .willReturn(Optional.of(window(null, List.of())));
 
+    assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
+                    + " were sent: deadline 02.02.2027; Free cash EUR -1.00 is below zero"));
+  }
+
+  @Test
+  void aModelRebalanceInItsWarning_comesBeforeSellFast_andNamesThePayoutTheSlowSaleMisses() {
+    given(settlementTimingWarningService.activeWarnings(TUK75))
+        .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(window(null, List.of())));
+
+    assertThat(suggester.suggest(inputWithFreeCash("-25000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
+                    + " were sent: deadline 02.02.2027; Free cash EUR -25,000.00 is below zero,"
+                    + " and an index fund sale placed today settles on 14.12.2026, after the"
+                    + " PEVA/RAVA execution on 10.12.2026: Sell (fast) covers the payout first,"
+                    + " Rebalance does not choose sales by when they settle"));
+  }
+
+  @Test
+  void aModelChangeBeforeItsRebalanceWarning_suggestsNoRebalance_soTheCashDecides() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(windowWarningFrom(TRADE_DATE.plusDays(1))));
+
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.BUY);
+  }
+
+  @Test
+  void aModelChangeBeforeItsRebalanceWarning_leavesAShortfallToSell() {
+    given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(windowWarningFrom(TRADE_DATE.plusDays(1))));
+
     assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.SELL);
+  }
+
+  @Test
+  void aModelRebalanceOnTheDayItsWarningStarts_isSuggested() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(windowWarningFrom(TRADE_DATE)));
+
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
         .isEqualTo(SuggestedMode.REBALANCE);
   }
 
   @Test
-  void aSellFastIsMoreUrgentThanAnOpenRebalance() {
-    given(settlementTimingWarningService.activeWarnings(TUK75))
-        .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+  void aModelRebalancePastItsDeadlineWithoutOrders_isStillSuggested() {
+    var pastTheDeadline =
+        new RebalanceWindow(
+            TUK75,
+            MODEL_DATE,
+            TRADE_DATE,
+            new BigDecimal("0.05"),
+            TRADE_DATE.minusDays(1),
+            List.of(),
+            null,
+            List.of(),
+            TRADE_DATE.minusDays(1),
+            TRADE_DATE.minusDays(16));
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.of(pastTheDeadline));
 
-    assertThat(suggester.suggest(inputWithFreeCash("-1"), TRADE_DATE).mode())
-        .isEqualTo(SuggestedMode.SELL_FAST);
+    assertThat(suggester.suggest(inputWithFreeCash("80000"), TRADE_DATE).mode())
+        .isEqualTo(SuggestedMode.REBALANCE);
   }
 
   @Test
@@ -227,34 +288,37 @@ class ModeSuggesterTest {
   }
 
   @Test
-  void aCashShortfall_suggestsSellBeforeAHardLimitBreach_andNamesTheBreachAlongside() {
+  void aHardLimitBreach_suggestsRebalanceBeforeSell_andNamesTheShortfallAlongside() {
     given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of());
     given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
 
     assertThat(suggester.suggest(inputWithWorldHeldAt("-1", "125000"), TRADE_DATE))
         .isEqualTo(
             new ModeSuggestion(
-                SuggestedMode.SELL,
-                "Free cash EUR -1.00 is below zero; IE00BFG1TM61 is over its hard limit: 12.50%"
-                    + " of the fund's NAV, hard limit 12.00%"));
+                SuggestedMode.REBALANCE,
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%;"
+                    + " Free cash EUR -1.00 is below zero"));
   }
 
   @Test
-  void aSellFast_namesAHardLimitBreachAlongside() {
+  void aHardLimitBreach_suggestsRebalanceBeforeSellFast_andNamesThePayoutTheSlowSaleMisses() {
     given(settlementTimingWarningService.activeWarnings(TUK75))
         .willReturn(List.of(warning(PEVA_DEADLINE_MISS)));
+    given(rebalanceWindows.current(TUK75, TRADE_DATE)).willReturn(Optional.empty());
 
     assertThat(suggester.suggest(inputWithWorldHeldAt("-1", "125000"), TRADE_DATE))
         .isEqualTo(
             new ModeSuggestion(
-                SuggestedMode.SELL_FAST,
-                "Free cash EUR -1.00 is below zero, and an index fund sale placed today settles on"
-                    + " 14.12.2026, after the PEVA/RAVA execution on 10.12.2026; IE00BFG1TM61 is"
-                    + " over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%"));
+                SuggestedMode.REBALANCE,
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%;"
+                    + " Free cash EUR -1.00 is below zero, and an index fund sale placed today"
+                    + " settles on 14.12.2026, after the PEVA/RAVA execution on 10.12.2026: Sell"
+                    + " (fast) covers the payout first, Rebalance does not choose sales by when"
+                    + " they settle"));
   }
 
   @Test
-  void anOpenRebalance_namesAHardLimitBreachAlongside() {
+  void aHardLimitBreachAndAModelRebalanceInItsWarning_nameBothReasons_theBreachFirst() {
     given(rebalanceWindows.current(TUK75, TRADE_DATE))
         .willReturn(Optional.of(window(null, List.of())));
 
@@ -262,9 +326,22 @@ class ModeSuggesterTest {
         .isEqualTo(
             new ModeSuggestion(
                 SuggestedMode.REBALANCE,
-                "The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance orders"
-                    + " were sent: deadline 02.02.2027; IE00BFG1TM61 is over its hard limit:"
-                    + " 12.50% of the fund's NAV, hard limit 12.00%"));
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit 12.00%;"
+                    + " The model portfolio of 02.11.2026 is not rebalanced yet and no Rebalance"
+                    + " orders were sent: deadline 02.02.2027"));
+  }
+
+  @Test
+  void aHardLimitBreach_suggestsRebalanceEvenBeforeAModelChangesRebalanceWarning() {
+    given(rebalanceWindows.current(TUK75, TRADE_DATE))
+        .willReturn(Optional.of(windowWarningFrom(TRADE_DATE.plusDays(1))));
+
+    assertThat(suggester.suggest(inputWithWorldHeldAt("80000", "125000"), TRADE_DATE))
+        .isEqualTo(
+            new ModeSuggestion(
+                SuggestedMode.REBALANCE,
+                "IE00BFG1TM61 is over its hard limit: 12.50% of the fund's NAV, hard limit"
+                    + " 12.00%"));
   }
 
   @Test
@@ -408,6 +485,17 @@ class ModeSuggesterTest {
 
   private static RebalanceWindow window(
       @Nullable RebalanceClosure closure, List<SentRebalanceOrder> sentOrders) {
+    return window(closure, sentOrders, TRADE_DATE.minusDays(1));
+  }
+
+  private static RebalanceWindow windowWarningFrom(LocalDate warningFrom) {
+    return window(null, List.of(), warningFrom);
+  }
+
+  private static RebalanceWindow window(
+      @Nullable RebalanceClosure closure,
+      List<SentRebalanceOrder> sentOrders,
+      LocalDate warningFrom) {
     return new RebalanceWindow(
         TUK75,
         MODEL_DATE,
@@ -418,7 +506,7 @@ class ModeSuggesterTest {
         closure,
         sentOrders,
         LocalDate.of(2027, 2, 2),
-        LocalDate.of(2027, 1, 18));
+        warningFrom);
   }
 
   private static SettlementTimingWarning warning(SettlementTimingWarning.Type type) {

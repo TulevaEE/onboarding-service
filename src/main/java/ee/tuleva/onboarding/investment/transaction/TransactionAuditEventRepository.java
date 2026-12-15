@@ -15,6 +15,9 @@ public interface TransactionAuditEventRepository
 
   List<TransactionAuditEvent> findByBatchIdAndEventType(Long batchId, String eventType);
 
+  List<TransactionAuditEvent> findByBatchFundAndEventTypeOrderByIdDesc(
+      TulevaFund fund, String eventType);
+
   List<TransactionAuditEvent> findByEventType(String eventType);
 
   long countByEventType(String eventType);

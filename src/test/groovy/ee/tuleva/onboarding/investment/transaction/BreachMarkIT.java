@@ -579,6 +579,57 @@ class BreachMarkIT {
     assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
   }
 
+  @Test
+  void aBreachMarkedRealBeforeTheDailyCheckHadIt_keepsItsFirstDetectionOnTheNextDay() {
+    positionChecks.store(TUK75, BREACHED, SOFT, TUESDAY);
+    markedRealOn(TODAY, BREACHED, IN_TWO_WORKING_DAYS);
+    positionChecks.store(TUK75, BREACHED, HARD, TODAY);
+
+    assertThatThrownBy(() -> markedRealOn(TOMORROW, BREACHED, LocalDate.of(2026, 12, 14)))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    assertThat(markedRealOn(TOMORROW, BREACHED, IN_TWO_WORKING_DAYS))
+        .extracting(BreachMark::firstDetectedOn, BreachMark::rebalanceDueOn)
+        .containsExactly(TODAY, IN_TWO_WORKING_DAYS);
+  }
+
+  @Test
+  void aBreachMarkedRealDayAfterDayWithoutADailyCheck_keepsTheFirstMarkingDay() {
+    markedRealOn(TUESDAY, BREACHED, TUESDAY);
+    markedRealOn(TODAY, BREACHED, TODAY);
+
+    assertThat(markedRealOn(TOMORROW, BREACHED, TOMORROW))
+        .extracting(BreachMark::firstDetectedOn, BreachMark::rebalanceDueOn)
+        .containsExactly(TUESDAY, TOMORROW);
+  }
+
+  @Test
+  void aBreachMarkedRealThatADailyCheckSinceNoLongerHad_isFirstDetectedWhenItCameBack() {
+    markedRealOn(MONDAY, BREACHED, MONDAY);
+    positionChecks.store(TUK75, BREACHED, SOFT, MONDAY);
+    positionChecks.store(TUK75, BREACHED, HARD, TUESDAY);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  @Test
+  void anotherFundsOrAnotherPositionsRealMark_saysNothingAboutWhenThisOneWasDetected() {
+    clock.fixAt(MONDAY.atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+    TransactionBatch otherFund = calculatedWithoutOrders(TUV100, hardLimitBreachOf(BREACHED));
+    marks.markReal(otherFund.getId(), realBreachOf(BREACHED, MONDAY), PREPARER);
+    markedRealOn(MONDAY, ALSO_BREACHED, MONDAY);
+    clock.fixAt(NOW, ZoneOffset.UTC);
+
+    assertThatTheBreachWasFirstDetected(TODAY).withTheRebalanceDueOn(IN_TWO_WORKING_DAYS);
+  }
+
+  private BreachMark markedRealOn(LocalDate day, String isin, LocalDate rebalanceOn) {
+    clock.fixAt(day.atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+    TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(isin));
+    BreachMark mark = marks.markReal(batch.getId(), realBreachOf(isin, rebalanceOn), PREPARER);
+    clock.fixAt(NOW, ZoneOffset.UTC);
+    return mark;
+  }
+
   private DetectedBreach assertThatTheBreachWasFirstDetected(LocalDate firstDetectedOn) {
     return rebalanceDueOn -> {
       TransactionBatch batch = calculatedSellingOtherPositions(hardLimitBreachOf(BREACHED));

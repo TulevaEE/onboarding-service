@@ -177,6 +177,21 @@ class SriCalculatorTest {
   }
 
   @Test
+  void reproducesTheEsasEuroStoxx50WorkedExample() {
+    // JC 2017 49 flow diagram, "Calculation Example Category 2 PRIIPs": Euro Stoxx 50 daily prices
+    // 01.05.2012-25.05.2017, recommended holding period 5 years (1280 trading days).
+    var dailySigma = 0.01224357;
+    var skew = -0.351143435;
+    var excessKurtosis = 3.528503383;
+
+    var valueAtRisk = SriCalculator.valueAtRiskOverHoldingPeriod(dailySigma, skew, excessKurtosis);
+
+    assertThat(valueAtRisk).isCloseTo(-0.9566, within(5e-5));
+    assertThat(SriCalculator.valueAtRiskEquivalentVolatility(valueAtRisk))
+        .isCloseTo(0.1963, within(5e-5));
+  }
+
+  @Test
   void cornishFisherCoefficientsMatchTheirClosedForms() {
     assertThat(SriCalculator.SKEW_COEFFICIENT).isCloseTo((Z * Z - 1) / 6, within(1e-4));
     assertThat(SriCalculator.KURTOSIS_COEFFICIENT)

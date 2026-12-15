@@ -95,7 +95,7 @@ class TransactionExportServiceTest {
 
   @Test
   void generateSebFundExport_writesPreambleAndHeaderRows() {
-    byte[] csv = service.generateSebFundExport(List.of(), Map.of());
+    byte[] csv = service.generateSebFundExport(List.of(), new InstrumentDisplayNames(Map.of()));
 
     List<String> lines = csvLines(csv);
 
@@ -118,9 +118,9 @@ class TransactionExportServiceTest {
     var etfOrder =
         buildOrder(batch, TKF100, "IE00ETF", BUY, ETF, SEB, new BigDecimal("100000"), 500L);
 
-    var displayNamesByIsin = Map.of("LU00FUND", "SEB Fund X");
+    var displayNames = new InstrumentDisplayNames(Map.of("LU00FUND", "SEB Fund X"));
 
-    byte[] csv = service.generateSebFundExport(List.of(fundOrder, etfOrder), displayNamesByIsin);
+    byte[] csv = service.generateSebFundExport(List.of(fundOrder, etfOrder), displayNames);
 
     List<String> lines = csvLines(csv);
 
@@ -139,7 +139,8 @@ class TransactionExportServiceTest {
         buildOrder(batch, TUV100, "LU00FUND", SELL, FUND, SEB, new BigDecimal("30000"), 2400L);
 
     byte[] csv =
-        service.generateSebFundExport(List.of(sellOrder), Map.of("LU00FUND", "SEB Fund X"));
+        service.generateSebFundExport(
+            List.of(sellOrder), new InstrumentDisplayNames(Map.of("LU00FUND", "SEB Fund X")));
 
     List<String> lines = csvLines(csv);
 
@@ -164,7 +165,8 @@ class TransactionExportServiceTest {
     byte[] csv =
         service.generateSebFundExport(
             List.of(tuk75Order, tuk00Order),
-            Map.of("IE00FUND1", "SEB Fund X", "IE00FUND2", "SEB Fund Y"));
+            new InstrumentDisplayNames(
+                Map.of("IE00FUND1", "SEB Fund X", "IE00FUND2", "SEB Fund Y")));
 
     List<String> lines = csvLines(csv);
 
@@ -197,7 +199,8 @@ class TransactionExportServiceTest {
     assertThatThrownBy(
             () ->
                 service.generateSebFundExport(
-                    List.of(named, unnamed), Map.of("IE00FUND1", "SEB Fund X")))
+                    List.of(named, unnamed),
+                    new InstrumentDisplayNames(Map.of("IE00FUND1", "SEB Fund X"))))
         .isInstanceOf(TransactionBatchRefusedException.class);
   }
 
@@ -212,7 +215,7 @@ class TransactionExportServiceTest {
             () ->
                 service.generateFtEtfExport(
                     List.of(named, unnamed),
-                    Map.of("IE00FT", "iShares ESG MSCI"),
+                    new InstrumentDisplayNames(Map.of("IE00FT", "iShares ESG MSCI")),
                     Map.of("IE00FT", "ESGM GY", "IE00FU", "ESGU GY"),
                     LocalDate.of(2026, 1, 15)))
         .isInstanceOf(TransactionBatchRefusedException.class);
@@ -305,15 +308,12 @@ class TransactionExportServiceTest {
     var sebOrder =
         buildOrder(batch, TKF100, "IE00SEB", BUY, ETF, SEB, new BigDecimal("50000"), 200L);
 
-    var displayNamesByIsin = Map.of("IE00FT", "iShares ESG MSCI");
+    var displayNames = new InstrumentDisplayNames(Map.of("IE00FT", "iShares ESG MSCI"));
     var bbgByIsin = Map.of("IE00FT", "ESGM GY");
 
     byte[] xlsx =
         service.generateFtEtfExport(
-            List.of(tkfOrder, tukOrder, tuvOrder, sebOrder),
-            displayNamesByIsin,
-            bbgByIsin,
-            tradeDate);
+            List.of(tkfOrder, tukOrder, tuvOrder, sebOrder), displayNames, bbgByIsin, tradeDate);
 
     assertThat(xlsx).isNotEmpty();
 
@@ -377,7 +377,7 @@ class TransactionExportServiceTest {
     byte[] xlsx =
         service.generateFtEtfExport(
             List.of(order),
-            Map.of("IE00FT", "iShares ESG MSCI"),
+            new InstrumentDisplayNames(Map.of("IE00FT", "iShares ESG MSCI")),
             Map.of("IE00FT", "ESGM GY"),
             LocalDate.of(2026, 11, 17));
 
@@ -400,7 +400,7 @@ class TransactionExportServiceTest {
     byte[] xlsx =
         service.generateFtEtfExport(
             List.of(tkf, tuk75),
-            Map.of("IE00FT", "iShares ESG MSCI"),
+            new InstrumentDisplayNames(Map.of("IE00FT", "iShares ESG MSCI")),
             Map.of("IE00FT", "ESGM GY"),
             LocalDate.of(2026, 11, 17));
 
@@ -418,7 +418,8 @@ class TransactionExportServiceTest {
   @Test
   void generateFtEtfExport_withEmptyOrders_returnsEmptySheet() throws Exception {
     byte[] xlsx =
-        service.generateFtEtfExport(List.of(), Map.of(), Map.of(), LocalDate.of(2026, 1, 15));
+        service.generateFtEtfExport(
+            List.of(), new InstrumentDisplayNames(Map.of()), Map.of(), LocalDate.of(2026, 1, 15));
 
     try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(xlsx))) {
       var sheet = workbook.getSheetAt(0);
@@ -508,7 +509,7 @@ class TransactionExportServiceTest {
     byte[] xlsx =
         service.generateFtEtfExport(
             orders,
-            Map.of("IE00FT", "FT one", "IE00FU", "FT two"),
+            new InstrumentDisplayNames(Map.of("IE00FT", "FT one", "IE00FU", "FT two")),
             Map.of(),
             LocalDate.of(2026, 1, 15));
 

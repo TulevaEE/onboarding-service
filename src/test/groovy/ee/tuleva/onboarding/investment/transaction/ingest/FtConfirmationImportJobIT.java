@@ -243,6 +243,44 @@ class FtConfirmationImportJobIT {
   }
 
   @Test
+  void run_oneOfTwoEqualTradesCancelled_cancellationNeedsActionWhileBothOrdersAreLive() {
+    registerOrder("2500", SENT);
+    registerOrder("2500", SENT);
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first-trade.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_second-trade.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("AMBIGUOUS", "AMBIGUOUS");
+  }
+
+  @Test
+  void run_tradeConfirmedTwiceAndCancelledOnceThatSebNeverExecuted_confirmationNeedsAction() {
+    registerOrder("2500", SENT);
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_second.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("REPLACED", "REPLACED");
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).first().isEqualTo("ERROR");
+  }
+
+  @Test
   void run_cancellationNeedingAction_clearsOnceTheOrderIsCancelledEvenWithAnotherTradeThatDay() {
     TransactionOrder order = registerOrder("2500", SENT);
     registerOrder("250", SENT);

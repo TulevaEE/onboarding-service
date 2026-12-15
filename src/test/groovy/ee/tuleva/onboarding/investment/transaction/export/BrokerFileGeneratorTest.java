@@ -80,7 +80,9 @@ class BrokerFileGeneratorTest {
       assertThat(theOneEtfRow.getCell(10).getNumericCellValue()).isEqualTo(600.0);
     }
     assertThat(csvLines(files.get(SEB_FUND)))
-        .isEqualTo(csvLines(service.generateSebFundExport(orders, displayNames)));
+        .isEqualTo(
+            csvLines(
+                service.generateSebFundExport(orders, new InstrumentDisplayNames(displayNames))));
   }
 
   @Test

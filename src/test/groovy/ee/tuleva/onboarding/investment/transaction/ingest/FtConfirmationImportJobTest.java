@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static ee.tuleva.onboarding.investment.transaction.FtConfirmationType.CANCELLATION;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -70,6 +71,48 @@ class FtConfirmationImportJobTest {
         .verifyAll(List.of(confirmation1, confirmation2), FtConfirmationImportJob.JOB_ACTOR);
     verify(unconfirmedTradeCheck)
         .check(List.of(confirmation1, confirmation2), FtConfirmationImportJob.JOB_ACTOR);
+  }
+
+  @Test
+  void run_theSamePdfInTwoEmails_isVerifiedOnce() {
+    givenPdfs(
+        "ft-confirmations/MID1-00_firstemail.pdf", confirmation("IE00BFG1TM61"),
+        "ft-confirmations/MID1-00_secondemail.pdf", confirmation("IE00BFG1TM61"));
+
+    job.run();
+
+    verify(verificationService)
+        .verifyAll(List.of(confirmation("IE00BFG1TM61")), FtConfirmationImportJob.JOB_ACTOR);
+    verify(unconfirmedTradeCheck)
+        .check(List.of(confirmation("IE00BFG1TM61")), FtConfirmationImportJob.JOB_ACTOR);
+  }
+
+  @Test
+  void run_cancellationNamedLikeTheConfirmationItCancels_isVerifiedBesideIt() {
+    givenPdfs(
+        "ft-confirmations/MID1-00_firstemail.pdf", confirmation("IE00BFG1TM61"),
+        "ft-confirmations/MID1-00_secondemail.pdf", cancellation("IE00BFG1TM61"));
+
+    job.run();
+
+    verify(verificationService)
+        .verifyAll(
+            List.of(confirmation("IE00BFG1TM61"), cancellation("IE00BFG1TM61")),
+            FtConfirmationImportJob.JOB_ACTOR);
+  }
+
+  @Test
+  void run_theSameTradeSentAgainUnderANewAllocationId_isVerifiedAgain() {
+    givenPdfs(
+        "ft-confirmations/MID1-00.pdf", confirmation("IE00BFG1TM61"),
+        "ft-confirmations/MID2-00_secondemail.pdf", confirmation("IE00BFG1TM61"));
+
+    job.run();
+
+    verify(verificationService)
+        .verifyAll(
+            List.of(confirmation("IE00BFG1TM61"), confirmation("IE00BFG1TM61")),
+            FtConfirmationImportJob.JOB_ACTOR);
   }
 
   @Test
@@ -191,6 +234,29 @@ class FtConfirmationImportJobTest {
     given(s3Source.list()).willReturn(List.of(KEY_1));
     given(s3Source.get(KEY_1)).willReturn(Optional.of(bytes1));
     given(parser.parse(bytes1)).willThrow(new FtConfirmationPdfParseException("malformed"));
+  }
+
+  private void givenPdfs(
+      String firstKey, FtConfirmation first, String secondKey, FtConfirmation second) {
+    byte[] firstBytes = firstKey.getBytes();
+    byte[] secondBytes = secondKey.getBytes();
+    given(s3Source.list()).willReturn(List.of(firstKey, secondKey));
+    given(s3Source.get(firstKey)).willReturn(Optional.of(firstBytes));
+    given(s3Source.get(secondKey)).willReturn(Optional.of(secondBytes));
+    given(parser.parse(firstBytes)).willReturn(first);
+    given(parser.parse(secondBytes)).willReturn(second);
+    given(verificationService.verifyAll(any(), any())).willReturn(List.of());
+  }
+
+  private static FtConfirmation cancellation(String isin) {
+    return new FtConfirmation(
+        TulevaFund.TKF100,
+        isin,
+        LocalDate.of(2026, 1, 15),
+        new BigDecimal("2500"),
+        new BigDecimal("12.345600"),
+        CANCELLATION,
+        null);
   }
 
   private static FtConfirmation confirmation(String isin) {

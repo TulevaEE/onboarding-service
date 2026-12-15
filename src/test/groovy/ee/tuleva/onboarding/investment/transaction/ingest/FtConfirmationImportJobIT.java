@@ -203,6 +203,46 @@ class FtConfirmationImportJobIT {
   }
 
   @Test
+  void run_ftCancelledAConfirmationAndSentItAgainUnchanged_theTradeStandsAndNothingNeedsAction() {
+    TransactionOrder order = registerOrderExecutedInFull();
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_sent-again.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).first().isEqualTo("OK");
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("REPLACED", "REPLACED");
+    assertThat(latestStatuses(tradeKey(order))).containsExactly("CONFIRMED", "CONFIRMED");
+  }
+
+  @Test
+  void run_confirmationThatArrivedInTwoEmailsAndWasCancelledOnce_cancellationStillNeedsAction() {
+    TransactionOrder order = registerOrderExecutedInFull();
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first-email.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_second-email.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).containsExactly("VOIDED", "VOIDED");
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("CANCELLED", "CANCELLED");
+    assertThat(latestStatuses(tradeKey(order))).first().isEqualTo("UNCONFIRMED");
+  }
+
+  @Test
   void run_cancellationNeedingAction_clearsOnceTheOrderIsCancelledEvenWithAnotherTradeThatDay() {
     TransactionOrder order = registerOrder("2500", SENT);
     registerOrder("250", SENT);

@@ -75,6 +75,9 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfHolding.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ocf/UnderlyingFeeCapCheck.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMark.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMarkType.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMarks.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionInputService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnitReceivableReader.java

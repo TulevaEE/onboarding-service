@@ -91,7 +91,8 @@ public class TransactionCommand {
 
   @Builder.Default
   @JdbcTypeCode(JSON)
-  private List<TechnicalBreach> technicalBreaches = List.of();
+  @Column(name = "technical_breaches")
+  private List<BreachMark> breachMarks = List.of();
 
   @NotNull
   @Enumerated(STRING)

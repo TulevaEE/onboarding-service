@@ -25,13 +25,13 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 @Profile("!staging")
 @NullMarked
-public class TechnicalBreachController {
+public class BreachMarkController {
 
-  private final TechnicalBreachMarks technicalBreachMarks;
+  private final BreachMarks breachMarks;
   private final AdminTokenAuthenticator authenticator;
 
   @PostMapping("/transaction-batches/{id}/technical-breaches")
-  public TechnicalBreach markTechnicalBreach(
+  public BreachMark markTechnicalBreach(
       @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
           @Nullable StatedOperator statedOperator,
       @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
@@ -48,15 +48,36 @@ public class TechnicalBreachController {
         request.isin(),
         actor.loggedAs());
 
-    return technicalBreachMarks.mark(id, request, actor.recordedAs());
+    return breachMarks.markTechnical(id, request, actor.recordedAs());
+  }
+
+  @PostMapping("/transaction-batches/{id}/real-breaches")
+  public BreachMark markRealBreach(
+      @RequestAttribute(name = StatedOperator.ATTRIBUTE, required = false)
+          @Nullable StatedOperator statedOperator,
+      @RequestHeader(name = "X-Admin-Token", required = false) @Nullable String token,
+      @PathVariable Long id,
+      @Valid @RequestBody MarkRealBreachRequest request) {
+
+    var actor = authenticator.resolveOperator(statedOperator, token);
+    requireANamedPerson(actor);
+
+    log.info(
+        "Admin marked a breach as real with a Rebalance to follow: batchId={}, isin={},"
+            + " rebalanceOn={}, actor={}",
+        id,
+        request.isin(),
+        request.rebalanceOn(),
+        actor.loggedAs());
+
+    return breachMarks.markReal(id, request, actor.recordedAs());
   }
 
   private void requireANamedPerson(Actor actor) {
     if (actor instanceof TokenOperator operator
         && !authenticator.isNamedOperator(operator.name())) {
       throw new ResponseStatusException(
-          FORBIDDEN,
-          "Only a named operator can mark a breach as technical: actor=" + operator.name());
+          FORBIDDEN, "Only a named operator can mark a breach: actor=" + operator.name());
     }
   }
 }

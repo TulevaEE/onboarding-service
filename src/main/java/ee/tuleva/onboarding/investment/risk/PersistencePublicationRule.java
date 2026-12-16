@@ -67,10 +67,10 @@ class PersistencePublicationRule implements PublicationRule {
    * Gaps therefore have to be read on the ISO week, not on the raw dates — otherwise every holiday
    * would look like a missing week.
    *
-   * <p>One absent NAV week costs two reference points' worth of returns, because the week after it
-   * has no preceding week to compute a return against. Demanding an unbroken window would let that
-   * single hole freeze the migration assessment for four months while the digest went on printing a
-   * confirmation date that could never arrive.
+   * <p>One absent NAV week costs one reference point and two weekly returns: its own, and the week
+   * after it, which has no preceding week to compute a return against. Demanding an unbroken window
+   * would let that single hole freeze the migration assessment for four months while the digest
+   * went on printing a confirmation date that could never arrive.
    */
   private long missingWeeks(List<ReferencePoint> window) {
     var missing = 0L;

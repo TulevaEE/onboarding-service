@@ -252,8 +252,8 @@ class AmlBatchScreenerTest {
             AML);
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 05.11.2026): viimase 12 kuu jooksul kontrollimata 2,"
-                + " kontrollitud 1, tõrkeid 1",
+            "III sammas (registri seis 05.11.2026): kontrolli vajas 2 (viimase 12 kuu jooksul"
+                + " kontrollimata), kontrolliti 1, tõrkeid 1",
             AML);
   }
 
@@ -269,8 +269,8 @@ class AmlBatchScreenerTest {
     verifyNoInteractions(pepAndSanctionCheckService);
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 05.11.2026): viimase 12 kuu jooksul kontrollimata 0,"
-                + " kontrollitud 0, tõrkeid 0",
+            "III sammas (registri seis 05.11.2026): kontrolli vajas 0 (viimase 12 kuu jooksul"
+                + " kontrollimata), kontrolliti 0, tõrkeid 0",
             AML);
     verifyNoMoreInteractions(notificationService);
   }
@@ -284,8 +284,8 @@ class AmlBatchScreenerTest {
 
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 04.11.2026, ei ole tänane): viimase 12 kuu jooksul"
-                + " kontrollimata 0, kontrollitud 0, tõrkeid 0",
+            "III sammas (registri seis 04.11.2026, ei ole tänane): kontrolli vajas 0 (viimase"
+                + " 12 kuu jooksul kontrollimata), kontrolliti 0, tõrkeid 0",
             AML);
   }
 

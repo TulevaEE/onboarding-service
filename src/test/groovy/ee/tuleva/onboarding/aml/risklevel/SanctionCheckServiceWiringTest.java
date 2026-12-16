@@ -7,7 +7,9 @@ import static org.springframework.context.annotation.FilterType.ASSIGNABLE_TYPE;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -134,6 +136,9 @@ class SanctionCheckServiceWiringTest {
         .withConfiguration(AutoConfigurations.of(RestClientAutoConfiguration.class))
         .withBean(RestTemplateBuilder.class, () -> new RestTemplateBuilder())
         .withBean(JsonMapper.class, () -> JsonMapper.builder().build())
+        .withBean(
+            AmlServiceVerdictComparison.class,
+            () -> new AmlServiceVerdictComparison(new SimpleMeterRegistry()))
         .withPropertyValues(
             "opensanctions.url=https://yente.test",
             "aml-service.url=https://aml-service.test",

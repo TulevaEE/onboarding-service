@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.aml.risklevel;
 import static ee.tuleva.onboarding.aml.risklevel.AmlServiceConfiguration.restClient;
 import static java.time.Duration.ofMillis;
 
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.ScreeningThroughAmlService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
@@ -19,10 +20,15 @@ class AmlServiceSanctionCheckServiceConfiguration {
   @Bean
   @Conditional(ScreeningThroughAmlService.class)
   AmlServiceSanctionCheckService amlServiceSanctionCheckService(
-      RestClient.Builder builder, AmlServiceProperties properties) {
+      RestClient.Builder builder,
+      AmlServiceProperties properties,
+      AmlServiceVerdictComparison amlServiceVerdictComparison) {
     log.info("Sanctions and PEP screening goes through aml-service");
     return new AmlServiceSanctionCheckService(
-        screeningRestClient(builder, properties), screeningRetryTemplate(), properties);
+        screeningRestClient(builder, properties),
+        screeningRetryTemplate(),
+        properties,
+        amlServiceVerdictComparison);
   }
 
   static RestClient screeningRestClient(

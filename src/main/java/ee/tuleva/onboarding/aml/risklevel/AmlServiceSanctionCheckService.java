@@ -1,7 +1,13 @@
 package ee.tuleva.onboarding.aml.risklevel;
 
+import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.COMPANY;
+import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.NAME;
+import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.PERSON;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
@@ -31,23 +37,25 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
   private final RestClient screeningRestClient;
   private final RetryTemplate screeningRetryTemplate;
   private final AmlServiceProperties properties;
+  private final AmlServiceVerdictComparison amlServiceVerdictComparison;
 
   @Override
   public MatchResponse match(final Person person, final Set<Country> countries) {
     return screen(
         PERSONS,
+        PERSON,
         new PersonScreening(
             person.getPersonalCode(), person.getFullName(), countryCodes(countries)));
   }
 
   @Override
   public MatchResponse matchCompany(final ScreenedCompany company) {
-    return screen(COMPANIES, new CompanyScreening(company.registryCode(), company.name()));
+    return screen(COMPANIES, COMPANY, new CompanyScreening(company.registryCode(), company.name()));
   }
 
   @Override
   public MatchResponse matchName(final String name) {
-    return screen(NAMES, new NameScreening(name));
+    return screen(NAMES, NAME, new NameScreening(name));
   }
 
   private static List<String> countryCodes(Set<Country> countries) {
@@ -59,7 +67,7 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
         .toList();
   }
 
-  private MatchResponse screen(String path, Object screening) {
+  private MatchResponse screen(String path, SubjectType subjectType, Object screening) {
     String apiToken =
         properties
             .configuredApiToken()
@@ -70,7 +78,7 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
                             + " path="
                             + path));
     return toMatchResponse(
-        path, screeningRetryTemplate.invoke(() -> answer(path, screening, apiToken)));
+        path, subjectType, screeningRetryTemplate.invoke(() -> answer(path, screening, apiToken)));
   }
 
   private @Nullable JsonNode answer(String path, Object screening, String apiToken) {
@@ -94,14 +102,36 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
         .body(JsonNode.class);
   }
 
-  private static MatchResponse toMatchResponse(String path, @Nullable JsonNode answer) {
+  private MatchResponse toMatchResponse(
+      String path, SubjectType subjectType, @Nullable JsonNode answer) {
     JsonNode results = answer == null ? null : answer.get("results");
     JsonNode query = answer == null ? null : answer.get("query");
-    if (!(results instanceof ArrayNode resultArray) || query == null || !query.isObject()) {
+    if (answer == null
+        || !(results instanceof ArrayNode resultArray)
+        || query == null
+        || !query.isObject()) {
       throw new IllegalStateException(
           "aml-service answered without screening results and query: path=" + path);
     }
-    return new MatchResponse(resultArray, query);
+    return new MatchResponse(resultArray, query, verdict(subjectType, answer));
+  }
+
+  private @Nullable AmlServiceVerdict verdict(SubjectType subjectType, JsonNode answer) {
+    JsonNode screeningId = answer.path("screeningId");
+    JsonNode sanctionHit = answer.path("sanctionHit");
+    JsonNode pepHit = answer.path("pepHit");
+    if (screeningId.isMissingNode() && sanctionHit.isMissingNode() && pepHit.isMissingNode()) {
+      return null;
+    }
+    if (screeningId.isIntegralNumber()
+        && screeningId.canConvertToLong()
+        && sanctionHit.isBoolean()
+        && pepHit.isBoolean()) {
+      return new AmlServiceVerdict(
+          screeningId.longValue(), sanctionHit.booleanValue(), pepHit.booleanValue());
+    }
+    amlServiceVerdictComparison.countMalformed(subjectType);
+    return null;
   }
 
   static boolean neverReachedAmlService(final Throwable failure) {

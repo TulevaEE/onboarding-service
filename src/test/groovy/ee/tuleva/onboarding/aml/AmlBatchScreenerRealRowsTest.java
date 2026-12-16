@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.analytics.ThirdPillarAnalytics;
@@ -61,7 +62,8 @@ class AmlBatchScreenerRealRowsTest {
             mock(KycCountryService.class),
             JSON_MAPPER,
             new SimpleMeterRegistry(),
-            amlService);
+            amlService,
+            new AmlServiceVerdictComparison(new SimpleMeterRegistry()));
     amlBatchScreener =
         new AmlBatchScreener(
             eventPublisher,

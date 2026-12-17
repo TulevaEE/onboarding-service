@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.aml.ScreeningOutcome.*;
 import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.NAME;
 import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.PERSON;
+import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
@@ -15,6 +16,7 @@ import ee.tuleva.onboarding.country.Country;
 import ee.tuleva.onboarding.kyc.KycCountryService;
 import ee.tuleva.onboarding.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -38,6 +40,9 @@ public class SanctionAndPepScreener {
   // KYC survey carries no citizenship of its own.
   private static final String RECORDED_CITIZENSHIP = "citizenship";
   private static final String RECORDED_CITIZENSHIPS = "citizenships";
+
+  private static final Duration RENEWAL_AGE_TWO_WEEKLY_RUNS_BEFORE_A_YEAR_LAPSES =
+      Duration.ofDays(350);
 
   private final AmlCheckRepository amlCheckRepository;
   private final PepAndSanctionCheckService pepAndSanctionCheckService;
@@ -197,7 +202,10 @@ public class SanctionAndPepScreener {
   }
 
   private Optional<AmlCheck> addScreeningCheck(AmlCheck screeningCheck) {
-    if (amlService.hasCheck(screeningCheck.getPersonalCode(), screeningCheck.getType())
+    if (amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
+            screeningCheck.getPersonalCode(),
+            screeningCheck.getType(),
+            Instant.now(clock()).minus(RENEWAL_AGE_TWO_WEEKLY_RUNS_BEFORE_A_YEAR_LAPSES))
         && outcomeUnchanged(screeningCheck)) {
       return Optional.empty();
     }

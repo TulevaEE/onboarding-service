@@ -5,6 +5,8 @@ import static ee.tuleva.onboarding.aml.ScreeningOutcome.*;
 import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.failingMeterRegistry;
 import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.verdictComparisons;
 import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.withVerdict;
+import static java.time.ZoneOffset.UTC;
+import static java.time.temporal.ChronoUnit.DAYS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,14 +29,17 @@ import ee.tuleva.onboarding.conversion.UserConversionService;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.country.Country;
 import ee.tuleva.onboarding.kyc.KycCountryService;
+import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,6 +89,11 @@ class SanctionAndPepScreenerTest {
     lenient()
         .when(amlCheckRepository.save(any(AmlCheck.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
+  }
+
+  @AfterEach
+  void resetClock() {
+    ClockHolder.setDefaultClock();
   }
 
   private User createUser(String personalCode, String firstName, String lastName, Long id) {
@@ -501,6 +511,80 @@ class SanctionAndPepScreenerTest {
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, Countries.of("EE"));
 
     verify(amlCheckRepository, times(2)).save(any(AmlCheck.class));
+  }
+
+  @Test
+  void screening_renewsAnUnchangedOutcomeBeforeItsYearOfValidityLapses() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(351);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks =
+        screened(
+            user,
+            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, true), tuple(SANCTION, true));
+  }
+
+  @Test
+  void screening_renewsAnUnchangedHitBeforeItsYearOfValidityLapses() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(351);
+    latestCheckIs(SANCTION, false);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, false);
+
+    List<AmlCheck> checks = screened(user, sanctionAndPepMatch());
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, false), tuple(SANCTION, false));
+  }
+
+  @Test
+  void screening_doesNotRenewAnUnchangedOutcomeNotYetDueForRenewal() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(349);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks =
+        screened(
+            user,
+            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+
+    assertThat(checks).isEmpty();
+    verify(amlCheckRepository, never()).save(any(AmlCheck.class));
+  }
+
+  @Test
+  void screening_recordsAChangedOutcomeNotYetDueForRenewal() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(349);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks = screened(user, sanctionAndPepMatch());
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, false), tuple(SANCTION, false));
+  }
+
+  private void latestScreeningRecordedDaysAgo(long days) {
+    Instant now = Instant.parse("2026-12-17T10:00:00Z");
+    ClockHolder.setClock(Clock.fixed(now, UTC));
+    Instant recordedAt = now.minus(days, DAYS);
+    given(
+            amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
+                anyString(), any(AmlCheckType.class), any(Instant.class)))
+        .willAnswer(invocation -> recordedAt.isAfter(invocation.getArgument(2, Instant.class)));
   }
 
   @Test

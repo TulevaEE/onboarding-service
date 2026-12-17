@@ -1,0 +1,59 @@
+name: Email links
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  email-links:
+    name: email-links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: emails
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: emails/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Open an issue when an email links to a tuleva.ee page that is gone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Fix the email links that lead to missing tuleva.ee pages
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if node scripts/check-live-links.mjs > "$RUNNER_TEMP/report.txt" 2>&1; then
+            cat "$RUNNER_TEMP/report.txt"
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/report.txt"
+          open_titles=$(gh issue list --state open --search "\"$TITLE\" in:title" --json title --jq '.[].title')
+          if grep -qxF "$TITLE" <<< "$open_titles"; then
+            echo "An open issue already asks for the fix"
+            exit 1
+          fi
+          {
+            echo "The weekly link check found email links that no longer lead to a live tuleva.ee page:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/report.txt"
+            echo '```'
+            echo
+            echo "Point the link in \`emails/src\` to a live page. If tuleva.ee sends a page to the home page on purpose, add it to \`SENT_HOME_ON_PURPOSE\` in \`emails/scripts/check-live-links.mjs\`."
+            echo
+            echo "Run: $RUN_URL"
+          } | gh issue create --title "$TITLE" --body-file -
+          exit 1

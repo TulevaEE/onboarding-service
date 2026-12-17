@@ -1,13 +1,17 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.retrieval;
 
 import static java.math.BigDecimal.ZERO;
+import static java.time.DayOfWeek.SATURDAY;
+import static java.time.DayOfWeek.SUNDAY;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -15,12 +19,18 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -40,14 +50,30 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
   private final RestClient restClient;
   private final Clock clock;
   private final InstrumentReferenceService instrumentReferenceService;
+  private final FundValueRepository fundValueRepository;
+  private final RetryTemplate headerRowRetryTemplate;
 
   public EuronextValueRetriever(
       RestClient.Builder restClientBuilder,
       Clock clock,
-      InstrumentReferenceService instrumentReferenceService) {
+      InstrumentReferenceService instrumentReferenceService,
+      FundValueRepository fundValueRepository,
+      @Value("${euronext.retry-delay:6s}") Duration retryDelay) {
     this.restClient = restClientBuilder.build();
     this.clock = clock;
     this.instrumentReferenceService = instrumentReferenceService;
+    this.fundValueRepository = fundValueRepository;
+    this.headerRowRetryTemplate = retryWhileHeaderRowIsMissing(retryDelay);
+  }
+
+  private static RetryTemplate retryWhileHeaderRowIsMissing(Duration delay) {
+    return new RetryTemplate(
+        RetryPolicy.builder()
+            .includes(ResponseWithoutHeaderRow.class)
+            .maxRetries(2)
+            .delay(delay)
+            .multiplier(2)
+            .build());
   }
 
   @Override
@@ -58,7 +84,7 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
   @Override
   public Set<String> expectedStorageKeys() {
     return instrumentReferenceService.getEuronextParisIsins().stream()
-        .map(isin -> isin + "." + EURONEXT_PARIS_MARKET_IDENTIFIER_CODE)
+        .map(EuronextValueRetriever::storageKey)
         .collect(toSet());
   }
 
@@ -69,30 +95,65 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
 
   @Override
   public List<FundValue> retrieveValuesForRange(LocalDate startDate, LocalDate endDate) {
-    return instrumentReferenceService.getEuronextParisIsins().stream()
-        .flatMap(isin -> retrieveValuesForIsin(isin, startDate, endDate).stream())
+    LocalDate cutoff = latestFinalizedDate();
+    return isinsNotStoredThrough(latestWeekdayOnOrBefore(cutoff)).stream()
+        .flatMap(isin -> retrieveValuesForIsin(isin, startDate, endDate, cutoff).stream())
         .toList();
   }
 
-  private List<FundValue> retrieveValuesForIsin(
-      String isin, LocalDate startDate, LocalDate endDate) {
-    var uri = buildUri(isin, startDate, endDate);
+  private List<String> isinsNotStoredThrough(LocalDate tradingDay) {
+    List<String> isins = instrumentReferenceService.getEuronextParisIsins();
+    Map<String, LocalDate> latestDates =
+        fundValueRepository.findLatestDateByKeys(
+            isins.stream().map(EuronextValueRetriever::storageKey).collect(toSet()));
+    return isins.stream()
+        .filter(isin -> !isStoredThrough(latestDates.get(storageKey(isin)), tradingDay))
+        .toList();
+  }
 
-    String csvResponse;
+  private static boolean isStoredThrough(@Nullable LocalDate latestDate, LocalDate tradingDay) {
+    return latestDate != null && !latestDate.isBefore(tradingDay);
+  }
+
+  private static LocalDate latestWeekdayOnOrBefore(LocalDate date) {
+    if (date.getDayOfWeek() == SUNDAY) {
+      return date.minusDays(2);
+    }
+    if (date.getDayOfWeek() == SATURDAY) {
+      return date.minusDays(1);
+    }
+    return date;
+  }
+
+  private static String storageKey(String isin) {
+    return isin + "." + EURONEXT_PARIS_MARKET_IDENTIFIER_CODE;
+  }
+
+  private List<FundValue> retrieveValuesForIsin(
+      String isin, LocalDate startDate, LocalDate endDate, LocalDate cutoff) {
+    var uri = buildUri(isin, startDate, endDate);
+    var storageKey = storageKey(isin);
+
+    Optional<EuronextCsv> csv;
     try {
-      csvResponse = restClient.get().uri(uri).retrieve().body(String.class);
+      csv = headerRowRetryTemplate.invoke(() -> download(uri));
+    } catch (ResponseWithoutHeaderRow e) {
+      log.error(
+          "Euronext CSV has no header row: storageKey={}, responseStart={}",
+          storageKey,
+          e.responseStart);
+      return List.of();
     } catch (Exception e) {
       log.error("Failed to retrieve values for ISIN: {}", isin, e);
       return List.of();
     }
 
-    if (csvResponse == null || csvResponse.isBlank()) {
+    if (csv.isEmpty()) {
       return List.of();
     }
 
-    var storageKey = isin + "." + EURONEXT_PARIS_MARKET_IDENTIFIER_CODE;
     var now = clock.instant();
-    List<FundValue> allValues = parseCsvResponse(isin, csvResponse, storageKey, now);
+    List<FundValue> allValues = parseCsv(isin, csv.get(), storageKey, now);
 
     logLatestValue(storageKey, allValues);
 
@@ -103,9 +164,6 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
     if (zeroFilteredCount > 0) {
       log.warn("Filtered out {} zero-values for ISIN {} in date range", zeroFilteredCount, isin);
     }
-
-    ZonedDateTime nowInCET = ZonedDateTime.now(clock).withZoneSameInstant(EURONEXT_TIMEZONE);
-    LocalDate cutoff = latestFinalizedDate(nowInCET);
 
     return nonZeroValues.stream().filter(fundValue -> !fundValue.date().isAfter(cutoff)).toList();
   }
@@ -126,17 +184,21 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
         .toUriString();
   }
 
-  private List<FundValue> parseCsvResponse(
-      String isin, String csvResponse, String storageKey, Instant now) {
-    List<List<String>> lines = csvResponse.lines().map(EuronextValueRetriever::columns).toList();
+  private Optional<EuronextCsv> download(String uri) {
+    String body = restClient.get().uri(uri).retrieve().body(String.class);
+    if (body == null || body.isBlank()) {
+      return Optional.empty();
+    }
+    List<List<String>> lines = body.lines().map(EuronextValueRetriever::columns).toList();
     OptionalInt headerLine = headerLine(lines);
     if (headerLine.isEmpty()) {
-      log.error("Euronext CSV has no header row: storageKey={}", storageKey);
-      return List.of();
+      throw new ResponseWithoutHeaderRow(body);
     }
-    int headerIndex = headerLine.getAsInt();
+    return Optional.of(new EuronextCsv(lines, headerLine.getAsInt()));
+  }
 
-    List<String> preamble = lines.subList(0, headerIndex).stream().map(List::getFirst).toList();
+  private List<FundValue> parseCsv(String isin, EuronextCsv csv, String storageKey, Instant now) {
+    List<String> preamble = csv.preamble();
     if (!preamble.contains(isin)) {
       log.error(
           "Euronext CSV is not for the requested instrument: storageKey={}, preamble={}",
@@ -145,7 +207,7 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
       return List.of();
     }
 
-    List<String> header = lines.get(headerIndex);
+    List<String> header = csv.header();
     int closeColumn = header.indexOf("Close");
     if (closeColumn < 0) {
       log.error(
@@ -155,7 +217,7 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
       return List.of();
     }
 
-    return parseRows(lines.subList(headerIndex + 1, lines.size()), closeColumn, storageKey, now);
+    return parseRows(csv.rows(), closeColumn, storageKey, now);
   }
 
   private OptionalInt headerLine(List<List<String>> lines) {
@@ -201,7 +263,36 @@ public class EuronextValueRetriever implements ComparisonIndexRetriever {
         latest.value());
   }
 
-  private LocalDate latestFinalizedDate(ZonedDateTime nowInExchangeTimezone) {
+  private record EuronextCsv(List<List<String>> lines, int headerIndex) {
+
+    List<String> preamble() {
+      return lines.subList(0, headerIndex).stream().map(List::getFirst).toList();
+    }
+
+    List<String> header() {
+      return lines.get(headerIndex);
+    }
+
+    List<List<String>> rows() {
+      return lines.subList(headerIndex + 1, lines.size());
+    }
+  }
+
+  private static final class ResponseWithoutHeaderRow extends RuntimeException {
+
+    private final String responseStart;
+
+    ResponseWithoutHeaderRow(String body) {
+      super("Euronext response has no header row");
+      final int RESPONSE_START_LENGTH = 200;
+      String flattened = body.strip().replaceAll("\\s+", " ");
+      this.responseStart =
+          flattened.substring(0, Math.min(flattened.length(), RESPONSE_START_LENGTH));
+    }
+  }
+
+  private LocalDate latestFinalizedDate() {
+    var nowInExchangeTimezone = ZonedDateTime.now(clock).withZoneSameInstant(EURONEXT_TIMEZONE);
     if (nowInExchangeTimezone.toLocalTime().isBefore(CLOSING_PRICE_FINALIZED_TIME)) {
       return nowInExchangeTimezone.toLocalDate().minusDays(2);
     }

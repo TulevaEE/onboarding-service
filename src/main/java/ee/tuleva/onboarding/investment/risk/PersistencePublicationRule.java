@@ -59,20 +59,10 @@ class PersistencePublicationRule implements PublicationRule {
     if (window.getFirst().date().isAfter(windowStart.plusDays(WINDOW_START_TOLERANCE_DAYS))) {
       return false;
     }
-    return missingWeeks(window) <= MAX_MISSING_WEEKS;
+    return missingIsoWeeks(window) <= MAX_MISSING_WEEKS;
   }
 
-  /**
-   * A reference point is dated on the week's last NAV day, which a public holiday moves off Friday.
-   * Gaps therefore have to be read on the ISO week, not on the raw dates — otherwise every holiday
-   * would look like a missing week.
-   *
-   * <p>One absent NAV week costs one reference point and two weekly returns: its own, and the week
-   * after it, which has no preceding week to compute a return against. Demanding an unbroken window
-   * would let that single hole freeze the migration assessment for four months while the digest
-   * went on printing a confirmation date that could never arrive.
-   */
-  private long missingWeeks(List<ReferencePoint> window) {
+  private long missingIsoWeeks(List<ReferencePoint> window) {
     var missing = 0L;
     for (int i = 1; i < window.size(); i++) {
       var previousWeek = window.get(i - 1).date().with(previousOrSame(MONDAY));

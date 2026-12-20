@@ -56,6 +56,32 @@ class SrriCalculatorTest {
   }
 
   @Test
+  void aMissingNavWeekCostsOneReferencePointAndTwoWeeklyReturns() {
+    var unbroken =
+        weeklyNavs(
+            FIRST_MONDAY, List.of(100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0));
+    var missingWeek = weekEnd(FIRST_MONDAY.plusWeeks(4));
+    var weekAfter = weekEnd(FIRST_MONDAY.plusWeeks(5));
+    var broken = unbroken.stream().filter(nav -> !nav.date().equals(missingWeek)).toList();
+    var from = unbroken.getFirst().date();
+    var to = unbroken.getLast().date();
+
+    var unbrokenPoints = calculator.calculate(unbroken, from, to);
+    var brokenPoints = calculator.calculate(broken, from, to);
+
+    assertThat(unbrokenPoints).extracting(ReferencePoint::date).contains(missingWeek, weekAfter);
+    assertThat(brokenPoints)
+        .extracting(ReferencePoint::date)
+        .containsExactlyElementsOf(
+            unbrokenPoints.stream()
+                .map(ReferencePoint::date)
+                .filter(date -> !date.equals(missingWeek))
+                .toList());
+    assertThat(observationCountOn(brokenPoints, weekAfter))
+        .isEqualTo(observationCountOn(unbrokenPoints, weekAfter) - 2);
+  }
+
+  @Test
   void excludesNonPositiveNavs() {
     var navs =
         List.of(
@@ -207,6 +233,14 @@ class SrriCalculatorTest {
       navs.add(nav(weekEnd(FIRST_MONDAY.plusWeeks(i)), value));
     }
     return navs;
+  }
+
+  private static int observationCountOn(List<ReferencePoint> points, LocalDate date) {
+    return points.stream()
+        .filter(point -> point.date().equals(date))
+        .findFirst()
+        .orElseThrow()
+        .observationCount();
   }
 
   private static LocalDate weekEnd(LocalDate monday) {

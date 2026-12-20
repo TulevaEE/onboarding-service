@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.kyb.screener;
 
-import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.verdictComparisons;
-import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.withVerdict;
+import static ee.tuleva.onboarding.aml.sanctions.MatchResponseFixture.withVerdict;
 import static ee.tuleva.onboarding.kyb.CompanyStatus.R;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_PEP;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_SANCTION;
@@ -14,17 +13,15 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
 import ee.tuleva.onboarding.kyb.*;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -34,10 +31,8 @@ class CompanySanctionScreenerTest {
   private final JsonMapper objectMapper = JsonMapper.builder().build();
   private final PepAndSanctionCheckService sanctionCheckService =
       mock(PepAndSanctionCheckService.class);
-  private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final CompanySanctionScreener screener =
-      new CompanySanctionScreener(
-          sanctionCheckService, new AmlServiceVerdictComparison(meterRegistry));
+      new CompanySanctionScreener(sanctionCheckService);
 
   private static final CompanyDto COMPANY =
       new CompanyDto(new RegistryCode("12345678"), "Test OÜ", List.of("62011"), LegalForm.OÜ);
@@ -152,59 +147,32 @@ class CompanySanctionScreenerTest {
         .containsExactly(tuple(COMPANY_SANCTION, false), tuple(COMPANY_PEP, true));
   }
 
-  @Test
-  void writesTheLocalVerdictAndCountsAMismatchWhenAmlServiceFindsNoSanctionHit() {
-    var response = responseWithMatch("sanction", "ru");
-    given(sanctionCheckService.matchCompany(any())).willReturn(response);
-    var withoutVerdict = screener.screen(companyData());
+  @ParameterizedTest
+  @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+  void amlServicesVerdictDecidesBothChecksWhateverYenteMatched(
+      boolean sanctionHit, boolean pepHit) {
+    var verdict = new AmlServiceVerdict(9L, sanctionHit, pepHit);
+    var results = objectMapper.createArrayNode();
+    results.add(matchNode("sanction", "ru"));
+    results.add(matchNode("role.pep", "ru"));
+    var match = new MatchResponse(results, objectMapper.createObjectNode());
+
+    given(sanctionCheckService.matchCompany(any())).willReturn(withVerdict(match, verdict));
+    assertThat(screener.screen(companyData()))
+        .containsExactly(
+            new KybCheck(COMPANY_SANCTION, !sanctionHit, metadata(match)),
+            new KybCheck(COMPANY_PEP, !pepHit, metadata(match)));
+
     given(sanctionCheckService.matchCompany(any()))
-        .willReturn(withVerdict(response, new AmlServiceVerdict(9L, false, false)));
-
-    var checks = screener.screen(companyData());
-
-    assertThat(checks).isEqualTo(withoutVerdict);
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("mismatch:COMPANY:SANCTION", 1.0, "match:COMPANY:PEP", 1.0));
+        .willReturn(withVerdict(emptyResponse(), verdict));
+    assertThat(screener.screen(companyData()))
+        .containsExactly(
+            new KybCheck(COMPANY_SANCTION, !sanctionHit, metadata(emptyResponse())),
+            new KybCheck(COMPANY_PEP, !pepHit, metadata(emptyResponse())));
   }
 
-  @Test
-  void writesTheLocalVerdictAndCountsAMismatchWhenAmlServiceTakesAnEeaPepForAHit() {
-    var response = responseWithMatch("role.pep", "ee");
-    given(sanctionCheckService.matchCompany(any())).willReturn(response);
-    var withoutVerdict = screener.screen(companyData());
-    given(sanctionCheckService.matchCompany(any()))
-        .willReturn(withVerdict(response, new AmlServiceVerdict(9L, false, true)));
-
-    var checks = screener.screen(companyData());
-
-    assertThat(checks).isEqualTo(withoutVerdict);
-    assertThat(checks)
-        .extracting(KybCheck::type, KybCheck::success)
-        .containsExactly(tuple(COMPANY_SANCTION, true), tuple(COMPANY_PEP, true));
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:COMPANY:SANCTION", 1.0, "mismatch:COMPANY:PEP", 1.0));
-  }
-
-  @Test
-  void countsMatchesWhenAmlServiceFindsTheSameHits() {
-    given(sanctionCheckService.matchCompany(any()))
-        .willReturn(
-            withVerdict(
-                responseWithMatch("role.pep", "ru"), new AmlServiceVerdict(9L, false, true)));
-
-    screener.screen(companyData());
-
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:COMPANY:SANCTION", 1.0, "match:COMPANY:PEP", 1.0));
-  }
-
-  @Test
-  void comparesNothingWithoutAmlServicesVerdict() {
-    given(sanctionCheckService.matchCompany(any())).willReturn(responseWithMatch("sanction", "ee"));
-
-    screener.screen(companyData());
-
-    assertThat(verdictComparisons(meterRegistry)).isEmpty();
+  private static Map<String, Object> metadata(MatchResponse response) {
+    return Map.of("results", response.results().toString(), "query", response.query().toString());
   }
 
   private KybCompanyData companyData() {

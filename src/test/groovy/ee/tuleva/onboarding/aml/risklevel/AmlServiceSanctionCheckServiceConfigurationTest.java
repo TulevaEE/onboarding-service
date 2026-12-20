@@ -6,7 +6,6 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -94,9 +93,7 @@ class AmlServiceSanctionCheckServiceConfigurationTest {
 
     assertThat(
             configuration.amlServiceSanctionCheckService(
-                RestClient.builder(),
-                properties,
-                new AmlServiceVerdictComparison(new SimpleMeterRegistry())))
+                RestClient.builder(), properties, new SimpleMeterRegistry()))
         .isNotNull();
   }
 }

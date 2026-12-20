@@ -2,15 +2,14 @@ package ee.tuleva.onboarding.aml;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.aml.ScreeningOutcome.*;
-import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.failingMeterRegistry;
-import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.verdictComparisons;
-import static ee.tuleva.onboarding.aml.sanctions.VerdictComparisonFixtures.withVerdict;
+import static ee.tuleva.onboarding.aml.sanctions.MatchResponseFixture.withVerdict;
 import static java.time.ZoneOffset.UTC;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -20,7 +19,6 @@ import static org.mockito.quality.Strictness.LENIENT;
 
 import ee.tuleva.onboarding.aml.notification.AmlCheckCreatedEvent;
 import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.auth.principal.Person;
@@ -43,6 +41,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -84,8 +84,7 @@ class SanctionAndPepScreenerTest {
             kycCountryService,
             jsonMapper,
             meterRegistry,
-            amlService,
-            new AmlServiceVerdictComparison(meterRegistry));
+            amlService);
     lenient()
         .when(amlCheckRepository.save(any(AmlCheck.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
@@ -700,70 +699,55 @@ class SanctionAndPepScreenerTest {
     return sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, Countries.of("EE"));
   }
 
-  @Test
-  void personScreening_writesTheLocalVerdictAndCountsAMismatchWhenAmlServiceFindsNoSanctionHit() {
-    User user = createUser("38812121215", "Test", "User", 1L);
-    List<AmlCheck> withoutVerdict = screened(user, sanctionAndPepMatch());
-
-    List<AmlCheck> checks =
-        screened(
-            user, withVerdict(sanctionAndPepMatch(), new AmlServiceVerdict(123L, false, true)));
-
-    assertThat(checks).isEqualTo(withoutVerdict);
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("mismatch:PERSON:SANCTION", 1.0, "match:PERSON:PEP", 1.0));
+  private static MatchResponse noMatch() {
+    return new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
   }
 
-  @Test
-  void personScreening_writesTheLocalVerdictAndCountsAMismatchWhenAmlServiceFindsNoPepHit() {
+  @ParameterizedTest
+  @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+  void personScreening_recordsAmlServicesVerdictWhateverYenteMatchedAndReadsNoOverride(
+      boolean sanctionHit, boolean pepHit) {
     User user = createUser("38812121215", "Test", "User", 1L);
-    List<AmlCheck> withoutVerdict = screened(user, sanctionAndPepMatch());
+    AmlServiceVerdict verdict = new AmlServiceVerdict(123L, sanctionHit, pepHit);
 
-    List<AmlCheck> checks =
-        screened(
-            user, withVerdict(sanctionAndPepMatch(), new AmlServiceVerdict(123L, true, false)));
+    List<AmlCheck> checksOnAMatch = screened(user, withVerdict(sanctionAndPepMatch(), verdict));
+    List<AmlCheck> checksOnNoMatch = screened(user, withVerdict(noMatch(), verdict));
 
-    assertThat(checks).isEqualTo(withoutVerdict);
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:PERSON:SANCTION", 1.0, "mismatch:PERSON:PEP", 1.0));
-  }
-
-  @Test
-  void personScreening_countsAMatchWhenAmlServiceAppliesTheSameOverrideAsTheLocalVerdict() {
-    User user = createUser("38812121215", "Test", "User", 1L);
-    given(
-            amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-                user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .willReturn(
-            List.of(
-                AmlCheck.builder()
-                    .type(POLITICALLY_EXPOSED_PERSON_OVERRIDE)
-                    .success(true)
-                    .metadata(Map.of("results", List.of(Map.of("id", "matchId123"))))
-                    .build()));
-    List<AmlCheck> withoutVerdict = screened(user, sanctionAndPepMatch());
-
-    List<AmlCheck> checks =
-        screened(
-            user, withVerdict(sanctionAndPepMatch(), new AmlServiceVerdict(123L, true, false)));
-
-    assertThat(checks).isEqualTo(withoutVerdict);
-    assertThat(checks)
+    assertThat(checksOnAMatch)
         .extracting(AmlCheck::getType, AmlCheck::isSuccess)
-        .containsExactly(tuple(POLITICALLY_EXPOSED_PERSON_AUTO, true), tuple(SANCTION, false));
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:PERSON:SANCTION", 1.0, "match:PERSON:PEP", 1.0));
+        .containsExactly(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, !pepHit), tuple(SANCTION, !sanctionHit));
+    assertThat(checksOnNoMatch)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactly(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, !pepHit), tuple(SANCTION, !sanctionHit));
+    verify(amlCheckRepository, never())
+        .findAllByPersonalCodeAndTypeAndSuccess(any(), any(), anyBoolean());
   }
 
   @Test
-  void personScreening_comparesTheVerdictEvenWhenAnUnchangedOutcomeWritesNoRow() {
+  void personScreening_recordsTheSameMetadataWithAndWithoutAmlServicesVerdict() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    List<AmlCheck> withoutVerdict = screened(user, sanctionAndPepMatch());
+
+    List<AmlCheck> checks =
+        screened(
+            user, withVerdict(sanctionAndPepMatch(), new AmlServiceVerdict(123L, false, false)));
+
+    assertThat(checks)
+        .extracting(AmlCheck::getMetadata)
+        .isEqualTo(withoutVerdict.stream().map(AmlCheck::getMetadata).toList());
+  }
+
+  @Test
+  void personScreening_recordsNoCheckWhenAmlServicesVerdictIsTheOneAlreadyRecorded() {
     User user = createUser("38812121215", "Test", "User", 1L);
     given(
             amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
                 anyString(), any(AmlCheckType.class), any(Instant.class)))
         .willReturn(true);
-    latestCheckIs(SANCTION, false);
-    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, false);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
 
     List<AmlCheck> checks =
         screened(
@@ -771,49 +755,25 @@ class SanctionAndPepScreenerTest {
 
     assertThat(checks).isEmpty();
     verify(amlCheckRepository, never()).save(any(AmlCheck.class));
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("mismatch:PERSON:SANCTION", 1.0, "mismatch:PERSON:PEP", 1.0));
   }
 
-  @Test
-  void personScreening_writesTheSameChecksWhenTheVerdictComparisonFails() {
-    User user = createUser("38812121215", "Test", "User", 1L);
-    List<AmlCheck> withoutVerdict = screened(user, sanctionAndPepMatch());
-    SanctionAndPepScreener screenerWithFailingComparison =
-        new SanctionAndPepScreener(
-            amlCheckRepository,
-            pepAndSanctionCheckService,
-            kycCountryService,
-            jsonMapper,
-            meterRegistry,
-            new AmlService(amlCheckRepository, eventPublisher, mock(UserConversionService.class)),
-            new AmlServiceVerdictComparison(failingMeterRegistry()));
-    given(pepAndSanctionCheckService.match(user, Countries.of("EE")))
-        .willReturn(withVerdict(sanctionAndPepMatch(), new AmlServiceVerdict(123L, false, false)));
+  @ParameterizedTest
+  @CsvSource({
+    "false, false, CLEAR",
+    "false, true, PEP_HIT",
+    "true, false, SANCTION_HIT",
+    "true, true, SANCTION_HIT"
+  })
+  void nameScreeningOutcome_isAmlServicesVerdictWhateverYenteMatched(
+      boolean sanctionHit, boolean pepHit, ScreeningOutcome outcome) {
+    AmlServiceVerdict verdict = new AmlServiceVerdict(7L, sanctionHit, pepHit);
+    given(pepAndSanctionCheckService.matchName("Matched Payer"))
+        .willReturn(withVerdict(matchOn("role.pep", "sanction"), verdict));
+    given(pepAndSanctionCheckService.matchName("Unmatched Payer"))
+        .willReturn(withVerdict(noMatch(), verdict));
 
-    List<AmlCheck> checks =
-        screenerWithFailingComparison.addSanctionAndPepCheckIfMissing(user, Countries.of("EE"));
-
-    assertThat(checks).isEqualTo(withoutVerdict);
-  }
-
-  @Test
-  void personScreening_comparesNothingWithoutAmlServicesVerdict() {
-    User user = createUser("38812121215", "Test", "User", 1L);
-
-    screened(user, sanctionAndPepMatch());
-
-    assertThat(verdictComparisons(meterRegistry)).isEmpty();
-  }
-
-  @Test
-  void nameScreeningOutcome_staysASanctionHitAndCountsAMismatchWhenAmlServiceFindsNoSanctionHit() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(withVerdict(matchOn("sanction"), new AmlServiceVerdict(7L, false, false)));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter"))
-        .isEqualTo(SANCTION_HIT);
-    assertThat(verdictComparisons(meterRegistry)).isEqualTo(Map.of("mismatch:NAME:SANCTION", 1.0));
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Matched Payer")).isEqualTo(outcome);
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Unmatched Payer")).isEqualTo(outcome);
   }
 
   @Test
@@ -825,44 +785,10 @@ class SanctionAndPepScreenerTest {
     roleResultWithoutMatch.set("properties", properties);
     results.add(roleResultWithoutMatch);
     given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(
-            new MatchResponse(
-                results,
-                JsonNodeFactory.instance.objectNode(),
-                new AmlServiceVerdict(7L, true, true)));
+        .willReturn(new MatchResponse(results, JsonNodeFactory.instance.objectNode()));
 
     assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter"))
         .isEqualTo(SANCTION_HIT);
-    assertThat(verdictComparisons(meterRegistry)).isEqualTo(Map.of("match:NAME:SANCTION", 1.0));
-  }
-
-  @Test
-  void nameScreeningOutcome_staysAPepHitAndCountsAMismatchWhenAmlServiceFindsNoPepHit() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(withVerdict(matchOn("role.pep"), new AmlServiceVerdict(7L, false, false)));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(PEP_HIT);
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:NAME:SANCTION", 1.0, "mismatch:NAME:PEP", 1.0));
-  }
-
-  @Test
-  void nameScreeningOutcome_countsMatchesWhenAmlServiceFindsTheSameHits() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(withVerdict(matchOn("role.pep"), new AmlServiceVerdict(7L, false, true)));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(PEP_HIT);
-    assertThat(verdictComparisons(meterRegistry))
-        .isEqualTo(Map.of("match:NAME:SANCTION", 1.0, "match:NAME:PEP", 1.0));
-  }
-
-  @Test
-  void nameScreeningOutcome_comparesNothingWithoutAmlServicesVerdict() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter")).willReturn(matchOn("sanction"));
-
-    sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter");
-
-    assertThat(verdictComparisons(meterRegistry)).isEmpty();
   }
 
   @Test

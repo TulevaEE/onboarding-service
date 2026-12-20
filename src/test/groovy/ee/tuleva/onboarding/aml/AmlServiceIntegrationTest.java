@@ -8,7 +8,6 @@ import static ee.tuleva.onboarding.mandate.MandateFixture.thirdPillarMandate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
@@ -49,16 +48,11 @@ public class AmlServiceIntegrationTest {
   @BeforeEach
   void setUp() {
     // given
-    MatchResponse mockResponse = mock(MatchResponse.class);
     JsonMapper objectMapper = JsonMapper.builder().build();
+    MatchResponse emptyResponse =
+        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
 
-    ArrayNode emptyArrayNode = objectMapper.createArrayNode();
-    when(mockResponse.results()).thenReturn(emptyArrayNode);
-
-    ObjectNode emptyQueryNode = objectMapper.createObjectNode();
-    when(mockResponse.query()).thenReturn(emptyQueryNode);
-
-    when(checkService.match(any(), any())).thenReturn(mockResponse);
+    when(checkService.match(any(), any())).thenReturn(emptyResponse);
     when(userConversionService.getConversion(any())).thenReturn(notFullyConverted());
   }
 
@@ -134,10 +128,7 @@ public class AmlServiceIntegrationTest {
     ObjectNode query = objectMapper.createObjectNode();
     query.put("schema", "Person");
 
-    MatchResponse matchResponse = mock(MatchResponse.class);
-    when(matchResponse.results()).thenReturn(results);
-    when(matchResponse.query()).thenReturn(query);
-    when(checkService.match(any(), any())).thenReturn(matchResponse);
+    when(checkService.match(any(), any())).thenReturn(new MatchResponse(results, query));
 
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
     entityManager.flush();
@@ -231,10 +222,7 @@ public class AmlServiceIntegrationTest {
 
     ObjectNode query = objectMapper.createObjectNode();
 
-    MatchResponse sanctionMatchResponse = mock(MatchResponse.class);
-    when(sanctionMatchResponse.results()).thenReturn(results);
-    when(sanctionMatchResponse.query()).thenReturn(query);
-    when(checkService.match(any(), any())).thenReturn(sanctionMatchResponse);
+    when(checkService.match(any(), any())).thenReturn(new MatchResponse(results, query));
 
     // when
     List<AmlCheck> checks = sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);

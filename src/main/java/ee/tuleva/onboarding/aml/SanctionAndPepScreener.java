@@ -2,12 +2,9 @@ package ee.tuleva.onboarding.aml;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.aml.ScreeningOutcome.*;
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.NAME;
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.PERSON;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.auth.principal.Person;
@@ -50,7 +47,6 @@ public class SanctionAndPepScreener {
   private final JsonMapper jsonMapper;
   private final MeterRegistry meterRegistry;
   private final AmlService amlService;
-  private final AmlServiceVerdictComparison amlServiceVerdictComparison;
 
   public List<AmlCheck> addSanctionAndPepCheckIfMissing(Person person, Set<Country> countries) {
     return screenForSanctionAndPep(person, countries).checks();
@@ -121,14 +117,10 @@ public class SanctionAndPepScreener {
       meterRegistry.counter("aml.screening.failure", "phase", "matchName").increment();
       return UNAVAILABLE;
     }
-    boolean sanctionHit = hasMatch(response.results(), "sanction");
-    amlServiceVerdictComparison.compareSanction(NAME, response, sanctionHit);
-    if (sanctionHit) {
+    if (response.sanctionHitOrElse(() -> hasMatch(response.results(), "sanction"))) {
       return SANCTION_HIT;
     }
-    boolean pepHit = hasMatch(response.results(), "role");
-    amlServiceVerdictComparison.comparePep(NAME, response, pepHit);
-    if (pepHit) {
+    if (response.pepHitOrElse(() -> hasMatch(response.results(), "role"))) {
       return PEP_HIT;
     }
     return CLEAR;
@@ -174,28 +166,28 @@ public class SanctionAndPepScreener {
   }
 
   private Optional<AmlCheck> addSanctionCheckIfMissing(Person person, MatchResponse response) {
-    boolean success = isSuccess(person, SANCTION_OVERRIDE, response, "sanction");
-    boolean localHit = !success;
-    amlServiceVerdictComparison.compareSanction(PERSON, response, localHit);
+    boolean hit =
+        response.sanctionHitOrElse(
+            () -> !isSuccess(person, SANCTION_OVERRIDE, response, "sanction"));
     AmlCheck sanctionCheck =
         AmlCheck.builder()
             .personalCode(person.getPersonalCode())
             .type(SANCTION)
-            .success(success)
+            .success(!hit)
             .metadata(metadata(response.results(), response.query()))
             .build();
     return addScreeningCheck(sanctionCheck);
   }
 
   private Optional<AmlCheck> addPepCheckIfMissing(Person person, MatchResponse response) {
-    boolean success = isSuccess(person, POLITICALLY_EXPOSED_PERSON_OVERRIDE, response, "role");
-    boolean localHit = !success;
-    amlServiceVerdictComparison.comparePep(PERSON, response, localHit);
+    boolean hit =
+        response.pepHitOrElse(
+            () -> !isSuccess(person, POLITICALLY_EXPOSED_PERSON_OVERRIDE, response, "role"));
     AmlCheck pepCheck =
         AmlCheck.builder()
             .personalCode(person.getPersonalCode())
             .type(POLITICALLY_EXPOSED_PERSON_AUTO)
-            .success(success)
+            .success(!hit)
             .metadata(metadata(response.results(), response.query()))
             .build();
     return addScreeningCheck(pepCheck);

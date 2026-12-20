@@ -163,6 +163,13 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/NameMatcher.java
     src/main/java/ee/tuleva/onboarding/savings/fund/PaymentPartyScreener.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/SavingsFundPublicNav.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/PevaRavaForecastReader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/PositionAssembler.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/UnitRegisterCashFlows.java
+    src/main/java/ee/tuleva/onboarding/ledger/LedgerAccountService.java
+    src/main/java/ee/tuleva/onboarding/ledger/LedgerTransactionService.java
+    src/main/java/ee/tuleva/onboarding/ledger/UserUnitBalanceGuard.java
+    src/main/java/ee/tuleva/onboarding/time/ClockConfig.java
 
 jobs:
   rules:

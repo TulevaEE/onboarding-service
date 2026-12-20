@@ -1,11 +1,9 @@
 package ee.tuleva.onboarding.kyb.screener;
 
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.COMPANY;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_PEP;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_SANCTION;
 import static java.util.function.Predicate.not;
 
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
@@ -24,7 +22,6 @@ import tools.jackson.databind.node.ArrayNode;
 public class CompanySanctionScreener implements KybScreener {
 
   private final PepAndSanctionCheckService sanctionCheckService;
-  private final AmlServiceVerdictComparison amlServiceVerdictComparison;
 
   @Override
   public List<KybCheck> screen(KybCompanyData companyData) {
@@ -38,15 +35,14 @@ public class CompanySanctionScreener implements KybScreener {
   }
 
   private KybCheck sanctionCheck(MatchResponse response) {
-    boolean hasSanctionMatch = hasMatchWithTopic(response.results(), "sanction");
-    amlServiceVerdictComparison.compareSanction(COMPANY, response, hasSanctionMatch);
-    return new KybCheck(COMPANY_SANCTION, !hasSanctionMatch, buildMetadata(response));
+    boolean hit =
+        response.sanctionHitOrElse(() -> hasMatchWithTopic(response.results(), "sanction"));
+    return new KybCheck(COMPANY_SANCTION, !hit, buildMetadata(response));
   }
 
   private KybCheck pepCheck(MatchResponse response) {
-    boolean hasPepOutsideTheEea = hasPepMatchOutsideTheEea(response.results());
-    amlServiceVerdictComparison.comparePep(COMPANY, response, hasPepOutsideTheEea);
-    return new KybCheck(COMPANY_PEP, !hasPepOutsideTheEea, buildMetadata(response));
+    boolean hit = response.pepHitOrElse(() -> hasPepMatchOutsideTheEea(response.results()));
+    return new KybCheck(COMPANY_PEP, !hit, buildMetadata(response));
   }
 
   private boolean hasMatchWithTopic(ArrayNode results, String topicPrefix) {

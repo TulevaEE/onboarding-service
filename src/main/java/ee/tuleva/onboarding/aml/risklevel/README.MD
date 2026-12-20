@@ -95,7 +95,7 @@ Sanction and PEP screening moves to aml-service (aml-service GH-36). With
 `aml-service.screening.enabled` (`AML_SERVICE_SCREENING_ENABLED`) set to `true`,
 `AmlServiceSanctionCheckService` is the `PepAndSanctionCheckService`: it asks
 `POST /v1/screenings/persons`, `/companies` and `/names`, which answer yente's `results` and `query`
-unchanged, so the checks written from them stay as they were. Any other value, a blank or a typo
+unchanged, so the checks' metadata stays as it was. Any other value, a blank or a typo
 included, leaves `OpenSanctionsService` asking yente itself, as before: that is the rollback, and it
 must not stop the application starting. Startup logs which of the two screens. The call is retried
 once, only on a connect failure: a connection never made delivered nothing, so asking again cannot
@@ -103,15 +103,15 @@ screen twice. Nothing else is retried, not a 5xx nor a read timeout, as aml-serv
 asked yente, which it retries itself, and recorded the screening. Its read timeout
 (`aml-service.screening-*`) sits just under aml-service's load balancer idle timeout; a screening
 aml-service finishes after it is still recorded there, while the caller counts it failed. A missing
-token, a non-2xx, an I/O error or an answer without a `results` array and a `query` object throws,
+token, a non-2xx, an I/O error or an answer without a `results` array or a `query` object throws,
 which the callers take for a failed screening, as they did a failed yente call; so does a blank
 name, which aml-service refuses where yente screened it, so a payer screened by a blank name alone
-reads as unavailable. aml-service also answers its own verdict, which `AmlServiceVerdictComparison`
-compares in shadow with the one computed here, logging and counting each difference: the local
-verdict decides until the cleanup removes it, and a missing or malformed verdict is skipped.
-Screening is asked inside transactions too; unlike the KYC assessment it reads nothing the caller
-wrote, so it is not refused there. In dev `DevSanctionCheckService` finds no one, whatever the
-switch; staging keeps asking yente.
+reads as unavailable. aml-service's verdict, which already counts the person's overrides, decides
+the checks and outcomes. A missing or malformed one is logged and the local rules decide, as they do
+when yente or the dev mock answered, until the cleanup removes them. Screening is asked inside
+transactions too; unlike the KYC assessment it reads nothing the caller wrote, so it is not refused
+there. In dev `DevSanctionCheckService` finds no one, whatever the switch; staging keeps asking
+yente.
 
 Staging runs no aml-service, so in the `dev` and `staging` profiles nothing asks it: each client
 gets the mock named in its section in its place, or yente for screening. Every other profile gets

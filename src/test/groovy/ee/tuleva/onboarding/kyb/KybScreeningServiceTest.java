@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.kyb.screener.CompanyActiveScreener;
@@ -26,7 +25,6 @@ import ee.tuleva.onboarding.kyb.screener.RelatedPersonsKycScreener;
 import ee.tuleva.onboarding.kyb.screener.SelfCertificationScreener;
 import ee.tuleva.onboarding.kyb.screener.SingleBoardMemberOwnershipScreener;
 import ee.tuleva.onboarding.kyb.screener.SoleMemberOwnershipScreener;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -58,8 +56,7 @@ class KybScreeningServiceTest {
               new DualMemberOwnershipScreener(),
               new SingleBoardMemberOwnershipScreener(),
               new RelatedPersonsKycScreener(),
-              new CompanySanctionScreener(
-                  sanctionCheckService, new AmlServiceVerdictComparison(new SimpleMeterRegistry())),
+              new CompanySanctionScreener(sanctionCheckService),
               new CompanyNaceScreener(),
               new CompanyLegalFormScreener(),
               new SelfCertificationScreener()),

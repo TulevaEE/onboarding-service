@@ -16,7 +16,6 @@ import static org.mockito.quality.Strictness.LENIENT;
 
 import ee.tuleva.onboarding.aml.notification.AmlCheckCreatedEvent;
 import ee.tuleva.onboarding.aml.notification.AmlChecksRunEvent;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.analytics.ThirdPillarAnalytics;
@@ -87,8 +86,7 @@ class AmlBatchScreenerTest {
             kycCountryService,
             jsonMapper,
             meterRegistry,
-            amlService,
-            new AmlServiceVerdictComparison(new SimpleMeterRegistry()));
+            amlService);
     amlBatchScreener =
         new AmlBatchScreener(
             eventPublisher,

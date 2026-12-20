@@ -1,18 +1,14 @@
 package ee.tuleva.onboarding.aml.risklevel;
 
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.COMPANY;
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.NAME;
-import static ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType.PERSON;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdictComparison.SubjectType;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.country.Country;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
 import java.util.List;
@@ -20,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.web.client.ResourceAccessException;
@@ -27,6 +24,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
+@Slf4j
 @RequiredArgsConstructor
 class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
 
@@ -37,25 +35,24 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
   private final RestClient screeningRestClient;
   private final RetryTemplate screeningRetryTemplate;
   private final AmlServiceProperties properties;
-  private final AmlServiceVerdictComparison amlServiceVerdictComparison;
+  private final MeterRegistry meterRegistry;
 
   @Override
   public MatchResponse match(final Person person, final Set<Country> countries) {
     return screen(
         PERSONS,
-        PERSON,
         new PersonScreening(
             person.getPersonalCode(), person.getFullName(), countryCodes(countries)));
   }
 
   @Override
   public MatchResponse matchCompany(final ScreenedCompany company) {
-    return screen(COMPANIES, COMPANY, new CompanyScreening(company.registryCode(), company.name()));
+    return screen(COMPANIES, new CompanyScreening(company.registryCode(), company.name()));
   }
 
   @Override
   public MatchResponse matchName(final String name) {
-    return screen(NAMES, NAME, new NameScreening(name));
+    return screen(NAMES, new NameScreening(name));
   }
 
   private static List<String> countryCodes(Set<Country> countries) {
@@ -67,7 +64,7 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
         .toList();
   }
 
-  private MatchResponse screen(String path, SubjectType subjectType, Object screening) {
+  private MatchResponse screen(String path, Object screening) {
     String apiToken =
         properties
             .configuredApiToken()
@@ -78,7 +75,7 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
                             + " path="
                             + path));
     return toMatchResponse(
-        path, subjectType, screeningRetryTemplate.invoke(() -> answer(path, screening, apiToken)));
+        path, screeningRetryTemplate.invoke(() -> answer(path, screening, apiToken)));
   }
 
   private @Nullable JsonNode answer(String path, Object screening, String apiToken) {
@@ -102,8 +99,7 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
         .body(JsonNode.class);
   }
 
-  private MatchResponse toMatchResponse(
-      String path, SubjectType subjectType, @Nullable JsonNode answer) {
+  private MatchResponse toMatchResponse(String path, @Nullable JsonNode answer) {
     JsonNode results = answer == null ? null : answer.get("results");
     JsonNode query = answer == null ? null : answer.get("query");
     if (answer == null
@@ -113,25 +109,30 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
       throw new IllegalStateException(
           "aml-service answered without screening results and query: path=" + path);
     }
-    return new MatchResponse(resultArray, query, verdict(subjectType, answer));
+    return new MatchResponse(resultArray, query, verdict(path, answer));
   }
 
-  private @Nullable AmlServiceVerdict verdict(SubjectType subjectType, JsonNode answer) {
-    JsonNode screeningId = answer.path("screeningId");
+  private @Nullable AmlServiceVerdict verdict(String path, JsonNode answer) {
+    Long screeningId = screeningId(answer);
     JsonNode sanctionHit = answer.path("sanctionHit");
     JsonNode pepHit = answer.path("pepHit");
-    if (screeningId.isMissingNode() && sanctionHit.isMissingNode() && pepHit.isMissingNode()) {
+    if (screeningId == null || !sanctionHit.isBoolean() || !pepHit.isBoolean()) {
+      log.warn(
+          "aml-service answered no or a malformed verdict, the local rules decide: path={},"
+              + " screeningId={}",
+          path,
+          screeningId);
+      meterRegistry.counter("aml.screening.verdict.malformed").increment();
       return null;
     }
-    if (screeningId.isIntegralNumber()
-        && screeningId.canConvertToLong()
-        && sanctionHit.isBoolean()
-        && pepHit.isBoolean()) {
-      return new AmlServiceVerdict(
-          screeningId.longValue(), sanctionHit.booleanValue(), pepHit.booleanValue());
-    }
-    amlServiceVerdictComparison.countMalformed(subjectType);
-    return null;
+    return new AmlServiceVerdict(screeningId, sanctionHit.booleanValue(), pepHit.booleanValue());
+  }
+
+  private static @Nullable Long screeningId(JsonNode answer) {
+    JsonNode screeningId = answer.path("screeningId");
+    return screeningId.isIntegralNumber() && screeningId.canConvertToLong()
+        ? screeningId.longValue()
+        : null;
   }
 
   static boolean neverReachedAmlService(final Throwable failure) {

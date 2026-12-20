@@ -9,6 +9,7 @@ on:
 env:
   WATCHED: |
     src/main/java/ee/tuleva/onboarding/accounting/GeneralLedgerSync.java
+    src/main/java/ee/tuleva/onboarding/accounting/GeneralLedgerSyncJob.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccount.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccountMapper.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoBook.java
@@ -156,6 +157,12 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionParameterLoader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/InstrumentTradingSettings.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/R16OutflowReader.java
+    src/main/java/ee/tuleva/onboarding/deadline/PublicHolidays.java
+    src/main/java/ee/tuleva/onboarding/investment/calendar/EstonianCalendar.java
+    src/main/java/ee/tuleva/onboarding/party/PartyResolver.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/NameMatcher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/PaymentPartyScreener.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/SavingsFundPublicNav.java
 
 jobs:
   rules:

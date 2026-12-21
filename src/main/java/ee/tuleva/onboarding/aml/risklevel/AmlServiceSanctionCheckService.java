@@ -1,22 +1,23 @@
 package ee.tuleva.onboarding.aml.risklevel;
 
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.POLITICALLY_EXPOSED;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
+import ee.tuleva.onboarding.aml.sanctions.ScreeningHit;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.country.Country;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.web.client.ResourceAccessException;
@@ -24,7 +25,6 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
-@Slf4j
 @RequiredArgsConstructor
 class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
 
@@ -35,7 +35,6 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
   private final RestClient screeningRestClient;
   private final RetryTemplate screeningRetryTemplate;
   private final AmlServiceProperties properties;
-  private final MeterRegistry meterRegistry;
 
   @Override
   public MatchResponse match(final Person person, final Set<Country> countries) {
@@ -100,39 +99,26 @@ class AmlServiceSanctionCheckService implements PepAndSanctionCheckService {
   }
 
   private MatchResponse toMatchResponse(String path, @Nullable JsonNode answer) {
-    JsonNode results = answer == null ? null : answer.get("results");
-    JsonNode query = answer == null ? null : answer.get("query");
     if (answer == null
-        || !(results instanceof ArrayNode resultArray)
-        || query == null
-        || !query.isObject()) {
+        || !(answer.path("results") instanceof ArrayNode results)
+        || !answer.path("query").isObject()
+        || !answer.path("sanctionHit").isBoolean()
+        || !answer.path("pepHit").isBoolean()) {
       throw new IllegalStateException(
-          "aml-service answered without screening results and query: path=" + path);
+          "aml-service answered without screening results, query and hits: path=" + path);
     }
-    return new MatchResponse(resultArray, query, verdict(path, answer));
+    return new MatchResponse(results, answer.path("query"), hits(answer));
   }
 
-  private @Nullable AmlServiceVerdict verdict(String path, JsonNode answer) {
-    Long screeningId = screeningId(answer);
-    JsonNode sanctionHit = answer.path("sanctionHit");
-    JsonNode pepHit = answer.path("pepHit");
-    if (screeningId == null || !sanctionHit.isBoolean() || !pepHit.isBoolean()) {
-      log.warn(
-          "aml-service answered no or a malformed verdict, the local rules decide: path={},"
-              + " screeningId={}",
-          path,
-          screeningId);
-      meterRegistry.counter("aml.screening.verdict.malformed").increment();
-      return null;
+  private static Set<ScreeningHit> hits(JsonNode answer) {
+    var hits = EnumSet.noneOf(ScreeningHit.class);
+    if (answer.path("sanctionHit").booleanValue()) {
+      hits.add(SANCTIONED);
     }
-    return new AmlServiceVerdict(screeningId, sanctionHit.booleanValue(), pepHit.booleanValue());
-  }
-
-  private static @Nullable Long screeningId(JsonNode answer) {
-    JsonNode screeningId = answer.path("screeningId");
-    return screeningId.isIntegralNumber() && screeningId.canConvertToLong()
-        ? screeningId.longValue()
-        : null;
+    if (answer.path("pepHit").booleanValue()) {
+      hits.add(POLITICALLY_EXPOSED);
+    }
+    return hits;
   }
 
   static boolean neverReachedAmlService(final Throwable failure) {

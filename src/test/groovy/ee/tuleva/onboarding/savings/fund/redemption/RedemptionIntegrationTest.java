@@ -2183,7 +2183,9 @@ class RedemptionIntegrationTest {
   private void screenedClearAndNotHighRisk(String personalCode) {
     willReturn(
             new MatchResponse(
-                JsonNodeFactory.instance.arrayNode(), JsonNodeFactory.instance.objectNode()))
+                JsonNodeFactory.instance.arrayNode(),
+                JsonNodeFactory.instance.objectNode(),
+                Set.of()))
         .given(pepAndSanctionCheckService)
         .match(argThat(person -> personalCode.equals(person.getPersonalCode())), any());
     willReturn(new PersonRiskLevel(NOT_HIGH, NOW.minus(Duration.ofDays(1))))

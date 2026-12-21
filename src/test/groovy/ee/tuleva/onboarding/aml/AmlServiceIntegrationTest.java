@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.aml;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.conversion.ConversionResponseFixture.notFullyConverted;
 import static ee.tuleva.onboarding.mandate.MandateFixture.sampleMandate;
@@ -50,7 +51,8 @@ public class AmlServiceIntegrationTest {
     // given
     JsonMapper objectMapper = JsonMapper.builder().build();
     MatchResponse emptyResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+        new MatchResponse(
+            objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
 
     when(checkService.match(any(), any())).thenReturn(emptyResponse);
     when(userConversionService.getConversion(any())).thenReturn(notFullyConverted());
@@ -128,7 +130,7 @@ public class AmlServiceIntegrationTest {
     ObjectNode query = objectMapper.createObjectNode();
     query.put("schema", "Person");
 
-    when(checkService.match(any(), any())).thenReturn(new MatchResponse(results, query));
+    when(checkService.match(any(), any())).thenReturn(new MatchResponse(results, query, Set.of()));
 
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
     entityManager.flush();
@@ -215,14 +217,15 @@ public class AmlServiceIntegrationTest {
 
     ObjectNode properties = objectMapper.createObjectNode();
     ArrayNode topics = objectMapper.createArrayNode();
-    topics.add("sanction"); // Topic that triggers a sanction match
+    topics.add("sanction");
     properties.set("topics", topics);
     result.set("properties", properties);
     results.add(result);
 
     ObjectNode query = objectMapper.createObjectNode();
 
-    when(checkService.match(any(), any())).thenReturn(new MatchResponse(results, query));
+    when(checkService.match(any(), any()))
+        .thenReturn(new MatchResponse(results, query, Set.of(SANCTIONED)));
 
     // when
     List<AmlCheck> checks = sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);

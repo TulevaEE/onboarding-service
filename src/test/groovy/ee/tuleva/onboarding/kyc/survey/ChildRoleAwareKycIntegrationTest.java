@@ -64,6 +64,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -206,7 +207,8 @@ class ChildRoleAwareKycIntegrationTest {
     testKycChecker.reset();
     given(pepAndSanctionCheckService.match(any(), any()))
         .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     parent =
         userRepository.save(
             sampleUserNonMember()

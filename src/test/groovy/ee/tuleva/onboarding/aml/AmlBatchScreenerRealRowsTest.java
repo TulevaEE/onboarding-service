@@ -27,6 +27,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,7 +75,8 @@ class AmlBatchScreenerRealRowsTest {
             amlCheckRepository);
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
         .willReturn(
-            new MatchResponse(JSON_MAPPER.createArrayNode(), JSON_MAPPER.createObjectNode()));
+            new MatchResponse(
+                JSON_MAPPER.createArrayNode(), JSON_MAPPER.createObjectNode(), Set.of()));
     unitOwnerRepository.save(
         entityBuilder(HOLDER, LocalDate.of(2026, 11, 5), LocalDateTime.of(2026, 11, 5, 4, 30))
             .balances(List.of(unitOwnerBalanceEmbeddableBuilder("TUV100", "III").build()))

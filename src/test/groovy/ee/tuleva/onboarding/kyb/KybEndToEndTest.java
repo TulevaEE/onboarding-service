@@ -2,6 +2,8 @@ package ee.tuleva.onboarding.kyb;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.aml.AmlCheckType.KYC_CHECK;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.POLITICALLY_EXPOSED;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
 import static ee.tuleva.onboarding.kyb.KybCheckType.*;
 import static ee.tuleva.onboarding.kyb.KybKycStatus.COMPLETED;
 import static ee.tuleva.onboarding.kyb.KybKycStatus.REJECTED;
@@ -21,6 +23,7 @@ import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -257,8 +260,7 @@ class KybEndToEndTest {
 
   @Test
   void rule43_companySanctioned_fails() {
-    when(sanctionCheckService.matchCompany(any()))
-        .thenReturn(matchResponseWithTopic("sanction", "ru"));
+    when(sanctionCheckService.matchCompany(any())).thenReturn(companySanctionHit());
 
     var results = kybScreeningService.screen(rule43Pass(), SUBMISSION);
 
@@ -270,8 +272,7 @@ class KybEndToEndTest {
 
   @Test
   void rule44_companyConnectedToEuPep_passes() {
-    when(sanctionCheckService.matchCompany(any()))
-        .thenReturn(matchResponseWithTopic("role.pep", "ee"));
+    when(sanctionCheckService.matchCompany(any())).thenReturn(euPepMatchWithoutAHit());
 
     var results = kybScreeningService.screen(rule44Pass(), SUBMISSION);
 
@@ -290,8 +291,7 @@ class KybEndToEndTest {
 
   @Test
   void rule45_companyConnectedToNonEuPep_fails() {
-    when(sanctionCheckService.matchCompany(any()))
-        .thenReturn(matchResponseWithTopic("role.pep", "ru"));
+    when(sanctionCheckService.matchCompany(any())).thenReturn(nonEuPepHit());
 
     var results = kybScreeningService.screen(rule45Pass(), SUBMISSION);
 
@@ -397,10 +397,28 @@ class KybEndToEndTest {
   }
 
   private MatchResponse emptyMatchResponse() {
-    return new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    return new MatchResponse(
+        objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
   }
 
-  private MatchResponse matchResponseWithTopic(String topic, String country) {
+  private MatchResponse companySanctionHit() {
+    return new MatchResponse(
+        resultsWithTopic("sanction", "ru"), objectMapper.createObjectNode(), Set.of(SANCTIONED));
+  }
+
+  private MatchResponse euPepMatchWithoutAHit() {
+    return new MatchResponse(
+        resultsWithTopic("role.pep", "ee"), objectMapper.createObjectNode(), Set.of());
+  }
+
+  private MatchResponse nonEuPepHit() {
+    return new MatchResponse(
+        resultsWithTopic("role.pep", "ru"),
+        objectMapper.createObjectNode(),
+        Set.of(POLITICALLY_EXPOSED));
+  }
+
+  private ArrayNode resultsWithTopic(String topic, String country) {
     ArrayNode results = objectMapper.createArrayNode();
     ObjectNode node = objectMapper.createObjectNode();
     node.put("match", true);
@@ -414,6 +432,6 @@ class KybEndToEndTest {
     properties.set("country", countries);
     node.set("properties", properties);
     results.add(node);
-    return new MatchResponse(results, objectMapper.createObjectNode());
+    return results;
   }
 }

@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,7 +87,7 @@ class PaymentVerificationNotificationIntegrationTest {
   void payersScreenClear() {
     var json = JsonMapper.builder().build();
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode()));
+        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode(), Set.of()));
   }
 
   @BeforeEach

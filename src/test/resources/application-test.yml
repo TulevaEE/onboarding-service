@@ -104,10 +104,6 @@ payment-provider:
     access-key: exampleAccessKey
     secret-key: exampleSecretKeyexampleSecretKeyexampleSecretKey
 
-opensanctions:
-  url: http://localhost:9
-  retry-delay: 1ms
-
 aml-service:
   url: http://localhost:9
 

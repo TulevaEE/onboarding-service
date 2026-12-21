@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -117,10 +116,10 @@ public class SanctionAndPepScreener {
       meterRegistry.counter("aml.screening.failure", "phase", "matchName").increment();
       return UNAVAILABLE;
     }
-    if (response.sanctionHitOrElse(() -> hasMatch(response.results(), "sanction"))) {
+    if (response.sanctionHit()) {
       return SANCTION_HIT;
     }
-    if (response.pepHitOrElse(() -> hasMatch(response.results(), "role"))) {
+    if (response.pepHit()) {
       return PEP_HIT;
     }
     return CLEAR;
@@ -166,28 +165,22 @@ public class SanctionAndPepScreener {
   }
 
   private Optional<AmlCheck> addSanctionCheckIfMissing(Person person, MatchResponse response) {
-    boolean hit =
-        response.sanctionHitOrElse(
-            () -> !isSuccess(person, SANCTION_OVERRIDE, response, "sanction"));
     AmlCheck sanctionCheck =
         AmlCheck.builder()
             .personalCode(person.getPersonalCode())
             .type(SANCTION)
-            .success(!hit)
+            .success(!response.sanctionHit())
             .metadata(metadata(response.results(), response.query()))
             .build();
     return addScreeningCheck(sanctionCheck);
   }
 
   private Optional<AmlCheck> addPepCheckIfMissing(Person person, MatchResponse response) {
-    boolean hit =
-        response.pepHitOrElse(
-            () -> !isSuccess(person, POLITICALLY_EXPOSED_PERSON_OVERRIDE, response, "role"));
     AmlCheck pepCheck =
         AmlCheck.builder()
             .personalCode(person.getPersonalCode())
             .type(POLITICALLY_EXPOSED_PERSON_AUTO)
-            .success(!hit)
+            .success(!response.pepHit())
             .metadata(metadata(response.results(), response.query()))
             .build();
     return addScreeningCheck(pepCheck);
@@ -212,62 +205,9 @@ public class SanctionAndPepScreener {
         .orElse(false);
   }
 
-  private boolean isSuccess(
-      Person person, AmlCheckType overrideType, MatchResponse response, String topic) {
-    boolean hasMatch = hasMatch(response.results(), topic);
-    boolean hasSuccessOverride = hasSuccessOverride(person, overrideType, response.results());
-    return !hasMatch || hasSuccessOverride;
-  }
-
-  private boolean hasSuccessOverride(
-      Person person, AmlCheckType overrideType, Iterable<JsonNode> results) {
-    List<String> ids =
-        stream(results)
-            .filter(result -> result.hasNonNull("id"))
-            .map(result -> result.get("id").asString())
-            .toList();
-    List<AmlCheck> successOverrides =
-        amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            person.getPersonalCode(), overrideType, true);
-    return successOverrides.stream().anyMatch(override -> overrideApplies(override, ids));
-  }
-
-  private boolean overrideApplies(AmlCheck override, List<String> matchedIds) {
-    Object overrideResults = override.getMetadata().get("results");
-    if (!(overrideResults instanceof Iterable<?> results)) {
-      return true;
-    }
-    return stream(results)
-        .anyMatch(result -> result instanceof Map<?, ?> map && matchedIds.contains(map.get("id")));
-  }
-
   private Map<String, Object> metadata(JsonNode results, JsonNode query) {
     return Map.of(
         "results", jsonMapper.convertValue(results, Object.class),
         "query", jsonMapper.convertValue(query, Object.class));
-  }
-
-  private boolean hasMatch(Iterable<JsonNode> results, String topicNameStartsWith) {
-    List<JsonNode> hits =
-        stream(results)
-            .filter(
-                result ->
-                    stream(result.get("properties").get("topics"))
-                            .anyMatch(topic -> topic.asString().startsWith(topicNameStartsWith))
-                        && result.get("match").asBoolean())
-            .toList();
-    hits.forEach(
-        hit ->
-            log.info(
-                "AML screening hit: topic={}, caption={}, score={}, id={}",
-                topicNameStartsWith,
-                hit.path("caption").asString(null),
-                hit.path("score").isMissingNode() ? null : hit.path("score").asDouble(),
-                hit.path("id").asString(null)));
-    return !hits.isEmpty();
-  }
-
-  private <T> Stream<T> stream(Iterable<T> iterable) {
-    return StreamSupport.stream(iterable.spliterator(), false);
   }
 }

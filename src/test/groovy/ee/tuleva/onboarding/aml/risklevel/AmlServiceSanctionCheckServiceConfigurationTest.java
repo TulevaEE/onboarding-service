@@ -6,7 +6,6 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -91,9 +90,7 @@ class AmlServiceSanctionCheckServiceConfigurationTest {
             ofSeconds(5),
             ofSeconds(118));
 
-    assertThat(
-            configuration.amlServiceSanctionCheckService(
-                RestClient.builder(), properties, new SimpleMeterRegistry()))
+    assertThat(configuration.amlServiceSanctionCheckService(RestClient.builder(), properties))
         .isNotNull();
   }
 }

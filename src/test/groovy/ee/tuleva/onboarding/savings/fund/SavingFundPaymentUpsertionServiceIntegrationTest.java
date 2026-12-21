@@ -87,7 +87,7 @@ class SavingFundPaymentUpsertionServiceIntegrationTest {
     ClockHolder.setClock(Clock.fixed(NOW, ZoneId.of("UTC")));
     var json = JsonMapper.builder().build();
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode()));
+        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode(), Set.of()));
   }
 
   @AfterEach

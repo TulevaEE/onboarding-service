@@ -1,22 +1,23 @@
 package ee.tuleva.onboarding.aml.sanctions;
 
-import java.util.function.BooleanSupplier;
-import org.jspecify.annotations.Nullable;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.POLITICALLY_EXPOSED;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
+
+import java.util.Set;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
-public record MatchResponse(
-    ArrayNode results, JsonNode query, @Nullable AmlServiceVerdict amlServiceVerdict) {
+public record MatchResponse(ArrayNode results, JsonNode query, Set<ScreeningHit> hits) {
 
-  public MatchResponse(final ArrayNode results, final JsonNode query) {
-    this(results, query, null);
+  public MatchResponse {
+    hits = Set.copyOf(hits);
   }
 
-  public boolean sanctionHitOrElse(final BooleanSupplier localHit) {
-    return amlServiceVerdict == null ? localHit.getAsBoolean() : amlServiceVerdict.sanctionHit();
+  public boolean sanctionHit() {
+    return hits.contains(SANCTIONED);
   }
 
-  public boolean pepHitOrElse(final BooleanSupplier localHit) {
-    return amlServiceVerdict == null ? localHit.getAsBoolean() : amlServiceVerdict.pepHit();
+  public boolean pepHit() {
+    return hits.contains(POLITICALLY_EXPOSED);
   }
 }

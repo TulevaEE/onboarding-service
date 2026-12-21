@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund;
 
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
 import static ee.tuleva.onboarding.banking.BankAccountType.FUND_INVESTMENT_EUR;
 import static ee.tuleva.onboarding.banking.seb.Seb.SEB_GATEWAY_TIME_ZONE;
 import static ee.tuleva.onboarding.ledger.LedgerParty.PartyType.*;
@@ -110,7 +111,7 @@ class SavingsFundPaymentIntegrationTest {
   void setUp() {
     ClockHolder.setClock(Clock.fixed(NOW, ZoneId.of("UTC")));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(JSON.createArrayNode(), JSON.createObjectNode()));
+        .willReturn(new MatchResponse(JSON.createArrayNode(), JSON.createObjectNode(), Set.of()));
 
     // Create user and complete savings fund onboarding
     testUser =
@@ -494,7 +495,9 @@ class SavingsFundPaymentIntegrationTest {
         "properties",
         JSON.createObjectNode().set("topics", JSON.createArrayNode().add("sanction")));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(JSON.createArrayNode().add(hit), JSON.createObjectNode()));
+        .willReturn(
+            new MatchResponse(
+                JSON.createArrayNode().add(hit), JSON.createObjectNode(), Set.of(SANCTIONED)));
     persistXmlMessage(
         createPaymentFromJuriTammXml(
             "test-sanctioned", "2025092909000-9", "Payment " + testUser.getPersonalCode()),
@@ -553,7 +556,9 @@ class SavingsFundPaymentIntegrationTest {
         "properties",
         JSON.createObjectNode().set("topics", JSON.createArrayNode().add("sanction")));
     given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(new MatchResponse(JSON.createArrayNode().add(hit), JSON.createObjectNode()));
+        .willReturn(
+            new MatchResponse(
+                JSON.createArrayNode().add(hit), JSON.createObjectNode(), Set.of(SANCTIONED)));
     persistXmlMessage(
         createPaymentFromJuriTammXml(
                 "test-sanctioned-payer-without-code", "2025092909000-11", "Payment for 48806046007")
@@ -586,7 +591,9 @@ class SavingsFundPaymentIntegrationTest {
         "properties",
         JSON.createObjectNode().set("topics", JSON.createArrayNode().add("sanction")));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(JSON.createArrayNode().add(hit), JSON.createObjectNode()));
+        .willReturn(
+            new MatchResponse(
+                JSON.createArrayNode().add(hit), JSON.createObjectNode(), Set.of(SANCTIONED)));
   }
 
   @Test

@@ -3,6 +3,8 @@ package ee.tuleva.onboarding.aml.risklevel;
 import static ee.tuleva.onboarding.aml.AmlCheckType.POLITICALLY_EXPOSED_PERSON_AUTO;
 import static ee.tuleva.onboarding.aml.AmlCheckType.SANCTION;
 import static ee.tuleva.onboarding.aml.risklevel.AmlServiceSanctionCheckServiceConfiguration.screeningRetryTemplate;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.POLITICALLY_EXPOSED;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
 import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,7 +31,6 @@ import ee.tuleva.onboarding.aml.AmlCheck;
 import ee.tuleva.onboarding.aml.AmlCheckRepository;
 import ee.tuleva.onboarding.aml.AmlService;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
-import ee.tuleva.onboarding.aml.sanctions.AmlServiceVerdict;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
@@ -124,14 +125,21 @@ class AmlServiceSanctionCheckServiceTest {
       {"schema": "LegalEntity", "properties": {"name": ["Test Payer"]}}
       """;
 
-  private static final AmlServiceVerdict PERSON_VERDICT = new AmlServiceVerdict(123L, false, true);
-  private static final AmlServiceVerdict COMPANY_VERDICT = new AmlServiceVerdict(124L, true, false);
-  private static final AmlServiceVerdict NAME_VERDICT = new AmlServiceVerdict(125L, false, false);
-
-  private static final String PERSON_ANSWER = answer(PERSON_RESULTS, PERSON_QUERY, PERSON_VERDICT);
+  private static final String PERSON_ANSWER =
+      """
+      {"results": %s, "query": %s, "screeningId": 123, "sanctionHit": false, "pepHit": true}
+      """
+          .formatted(PERSON_RESULTS, PERSON_QUERY);
   private static final String COMPANY_ANSWER =
-      answer(COMPANY_RESULTS, COMPANY_QUERY, COMPANY_VERDICT);
-  private static final String NAME_ANSWER = answer("[]", NAME_QUERY, NAME_VERDICT);
+      """
+      {"results": %s, "query": %s, "screeningId": 124, "sanctionHit": true, "pepHit": false}
+      """
+          .formatted(COMPANY_RESULTS, COMPANY_QUERY);
+  private static final String NAME_ANSWER =
+      """
+      {"results": [], "query": %s, "sanctionHit": false, "pepHit": false}
+      """
+          .formatted(NAME_QUERY);
 
   private static final ScreenedCompany COMPANY = new ScreenedCompany("Test Company OÜ", "12345678");
 
@@ -202,42 +210,52 @@ class AmlServiceSanctionCheckServiceTest {
   }
 
   @Test
-  void givesThePersonsResultsQueryAndVerdictAsAmlServiceAnsweredThem() {
+  void givesThePersonsResultsQueryAndHitsAsAmlServiceAnsweredThem() {
     server.expect(requestTo(PERSONS_URL)).andRespond(withSuccess(PERSON_ANSWER, APPLICATION_JSON));
 
     MatchResponse response = service(API_TOKEN).match(person, Set.of());
 
-    assertThat(response).isEqualTo(matchResponse(PERSON_RESULTS, PERSON_QUERY, PERSON_VERDICT));
-    assertThat(meterRegistry.find("aml.screening.verdict.malformed").counters()).isEmpty();
+    assertThat(response)
+        .isEqualTo(
+            new MatchResponse(
+                results(PERSON_RESULTS),
+                jsonMapper.readTree(PERSON_QUERY),
+                Set.of(POLITICALLY_EXPOSED)));
   }
 
   @Test
-  void givesTheCompanysResultsQueryAndVerdictAsAmlServiceAnsweredThem() {
+  void givesTheCompanysResultsQueryAndHitsAsAmlServiceAnsweredThem() {
     server
         .expect(requestTo(COMPANIES_URL))
         .andRespond(withSuccess(COMPANY_ANSWER, APPLICATION_JSON));
 
     MatchResponse response = service(API_TOKEN).matchCompany(COMPANY);
 
-    assertThat(response).isEqualTo(matchResponse(COMPANY_RESULTS, COMPANY_QUERY, COMPANY_VERDICT));
+    assertThat(response)
+        .isEqualTo(
+            new MatchResponse(
+                results(COMPANY_RESULTS), jsonMapper.readTree(COMPANY_QUERY), Set.of(SANCTIONED)));
   }
 
   @Test
-  void givesANamesEmptyResultsQueryAndVerdictAsAmlServiceAnsweredThem() {
+  void givesANamesEmptyResultsQueryAndHitsAsAmlServiceAnsweredThem() {
     server.expect(requestTo(NAMES_URL)).andRespond(withSuccess(NAME_ANSWER, APPLICATION_JSON));
 
     MatchResponse response = service(API_TOKEN).matchName("Test Payer");
 
-    assertThat(response).isEqualTo(matchResponse("[]", NAME_QUERY, NAME_VERDICT));
+    assertThat(response).isEqualTo(clearNameResponse());
   }
 
   @Test
-  void theScreenerRecordsAmlServicesVerdict() {
+  void theScreenerRecordsTheHitsAmlServiceAnswered() {
     server
         .expect(requestTo(PERSONS_URL))
         .andRespond(
             withSuccess(
-                answer(PERSON_RESULTS, PERSON_QUERY, new AmlServiceVerdict(42L, true, false)),
+                """
+                {"results": %s, "query": %s, "screeningId": 42, "sanctionHit": true, "pepHit": false}
+                """
+                    .formatted(PERSON_RESULTS, PERSON_QUERY),
                 APPLICATION_JSON));
 
     List<AmlCheck> checks = screener().addSanctionAndPepCheckIfMissing(person, Set.of());
@@ -248,20 +266,20 @@ class AmlServiceSanctionCheckServiceTest {
   }
 
   @Test
-  void theScreenerRecordsASanctionMatchAnsweredWithoutAVerdict() {
+  void theScreenerRecordsNoCheckAndCountsAFailedScreeningOnAnAnswerWithoutHits() {
     server
         .expect(requestTo(PERSONS_URL))
         .andRespond(
             withSuccess(
                 "{\"results\": %s, \"query\": %s, \"screeningId\": 42}"
-                    .formatted(PERSON_RESULTS.replace("role.pep", "sanction"), PERSON_QUERY),
+                    .formatted(PERSON_RESULTS, PERSON_QUERY),
                 APPLICATION_JSON));
 
     List<AmlCheck> checks = screener().addSanctionAndPepCheckIfMissing(person, Set.of());
 
-    assertThat(checks)
-        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
-        .containsExactly(tuple(POLITICALLY_EXPOSED_PERSON_AUTO, true), tuple(SANCTION, false));
+    assertThat(checks).isEmpty();
+    assertThat(meterRegistry.get("aml.screening.failure").tag("phase", "match").counter().count())
+        .isEqualTo(1.0);
   }
 
   private SanctionAndPepScreener screener() {
@@ -283,36 +301,24 @@ class AmlServiceSanctionCheckServiceTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "\"screeningId\": \"123\", \"sanctionHit\": false, \"pepHit\": true",
-        "\"screeningId\": 1.5, \"sanctionHit\": false, \"pepHit\": true",
-        "\"screeningId\": 99999999999999999999, \"sanctionHit\": false, \"pepHit\": true",
-        "\"screeningId\": null, \"sanctionHit\": false, \"pepHit\": true",
-        "\"screeningId\": 123, \"sanctionHit\": \"false\", \"pepHit\": true",
-        "\"screeningId\": 123, \"sanctionHit\": false, \"pepHit\": 1",
-        "\"screeningId\": 123, \"sanctionHit\": false",
-        "\"screeningId\": 123",
-        "\"sanctionHit\": true",
+        "\"sanctionHit\": \"false\", \"pepHit\": true",
+        "\"sanctionHit\": false, \"pepHit\": 1",
+        "\"sanctionHit\": null, \"pepHit\": false",
+        "\"sanctionHit\": false",
         "\"pepHit\": true",
-        "\"sanctionHit\": false, \"pepHit\": true",
-        "\"screeningId\": 123, \"pepHit\": true",
         "\"other\": true"
       })
-  void givesTheResultsAndQueryWithoutAVerdictAndCountsItWhenTheVerdictIsMissingOrMalformed(
-      String verdictFields) {
+  void failsWithoutAskingAgainOnAnAnswerWithoutBothHitsAsBooleans(String hits) {
     server
         .expect(once(), requestTo(NAMES_URL))
         .andRespond(
             withSuccess(
-                "{\"results\": [], \"query\": %s, %s}".formatted(NAME_QUERY, verdictFields),
+                "{\"results\": [], \"query\": %s, \"screeningId\": 123, %s}"
+                    .formatted(NAME_QUERY, hits),
                 APPLICATION_JSON));
 
-    MatchResponse response = service(API_TOKEN).matchName("Test Payer");
-
-    assertThat(response)
-        .isEqualTo(
-            new MatchResponse(jsonMapper.createArrayNode(), jsonMapper.readTree(NAME_QUERY)));
-    assertThat(meterRegistry.get("aml.screening.verdict.malformed").counter().count())
-        .isEqualTo(1.0);
+    assertThatThrownBy(() -> service(API_TOKEN).matchName("Test Payer"))
+        .isInstanceOf(IllegalStateException.class);
     server.verify();
   }
 
@@ -361,8 +367,7 @@ class AmlServiceSanctionCheckServiceTest {
         .andRespond(withException(new HttpConnectTimeoutException("connect timed out")));
     server.expect(requestTo(NAMES_URL)).andRespond(withSuccess(NAME_ANSWER, APPLICATION_JSON));
 
-    assertThat(service(API_TOKEN).matchName("Test Payer"))
-        .isEqualTo(matchResponse("[]", NAME_QUERY, NAME_VERDICT));
+    assertThat(service(API_TOKEN).matchName("Test Payer")).isEqualTo(clearNameResponse());
     server.verify();
   }
 
@@ -418,7 +423,7 @@ class AmlServiceSanctionCheckServiceTest {
         "\"results\": [], \"query\": []",
         "\"results\": [], \"query\": \"Test Payer\""
       })
-  void failsOnAVerdictWithoutResultsArrayAndQueryObject(String resultsAndQuery) {
+  void failsOnAnAnswerWithoutAResultsArrayAndAQueryObject(String resultsAndQuery) {
     server
         .expect(once(), requestTo(NAMES_URL))
         .andRespond(
@@ -465,16 +470,12 @@ class AmlServiceSanctionCheckServiceTest {
     server.verify();
   }
 
-  private static String answer(String results, String query, AmlServiceVerdict verdict) {
-    return """
-    {"results": %s, "query": %s, "screeningId": %d, "sanctionHit": %s, "pepHit": %s}
-    """
-        .formatted(results, query, verdict.screeningId(), verdict.sanctionHit(), verdict.pepHit());
+  private ArrayNode results(String json) {
+    return (ArrayNode) jsonMapper.readTree(json);
   }
 
-  private MatchResponse matchResponse(String results, String query, AmlServiceVerdict verdict) {
-    return new MatchResponse(
-        (ArrayNode) jsonMapper.readTree(results), jsonMapper.readTree(query), verdict);
+  private MatchResponse clearNameResponse() {
+    return new MatchResponse(results("[]"), jsonMapper.readTree(NAME_QUERY), Set.of());
   }
 
   private AmlServiceSanctionCheckService service(@Nullable String apiToken) {
@@ -491,7 +492,6 @@ class AmlServiceSanctionCheckServiceTest {
             ofSeconds(1),
             ofSeconds(3),
             ofSeconds(5),
-            ofSeconds(118)),
-        meterRegistry);
+            ofSeconds(118)));
   }
 }

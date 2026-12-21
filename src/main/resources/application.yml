@@ -70,11 +70,6 @@ mandrill:
 mailchimp:
   url: https://us13.api.mailchimp.com/3.0
   listId: abc
-opensanctions:
-  url: https://yente.tuleva.ee
-  connect-timeout: 5s
-  read-timeout: 30s
-  retry-delay: 500ms
 aml-service:
   url: https://aml-service.tuleva.ee
   api-token: ${AML_SERVICE_API_TOKEN:}
@@ -87,8 +82,6 @@ aml-service:
   screening-connect-timeout: 5s
   # Just under aml-service's ALB idle timeout and above its worst case with its own yente retries.
   screening-read-timeout: 118s
-  screening:
-    enabled: ${AML_SERVICE_SCREENING_ENABLED:false}
 
 eodhd:
   api-token: ${EODHD_API_TOKEN:}

@@ -518,11 +518,11 @@ public final class KybTestFixtures {
   }
 
   // =====================================================================
-  // Rule 43: Company sanctioned (via OpenSanctions)
+  // Rule 43: Company sanctioned (via aml-service)
   // =====================================================================
 
   // Pass: emptyMatchResponse (default in test setUp)
-  // Fail: matchResponseWithTopic("sanction", "ru") — configured in test
+  // Fail: companySanctionHit() — configured in test
 
   static KybCompanyData rule43Pass() {
     return rule31Pass();
@@ -535,8 +535,8 @@ public final class KybTestFixtures {
   // =====================================================================
 
   // Pass: emptyMatchResponse (default in test setUp)
-  // EU PEP pass: matchResponseWithTopic("role.pep", "ee")
-  // Non-EU PEP fail: matchResponseWithTopic("role.pep", "ru")
+  // EU PEP pass: euPepMatchWithoutAHit()
+  // Non-EU PEP fail: nonEuPepHit()
 
   static KybCompanyData rule44Pass() {
     return rule31Pass();

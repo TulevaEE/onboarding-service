@@ -34,7 +34,7 @@ flowchart TB
             Euronext ~~~ XETRA["Deutsche Börse"] ~~~ BlackRock
         end
         subgraph Comply["📋 Compliance"]
-            Ariregister["Äriregister"] ~~~ OpenSanctions
+            Ariregister["Äriregister"] ~~~ AmlService["aml-service"]
         end
         subgraph Notify["📨 Notifications & Storage"]
             Mandrill["Mandrill / Mailchimp"] ~~~ Slack ~~~ GDrive["Google Drive"]
@@ -60,7 +60,7 @@ flowchart TB
 
     class Svc,Epis svc
     class RDS,S3,S3Web,CW db
-    class SmartID,MobileID,OCSP,SEB,Montonio,PKStats,Morningstar,EODHD,Yahoo,Euronext,XETRA,BlackRock,Ariregister,OpenSanctions,Mandrill,Slack,GDrive ext
+    class SmartID,MobileID,OCSP,SEB,Montonio,PKStats,Morningstar,EODHD,Yahoo,Euronext,XETRA,BlackRock,Ariregister,AmlService,Mandrill,Slack,GDrive ext
     class CF,ALB cdn
     class PK vpn
 ```

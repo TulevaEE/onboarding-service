@@ -70,42 +70,13 @@ class AmlServiceConfigurationTest {
   @ValueSource(strings = {"production", "test", "ci,test", "pg,test"})
   void warnsOnceOfWhatAMissingApiTokenStopsInEveryProfileThatHasAnAmlService(String profiles) {
     contextRunner()
-        .withPropertyValues(
-            "spring.profiles.active=" + profiles, "aml-service.screening.enabled=false")
+        .withPropertyValues("spring.profiles.active=" + profiles)
         .run(
             context -> {
               assertThat(context).hasSingleBean(AmlServiceProperties.class);
               assertThat(logAppender.list)
                   .extracting(ILoggingEvent::getLevel)
                   .containsExactly(WARN);
-            });
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"production", "test", "ci,test", "pg,test"})
-  void warnsAlsoThatScreeningFailsWithoutAnApiTokenWhenItGoesThroughAmlService(String profiles) {
-    contextRunner()
-        .withPropertyValues(
-            "spring.profiles.active=" + profiles, "aml-service.screening.enabled=true")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(AmlServiceProperties.class);
-              assertThat(logAppender.list)
-                  .extracting(ILoggingEvent::getLevel)
-                  .containsExactly(WARN, WARN);
-            });
-  }
-
-  @Test
-  void warnsOfNothingWithAnApiTokenWhenScreeningGoesThroughAmlService() {
-    contextRunner()
-        .withPropertyValues(
-            "aml-service.api-token=test-api-token-of-at-least-thirty-two-characters",
-            "aml-service.screening.enabled=true")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(AmlServiceProperties.class);
-              assertThat(logAppender.list).isEmpty();
             });
   }
 

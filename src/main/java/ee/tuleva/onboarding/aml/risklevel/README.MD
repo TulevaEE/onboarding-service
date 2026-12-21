@@ -91,31 +91,25 @@ I/O error (retried once), any other 4xx, a missing token or an answer without a 
 throws, and the run looks up no one either. In dev and staging `DevRegisterRequester` designates no
 one.
 
-Sanction and PEP screening moves to aml-service (aml-service GH-36). With
-`aml-service.screening.enabled` (`AML_SERVICE_SCREENING_ENABLED`) set to `true`,
-`AmlServiceSanctionCheckService` is the `PepAndSanctionCheckService`: it asks
-`POST /v1/screenings/persons`, `/companies` and `/names`, which answer yente's `results` and `query`
-unchanged, so the checks' metadata stays as it was. Any other value, a blank or a typo
-included, leaves `OpenSanctionsService` asking yente itself, as before: that is the rollback, and it
-must not stop the application starting. Startup logs which of the two screens. The call is retried
-once, only on a connect failure: a connection never made delivered nothing, so asking again cannot
-screen twice. Nothing else is retried, not a 5xx nor a read timeout, as aml-service may already have
-asked yente, which it retries itself, and recorded the screening. Its read timeout
+Sanction and PEP screening goes through aml-service (aml-service GH-36):
+`AmlServiceSanctionCheckService` is the `PepAndSanctionCheckService`. It asks
+`POST /v1/screenings/persons`, `/companies` and `/names`, which answer yente's `results` and
+`query`, kept as the checks' metadata, and aml-service's verdict, `sanctionHit` and `pepHit`, which
+already counts the person's overrides and decides the checks and outcomes. The call is retried once,
+only on a connect failure: a connection never made delivered nothing, so asking again cannot screen
+twice. Nothing else is retried, not a 5xx nor a read timeout, as aml-service may already have asked
+yente, which it retries itself, and recorded the screening. Its read timeout
 (`aml-service.screening-*`) sits just under aml-service's load balancer idle timeout; a screening
-aml-service finishes after it is still recorded there, while the caller counts it failed. A missing
-token, a non-2xx, an I/O error or an answer without a `results` array or a `query` object throws,
-which the callers take for a failed screening, as they did a failed yente call; so does a blank
-name, which aml-service refuses where yente screened it, so a payer screened by a blank name alone
-reads as unavailable. aml-service's verdict, which already counts the person's overrides, decides
-the checks and outcomes. A missing or malformed one is logged and the local rules decide, as they do
-when yente or the dev mock answered, until the cleanup removes them. Screening is asked inside
-transactions too; unlike the KYC assessment it reads nothing the caller wrote, so it is not refused
-there. In dev `DevSanctionCheckService` finds no one, whatever the switch; staging keeps asking
-yente.
+aml-service finishes after it is still recorded there, while the caller counts it failed. Any
+failure to get a complete answer throws (see `AmlServiceSanctionCheckService.toMatchResponse` for
+what counts as complete), which the callers take for a failed screening; so does a blank name, which
+aml-service refuses, so a payer screened by a blank name alone reads as unavailable. Screening is
+asked inside transactions too; unlike the KYC assessment it reads nothing the caller wrote, so it is
+not refused there. In dev and staging `DevSanctionCheckService` finds no one.
 
 Staging runs no aml-service, so in the `dev` and `staging` profiles nothing asks it: each client
-gets the mock named in its section in its place, or yente for screening. Every other profile gets
-the real ones, so a missing profile cannot quietly give production the fail-open mock.
+gets the mock named in its section in its place. Every other profile gets the real ones, so a
+missing profile cannot quietly give production the fail-open mock.
 
 The `db/dev` stand-ins for the old risk views (`V1_173.1`, `V1_173.2`) are applied migrations, so
 they stay, but nothing reads them.

@@ -5,11 +5,13 @@ import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 import java.security.MessageDigest;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+@Slf4j
 @NullMarked
 @Component
 public class AmlServiceTokenValidator {
@@ -28,6 +30,7 @@ public class AmlServiceTokenValidator {
     }
     String expected = BEARER + amlServiceToken;
     if (!MessageDigest.isEqual(expected.getBytes(UTF_8), authorization.getBytes(UTF_8))) {
+      log.warn("AML service token refused");
       throw new ResponseStatusException(UNAUTHORIZED, "Invalid AML service token");
     }
   }

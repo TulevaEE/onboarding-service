@@ -47,6 +47,22 @@ class ResidentPersonMapperTest {
   }
 
   @Test
+  void readsAnAddressOfTheFormerEstonianAddressSystemAsEstonian() {
+    var resident =
+        ResidentPersonMapper.toResidentPerson(livingIn(residence("950"), residence("233")));
+
+    assertThat(resident.residenceCountry()).isEqualTo("EE");
+  }
+
+  @Test
+  void failsWhereTheCodeIsNotACountrysThreeDigits() {
+    var response = livingIn(residence("8"));
+
+    assertThatThrownBy(() -> ResidentPersonMapper.toResidentPerson(response))
+        .isInstanceOf(PopulationRegisterException.class);
+  }
+
+  @Test
   void failsWhereOneOfTheValidResidencesNamesNoCountry() {
     var response = livingIn(residence("233"), residenceWithoutACountry());
 

@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
 class ResidentPersonMapper {
 
   private static final Pattern ALPHA2 = Pattern.compile("[A-Z]{2}");
+  private static final Pattern NUMERIC_COUNTRY = Pattern.compile("[0-9]{3}");
+  private static final String ESTONIAN_ADDRESS_OF_THE_FORMER_ADDRESS_SYSTEM = "950";
 
   static ResidentPerson toResidentPerson(PersonResponse response) {
     return new ResidentPerson(PersonMapper.toPerson(response), toResidenceCountry(response));
@@ -64,7 +66,14 @@ class ResidentPersonMapper {
 
   private static @Nullable String toCountry(Address address) {
     AddressPart country = address.country();
-    return country == null ? null : CountryCodes.numericToAlpha2(country.code());
+    String code = country == null ? null : country.code();
+    if (code == null || code.isBlank()) {
+      return null;
+    }
+    if (ESTONIAN_ADDRESS_OF_THE_FORMER_ADDRESS_SYSTEM.equals(code)) {
+      return "EE";
+    }
+    return NUMERIC_COUNTRY.matcher(code).matches() ? CountryCodes.numericToAlpha2(code) : code;
   }
 
   private static boolean hasCode(@Nullable Code value, String expected) {

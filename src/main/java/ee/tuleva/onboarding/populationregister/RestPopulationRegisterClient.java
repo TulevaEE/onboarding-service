@@ -98,7 +98,7 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
         PersonQueryRequest.forIdentityWithResidence(personalCode),
         requesterPersonalCode,
         IDENTITY_WITH_RESIDENCE,
-        PersonMapper::toResidentPerson);
+        ResidentPersonMapper::toResidentPerson);
   }
 
   @Override

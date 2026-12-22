@@ -6,14 +6,11 @@ import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PERSONAL
 import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PROPERTY_CUSTODY;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.INVALID;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.VALID;
-import static ee.tuleva.onboarding.populationregister.PersonQueryRequest.RESIDENCE_ADDRESS_TYPE;
-import static ee.tuleva.onboarding.populationregister.PersonQueryRequest.VALID_ADDRESS_STATUS;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.ALIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.INACTIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.UNKNOWN;
 
 import ee.tuleva.onboarding.country.CountryCodes;
-import ee.tuleva.onboarding.populationregister.PersonResponse.Address;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Citizenship;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Custody;
@@ -22,7 +19,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +30,6 @@ class PersonMapper {
   private static final String VALID_CUSTODY_CODE = "H1";
   private static final String PERSONAL_CUSTODY_CODE = "H10";
   private static final String PROPERTY_CUSTODY_CODE = "H20";
-  private static final Pattern ALPHA2 = Pattern.compile("[A-Z]{2}");
 
   static PopulationRegisterPerson toPerson(PersonResponse response) {
     return new PopulationRegisterPerson(
@@ -45,36 +40,6 @@ class PersonMapper {
         toStatus(response.status()),
         toCitizenship(response.citizenship()),
         toCitizenships(response));
-  }
-
-  static ResidentPerson toResidentPerson(PersonResponse response) {
-    return new ResidentPerson(toPerson(response), toResidenceCountry(response));
-  }
-
-  private static @Nullable String toResidenceCountry(PersonResponse response) {
-    List<Address> addresses = response.addresses();
-    if (addresses == null) {
-      return null;
-    }
-    List<String> countries =
-        addresses.stream()
-            .filter(address -> hasCode(address.type(), RESIDENCE_ADDRESS_TYPE))
-            .filter(address -> hasCode(address.status(), VALID_ADDRESS_STATUS))
-            .map(Address::country)
-            .filter(Objects::nonNull)
-            .map(country -> CountryCodes.numericToAlpha2(country.code()))
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList();
-    if (countries.isEmpty()) {
-      return null;
-    }
-    if (countries.size() > 1 || !ALPHA2.matcher(countries.getFirst()).matches()) {
-      log.error("Population register residence is not one known country: countries={}", countries);
-      throw new PopulationRegisterException(
-          "Population register residence is not one known country: countries=" + countries);
-    }
-    return countries.getFirst();
   }
 
   static List<CustodyRight> toCustodyRights(PersonResponse response) {

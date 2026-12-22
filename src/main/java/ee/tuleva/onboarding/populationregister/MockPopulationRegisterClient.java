@@ -55,7 +55,8 @@ class MockPopulationRegisterClient implements PopulationRegisterClient {
       String requesterPersonalCode, String personalCode) {
     log.info("Mock population register residence lookup");
     return new PopulationRegisterResult<>(
-        PersonMapper.toResidentPerson(load("mock-resident-response.json")), UUID.randomUUID());
+        ResidentPersonMapper.toResidentPerson(load("mock-resident-response.json")),
+        UUID.randomUUID());
   }
 
   @Override

@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.populationregister.PersonQueryRequest.VALID_A
 
 import ee.tuleva.onboarding.country.CountryCodes;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Address;
+import ee.tuleva.onboarding.populationregister.PersonResponse.AddressPart;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import java.util.List;
 import java.util.Objects;
@@ -26,25 +27,44 @@ class ResidentPersonMapper {
     if (addresses == null) {
       return null;
     }
-    List<String> countries =
+    List<Address> residences =
         addresses.stream()
             .filter(address -> hasCode(address.type(), RESIDENCE_ADDRESS_TYPE))
             .filter(address -> hasCode(address.status(), VALID_ADDRESS_STATUS))
-            .map(Address::country)
-            .filter(Objects::nonNull)
-            .map(country -> CountryCodes.numericToAlpha2(country.code()))
+            .toList();
+    List<String> countries =
+        residences.stream()
+            .map(ResidentPersonMapper::toCountry)
             .filter(Objects::nonNull)
             .distinct()
             .toList();
     if (countries.isEmpty()) {
+      warnOfUnnamedCountries(residences);
       return null;
     }
-    if (countries.size() > 1 || !ALPHA2.matcher(countries.getFirst()).matches()) {
-      log.error("Population register residence is not one known country: countries={}", countries);
+    boolean oneIsUnnamed = residences.stream().anyMatch(residence -> toCountry(residence) == null);
+    if (countries.size() > 1 || oneIsUnnamed || !ALPHA2.matcher(countries.getFirst()).matches()) {
+      log.error(
+          "Population register residence is not one known country: countries={}, residences={}",
+          countries,
+          residences.size());
       throw new PopulationRegisterException(
           "Population register residence is not one known country: countries=" + countries);
     }
     return countries.getFirst();
+  }
+
+  private static void warnOfUnnamedCountries(List<Address> residences) {
+    if (!residences.isEmpty()) {
+      log.warn(
+          "Population register names no country of a valid residence: residences={}",
+          residences.size());
+    }
+  }
+
+  private static @Nullable String toCountry(Address address) {
+    AddressPart country = address.country();
+    return country == null ? null : CountryCodes.numericToAlpha2(country.code());
   }
 
   private static boolean hasCode(@Nullable Code value, String expected) {

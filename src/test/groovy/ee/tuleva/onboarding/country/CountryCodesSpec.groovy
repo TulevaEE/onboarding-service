@@ -69,16 +69,22 @@ class CountryCodesSpec extends Specification {
         "578" | "NO"
     }
 
-    def "every AML high-risk and EEA country used by the risk views is mapped"() {
-        given:
-        def required = EuropeanEconomicArea.COUNTRY_CODES + [
-            "AF", "DZ", "AO", "BY", "BA", "BF", "BI", "CM", "CF", "CN", "CU", "CD", "EG", "GT",
-            "GN", "GW", "HT", "IR", "IQ", "JO", "KG", "LB", "LY", "ML", "ME", "MA", "MZ", "MM",
-            "NI", "NE", "NG", "KP", "PK", "PS", "RU", "RS", "SO", "SS", "SD", "SY", "TJ", "TN",
-            "TM", "AE", "VE", "YE", "ZW"
-        ] as Set
-
+    @Unroll
+    def "maps the neighbouring non-EEA country #input to #expected"() {
         expect:
-        CountryCodes.mappedAlpha2Codes().containsAll(required)
+        CountryCodes.numericToAlpha2(input) == expected
+        where:
+        input | expected
+        "031" | "AZ"
+        "051" | "AM"
+        "268" | "GE"
+        "398" | "KZ"
+        "498" | "MD"
+        "860" | "UZ"
+    }
+
+    def "every ISO 3166-1 country is mapped"() {
+        expect:
+        CountryCodes.mappedAlpha2Codes() == Locale.getISOCountries() as Set
     }
 }

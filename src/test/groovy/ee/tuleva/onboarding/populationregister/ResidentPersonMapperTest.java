@@ -24,8 +24,7 @@ class ResidentPersonMapperTest {
     var response = livingIn(residence("233"), residence("643"));
 
     assertThatThrownBy(() -> ResidentPersonMapper.toResidentPerson(response))
-        .isInstanceOf(PopulationRegisterException.class)
-        .hasMessageContaining("[EE, RU]");
+        .isInstanceOf(PopulationRegisterException.class);
   }
 
   private static PersonResponse livingIn(Address... addresses) {

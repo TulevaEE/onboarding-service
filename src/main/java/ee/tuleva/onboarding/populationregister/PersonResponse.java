@@ -14,6 +14,7 @@ record PersonResponse(
     @JsonProperty("isikuStaatus") @Nullable Code status,
     @JsonProperty("pohiKodakondsus") @Nullable Citizenship citizenship,
     @JsonProperty("kodakondsused") @Nullable List<Citizenship> citizenships,
+    @JsonProperty("isikuAadressid") @Nullable List<Address> addresses,
     @JsonProperty("hooldusoigused") @Nullable List<Custody> custodyRights) {
 
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -23,6 +24,15 @@ record PersonResponse(
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Citizenship(@JsonProperty("riik") @Nullable Code country) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Address(
+      @JsonProperty("riik") @Nullable AddressPart country,
+      @JsonProperty("liik") @Nullable Code type,
+      @JsonProperty("staatus") @Nullable Code status) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record AddressPart(@JsonProperty("kood") @Nullable String code) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Custody(

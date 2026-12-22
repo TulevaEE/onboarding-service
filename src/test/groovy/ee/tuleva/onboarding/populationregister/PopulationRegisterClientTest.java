@@ -48,6 +48,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -904,8 +905,6 @@ class PopulationRegisterClientTest {
   @CsvSource({
     "643, A9, AK1",
     "643, A1, AK2",
-    "999, A1, AK1",
-    "RIIK, A1, AK1",
   })
   void leavesTheResidenceUnknownWhereTheRegisterNamesNoCountryOfAValidResidence(
       String country, String type, String status) {
@@ -916,6 +915,19 @@ class PopulationRegisterClientTest {
     ResidentPerson resident = client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE).data();
 
     assertThat(resident.residenceCountry()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"999", "RIIK"})
+  void failsWhereTheRegistersResidenceIsNoKnownCountry(String country) {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(residentResponse(country, "A1", "AK1"), APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE))
+        .isInstanceOf(PopulationRegisterException.class)
+        .hasMessageContaining(country)
+        .hasMessageNotContaining(PERSONAL_CODE);
   }
 
   @Test

@@ -56,15 +56,25 @@ class PersonMapper {
     if (addresses == null) {
       return null;
     }
-    return addresses.stream()
-        .filter(address -> hasCode(address.type(), RESIDENCE_ADDRESS_TYPE))
-        .filter(address -> hasCode(address.status(), VALID_ADDRESS_STATUS))
-        .map(Address::country)
-        .filter(Objects::nonNull)
-        .map(country -> toCountry(country.code(), "residence"))
-        .filter(Objects::nonNull)
-        .findFirst()
-        .orElse(null);
+    List<String> countries =
+        addresses.stream()
+            .filter(address -> hasCode(address.type(), RESIDENCE_ADDRESS_TYPE))
+            .filter(address -> hasCode(address.status(), VALID_ADDRESS_STATUS))
+            .map(Address::country)
+            .filter(Objects::nonNull)
+            .map(country -> CountryCodes.numericToAlpha2(country.code()))
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+    if (countries.isEmpty()) {
+      return null;
+    }
+    if (countries.size() > 1 || !ALPHA2.matcher(countries.getFirst()).matches()) {
+      log.error("Population register residence is not one known country: countries={}", countries);
+      throw new PopulationRegisterException(
+          "Population register residence is not one known country: countries=" + countries);
+    }
+    return countries.getFirst();
   }
 
   static List<CustodyRight> toCustodyRights(PersonResponse response) {
@@ -144,20 +154,19 @@ class PersonMapper {
     if (country == null) {
       return null;
     }
-    return toCountry(country.code(), "citizenship");
-  }
-
-  private static @Nullable String toCountry(@Nullable String registerCode, String field) {
-    String alpha2 = CountryCodes.numericToAlpha2(registerCode);
+    String alpha2 = CountryCodes.numericToAlpha2(country.code());
     if (alpha2 == null) {
       return null;
     }
-    if (!ALPHA2.matcher(alpha2).matches()) {
-      log.warn(
-          "Dropping unmapped population register country: field={}, code={}", field, registerCode);
+    if (isUnmappedNumericCode(alpha2)) {
+      log.warn("Dropping unmapped population register citizenship: code={}", country.code());
       return null;
     }
     return alpha2;
+  }
+
+  private static boolean isUnmappedNumericCode(String code) {
+    return code.chars().allMatch(Character::isDigit);
   }
 
   private static boolean hasCode(@Nullable Code value, String expected) {

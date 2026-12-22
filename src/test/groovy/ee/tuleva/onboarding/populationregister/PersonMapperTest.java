@@ -6,7 +6,10 @@ import static ee.tuleva.onboarding.populationregister.CustodyValidity.INVALID;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.VALID;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.ALIVE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ee.tuleva.onboarding.populationregister.PersonResponse.Address;
+import ee.tuleva.onboarding.populationregister.PersonResponse.AddressPart;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Citizenship;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Custody;
@@ -99,6 +102,31 @@ class PersonMapperTest {
     return PersonMapper.toPerson(
         new PersonResponse(
             "38888888888", "JAAN", "TAMM", null, code("E"), citizenship, null, null, null));
+  }
+
+  @Test
+  void answersTheCountryOfValidResidencesInOneCountry() {
+    var resident = PersonMapper.toResidentPerson(livingIn(residence("398"), residence("398")));
+
+    assertThat(resident.residenceCountry()).isEqualTo("KZ");
+  }
+
+  @Test
+  void failsWhereValidResidencesAreInSeveralCountries() {
+    var response = livingIn(residence("233"), residence("643"));
+
+    assertThatThrownBy(() -> PersonMapper.toResidentPerson(response))
+        .isInstanceOf(PopulationRegisterException.class)
+        .hasMessageContaining("[EE, RU]");
+  }
+
+  private static PersonResponse livingIn(Address... addresses) {
+    return new PersonResponse(
+        "48888888888", "MARI", "TAMM", null, code("E"), null, null, List.of(addresses), null);
+  }
+
+  private static Address residence(String country) {
+    return new Address(new AddressPart(country), code("A1"), code("AK1"));
   }
 
   private static PersonResponse response(Custody... custodies) {

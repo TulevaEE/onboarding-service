@@ -81,4 +81,9 @@ class CountryCodesSpec extends Specification {
         expect:
         CountryCodes.mappedAlpha2Codes().containsAll(required)
     }
+
+    def "every ISO 3166-1 country is mapped, and nothing else"() {
+        expect:
+        CountryCodes.mappedAlpha2Codes() == Locale.getISOCountries(Locale.IsoCountryCode.PART1_ALPHA2)
+    }
 }

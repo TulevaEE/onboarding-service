@@ -30,16 +30,12 @@ public class JwtAuthorizationFilter extends OncePerRequestFilter {
   private final RequestMatcher endpointsCheckingTheirOwnBearerToken;
 
   @Override
-  protected boolean shouldNotFilter(HttpServletRequest request) {
-    return endpointsCheckingTheirOwnBearerToken.matches(request);
-  }
-
-  @Override
   @SneakyThrows
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) {
     final var requestTokenHeader = request.getHeader("Authorization");
-    if (Strings.CS.startsWith(requestTokenHeader, "Bearer ")) {
+    if (Strings.CS.startsWith(requestTokenHeader, "Bearer ")
+        && !endpointsCheckingTheirOwnBearerToken.matches(request)) {
       final var accessToken = requestTokenHeader.substring(7);
       // Frontend sends null when token is missing, remove if fixed
       if (accessToken.equals("null")) {

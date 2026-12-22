@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.auth.jwt
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import tools.jackson.databind.json.JsonMapper
 import ee.tuleva.onboarding.auth.authority.Authority
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson
@@ -14,12 +17,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
+import static ch.qos.logback.classic.Level.ERROR
 import static ee.tuleva.onboarding.auth.AuthenticatedPersonFixture.sampleAuthenticatedPersonAndMember
 import static ee.tuleva.onboarding.auth.KeyStoreFixture.*
 import static ee.tuleva.onboarding.auth.role.RoleType.LEGAL_ENTITY
@@ -36,10 +42,80 @@ class JwtAuthorizationFilterSpec extends Specification {
 
   private final PrincipalService principalService = Mock()
 
-  private final JwtAuthorizationFilter filter = new JwtAuthorizationFilter(jwtTokenUtil, principalService)
+  private final JwtAuthorizationFilter filter = new JwtAuthorizationFilter(
+      jwtTokenUtil, principalService, PathPatternRequestMatcher.withDefaults().matcher("/checks-its-own-bearer-token/**"))
+
+  private final Logger filterLogger = LoggerFactory.getLogger(JwtAuthorizationFilter) as Logger
+
+  private final ListAppender<ILoggingEvent> filterLog = new ListAppender<>()
+
+  def setup() {
+    filterLog.start()
+    filterLogger.addAppender(filterLog)
+  }
 
   def cleanup() {
+    filterLogger.detachAppender(filterLog)
     SecurityContextHolder.clearContext()
+  }
+
+  def "leaves the bearer token of an endpoint that checks its own unread, a login token too"() {
+    given:
+    def request = new MockHttpServletRequest("POST", "/checks-its-own-bearer-token/lookups")
+    request.addHeader("Authorization", "Bearer " + bearerToken)
+    def response = new MockHttpServletResponse()
+    def filterChain = Mock(FilterChain)
+    when:
+    filter.doFilter(request, response, filterChain)
+    then:
+    0 * principalService._
+    SecurityContextHolder.context.getAuthentication() == null
+    filterLog.list.empty
+    1 * filterChain.doFilter(request, response)
+
+    where:
+    bearerToken << ["a-shared-secret-that-is-no-jwt", aLoginToken()]
+  }
+
+  def "reads a login token on any other endpoint"() {
+    given:
+    def request = new MockHttpServletRequest("GET", "/v1/me")
+    request.addHeader("Authorization", "Bearer " + aLoginToken())
+    def response = new MockHttpServletResponse()
+    def filterChain = Mock(FilterChain)
+    def person = sampleAuthenticatedPersonAndMember().build()
+    when:
+    filter.doFilter(request, response, filterChain)
+    then:
+    1 * principalService.getFrom(_, _, _) >> person
+    SecurityContextHolder.context.authentication.principal == person
+    1 * filterChain.doFilter(request, response)
+  }
+
+  def "logs a bearer token that is no JWT as an error on any other endpoint and passes the request through unauthenticated"() {
+    given:
+    def request = new MockHttpServletRequest("GET", "/v1/me")
+    request.addHeader("Authorization", "Bearer a-shared-secret-that-is-no-jwt")
+    def response = new MockHttpServletResponse()
+    def filterChain = Mock(FilterChain)
+    when:
+    filter.doFilter(request, response, filterChain)
+    then:
+    SecurityContextHolder.context.getAuthentication() == null
+    filterLog.list*.level == [ERROR]
+    1 * filterChain.doFilter(request, response)
+  }
+
+  private static String aLoginToken() {
+    Jwts.builder()
+        .subject("38888888888")
+        .signWith(keyPair.private)
+        .expiration(Date.from(Instant.EPOCH.plus(1, HOURS)))
+        .claim("firstName", "First")
+        .claim("lastName", "Last")
+        .claim("authorities", ["USER"])
+        .claim("tokenType", "ACCESS")
+        .compact()
   }
 
   def "does not do anything on empty request"() {

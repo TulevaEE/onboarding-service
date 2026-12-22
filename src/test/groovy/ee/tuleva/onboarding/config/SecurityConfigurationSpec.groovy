@@ -1,6 +1,10 @@
 package ee.tuleva.onboarding.config
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import ee.tuleva.onboarding.auth.TokenService
+import ee.tuleva.onboarding.auth.jwt.JwtAuthorizationFilter
 import ee.tuleva.onboarding.auth.jwt.JwtTokenUtil
 import ee.tuleva.onboarding.auth.principal.Person
 import ee.tuleva.onboarding.auth.principal.PersonImpl
@@ -25,9 +29,11 @@ import org.springframework.security.core.annotation.CurrentSecurityContext
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.web.FilterChainProxy
 import org.springframework.security.web.access.intercept.AuthorizationFilter
+import org.slf4j.LoggerFactory
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.method.HandlerMethod
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
@@ -40,6 +46,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.function.Supplier
 
+import static ch.qos.logback.classic.Level.ERROR
 import static ee.tuleva.onboarding.auth.JwtTokenGenerator.generateJwtToken
 import static ee.tuleva.onboarding.auth.PersonFixture.samplePerson
 import static ee.tuleva.onboarding.auth.authority.Authority.*
@@ -106,8 +113,47 @@ class SecurityConfigurationSpec extends Specification {
       .lastName("Maasikas")
       .build()
 
+  static final String A_BEARER_TOKEN_THAT_IS_NO_JWT = "a-shared-secret-that-is-no-jwt"
+
+  final Logger loginTokenFilterLogger = LoggerFactory.getLogger(JwtAuthorizationFilter) as Logger
+
+  final ListAppender<ILoggingEvent> loginTokenFilterLog = new ListAppender<>()
+
+  def setup() {
+    loginTokenFilterLog.start()
+    loginTokenFilterLogger.addAppender(loginTokenFilterLog)
+  }
+
   def cleanup() {
+    loginTokenFilterLogger.detachAppender(loginTokenFilterLog)
     ClockHolder.setDefaultClock()
+  }
+
+  def "the login token filter leaves every route that checks its own bearer token alone"() {
+    given:
+    def routes = routesThatCheckTheirOwnBearerToken()
+
+    when:
+    routes.each { route ->
+      mvc.perform(request(route.method, route.url)
+          .header("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT)
+          .contentType(APPLICATION_JSON)
+          .content("{}"))
+    }
+
+    then:
+    !routes.empty
+    loginTokenFilterLog.list.empty
+  }
+
+  def "a bearer token that is no JWT is still refused and logged as an error on a person's route"() {
+    when:
+    def refusal = mvc.perform(get("/v1/me")
+        .header("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT))
+
+    then:
+    refusal.andExpect(status().isForbidden())
+    loginTokenFilterLog.list*.level == [ERROR]
   }
 
   def "PARTNER token may hit only specific endpoints"() {
@@ -476,6 +522,22 @@ class SecurityConfigurationSpec extends Specification {
         .findAll { info -> info.methodsCondition.methods.isEmpty() || info.methodsCondition.methods*.asHttpMethod().contains(method) }
         .collectMany { info -> info.pathPatternsCondition.patternValues }
         .unique()
+  }
+
+  private List<Map<String, Object>> routesThatCheckTheirOwnBearerToken() {
+    handlerMapping.handlerMethods
+        .findAll { info, handler -> readsTheAuthorizationHeaderItself(handler) }
+        .collectMany { info, handler ->
+          [methodsOf(info), info.pathPatternsCondition.patternValues].combinations()
+              .collect { method, url -> [method: method, url: url] }
+        }
+  }
+
+  private static boolean readsTheAuthorizationHeaderItself(HandlerMethod handler) {
+    handler.methodParameters.any { parameter ->
+      def header = parameter.getParameterAnnotation(RequestHeader)
+      header != null && "Authorization" in [header.value(), header.name()]
+    }
   }
 
   private static List<HttpMethod> methodsOf(RequestMappingInfo info) {

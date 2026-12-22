@@ -19,6 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,6 +27,12 @@ import tools.jackson.databind.json.JsonMapper;
 public class JwtAuthorizationFilter extends OncePerRequestFilter {
   private final JwtTokenUtil jwtTokenUtil;
   private final PrincipalService principalService;
+  private final RequestMatcher endpointsCheckingTheirOwnBearerToken;
+
+  @Override
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    return endpointsCheckingTheirOwnBearerToken.matches(request);
+  }
 
   @Override
   @SneakyThrows

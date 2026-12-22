@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.populationregister;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.CUSTODY;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY_WITH_EMAIL;
+import static ee.tuleva.onboarding.populationregister.PopulationRegisterQueryType.IDENTITY_WITH_RESIDENCE;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import java.time.Clock;
@@ -16,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.retry.RetryTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
@@ -87,6 +89,16 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
         requesterPersonalCode,
         IDENTITY,
         PersonMapper::toPerson);
+  }
+
+  @Override
+  public PopulationRegisterResult<ResidentPerson> fetchPersonWithResidenceFresh(
+      String requesterPersonalCode, String personalCode) {
+    return queryFresh(
+        PersonQueryRequest.forIdentityWithResidence(personalCode),
+        requesterPersonalCode,
+        IDENTITY_WITH_RESIDENCE,
+        ResidentPersonMapper::toResidentPerson);
   }
 
   @Override
@@ -212,7 +224,7 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
   private List<Map<String, Object>> post(
       PersonQueryRequest request, String requesterPersonalCode, UUID messageId) {
     final String REQUEST_REASON = "oigustatud";
-    var responses =
+    var response =
         restClient
             .post()
             .uri("/isikud")
@@ -224,8 +236,17 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
             .header("RR-Request-Reason", REQUEST_REASON)
             .body(request)
             .retrieve()
-            .body(RAW_RESPONSE);
+            .toEntity(RAW_RESPONSE);
+    logWithheldFields(response.getHeaders(), messageId);
+    var responses = response.getBody();
     return responses == null ? List.of() : responses;
+  }
+
+  private static void logWithheldFields(HttpHeaders headers, UUID messageId) {
+    var withheld = headers.getFirst("Not-Allowed-Fields");
+    if (withheld != null) {
+      log.warn("Population register withheld fields: messageId={}, fields={}", messageId, withheld);
+    }
   }
 
   private PersonResponse first(List<Map<String, Object>> responses, UUID messageId) {

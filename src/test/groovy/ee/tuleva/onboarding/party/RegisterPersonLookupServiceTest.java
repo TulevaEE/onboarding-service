@@ -16,6 +16,7 @@ import ee.tuleva.onboarding.populationregister.PopulationRegisterClient;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterException;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
+import ee.tuleva.onboarding.populationregister.ResidentPerson;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -60,6 +61,27 @@ class RegisterPersonLookupServiceTest {
 
     assertThat(service.lookUp(REQUESTER, PERSON))
         .isEqualTo(new RegisterPersonLookup(List.of(), MESSAGE_ID));
+  }
+
+  @Test
+  void answersTheCitizenshipsAndTheResidenceCountryOfAResident() {
+    given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                new ResidentPerson(personOf(List.of("EE", "FI")).data(), "LV"), MESSAGE_ID));
+
+    assertThat(service.lookUpWithResidence(REQUESTER, PERSON))
+        .isEqualTo(new RegisterResidentLookup(List.of("EE", "FI"), "LV", MESSAGE_ID));
+  }
+
+  @Test
+  void failsAResidenceLookupTheRegisterRefuses() {
+    given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
+        .willThrow(new PopulationRegisterException("Rejected"));
+
+    assertThatThrownBy(() -> service.lookUpWithResidence(REQUESTER, PERSON))
+        .isInstanceOf(RegisterPersonLookupFailed.class)
+        .hasNoCause();
   }
 
   @Test

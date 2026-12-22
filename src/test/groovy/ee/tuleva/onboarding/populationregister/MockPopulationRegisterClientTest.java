@@ -27,6 +27,16 @@ class MockPopulationRegisterClientTest {
   }
 
   @Test
+  void residenceLookupServesAnEstonianResident() {
+    assertThat(
+            client
+                .fetchPersonWithResidenceFresh("38888888888", "48888888888")
+                .data()
+                .residenceCountry())
+        .isEqualTo("EE");
+  }
+
+  @Test
   void ownLookupServesTheSameFixture() {
     assertThat(client.fetchSelf("38888888888", Duration.ZERO).data().personalCode())
         .isEqualTo(

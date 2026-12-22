@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.populationregister;
 
+import static ch.qos.logback.classic.Level.WARN;
 import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PERSONAL_CUSTODY;
 import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PROPERTY_CUSTODY;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.VALID;
@@ -31,6 +32,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import ee.tuleva.onboarding.time.TestClockHolder;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,11 +46,16 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
@@ -853,6 +862,132 @@ class PopulationRegisterClientTest {
     assertThat(person.citizenship()).isNull();
     assertThat(person.citizenships()).containsExactly("RU");
     server.verify();
+  }
+
+  @Test
+  void residenceLookupAsksForTheCountryOfTheValidResidenceAloneAndStoresNothing() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(header("X-Road-UserId", REQUESTER))
+        .andExpect(jsonPath("$.isikukoodid[0]").value(PERSONAL_CODE))
+        .andExpect(
+            jsonPath("$.andmevaljad.isikuAadressid")
+                .value(containsInAnyOrder("Riik", "Liik", "Staatus")))
+        .andExpect(jsonPath("$.aadressiLiigid").value(contains("A1")))
+        .andExpect(jsonPath("$.aadressiStaatused").value(contains("AK1")))
+        .andExpect(jsonPath("$.andmevaljad.kodakondsused").value(contains("Riik")))
+        .andExpect(jsonPath("$.andmevaljad.isikuKontaktid").isEmpty())
+        .andRespond(withSuccess(residentResponse("643", "A1", "AK1"), APPLICATION_JSON));
+
+    ResidentPerson resident = client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE).data();
+
+    assertThat(resident.residenceCountry()).isEqualTo("RU");
+    assertThat(resident.person().citizenships()).containsExactly("EE");
+    verify(store, never()).save(any(), any(), any(), any());
+    server.verify();
+  }
+
+  @Test
+  void otherLookupsNeverAskForAnAddress() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andExpect(jsonPath("$.andmevaljad.isikuAadressid").isEmpty())
+        .andExpect(jsonPath("$.aadressiLiigid").doesNotExist())
+        .andExpect(jsonPath("$.aadressiStaatused").doesNotExist())
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    client.fetchPersonFresh(REQUESTER, PERSONAL_CODE);
+
+    server.verify();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "643, A9, AK1",
+    "643, A1, AK2",
+  })
+  void leavesTheResidenceUnknownWhereTheRegisterNamesNoCountryOfAValidResidence(
+      String country, String type, String status) {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(residentResponse(country, type, status), APPLICATION_JSON));
+
+    ResidentPerson resident = client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE).data();
+
+    assertThat(resident.residenceCountry()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"999", "RIIK"})
+  void failsWhereTheRegistersResidenceIsNoKnownCountry(String country) {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(residentResponse(country, "A1", "AK1"), APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE))
+        .isInstanceOf(PopulationRegisterException.class);
+  }
+
+  @Test
+  void leavesTheResidenceUnknownWhereTheRegisterReturnsNoAddress() {
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
+
+    ResidentPerson resident = client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE).data();
+
+    assertThat(resident.residenceCountry()).isNull();
+    assertThat(resident.person().citizenships()).containsExactly("EE");
+  }
+
+  @Test
+  void logsOnlyTheWithheldFieldsAndTheMessageId() {
+    var logged = new ListAppender<ILoggingEvent>();
+    var logger = (Logger) LoggerFactory.getLogger(RestPopulationRegisterClient.class);
+    logged.start();
+    logger.addAppender(logged);
+    server
+        .expect(requestTo(ISIKUD_URL))
+        .andRespond(
+            withSuccess(personResponse(), APPLICATION_JSON)
+                .headers(notAllowedFields("IsikuAadressid.Riik")));
+
+    var messageId = client.fetchPersonWithResidenceFresh(REQUESTER, PERSONAL_CODE).messageId();
+    logger.detachAppender(logged);
+
+    assertThat(logged.list)
+        .filteredOn(event -> event.getLevel() == WARN)
+        .singleElement()
+        .extracting(ILoggingEvent::getArgumentArray)
+        .isEqualTo(new Object[] {messageId, "IsikuAadressid.Riik"});
+  }
+
+  private static HttpHeaders notAllowedFields(String fields) {
+    var headers = new HttpHeaders();
+    headers.add("Not-Allowed-Fields", fields);
+    return headers;
+  }
+
+  private static String residentResponse(String country, String type, String status) {
+    return """
+        [
+          {
+            "isikukood": "48503150000",
+            "eesnimi": "MARI",
+            "perekonnanimi": "MAASIKAS",
+            "isikuStaatus": { "elemendiKood": "E", "nimetus": "ELUS" },
+            "pohiKodakondsus": { "riik": { "elemendiKood": "233", "nimetus": "EESTI VABARIIK" } },
+            "isikuAadressid": [
+              {
+                "riik": { "kood": "%s", "nimetus": "RIIK" },
+                "liik": { "kood": "ISIKUAADRESSI_LIIK", "elemendiKood": "%s" },
+                "staatus": { "kood": "ISIKUAADRESSI_STAATUS", "elemendiKood": "%s" }
+              }
+            ]
+          }
+        ]
+        """
+        .formatted(country, type, status);
   }
 
   @Test

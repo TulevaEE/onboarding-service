@@ -24,6 +24,8 @@ class RecurringSaversTest {
   private static final LocalDate EXPECTED_FROM = LocalDate.of(2025, 12, 1);
   private static final String PERSONAL_CODE = "38888888888";
   private static final String CHILD_CODE = "51111111111";
+  private static final String ADULT_CODE = "38001010000";
+  private static final String TURNED_EIGHTEEN_ON_2025_12_20 = "50712200000";
 
   @Mock private AnalyticsThirdPillarTransactionRepository thirdPillarTransactions;
   @Mock private SavingsFundContributions savingsFundContributions;
@@ -59,7 +61,28 @@ class RecurringSaversTest {
         .willReturn(3);
 
     assertThat(recurringSavers.savingsFund(NudgeAccount.person(CHILD_CODE))).isTrue();
-    assertThat(recurringSavers.savingsFund(NudgeAccount.person(PERSONAL_CODE))).isFalse();
+    assertThat(recurringSavers.savingsFund(NudgeAccount.person(ADULT_CODE))).isFalse();
+  }
+
+  @Test
+  void savingsFundCadenceOfAnAdultCountsTheWholeWindow() {
+    given(
+            savingsFundContributions.countStandingOrderMonthsSince(
+                SaverId.person(ADULT_CODE), EXPECTED_FROM))
+        .willReturn(3);
+
+    assertThat(recurringSavers.savingsFund(NudgeAccount.person(ADULT_CODE))).isTrue();
+  }
+
+  @Test
+  void savingsFundCadenceOfAYoungAdultLeavesOutTheParentsPaymentsBeforeTheEighteenthBirthday() {
+    given(
+            savingsFundContributions.countStandingOrderMonthsSince(
+                SaverId.person(TURNED_EIGHTEEN_ON_2025_12_20), LocalDate.of(2025, 12, 20)))
+        .willReturn(2);
+
+    assertThat(recurringSavers.savingsFund(NudgeAccount.person(TURNED_EIGHTEEN_ON_2025_12_20)))
+        .isFalse();
   }
 
   @Test

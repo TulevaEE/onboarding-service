@@ -6,11 +6,14 @@ import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PERSONAL
 import static ee.tuleva.onboarding.populationregister.CustodyRight.Type.PROPERTY_CUSTODY;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.INVALID;
 import static ee.tuleva.onboarding.populationregister.CustodyValidity.VALID;
+import static ee.tuleva.onboarding.populationregister.PersonQueryRequest.RESIDENCE_ADDRESS_TYPE;
+import static ee.tuleva.onboarding.populationregister.PersonQueryRequest.VALID_ADDRESS_STATUS;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.ALIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.INACTIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.UNKNOWN;
 
 import ee.tuleva.onboarding.country.CountryCodes;
+import ee.tuleva.onboarding.populationregister.PersonResponse.Address;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Citizenship;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Custody;
@@ -19,6 +22,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +34,7 @@ class PersonMapper {
   private static final String VALID_CUSTODY_CODE = "H1";
   private static final String PERSONAL_CUSTODY_CODE = "H10";
   private static final String PROPERTY_CUSTODY_CODE = "H20";
+  private static final Pattern ALPHA2 = Pattern.compile("[A-Z]{2}");
 
   static PopulationRegisterPerson toPerson(PersonResponse response) {
     return new PopulationRegisterPerson(
@@ -40,6 +45,26 @@ class PersonMapper {
         toStatus(response.status()),
         toCitizenship(response.citizenship()),
         toCitizenships(response));
+  }
+
+  static ResidentPerson toResidentPerson(PersonResponse response) {
+    return new ResidentPerson(toPerson(response), toResidenceCountry(response));
+  }
+
+  private static @Nullable String toResidenceCountry(PersonResponse response) {
+    List<Address> addresses = response.addresses();
+    if (addresses == null) {
+      return null;
+    }
+    return addresses.stream()
+        .filter(address -> hasCode(address.type(), RESIDENCE_ADDRESS_TYPE))
+        .filter(address -> hasCode(address.status(), VALID_ADDRESS_STATUS))
+        .map(Address::country)
+        .filter(Objects::nonNull)
+        .map(country -> toCountry(country.code(), "residence"))
+        .filter(Objects::nonNull)
+        .findFirst()
+        .orElse(null);
   }
 
   static List<CustodyRight> toCustodyRights(PersonResponse response) {
@@ -119,19 +144,20 @@ class PersonMapper {
     if (country == null) {
       return null;
     }
-    String alpha2 = CountryCodes.numericToAlpha2(country.code());
+    return toCountry(country.code(), "citizenship");
+  }
+
+  private static @Nullable String toCountry(@Nullable String registerCode, String field) {
+    String alpha2 = CountryCodes.numericToAlpha2(registerCode);
     if (alpha2 == null) {
       return null;
     }
-    if (isUnmappedNumericCode(alpha2)) {
-      log.warn("Dropping unmapped population register citizenship: code={}", country.code());
+    if (!ALPHA2.matcher(alpha2).matches()) {
+      log.warn(
+          "Dropping unmapped population register country: field={}, code={}", field, registerCode);
       return null;
     }
     return alpha2;
-  }
-
-  private static boolean isUnmappedNumericCode(String code) {
-    return code.chars().allMatch(Character::isDigit);
   }
 
   private static boolean hasCode(@Nullable Code value, String expected) {

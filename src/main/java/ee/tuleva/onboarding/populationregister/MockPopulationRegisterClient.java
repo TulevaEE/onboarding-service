@@ -51,6 +51,14 @@ class MockPopulationRegisterClient implements PopulationRegisterClient {
   }
 
   @Override
+  public PopulationRegisterResult<ResidentPerson> fetchPersonWithResidenceFresh(
+      String requesterPersonalCode, String personalCode) {
+    log.info("Mock population register residence lookup");
+    return new PopulationRegisterResult<>(
+        PersonMapper.toResidentPerson(load("mock-resident-response.json")), UUID.randomUUID());
+  }
+
+  @Override
   public PopulationRegisterResult<List<CustodyRight>> fetchCustodyRightsFresh(
       String requesterPersonalCode, String parentPersonalCode) {
     return fetchCustodyRights(parentPersonalCode, Duration.ZERO);

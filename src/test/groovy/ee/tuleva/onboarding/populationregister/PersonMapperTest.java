@@ -98,12 +98,12 @@ class PersonMapperTest {
   private static PopulationRegisterPerson toPersonWithCitizenship(Citizenship citizenship) {
     return PersonMapper.toPerson(
         new PersonResponse(
-            "38888888888", "JAAN", "TAMM", null, code("E"), citizenship, null, null));
+            "38888888888", "JAAN", "TAMM", null, code("E"), citizenship, null, null, null));
   }
 
   private static PersonResponse response(Custody... custodies) {
     return new PersonResponse(
-        "48888888888", "MARI", "TAMM", null, code("E"), null, null, List.of(custodies));
+        "48888888888", "MARI", "TAMM", null, code("E"), null, null, null, List.of(custodies));
   }
 
   private static Code code(String value) {

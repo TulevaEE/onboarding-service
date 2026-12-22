@@ -1,0 +1,102 @@
+package ee.tuleva.onboarding.party;
+
+import static ch.qos.logback.classic.Level.ERROR;
+import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.ALIVE;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import ee.tuleva.onboarding.populationregister.PopulationRegisterClient;
+import ee.tuleva.onboarding.populationregister.PopulationRegisterException;
+import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
+import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.client.HttpClientErrorException;
+
+class RegisterPersonLookupServiceTest {
+
+  private static final String REQUESTER = "38812121215";
+  private static final String PERSON = "60001019906";
+  private static final UUID MESSAGE_ID = UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11");
+
+  private final PopulationRegisterClient register = mock(PopulationRegisterClient.class);
+  private final RegisterPersonLookupService service = new RegisterPersonLookupService(register);
+  private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+
+  @BeforeEach
+  void captureLog() {
+    logged.start();
+    logger().addAppender(logged);
+  }
+
+  @AfterEach
+  void releaseLog() {
+    logger().detachAppender(logged);
+  }
+
+  @Test
+  void answersEveryCitizenshipTheRegisterRecords() {
+    given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE", "FI")));
+
+    assertThat(service.lookUp(REQUESTER, PERSON))
+        .isEqualTo(new RegisterPersonLookup(List.of("EE", "FI"), MESSAGE_ID));
+  }
+
+  @Test
+  void answersNoneWhereTheRegisterRecordsNone() {
+    given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of()));
+
+    assertThat(service.lookUp(REQUESTER, PERSON))
+        .isEqualTo(new RegisterPersonLookup(List.of(), MESSAGE_ID));
+  }
+
+  @Test
+  void failsWithoutLoggingTheRegistersAnswerWhichCanCarryCodes() {
+    var refusal =
+        HttpClientErrorException.create(
+            "Unknown person " + PERSON,
+            BAD_REQUEST,
+            "Bad Request",
+            new HttpHeaders(),
+            "{\"detail\": \"Unknown person %s\"}".formatted(PERSON).getBytes(UTF_8),
+            UTF_8);
+    given(register.fetchPersonFresh(REQUESTER, PERSON))
+        .willThrow(new PopulationRegisterException("Rejected", refusal));
+
+    assertThatThrownBy(() -> service.lookUp(REQUESTER, PERSON))
+        .isInstanceOf(RegisterPersonLookupFailed.class)
+        .hasNoCause();
+
+    assertThat(logged.list)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(ERROR);
+              assertThat(event.getFormattedMessage()).contains("status=400").doesNotContain(PERSON);
+              assertThat(event.getThrowableProxy()).isNull();
+            });
+  }
+
+  private static PopulationRegisterResult<PopulationRegisterPerson> personOf(
+      List<String> citizenships) {
+    return new PopulationRegisterResult<>(
+        new PopulationRegisterPerson(PERSON, "Mari", "Maasikas", null, ALIVE, null, citizenships),
+        MESSAGE_ID);
+  }
+
+  private static Logger logger() {
+    return (Logger) LoggerFactory.getLogger(RegisterPersonLookupService.class);
+  }
+}

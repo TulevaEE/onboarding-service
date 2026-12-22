@@ -109,6 +109,7 @@ ADMIN_TOKEN_HOLDER POST /admin/adjustments
 ADMIN_TOKEN_HOLDER POST /admin/aml-service/minor-guardian-lookups
 ADMIN_TOKEN_HOLDER POST /admin/aml-service/minor-guardian-lookups/backfill
 ADMIN_TOKEN_HOLDER POST /admin/aml-service/minor-guardian-lookups/child
+ADMIN_TOKEN_HOLDER POST /admin/aml-service/person-lookups
 ADMIN_TOKEN_HOLDER POST /admin/backfill-fees
 ADMIN_TOKEN_HOLDER POST /admin/backfill-positions
 ADMIN_TOKEN_HOLDER POST /admin/backfill-unit-counts

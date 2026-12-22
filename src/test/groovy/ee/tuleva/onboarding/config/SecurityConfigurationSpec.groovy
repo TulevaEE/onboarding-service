@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpMethod
+import org.springframework.mock.web.MockFilterChain
 import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.authorization.AuthorizationManager
@@ -144,6 +146,15 @@ class SecurityConfigurationSpec extends Specification {
     then:
     !routes.empty
     loginTokenFilterLog.list.empty
+  }
+
+  def "the login token filter leaves no route alone but those that check their own bearer token"() {
+    given:
+    def routesLeftAlone = everyRoute().findAll { route -> !loginTokenFilterReadsTheBearerTokenOf(route) }
+
+    expect:
+    routesLeftAlone as Set == routesThatCheckTheirOwnBearerToken() as Set
+    !routesLeftAlone.empty
   }
 
   def "a bearer token that is no JWT is still refused and logged as an error on a person's route"() {
@@ -525,12 +536,30 @@ class SecurityConfigurationSpec extends Specification {
   }
 
   private List<Map<String, Object>> routesThatCheckTheirOwnBearerToken() {
-    handlerMapping.handlerMethods
-        .findAll { info, handler -> readsTheAuthorizationHeaderItself(handler) }
-        .collectMany { info, handler ->
-          [methodsOf(info), info.pathPatternsCondition.patternValues].combinations()
-              .collect { method, url -> [method: method, url: url] }
-        }
+    routesOf(handlerMapping.handlerMethods.findAll { info, handler -> readsTheAuthorizationHeaderItself(handler) })
+  }
+
+  private List<Map<String, Object>> everyRoute() {
+    routesOf(handlerMapping.handlerMethods)
+  }
+
+  private static List<Map<String, Object>> routesOf(Map<RequestMappingInfo, HandlerMethod> handlerMethods) {
+    handlerMethods.collectMany { info, handler ->
+      [methodsOf(info), info.pathPatternsCondition.patternValues].combinations()
+          .collect { method, url -> [method: method, url: url] }
+    }
+  }
+
+  private boolean loginTokenFilterReadsTheBearerTokenOf(Map<String, Object> route) {
+    def request = new MockHttpServletRequest(route.method.name(), route.url.replaceAll(/\{[^}]+}/, "1"))
+    request.addHeader("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT)
+    loginTokenFilterLog.list.clear()
+    loginTokenFilter().doFilter(request, new MockHttpServletResponse(), new MockFilterChain())
+    !loginTokenFilterLog.list.empty
+  }
+
+  private JwtAuthorizationFilter loginTokenFilter() {
+    filterChainProxy.filterChains.collectMany { it.filters }.find { it instanceof JwtAuthorizationFilter } as JwtAuthorizationFilter
   }
 
   private static boolean readsTheAuthorizationHeaderItself(HandlerMethod handler) {

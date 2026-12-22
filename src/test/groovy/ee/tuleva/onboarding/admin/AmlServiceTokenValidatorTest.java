@@ -47,6 +47,18 @@ class AmlServiceTokenValidatorTest {
   }
 
   @Test
+  void keepsTheRefusedTokenOutOfTheLog() {
+    var validator = new AmlServiceTokenValidator(TOKEN);
+
+    assertThatThrownBy(() -> validator.validate("Bearer other-token"))
+        .isInstanceOf(ResponseStatusException.class);
+
+    assertThat(validatorLog.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .noneMatch(line -> line.contains("other-token"));
+  }
+
+  @Test
   void logsNothingOfTheAmlServicesOwnToken() {
     var validator = new AmlServiceTokenValidator(TOKEN);
 

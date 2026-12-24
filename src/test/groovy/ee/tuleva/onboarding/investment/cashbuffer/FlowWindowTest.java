@@ -1,16 +1,15 @@
 package ee.tuleva.onboarding.investment.cashbuffer;
 
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_SWITCH;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.INHERITANCE;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.SECOND_PILLAR_EXIT;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.UNRECOGNISED;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.FUND_PENSION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.FUND_SWITCH;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.INHERITANCE;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.ONE_OFF_WITHDRAWAL;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.SECOND_PILLAR_EXIT;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.UNRECOGNISED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.ledger.RegistrarContribution;
 import ee.tuleva.onboarding.ledger.RegistrarPayout;
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -102,8 +101,7 @@ class FlowWindowTest {
     return new RegistrarContribution(LocalDate.parse(bookingDate), new BigDecimal(amount));
   }
 
-  private static RegistrarPayout payout(
-      String bookingDate, String amount, RegistrarPayoutReason reason) {
-    return new RegistrarPayout(LocalDate.parse(bookingDate), new BigDecimal(amount), reason);
+  private static RegistrarPayout payout(String bookingDate, String amount, String remittance) {
+    return new RegistrarPayout(LocalDate.parse(bookingDate), new BigDecimal(amount), remittance);
   }
 }

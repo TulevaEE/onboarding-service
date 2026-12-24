@@ -1,6 +1,6 @@
 package ee.tuleva.onboarding.investment.cashbuffer
 
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason
+import ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason
 import spock.lang.Specification
 import spock.lang.Unroll
 

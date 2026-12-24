@@ -1,12 +1,12 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.FUND_PENSION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
 import static ee.tuleva.onboarding.investment.transaction.R16Reserve.Basis.COVERED_BY_R45;
 import static ee.tuleva.onboarding.investment.transaction.R16Reserve.Basis.FORECAST_NOT_YET_BOOKED;
 import static ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status.BOOKED;
 import static ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status.NOTHING_FORECAST;
 import static ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status.NOT_BOOKED;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -18,12 +18,12 @@ import ee.tuleva.onboarding.investment.epis.R16FlowCalculationService;
 import ee.tuleva.onboarding.investment.epis.R16FundFlow;
 import ee.tuleva.onboarding.investment.epis.R16PaymentDates;
 import ee.tuleva.onboarding.investment.epis.R16PhaseCalculator;
+import ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR16;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingReport;
 import ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status;
 import ee.tuleva.onboarding.ledger.RegistrarCashFlowRepository;
 import ee.tuleva.onboarding.ledger.RegistrarPayoutBooking;
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -112,7 +112,8 @@ class R16OutflowReader {
     }
     return registrarCashFlows.findPayoutBookings(flow.fund(), flow.sellByDate(), through).stream()
         .filter(payout -> horizon.holds(payout.externalReference(), payout.bookingDate()))
-        .map(RegistrarPayoutBooking::reason)
+        .map(RegistrarPayoutBooking::remittance)
+        .map(RegistrarPayoutReason::fromRemittance)
         .collect(toUnmodifiableSet());
   }
 

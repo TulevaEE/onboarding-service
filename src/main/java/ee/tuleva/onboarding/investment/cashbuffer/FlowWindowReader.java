@@ -46,7 +46,7 @@ class FlowWindowReader {
     var lastBusinessDay = businessDaysInWindow.getLast();
     var outflowByBusinessDay =
         registrarCashFlows.findPayouts(fund, from, through).stream()
-            .filter(payout -> PayoutClass.of(payout.reason()).isOperating())
+            .filter(payout -> PayoutClass.of(payout).isOperating())
             .collect(
                 groupingBy(
                     payout -> businessDayOf(payout.bookingDate(), lastBusinessDay),

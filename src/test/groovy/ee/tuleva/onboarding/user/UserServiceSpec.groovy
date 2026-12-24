@@ -272,6 +272,38 @@ class UserServiceSpec extends Specification {
     thrown(UserAlreadyAMemberException)
   }
 
+  def "returns the user registered by a concurrent request when the member number is already taken"() {
+    given:
+    def user = sampleUserNonMember().build()
+    def registeredByConcurrentRequest = sampleUser().build()
+    userRepository.findById(user.id) >>> [Optional.of(user), Optional.of(registeredByConcurrentRequest)]
+    memberRepository.getNextMemberNumber() >> 1000
+    userRepository.save(_ as User) >> { throw new DataIntegrityViolationException("duplicate key") }
+
+    when:
+    def returnedUser = service.registerAsMember(user.id)
+
+    then:
+    returnedUser.memberOrThrow == registeredByConcurrentRequest.memberOrThrow
+    0 * applicationEventPublisher.publishEvent(_)
+  }
+
+  def "rethrows when the member number is taken and the user is still not a member"() {
+    given:
+    def user = sampleUserNonMember().build()
+    def stillNotAMember = sampleUserNonMember().build()
+    userRepository.findById(user.id) >>> [Optional.of(user), Optional.of(stillNotAMember)]
+    memberRepository.getNextMemberNumber() >> 1000
+    userRepository.save(_ as User) >> { throw new DataIntegrityViolationException("duplicate key") }
+
+    when:
+    service.registerAsMember(user.id)
+
+    then:
+    thrown(DataIntegrityViolationException)
+    0 * applicationEventPublisher.publishEvent(_)
+  }
+
   def "throws when registering a nonexistent user as a member"() {
     given:
     userRepository.findById(1L) >> Optional.empty()

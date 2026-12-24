@@ -144,6 +144,9 @@ population-register:
   url: ${POPULATION_REGISTER_URL:http://localhost:9000}
   client-id: ${POPULATION_REGISTER_CLIENT_ID:EE/COM/00000000/non-production}
 
+death-data:
+  urls: https://opendata.smit.ee/etl/rahvastik/surmaandmed_1981_kuni_eelmise_aasta_lopuni.csv,https://opendata.smit.ee/etl/rahvastik/surmaandmed_jooksev_aasta.csv
+
 # Development and test defaults only. The pension fund values are SEB's public
 # Baltic Gateway TEST-environment accounts and synthetic ids; TKF100's values
 # are long-public company data (fund documents, order file fixtures). Real

@@ -22,6 +22,9 @@ import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.session.GenericSessionStore;
+import ee.tuleva.onboarding.signature.FinishIdCardSignCommand;
+import ee.tuleva.onboarding.signature.IdCardSignatureSession;
+import ee.tuleva.onboarding.signature.MobileIdSignatureSession;
 import ee.tuleva.onboarding.signature.SignableEntity;
 import ee.tuleva.onboarding.signature.SignatureService;
 import ee.tuleva.onboarding.signature.SignatureStateException;
@@ -40,6 +43,8 @@ class TaxDataConsentSignatureServiceTest {
 
   private static final Long ID = 7L;
   private static final SignableEntity SIGNABLE = new SignableEntity("Tax data consent", ID);
+
+  private static final SignableEntity MANDATE = new SignableEntity("Mandate", ID);
 
   @Mock private TaxDataConsentService consentService;
   @Mock private SignatureService signatureService;
@@ -114,6 +119,41 @@ class TaxDataConsentSignatureServiceTest {
         .isEqualTo(SIGNATURE);
     then(signatureService).shouldHaveNoInteractions();
     then(sessionStore).should().remove(SmartIdSignatureSession.class);
+  }
+
+  @Test
+  void pollingASignedConsentLeavesTheSmartIdSessionOfAnotherSigningAlone() {
+    given(sessionStore.get(SmartIdSignatureSession.class))
+        .willReturn(
+            Optional.of(new SmartIdSignatureSession(MANDATE, person.getPersonalCode(), List.of())));
+
+    assertThatThrownBy(() -> signingService.getSmartIdSignatureStatus(ID, person))
+        .isInstanceOf(SignatureStateException.class);
+    then(sessionStore).should(never()).remove(SmartIdSignatureSession.class);
+  }
+
+  @Test
+  void pollingASignedConsentLeavesTheMobileIdSessionOfAnotherSigningAlone() {
+    given(sessionStore.get(MobileIdSignatureSession.class))
+        .willReturn(
+            Optional.of(MobileIdSignatureSession.builder().signableEntity(MANDATE).build()));
+
+    assertThatThrownBy(() -> signingService.getMobileIdSignatureStatus(ID, person))
+        .isInstanceOf(SignatureStateException.class);
+    then(sessionStore).should(never()).remove(MobileIdSignatureSession.class);
+  }
+
+  @Test
+  void resubmittingASignedConsentLeavesTheIdCardSessionOfAnotherSigningAlone() {
+    given(sessionStore.get(IdCardSignatureSession.class))
+        .willReturn(Optional.of(IdCardSignatureSession.builder().signableEntity(MANDATE).build()));
+
+    assertThatThrownBy(
+            () ->
+                signingService.persistIdCardSignature(
+                    ID, new FinishIdCardSignCommand("signature"), person))
+        .isInstanceOf(SignatureStateException.class);
+    then(sessionStore).should(never()).remove(IdCardSignatureSession.class);
   }
 
   @Test

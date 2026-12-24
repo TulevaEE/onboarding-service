@@ -55,6 +55,7 @@ class TaxDataConsentSignatureService {
         sessionStore
             .get(SmartIdSignatureSession.class)
             .orElseThrow(IdSessionException::smartIdSignatureSessionNotFound);
+    session.requireStartedFor(signable(id));
     SignatureStatus status =
         finish(id, person, () -> signatureService.getSignedFile(session, signable(id)));
     if (status == SIGNATURE) {
@@ -80,6 +81,7 @@ class TaxDataConsentSignatureService {
         sessionStore
             .get(MobileIdSignatureSession.class)
             .orElseThrow(IdSessionException::mobileSignatureSessionNotFound);
+    session.requireStartedFor(signable(id));
     SignatureStatus status =
         finish(id, person, () -> signatureService.getSignedFile(session, signable(id)));
     if (status == SIGNATURE) {
@@ -107,6 +109,7 @@ class TaxDataConsentSignatureService {
         sessionStore
             .get(IdCardSignatureSession.class)
             .orElseThrow(IdSessionException::cardSignatureSessionNotFound);
+    session.requireStartedFor(signable(id));
     SignatureStatus status =
         finish(
             id,

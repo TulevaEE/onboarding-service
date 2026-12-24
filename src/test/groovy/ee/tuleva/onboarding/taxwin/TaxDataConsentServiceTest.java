@@ -47,6 +47,7 @@ class TaxDataConsentServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-11-18T10:00:00Z");
   private static final Long ID = 7L;
+  private static final Long REPLACEMENT_ID = 8L;
 
   @Mock private TaxDataConsentRepository repository;
   @Mock private ConsentServiceClient consentServiceClient;
@@ -95,17 +96,32 @@ class TaxDataConsentServiceTest {
   }
 
   @Test
-  void askingAgainAfterAnInvalidConsentStartsTheSameConsentOver() {
+  void askingAgainAfterAnInvalidConsentReplacesItWithANewOne() {
     var invalid = approved(ID, userId);
     invalid.invalidate();
     given(repository.findByUserId(userId)).willReturn(Optional.of(invalid));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument(CONFIRM_REFERENCE, CONSENT_PDF));
-    given(repository.save(invalid)).willReturn(invalid);
+    given(repository.save(any())).willAnswer(saved(REPLACEMENT_ID));
+    given(repository.deleteReplaced(ID)).willReturn(1);
 
     assertThat(service.create(person, Locale.ENGLISH))
-        .isEqualTo(new TaxDataConsentResponse(ID, AWAITING_SIGNATURE));
-    assertThat(invalid.getConsentDocument()).isEqualTo(CONSENT_PDF);
+        .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
+  }
+
+  @Test
+  void aConsentAnotherRequestHasAlreadyReplacedIsNotReplacedAgain() {
+    var invalid = approved(ID, userId);
+    invalid.invalidate();
+    given(repository.findByUserId(userId))
+        .willReturn(Optional.of(invalid), Optional.of(awaitingSignature(REPLACEMENT_ID, userId)));
+    given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
+        .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
+    given(repository.deleteReplaced(ID)).willReturn(0);
+
+    assertThat(service.create(person, Locale.ENGLISH))
+        .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
+    then(repository).should(never()).save(any());
   }
 
   @Test
@@ -155,7 +171,7 @@ class TaxDataConsentServiceTest {
   }
 
   @Test
-  void askingAgainForASignedConsentTheConsentServiceRejectedStartsTheConsentOver() {
+  void askingAgainForASignedConsentTheConsentServiceRejectedReplacesItWithANewOne() {
     var consent = signed(ID, userId);
     given(repository.findByUserId(userId)).willReturn(Optional.of(consent));
     givenConsents(consent);
@@ -167,11 +183,11 @@ class TaxDataConsentServiceTest {
         .approve(CONFIRM_REFERENCE, SIGNED_CONTAINER);
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
-    given(repository.save(consent)).willReturn(consent);
+    given(repository.save(any())).willReturn(consent).willAnswer(saved(REPLACEMENT_ID));
+    given(repository.deleteReplaced(ID)).willReturn(1);
 
     assertThat(service.create(person, Locale.ENGLISH))
-        .isEqualTo(new TaxDataConsentResponse(ID, AWAITING_SIGNATURE));
-    assertThat(consent.confirmReferenceOrThrow()).isEqualTo("another-confirm-reference");
+        .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
   }
 
   @Test
@@ -187,11 +203,11 @@ class TaxDataConsentServiceTest {
             Clock.fixed(NOW.plus(Duration.ofHours(25)), ZoneId.of("Europe/Tallinn")));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
-    given(repository.save(stale)).willReturn(stale);
+    given(repository.save(any())).willAnswer(saved(REPLACEMENT_ID));
+    given(repository.deleteReplaced(ID)).willReturn(1);
 
     assertThat(service.create(person, Locale.ENGLISH))
-        .isEqualTo(new TaxDataConsentResponse(ID, AWAITING_SIGNATURE));
-    assertThat(stale.confirmReferenceOrThrow()).isEqualTo("another-confirm-reference");
+        .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
   }
 
   @Test

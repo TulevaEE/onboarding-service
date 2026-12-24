@@ -38,14 +38,25 @@ class TaxDataConsentService {
     if (existing.filter(it -> it.isStillUsableAt(estonianClock.instant())).isPresent()) {
       return TaxDataConsentResponse.from(existing.get());
     }
-    TaxDataConsent consent =
-        existing.orElseGet(() -> new TaxDataConsent(userId, estonianClock.instant()));
+    TaxDataConsent consent = new TaxDataConsent(userId, estonianClock.instant());
     switch (consentServiceClient.requestConsent(person.getPersonalCode(), locale)) {
       case ConsentDocument document -> consent.awaitSignatureOf(document, estonianClock.instant());
       case ConsentAlreadyApproved() ->
           consent.approve(referenceOf(person), estonianClock.instant());
     }
+    if (existing.isPresent() && repository.deleteReplaced(existing.get().getIdOrThrow()) == 0) {
+      return TaxDataConsentResponse.from(replacementByAnotherRequest(userId));
+    }
     return TaxDataConsentResponse.from(repository.save(consent));
+  }
+
+  private TaxDataConsent replacementByAnotherRequest(Long userId) {
+    return repository
+        .findByUserId(userId)
+        .orElseThrow(
+            () ->
+                new ConsentServiceUnavailableException(
+                    "Another request is replacing the tax data consent: userId=" + userId));
   }
 
   private TaxDataConsent withApprovalFinished(TaxDataConsent consent, AuthenticatedPerson person) {

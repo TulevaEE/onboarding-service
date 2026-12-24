@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.taxwin.PaymentSuggestion.SINGLE;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -32,6 +33,7 @@ import ee.tuleva.onboarding.auth.session.GenericSessionStore;
 import ee.tuleva.onboarding.conversion.ThirdPillarContributionsThisYear;
 import ee.tuleva.onboarding.signature.SignableEntity;
 import ee.tuleva.onboarding.signature.SignatureService;
+import ee.tuleva.onboarding.signature.SignatureStateException;
 import ee.tuleva.onboarding.signature.SmartIdSignatureSession;
 import ee.tuleva.onboarding.taxwin.consent.ConsentServiceConfiguration;
 import ee.tuleva.onboarding.taxwin.consent.RestConsentServiceClient;
@@ -295,6 +297,28 @@ class TaxHeadroomFlowTest {
     assertThat(consentService.create(person, Locale.of("et")))
         .isEqualTo(new TaxDataConsentResponse(id, TaxDataConsentStatus.APPROVED));
     assertThat(headroomService.headroom(person)).isPresent();
+  }
+
+  @Test
+  void aSigningStartedForAnEarlierConsentDocumentCannotSignTheDocumentThatReplacedIt() {
+    expectConsentDocument();
+    Long replacedId =
+        consentRepository
+            .save(new TaxDataConsent(person.getUserIdOrThrow(), clock.instant()))
+            .getIdOrThrow();
+    var earlierSession =
+        new SmartIdSignatureSession(
+            new SignableEntity("Tax data consent", replacedId), PERSONAL_CODE, List.of());
+    given(sessionStore.get(SmartIdSignatureSession.class)).willReturn(Optional.of(earlierSession));
+
+    Long id = consentService.create(person, Locale.of("et")).id();
+
+    assertThatThrownBy(() -> signingService.getSmartIdSignatureStatus(id, person))
+        .isInstanceOf(SignatureStateException.class);
+    assertThat(consentRepository.findById(id))
+        .get()
+        .extracting(TaxDataConsent::getStatus)
+        .isEqualTo(TaxDataConsentStatus.AWAITING_SIGNATURE);
   }
 
   @Test

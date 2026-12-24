@@ -41,6 +41,11 @@ interface TaxDataConsentRepository extends CrudRepository<TaxDataConsent, Long> 
 
   @Transactional
   @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("delete from TaxDataConsent consent where consent.id = :id")
+  int deleteReplaced(@Param("id") Long id);
+
+  @Transactional
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
       """
       delete from TaxDataConsent consent

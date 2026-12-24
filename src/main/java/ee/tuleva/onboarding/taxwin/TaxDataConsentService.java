@@ -44,10 +44,12 @@ class TaxDataConsentService {
       case ConsentAlreadyApproved() ->
           consent.approve(referenceOf(person), estonianClock.instant());
     }
-    if (existing.isPresent() && repository.deleteReplaced(existing.get().getIdOrThrow()) == 0) {
-      return TaxDataConsentResponse.from(replacementByAnotherRequest(userId));
-    }
-    return TaxDataConsentResponse.from(repository.save(consent));
+    return TaxDataConsentResponse.from(
+        existing.isPresent()
+            ? repository
+                .replace(existing.get().getIdOrThrow(), consent)
+                .orElseGet(() -> replacementByAnotherRequest(userId))
+            : repository.save(consent));
   }
 
   private TaxDataConsent replacementByAnotherRequest(Long userId) {

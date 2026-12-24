@@ -2,6 +2,8 @@ package ee.tuleva.onboarding.taxwin;
 
 import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.APPROVED;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
@@ -13,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @DataJpaTest
 class TaxDataConsentRepositoryTest {
@@ -20,6 +25,7 @@ class TaxDataConsentRepositoryTest {
   private static final Instant NOW = Instant.parse("2026-11-18T10:00:00Z");
 
   @Autowired private TestEntityManager entityManager;
+  @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private TaxDataConsentRepository consentRepository;
   @Autowired private TaxIncomeMonthRepository incomeMonthRepository;
   @Autowired private TaxIncomeCorrectionRepository correctionRepository;
@@ -53,6 +59,25 @@ class TaxDataConsentRepositoryTest {
     consentRepository.releaseLease(id, NOW.plusSeconds(30));
 
     assertThat(consentRepository.claimLease(id, NOW.plusSeconds(40), NOW.plusSeconds(70))).isZero();
+  }
+
+  @Test
+  @Transactional(propagation = NOT_SUPPORTED)
+  void aConsentStaysWhenItsReplacementCannotBeSaved() {
+    User person = transactionTemplate.execute(status -> user());
+    Long id = consentRepository.save(new TaxDataConsent(person.getId(), NOW)).getIdOrThrow();
+    var replacementOfAnUnknownUser = new TaxDataConsent(-1L, NOW);
+    try {
+      assertThatThrownBy(() -> consentRepository.replace(id, replacementOfAnUnknownUser))
+          .isInstanceOf(DataIntegrityViolationException.class);
+      assertThat(consentRepository.existsById(id)).isTrue();
+    } finally {
+      transactionTemplate.executeWithoutResult(
+          status -> {
+            consentRepository.deleteAll();
+            entityManager.remove(entityManager.find(User.class, person.getId()));
+          });
+    }
   }
 
   @Test

@@ -45,6 +45,11 @@ interface TaxDataConsentRepository extends CrudRepository<TaxDataConsent, Long> 
   int deleteReplaced(@Param("id") Long id);
 
   @Transactional
+  default Optional<TaxDataConsent> replace(Long id, TaxDataConsent replacement) {
+    return deleteReplaced(id) == 0 ? Optional.empty() : Optional.of(save(replacement));
+  }
+
+  @Transactional
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
       """

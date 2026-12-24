@@ -17,6 +17,7 @@ import static ee.tuleva.onboarding.taxwin.TaxDataConsentStatus.SIGNED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -102,8 +103,8 @@ class TaxDataConsentServiceTest {
     given(repository.findByUserId(userId)).willReturn(Optional.of(invalid));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument(CONFIRM_REFERENCE, CONSENT_PDF));
-    given(repository.save(any())).willAnswer(saved(REPLACEMENT_ID));
-    given(repository.deleteReplaced(ID)).willReturn(1);
+    given(repository.replace(eq(ID), any()))
+        .willReturn(Optional.of(awaitingSignature(REPLACEMENT_ID, userId)));
 
     assertThat(service.create(person, Locale.ENGLISH))
         .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
@@ -117,7 +118,7 @@ class TaxDataConsentServiceTest {
         .willReturn(Optional.of(invalid), Optional.of(awaitingSignature(REPLACEMENT_ID, userId)));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
-    given(repository.deleteReplaced(ID)).willReturn(0);
+    given(repository.replace(eq(ID), any())).willReturn(Optional.empty());
 
     assertThat(service.create(person, Locale.ENGLISH))
         .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
@@ -183,8 +184,9 @@ class TaxDataConsentServiceTest {
         .approve(CONFIRM_REFERENCE, SIGNED_CONTAINER);
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
-    given(repository.save(any())).willReturn(consent).willAnswer(saved(REPLACEMENT_ID));
-    given(repository.deleteReplaced(ID)).willReturn(1);
+    given(repository.save(consent)).willReturn(consent);
+    given(repository.replace(eq(ID), any()))
+        .willReturn(Optional.of(awaitingSignature(REPLACEMENT_ID, userId)));
 
     assertThat(service.create(person, Locale.ENGLISH))
         .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));
@@ -203,8 +205,8 @@ class TaxDataConsentServiceTest {
             Clock.fixed(NOW.plus(Duration.ofHours(25)), ZoneId.of("Europe/Tallinn")));
     given(consentServiceClient.requestConsent(person.getPersonalCode(), Locale.ENGLISH))
         .willReturn(new ConsentDocument("another-confirm-reference", CONSENT_PDF));
-    given(repository.save(any())).willAnswer(saved(REPLACEMENT_ID));
-    given(repository.deleteReplaced(ID)).willReturn(1);
+    given(repository.replace(eq(ID), any()))
+        .willReturn(Optional.of(awaitingSignature(REPLACEMENT_ID, userId)));
 
     assertThat(service.create(person, Locale.ENGLISH))
         .isEqualTo(new TaxDataConsentResponse(REPLACEMENT_ID, AWAITING_SIGNATURE));

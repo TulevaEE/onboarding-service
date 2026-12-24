@@ -1,0 +1,29 @@
+name = "honeypot"
+main = "honeypot.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "tuleva.ee/.env*", zone_name = "tuleva.ee" },
+  { pattern = "tuleva.ee/.git*", zone_name = "tuleva.ee" },
+  { pattern = "tuleva.ee/.aws*", zone_name = "tuleva.ee" },
+  { pattern = "tuleva.ee/wp-config*", zone_name = "tuleva.ee" },
+  { pattern = "tuleva.ee/phpmyadmin*", zone_name = "tuleva.ee" },
+  { pattern = "tuleva.ee/phpMyAdmin*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/.env*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/.git*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/.aws*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/wp-config*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/phpmyadmin*", zone_name = "tuleva.ee" },
+  { pattern = "pension.tuleva.ee/phpMyAdmin*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/.env*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/.git*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/.aws*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/wp-config*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/phpmyadmin*", zone_name = "tuleva.ee" },
+  { pattern = "*.tuleva.ee/phpMyAdmin*", zone_name = "tuleva.ee" },
+]
+
+[triggers]
+crons = ["*/10 * * * *"]

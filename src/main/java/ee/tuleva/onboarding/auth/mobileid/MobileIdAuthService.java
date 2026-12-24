@@ -11,6 +11,7 @@ import ee.sk.mid.rest.dao.request.MidAuthenticationRequest;
 import ee.sk.mid.rest.dao.response.MidAuthenticationResponse;
 import ee.tuleva.onboarding.auth.ocsp.CertificateRevocationCheck;
 import ee.tuleva.onboarding.auth.ocsp.CertificateRevokedException;
+import ee.tuleva.onboarding.auth.ocsp.CertificateStatusUnavailableException;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -131,6 +132,9 @@ public class MobileIdAuthService {
       throw new MobileIdException(
           ofSingleError(
               "mobile.id.certificates.revoked", "Your Mobile-ID certificate is revoked."));
+    } catch (CertificateStatusUnavailableException e) {
+      log.error("Mobile-ID certificate status unavailable", e);
+      throw new MobileIdException(ofSingleError("mobile.id.internal.error", "MID internal error"));
     }
   }
 

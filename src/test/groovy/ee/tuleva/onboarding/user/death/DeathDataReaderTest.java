@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.user.death;
 
-import static ee.tuleva.onboarding.user.death.DeathDataCsv.HEADER;
 import static ee.tuleva.onboarding.user.death.DeathDataCsv.csv;
 import static ee.tuleva.onboarding.user.death.DeathDataCsv.death;
 import static ee.tuleva.onboarding.user.death.DeathDataCsv.deathData;
@@ -36,9 +35,11 @@ class DeathDataReaderTest {
   void namesWithSemicolonsAndQuotesDoNotShiftTheColumns() {
     var csv =
         csv(
-            HEADER,
-            "\"Mari;Liis\";\"O\"\"Test\";\"38888888888\";\"1950-01-01\";\"2026-12-10\"",
-            "\"-\";\"Isik\";\"48888888888\";\"-\";\"2026-12-11\"");
+            """
+            eesnimi;perenimi;isikukood;synni_kp;surma_kp
+            "Mari;Liis";"O""Test";"38888888888";"1950-01-01";"2026-12-10"
+            "-";"Isik";"48888888888";"-";"2026-12-11"
+            """);
 
     assertThat(reader.datesOfDeath(csv, MEMBERS))
         .containsExactly(
@@ -53,7 +54,12 @@ class DeathDataReaderTest {
 
   @Test
   void aFileWithoutTheDateOfDeathColumnIsRefused() {
-    var csv = csv("eesnimi;perenimi;isikukood;synni_kp", "\"Test\";\"Isik\";\"38888888888\";\"-\"");
+    var csv =
+        csv(
+            """
+            eesnimi;perenimi;isikukood;synni_kp
+            "Test";"Isik";"38888888888";"-"
+            """);
 
     assertThatThrownBy(() -> reader.datesOfDeath(csv, MEMBERS))
         .isInstanceOf(IllegalStateException.class);
@@ -61,7 +67,12 @@ class DeathDataReaderTest {
 
   @Test
   void aPageThatIsNotTheDeathDataIsRefused() {
-    var csv = csv("<!DOCTYPE html>", "<html><body>Hooldustööd</body></html>");
+    var csv =
+        csv(
+            """
+            <!DOCTYPE html>
+            <html><body>Hooldustööd</body></html>
+            """);
 
     assertThatThrownBy(() -> reader.datesOfDeath(csv, MEMBERS))
         .isInstanceOf(IllegalStateException.class);
@@ -71,11 +82,13 @@ class DeathDataReaderTest {
   void aMembersRowWithoutAValidDateOfDeathIsSkippedAndTheOtherMembersAreStillRead() {
     var csv =
         csv(
-            HEADER,
-            death("38888888888", "-"),
-            "\"Test\";\"Isik\"",
-            "\"Test\";\"Isik\";\"47777777777\"",
-            death("48888888888", "2026-12-11"));
+            """
+            eesnimi;perenimi;isikukood;synni_kp;surma_kp
+            "Test";"Isik";"38888888888";"1950-01-01";"-"
+            "Test";"Isik"
+            "Test";"Isik";"47777777777"
+            "Test";"Isik";"48888888888";"1950-01-01";"2026-12-11"
+            """);
 
     assertThat(reader.datesOfDeath(csv, Set.of("38888888888", "47777777777", "48888888888")))
         .containsExactly(new DateOfDeath("48888888888", LocalDate.of(2026, 12, 11)));

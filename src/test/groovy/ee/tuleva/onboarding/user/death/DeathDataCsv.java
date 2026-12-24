@@ -9,24 +9,28 @@ import java.util.stream.Stream;
 
 final class DeathDataCsv {
 
-  static final String HEADER = "eesnimi;perenimi;isikukood;synni_kp;surma_kp";
+  private static final String HEADER = "eesnimi;perenimi;isikukood;synni_kp;surma_kp";
 
   private static final String BYTE_ORDER_MARK = "\uFEFF";
 
   private DeathDataCsv() {}
 
   static String death(String personalCode, String dateOfDeath) {
-    return "\"Test\";\"Isik\";\"" + personalCode + "\";\"1950-01-01\";\"" + dateOfDeath + "\"";
+    return Stream.of("Test", "Isik", personalCode, "1950-01-01", dateOfDeath)
+        .map(value -> '"' + value + '"')
+        .collect(joining(";"));
   }
 
   static InputStream deathData(String... rows) {
-    return csv(HEADER, rows);
+    return file(Stream.concat(Stream.of(HEADER), Stream.of(rows)));
   }
 
-  static InputStream csv(String header, String... rows) {
-    var content =
-        Stream.concat(Stream.of(BYTE_ORDER_MARK + header), Stream.of(rows))
-            .collect(joining("\r\n", "", "\r\n"));
+  static InputStream csv(String lines) {
+    return file(lines.lines());
+  }
+
+  private static InputStream file(Stream<String> lines) {
+    var content = lines.collect(joining("\r\n", BYTE_ORDER_MARK, "\r\n"));
     return new ByteArrayInputStream(content.getBytes(UTF_8));
   }
 }

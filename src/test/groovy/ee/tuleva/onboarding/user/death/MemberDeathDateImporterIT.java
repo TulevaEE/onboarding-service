@@ -98,7 +98,12 @@ class MemberDeathDateImporterIT {
     given(client.download(URI.create(EARLIER_YEARS)))
         .willReturn(deathData(death("38888888888", "2025-11-30")));
     given(client.download(URI.create(CURRENT_YEAR)))
-        .willReturn(csv("<!DOCTYPE html>", "<html><body>Hooldustööd</body></html>"));
+        .willReturn(
+            csv(
+                """
+                <!DOCTYPE html>
+                <html><body>Hooldustööd</body></html>
+                """));
 
     assertThatThrownBy(importer::importDatesOfDeath).isInstanceOf(IllegalStateException.class);
 

@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.report.publishing.data;
 
 import java.time.LocalDate;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -35,7 +36,7 @@ interface NavReportViewRepository extends JpaRepository<NavReportView, Long> {
           LIMIT 1
           """,
       nativeQuery = true)
-  LocalDate findLatestPublishedNavDate(
+  @Nullable LocalDate findLatestPublishedNavDate(
       @Param("fundCode") String fundCode,
       @Param("startDate") LocalDate startDate,
       @Param("endDate") LocalDate endDate);

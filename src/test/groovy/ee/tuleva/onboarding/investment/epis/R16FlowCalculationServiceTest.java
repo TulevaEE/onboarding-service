@@ -22,46 +22,28 @@ class R16FlowCalculationServiceTest {
   private static final LocalDate AS_OF_DATE = LocalDate.of(2026, 6, 11);
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 6, 10);
 
+  private final EpisReportUploadRepository uploadRepository =
+      mock(EpisReportUploadRepository.class);
   private final EpisReportSummaryRepository summaryRepository =
       mock(EpisReportSummaryRepository.class);
   private final FundNavQueryService fundNavQueryService = mock(FundNavQueryService.class);
 
   private final R16FlowCalculationService service =
       new R16FlowCalculationService(
+          uploadRepository,
           summaryRepository,
           new OwnFundNavProvider(fundNavQueryService),
           new EstonianCalendar(new PublicHolidays()));
 
   @Test
-  void calculatesOutflowEurAndDeadlinesFromLatestSummary() {
+  void aGivenMonthsFlowsComeFromThatMonthsR16WithTheDeadlineOnTheNextBusinessDay() {
     givenR16Summary(
-        Map.of("fondimaksedUnits", 1000, "uhekordsedUnits", 500, "paymentMonth", "2026-06"));
-    givenNav("0.80");
-
-    Optional<R16FundFlow> flow = service.calculateFlows(TUK75, AS_OF_DATE);
-
-    assertThat(flow).isPresent();
-    assertThat(flow.get())
-        .usingRecursiveComparison()
-        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-        .isEqualTo(
-            new R16FundFlow(
-                TUK75,
-                new BigDecimal("1000"),
-                new BigDecimal("500"),
-                new BigDecimal("1200"),
-                LocalDate.of(2026, 6, 1),
-                LocalDate.of(2026, 6, 15),
-                LocalDate.of(2026, 6, 8)));
-  }
-
-  @Test
-  void adjustsPaymentDeadlineToNextEstonianBusinessDay() {
-    givenR16Summary(
+        LocalDate.of(2026, 8, 1),
         Map.of("fondimaksedUnits", 100, "uhekordsedUnits", 0, "paymentMonth", "2026-08"));
     givenNav("0.80");
 
-    R16FundFlow flow = service.calculateFlows(TUK75, AS_OF_DATE).orElseThrow();
+    R16FundFlow flow =
+        service.calculateMonthsFlows(TUK75, YearMonth.of(2026, 8), AS_OF_DATE).orElseThrow();
 
     assertThat(flow.paymentDeadline()).isEqualTo(LocalDate.of(2026, 8, 17));
     assertThat(flow.sellByDate()).isEqualTo(LocalDate.of(2026, 8, 10));
@@ -78,12 +60,14 @@ class R16FlowCalculationServiceTest {
   @Test
   void thisMonthsFlowsComeFromThePaymentMonthOfTheDateNotFromTheNewestR16() {
     given(
-            summaryRepository.findTopByReportTypeAndReportDateAndFundOrderByIdDesc(
-                R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 6, 1), TUK75))
+            uploadRepository.findTopByReportTypeAndPaymentMonthStartOrderByIdDesc(
+                R16_FORECASTED_PAYMENTS, LocalDate.of(2026, 6, 1)))
+        .willReturn(Optional.of(r16Upload()));
+    given(summaryRepository.findByUploadIdAndFund(1L, TUK75))
         .willReturn(
             Optional.of(
                 EpisReportSummary.builder()
-                    .reportId(1L)
+                    .uploadId(1L)
                     .reportType(R16_FORECASTED_PAYMENTS)
                     .reportDate(LocalDate.of(2026, 6, 1))
                     .fund(TUK75)
@@ -111,7 +95,9 @@ class R16FlowCalculationServiceTest {
                 new BigDecimal("1200"),
                 LocalDate.of(2026, 6, 1),
                 LocalDate.of(2026, 6, 15),
-                LocalDate.of(2026, 6, 8)));
+                LocalDate.of(2026, 6, 8),
+                new BigDecimal("800"),
+                new BigDecimal("400")));
   }
 
   @Test
@@ -120,8 +106,34 @@ class R16FlowCalculationServiceTest {
   }
 
   @Test
-  void emptyWhenNoR16SummaryExists() {
-    assertThat(service.calculateFlows(TUK75, AS_OF_DATE)).isEmpty();
+  void thisMonthsFlowsAreEmptyWhileOnlyAnotherMonthsR16IsLoaded() {
+    givenR16Summary(
+        LocalDate.of(2026, 2, 1),
+        Map.of("fondimaksedUnits", 100, "uhekordsedUnits", 0, "paymentMonth", "2026-02"));
+    given(
+            uploadRepository
+                .findTopByReportTypeAndPaymentMonthStartIsNotNullOrderByPaymentMonthStartDescIdDesc(
+                    R16_FORECASTED_PAYMENTS))
+        .willReturn(Optional.of(r16Upload(LocalDate.of(2026, 2, 1))));
+    givenNav("0.80");
+
+    assertThat(service.calculateThisMonthsFlows(TUK75, AS_OF_DATE)).isEmpty();
+  }
+
+  @Test
+  void theNewestLoadedPaymentMonthIsTheLatestMonthAnyR16Covers() {
+    given(
+            uploadRepository
+                .findTopByReportTypeAndPaymentMonthStartIsNotNullOrderByPaymentMonthStartDescIdDesc(
+                    R16_FORECASTED_PAYMENTS))
+        .willReturn(Optional.of(r16Upload(LocalDate.of(2026, 8, 1))));
+
+    assertThat(service.newestLoadedPaymentMonth()).contains(YearMonth.of(2026, 8));
+  }
+
+  @Test
+  void noNewestLoadedPaymentMonthBeforeAnyR16IsLoaded() {
+    assertThat(service.newestLoadedPaymentMonth()).isEmpty();
   }
 
   @Test
@@ -129,7 +141,7 @@ class R16FlowCalculationServiceTest {
     givenR16Summary(
         Map.of("fondimaksedUnits", 100, "uhekordsedUnits", 0, "paymentMonth", "2026-06"));
 
-    assertThatThrownBy(() -> service.calculateFlows(TUK75, AS_OF_DATE))
+    assertThatThrownBy(() -> service.calculateThisMonthsFlows(TUK75, AS_OF_DATE))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -139,24 +151,43 @@ class R16FlowCalculationServiceTest {
         Map.of("fondimaksedUnits", 100, "uhekordsedUnits", 0, "paymentMonth", "2026-06"));
     givenNav("0.001");
 
-    assertThatThrownBy(() -> service.calculateFlows(TUK75, AS_OF_DATE))
+    assertThatThrownBy(() -> service.calculateThisMonthsFlows(TUK75, AS_OF_DATE))
         .isInstanceOf(IllegalStateException.class);
   }
 
   private void givenR16Summary(Map<String, Object> data) {
+    givenR16Summary(LocalDate.of(2026, 6, 1), data);
+  }
+
+  private void givenR16Summary(LocalDate paymentMonthStart, Map<String, Object> data) {
     given(
-            summaryRepository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(
-                R16_FORECASTED_PAYMENTS, TUK75))
+            uploadRepository.findTopByReportTypeAndPaymentMonthStartOrderByIdDesc(
+                R16_FORECASTED_PAYMENTS, paymentMonthStart))
+        .willReturn(Optional.of(r16Upload(paymentMonthStart)));
+    given(summaryRepository.findByUploadIdAndFund(1L, TUK75))
         .willReturn(
             Optional.of(
                 EpisReportSummary.builder()
-                    .reportId(1L)
+                    .uploadId(1L)
                     .reportType(R16_FORECASTED_PAYMENTS)
                     .reportDate(AS_OF_DATE)
                     .fund(TUK75)
                     .fundIsin(TUK75.getIsin())
                     .data(data)
                     .build()));
+  }
+
+  private static EpisReportUpload r16Upload() {
+    return r16Upload(LocalDate.of(2026, 6, 1));
+  }
+
+  private static EpisReportUpload r16Upload(LocalDate paymentMonthStart) {
+    return EpisReportUpload.builder()
+        .id(1L)
+        .reportType(R16_FORECASTED_PAYMENTS)
+        .content("R16")
+        .paymentMonthStart(paymentMonthStart)
+        .build();
   }
 
   private void givenNav(String nav) {

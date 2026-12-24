@@ -4,6 +4,7 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,10 +25,12 @@ class BatchConfirmations {
   private final TransactionBatchRepository batchRepository;
   private final TransactionAuditEventRepository auditEventRepository;
   private final TwoConfirmationsRule rule;
+  private final PreTradeCheckGate preTradeCheckGate;
   private final Clock clock;
 
   void giveFirst(TransactionBatch batch, Long reviewedVersion, String actor) {
     rule.requireAllowedToGiveFirstConfirmation(batch, reviewedVersion, actor);
+    preTradeCheckGate.requireConfirmable(batch);
     lock(batch, batchRepository::lockAgainstConcurrentChange);
     log.info(
         "Transaction batch first confirmation: id={}, version={}, actor={}",
@@ -46,6 +49,10 @@ class BatchConfirmations {
             .build());
   }
 
+  void requireConfirmable(TransactionBatch batch) {
+    preTradeCheckGate.requireConfirmable(batch);
+  }
+
   OrderSender requireAllowedToSend(TransactionBatch batch, Long reviewedVersion, String sender) {
     return rule.requireAllowedToSend(
         batch,
@@ -55,7 +62,19 @@ class BatchConfirmations {
         orderTypeChangesIn(batch));
   }
 
-  void lockForOrderTypeChange(TransactionBatch batch) {
+  OrderSender requireAllowedToActAfterSend(List<Long> batchIds, String actor) {
+    return rule.requireAllowedToActAfterSend(
+        actor,
+        batchIds.stream()
+            .flatMap(
+                batchId ->
+                    auditEventRepository
+                        .findByBatchIdAndEventType(batchId, BATCH_FIRST_CONFIRMED)
+                        .stream())
+            .toList());
+  }
+
+  void lockForDraftChange(TransactionBatch batch) {
     lock(batch, batchRepository::lockAgainstConcurrentConfirmation);
   }
 

@@ -29,6 +29,7 @@ record NudgeInputs(
     Known savingsFundRecurring,
     Known savesInSavingsFund,
     Known savingsFundSaver,
+    Known refusedByTheSavingsFund,
     Known taxHeadroom,
     @Nullable FeeComparison feeComparison,
     @Nullable BigDecimal savingsFundFeePercent,

@@ -382,6 +382,10 @@ class WaitingLegalEntityCompletionIntegrationTest {
         .sql("DELETE FROM savings_fund_onboarding WHERE code IN (:codes)")
         .param("codes", codes)
         .update();
+    jdbcClient
+        .sql("DELETE FROM savings_fund_onboarding_status_change WHERE code IN (:codes)")
+        .param("codes", codes)
+        .update();
     userRepository.findByPersonalCode(APPLICANT).ifPresent(userRepository::delete);
   }
 }

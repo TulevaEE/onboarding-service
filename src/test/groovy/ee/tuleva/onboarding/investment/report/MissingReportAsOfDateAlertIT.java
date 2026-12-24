@@ -11,7 +11,7 @@ import static org.mockito.Mockito.times;
 
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.pipeline.PipelineNotifier;
+import ee.tuleva.onboarding.pipeline.PipelineRunner;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
@@ -106,7 +106,7 @@ class MissingReportAsOfDateAlertIT {
   @MockitoBean S3Client s3Client;
   @MockitoBean OperationsNotificationService notificationService;
   @MockitoBean PipelineTracker pipelineTracker;
-  @MockitoBean PipelineNotifier pipelineNotifier;
+  @MockitoBean PipelineRunner pipelineRunner;
 
   @Test
   void alertsOnce_whenTheImportRunsAgainOverTheSameStoredFileWithNoAsOfDate() {

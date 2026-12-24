@@ -1,7 +1,10 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LEGAL_CAP_WITHOUT_A_LIMIT_ROW;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.contains;
@@ -22,6 +25,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class LimitCheckNotifierTest {
 
+  private static final LocalDate CHECK_DATE = LocalDate.of(2026, 3, 4);
+
   @Mock OperationsNotificationService notificationService;
   @InjectMocks LimitCheckNotifier notifier;
 
@@ -35,7 +40,8 @@ class LimitCheckNotifierTest {
             new BigDecimal("16.50"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            SOFT);
+            SOFT,
+            LIMIT_ROW);
     var result = new LimitCheckResult(TUK75, LocalDate.of(2026, 3, 4), List.of(breach), null, null);
 
     notifier.notify(LimitCheckRun.of(List.of(result)));
@@ -56,7 +62,8 @@ class LimitCheckNotifierTest {
             new BigDecimal("21.50"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            HARD);
+            HARD,
+            LIMIT_ROW);
     var result =
         new LimitCheckResult(TUK75, LocalDate.of(2026, 2, 11), List.of(breach), null, null);
 
@@ -223,7 +230,8 @@ class LimitCheckNotifierTest {
             new BigDecimal("16.50"),
             new BigDecimal("15"),
             new BigDecimal("20"),
-            SOFT);
+            SOFT,
+            LIMIT_ROW);
     var hard =
         new ReserveBreach(
             TUK75, new BigDecimal("20000"), new BigDecimal("50000"), new BigDecimal("30000"), HARD);
@@ -237,6 +245,84 @@ class LimitCheckNotifierTest {
     assertThat(message).contains("🛑 LIMIT BREACH DETECTED");
     assertThat(message).contains("⚠️ [SOFT] POSITION");
     assertThat(message).contains("🛑 [HARD] RESERVE");
+  }
+
+  @Test
+  void aFundHoldingAFundWithoutALimitRowIsNamedInsteadOfListedWithinLimits() {
+    var run =
+        LimitCheckRun.of(
+            List.of(
+                new LimitCheckResult(
+                    TUK75, CHECK_DATE, List.of(heldWithoutALimitRow("12.0000", OK)), null, null),
+                new LimitCheckResult(TUK00, CHECK_DATE, List.of(), null, null)));
+
+    notifier.notify(run);
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            ✅ Limit check completed: TUK00 within limits on 2026-03-04
+
+            ⚠️ Held without a limit row, checked against the legal cap instead:
+              TUK75 2026-03-04: Unlisted fund (IE00UNKNOWN)=12.0000%, legal cap=30%""",
+            INVESTMENT);
+  }
+
+  @Test
+  void aHoldingWithoutALimitRowAboveTheLegalCapIsAWarningLineNamingItsWeightAndTheLegalCap() {
+    var result =
+        new LimitCheckResult(
+            TUK75, CHECK_DATE, List.of(heldWithoutALimitRow("31.0000", SOFT)), null, null);
+
+    notifier.notify(LimitCheckRun.of(List.of(result)));
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            ⚠️ LIMIT BREACH DETECTED
+
+            ⚠️ [SOFT] POSITION TUK75 2026-03-04: Unlisted fund (IE00UNKNOWN)=31.0000%, \
+            no limit row, legal cap=30%""",
+            INVESTMENT);
+  }
+
+  @Test
+  void aHoldingWithoutALimitRowWithinTheLegalCapIsStillNamedWhenAnotherFundBreaches() {
+    var reserve =
+        new ReserveBreach(
+            TUK00, new BigDecimal("20000"), new BigDecimal("50000"), new BigDecimal("30000"), HARD);
+    var run =
+        LimitCheckRun.of(
+            List.of(
+                new LimitCheckResult(
+                    TUK75, CHECK_DATE, List.of(heldWithoutALimitRow("12.0000", OK)), null, null),
+                new LimitCheckResult(TUK00, CHECK_DATE, List.of(), reserve, null)));
+
+    notifier.notify(run);
+
+    verify(notificationService)
+        .sendMessage(
+            """
+            🛑 LIMIT BREACH DETECTED
+
+            🛑 [HARD] RESERVE TUK00 2026-03-04: cash=20000, soft=50000, hard=30000
+
+            ⚠️ Held without a limit row, checked against the legal cap instead:
+              TUK75 2026-03-04: Unlisted fund (IE00UNKNOWN)=12.0000%, legal cap=30%""",
+            INVESTMENT);
+  }
+
+  private static PositionBreach heldWithoutALimitRow(
+      String actualPercent, BreachSeverity severity) {
+    return new PositionBreach(
+        TUK75,
+        "IE00UNKNOWN",
+        "Unlisted fund",
+        new BigDecimal(actualPercent),
+        new BigDecimal("30"),
+        new BigDecimal("30"),
+        severity,
+        LEGAL_CAP_WITHOUT_A_LIMIT_ROW);
   }
 
   @Test

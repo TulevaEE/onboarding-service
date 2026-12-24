@@ -12,20 +12,28 @@ import org.jspecify.annotations.Nullable;
 public record TransactionCommandResponse(
     Long id,
     TulevaFund fund,
-    TransactionMode mode,
+    @Nullable TransactionMode mode,
     LocalDate asOfDate,
     CommandStatus status,
     @Nullable String errorMessage,
+    List<GateFailure> inputGateFailures,
     @Nullable Long batchId,
     @Nullable BigDecimal cash,
     @Nullable String cashComment,
     List<String> excludeIsins,
+    List<PriceOverride> prices,
+    @Nullable AcceptedHoldingDifferences acceptedHoldingDifferences,
+    PriceDateRule priceDateRule,
+    List<PriceDeviationConfirmation> confirmedPriceDeviations,
+    List<VenueOverride> venueOverrides,
     List<TransactionOrderResponse> orders,
-    @Nullable Map<String, Object> calculationSnapshot) {
+    @Nullable Map<String, Object> calculationSnapshot,
+    @Nullable SuggestedMode suggestedMode) {
 
   static TransactionCommandResponse from(
       TransactionCommand command,
       List<TransactionOrder> orders,
+      List<GateFailure> inputGateFailures,
       @Nullable Map<String, Object> calculationSnapshot) {
     return new TransactionCommandResponse(
         command.getId(),
@@ -34,11 +42,24 @@ public record TransactionCommandResponse(
         command.getAsOfDate(),
         command.getStatus(),
         command.getErrorMessage(),
+        inputGateFailures,
         command.getBatchId(),
         command.getCash(),
         command.getCashComment(),
         command.sortedExcludeIsins(),
+        command.getPrices(),
+        acceptedInIsinOrder(command),
+        command.getPriceDateRule(),
+        command.sortedConfirmedPriceDeviations(),
+        command.sortedVenueOverrides(),
         orders.stream().map(TransactionOrderResponse::from).toList(),
-        calculationSnapshot);
+        calculationSnapshot,
+        command.getSuggestedMode());
+  }
+
+  @Nullable
+  private static AcceptedHoldingDifferences acceptedInIsinOrder(TransactionCommand command) {
+    AcceptedHoldingDifferences accepted = command.getAcceptedHoldingDifferences();
+    return accepted == null ? null : accepted.inIsinOrder();
   }
 }

@@ -21,7 +21,7 @@ class OwnershipLimitProvider {
         .toList();
   }
 
-  private Optional<OwnershipLimit> findLatestByFundAsOf(TulevaFund fund, LocalDate asOf) {
+  Optional<OwnershipLimit> findLatestByFundAsOf(TulevaFund fund, LocalDate asOf) {
     return jdbcClient
         .sql(
             """

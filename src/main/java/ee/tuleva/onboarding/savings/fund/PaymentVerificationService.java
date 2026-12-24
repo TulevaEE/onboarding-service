@@ -5,10 +5,7 @@ import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.FROZEN;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURNED;
 import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.VERIFIED;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.FOUND;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.MISSING;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Name.MATCHES;
-import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Outcome.RETURN_UNIDENTIFIED;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_COMPANY;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.ANOTHER_PERSON;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter.COMPANY_NAME_WITHOUT_CODE;
@@ -36,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +48,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentVerificationService {
   private static final PersonalCodeValidator personalCodeValidator = new PersonalCodeValidator();
   private static final RegistryCodeValidator registryCodeValidator = new RegistryCodeValidator();
+  private static final Pattern PERSONAL_CODE = Pattern.compile("(?<![0-9])[0-9]{11}(?![0-9])");
+  private static final Pattern REGISTRY_CODE = Pattern.compile("(?<![0-9])[0-9]{8}(?![0-9])");
   private static final String COMPANY_CAN_ONLY_PAY_INTO_ITS_OWN_ACCOUNT =
       "ettevõte saab teha sissemakseid ainult enda kontole";
   private static final String UNIDENTIFIED =
@@ -109,9 +109,8 @@ public class PaymentVerificationService {
           payment.getId());
     }
     var partyIdOpt = partyIdFromDescription.or(() -> remitterPartyId);
-    if (outcome(Payment.identified(partyIdOpt.isPresent() ? FOUND : MISSING))
-        == RETURN_UNIDENTIFIED) {
-      identityCheckFailure(payment, UNIDENTIFIED);
+    if (partyIdOpt.isEmpty()) {
+      processUnidentified(payment);
       return;
     }
 
@@ -143,6 +142,37 @@ public class PaymentVerificationService {
               payment,
               partyId,
               VerificationMessages.forType(partyId.type()).reason(outcome).orElseThrow());
+    }
+  }
+
+  private void processUnidentified(SavingFundPayment payment) {
+    var collected = paymentFactsCollector.collectUnidentified(payment);
+    collected
+        .payerNameScreening()
+        .ifPresent(
+            screening ->
+                savingFundPaymentRepository.recordPayerNameScreening(payment.getId(), screening));
+    var outcome = outcome(collected.facts());
+    switch (outcome) {
+      case RETURN_UNIDENTIFIED -> identityCheckFailure(payment, UNIDENTIFIED);
+      case FREEZE_INSTEAD_OF_RETURN -> {
+        log.info(
+            "Payment frozen instead of returned on a payer sanctions hit: paymentId={},"
+                + " returnReason={}",
+            payment.getId(),
+            UNIDENTIFIED);
+        holdFrozen(payment);
+      }
+      case RETRY ->
+          log.warn(
+              "Sanction screening unavailable, payment stays received: paymentId={}",
+              payment.getId());
+      default ->
+          throw new IllegalStateException(
+              "Unexpected outcome for a payment without a code: paymentId="
+                  + payment.getId()
+                  + ", outcome="
+                  + outcome);
     }
   }
 
@@ -257,32 +287,24 @@ public class PaymentVerificationService {
   }
 
   Optional<PartyId> extractPartyIdFromDescription(String text) {
-    return extractPersonalCode(text)
+    return extractCode(text, PERSONAL_CODE, personalCodeValidator::isValid)
         .map(code -> new PartyId(PERSON, code))
-        .or(() -> extractRegistryCode(text).map(code -> new PartyId(LEGAL_ENTITY, code)));
+        .or(
+            () ->
+                extractCode(text, REGISTRY_CODE, registryCodeValidator::isValid)
+                    .map(code -> new PartyId(LEGAL_ENTITY, code)));
   }
 
   Optional<PartyId> parsePartyId(@Nullable String idCode) {
     return PaymentPartyScreener.partyOf(idCode);
   }
 
-  private Optional<String> extractPersonalCode(String text) {
-    if (text == null) return Optional.empty();
-    var matcher = Pattern.compile("(?<![0-9])[0-9]{11}(?![0-9])").matcher(text);
-    if (!matcher.find()) return Optional.empty();
-    var possiblePersonalCode = matcher.group();
-    if (personalCodeValidator.isValid(possiblePersonalCode))
-      return Optional.of(possiblePersonalCode);
-    return Optional.empty();
-  }
-
-  private Optional<String> extractRegistryCode(String text) {
-    if (text == null) return Optional.empty();
-    var matcher = Pattern.compile("(?<![0-9])[0-9]{8}(?![0-9])").matcher(text);
-    if (!matcher.find()) return Optional.empty();
-    var possibleRegistryCode = matcher.group();
-    if (registryCodeValidator.isValid(possibleRegistryCode))
-      return Optional.of(possibleRegistryCode);
-    return Optional.empty();
+  private static Optional<String> extractCode(
+      @Nullable String text, Pattern pattern, Predicate<String> isValid) {
+    if (text == null) {
+      return Optional.empty();
+    }
+    var matcher = pattern.matcher(text);
+    return matcher.find() ? Optional.of(matcher.group()).filter(isValid) : Optional.empty();
   }
 }

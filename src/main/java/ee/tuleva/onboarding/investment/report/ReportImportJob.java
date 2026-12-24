@@ -3,12 +3,12 @@ package ee.tuleva.onboarding.investment.report;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.*;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.pipeline.PipelineStep.REPORT_IMPORT;
+import static java.util.Objects.requireNonNullElse;
 
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
 import ee.tuleva.onboarding.investment.event.RunReportImportRequested;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
-import ee.tuleva.onboarding.pipeline.PipelineNotifier;
-import ee.tuleva.onboarding.pipeline.PipelineRun;
+import ee.tuleva.onboarding.pipeline.PipelineRunner;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -42,6 +42,7 @@ public class ReportImportJob {
 
   static final int LOOKBACK_DAYS = 7;
   private static final String CSV_FINGERPRINT = "csvSha256";
+  private static final String JOB_NAME = ReportImportJob.class.getSimpleName();
   private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
 
   private final List<ReportSource> sources;
@@ -49,7 +50,7 @@ public class ReportImportJob {
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final PipelineTracker pipelineTracker;
-  private final PipelineNotifier pipelineNotifier;
+  private final PipelineRunner pipelineRunner;
   private final OperationsNotificationService notificationService;
 
   @Scheduled(cron = IMPORT_BUSINESS_HOURS, zone = TIMEZONE)
@@ -59,48 +60,52 @@ public class ReportImportJob {
         "cron:"
             + LocalTime.now(clock.withZone(ESTONIAN_ZONE))
                 .truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
-    pipelineTracker.start(PipelineRun.PipelineType.IMPORT, trigger);
-    try {
-      eventPublisher.publishEvent(new RunReportImportRequested());
-    } finally {
-      pipelineNotifier.sendCompleted(pipelineTracker.current());
-      pipelineTracker.clear();
-    }
+    pipelineRunner.runScheduledImport(trigger, this::importReports);
   }
 
   @EventListener(RunReportImportRequested.class)
   public void onReportImportRequested() {
-    pipelineTracker.stepStarted(REPORT_IMPORT);
-    runImport();
-    pipelineTracker.stepCompleted(REPORT_IMPORT);
+    pipelineRunner.rerunImport(JOB_NAME, this::importReports);
   }
 
-  public void runImport() {
+  private void importReports() {
+    pipelineTracker.stepStarted(REPORT_IMPORT);
+    runImport().reportTo(pipelineTracker);
+  }
+
+  ReportImportRun runImport() {
+    var run = new ReportImportRun();
     LocalDate today = LocalDate.now(clock);
     IntStream.rangeClosed(1, LOOKBACK_DAYS)
         .mapToObj(today::minusDays)
         .forEach(
             date -> {
               try {
-                importForDate(date);
+                importForDate(date, run);
               } catch (Exception e) {
                 log.error("Report import failed, continuing with next date: date={}", date, e);
+                run.failed("date=" + date);
               }
             });
+    return run;
   }
 
   public void importForDate(LocalDate date) {
+    importForDate(date, new ReportImportRun());
+  }
+
+  private void importForDate(LocalDate date, ReportImportRun run) {
     log.info("Starting report import: date={}", date);
 
     for (ReportSource source : sources) {
       for (ReportType reportType : source.getSupportedReportTypes()) {
-        importReportWithoutStoppingTheOthers(source, reportType, date);
+        importReportWithoutStoppingTheOthers(source, reportType, date, run);
       }
     }
   }
 
   private void importReportWithoutStoppingTheOthers(
-      ReportSource source, ReportType reportType, LocalDate date) {
+      ReportSource source, ReportType reportType, LocalDate date, ReportImportRun run) {
     try {
       importReport(source, reportType, date);
     } catch (RuntimeException e) {
@@ -111,6 +116,12 @@ public class ReportImportJob {
           reportType,
           date,
           e);
+      if (!pipelineTracker.runningStepsAfterFailed(
+          REPORT_IMPORT, requireNonNullElse(e.getMessage(), e.toString()))) {
+        run.failed(
+            "provider=%s, reportType=%s, date=%s"
+                .formatted(source.getProvider(), reportType, date));
+      }
     }
   }
 
@@ -243,6 +254,9 @@ public class ReportImportJob {
         .getLastModified(reportType, date)
         .ifPresent(instant -> metadata.put("s3LastModified", instant.toString()));
     metadata.putAll(source.extractCsvMetadata(csvBytes));
+    metadata.putAll(
+        new ReportLoad(LoadSource.job(JOB_NAME), clock.instant(), dataDate(metadata, date))
+            .asMetadata());
 
     InvestmentReport report =
         reportService.saveReport(
@@ -263,6 +277,10 @@ public class ReportImportJob {
         rowCount);
 
     eventPublisher.publishEvent(new ReportImportCompleted(provider, reportType, date, rowCount));
+  }
+
+  private static LocalDate dataDate(Map<String, Object> metadata, LocalDate reportDate) {
+    return Optional.ofNullable(SebReportHeaders.asOfDate(metadata, List.of())).orElse(reportDate);
   }
 
   private boolean shouldRefresh(

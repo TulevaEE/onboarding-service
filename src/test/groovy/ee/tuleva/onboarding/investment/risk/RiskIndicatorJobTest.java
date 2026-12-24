@@ -1,10 +1,13 @@
 package ee.tuleva.onboarding.investment.risk;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
+import ee.tuleva.onboarding.investment.event.JobBusyException;
 import ee.tuleva.onboarding.investment.event.RunRiskIndicatorRequested;
 import ee.tuleva.onboarding.investment.risk.RiskIndicatorService.RiskIndicatorRun;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +25,9 @@ class RiskIndicatorJobTest {
 
   private final RiskIndicatorService service = Mockito.mock(RiskIndicatorService.class);
   private final RiskIndicatorNotifier notifier = Mockito.mock(RiskIndicatorNotifier.class);
-  private final RiskIndicatorJob job = new RiskIndicatorJob(service, notifier);
   private final RecordingLockProvider lockProvider = new RecordingLockProvider();
+  private final RiskIndicatorJob job =
+      new RiskIndicatorJob(service, notifier, lockProvider, Clock.systemUTC());
 
   @Test
   void theDailyRunEvaluatesTheDefaultLookbackAndNotifies() {
@@ -59,11 +63,12 @@ class RiskIndicatorJobTest {
   }
 
   @Test
-  void anAdHocRequestDoesNotRunWhileTheScheduledRunHoldsTheLock() {
+  void anAdHocRequestWhileTheScheduledRunHoldsTheLockIsRefusedAsBusySoItsTriggerIsRetried() {
     lockProvider.available = false;
 
     try (var context = lockedContext()) {
-      context.publishEvent(new RunRiskIndicatorRequested(120));
+      assertThatThrownBy(() -> context.publishEvent(new RunRiskIndicatorRequested(120)))
+          .isInstanceOf(JobBusyException.class);
     }
 
     assertThat(lockProvider.lockNames).containsExactly("RiskIndicatorJob");
@@ -74,6 +79,7 @@ class RiskIndicatorJobTest {
     var context = new AnnotationConfigApplicationContext();
     context.getEnvironment().setActiveProfiles("production");
     context.registerBean(LockProvider.class, () -> lockProvider);
+    context.registerBean(Clock.class, Clock::systemUTC);
     context.registerBean(RiskIndicatorService.class, () -> service);
     context.registerBean(RiskIndicatorNotifier.class, () -> notifier);
     context.register(SchedulerLockOnly.class, RiskIndicatorJob.class);

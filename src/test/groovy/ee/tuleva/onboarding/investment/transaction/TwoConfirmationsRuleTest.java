@@ -210,6 +210,30 @@ class TwoConfirmationsRuleTest {
         FORBIDDEN);
   }
 
+  @Test
+  void letsAnOperatorWithSendAccessWhoGaveNoFirstConfirmationActOnASentEmail() {
+    assertThat(
+            rule.requireAllowedToActAfterSend(
+                SUBSTITUTE, List.of(firstConfirmation(PORTFOLIO_MANAGER, VERSION, 0L))))
+        .isEqualTo(new OrderSender("substitute@tuleva.ee", "Substitute"));
+  }
+
+  @Test
+  void forbidsTheFirstConfirmerToActOnASentEmail() {
+    assertRefused(
+        () ->
+            rule.requireAllowedToActAfterSend(
+                FUND_MANAGER, List.of(firstConfirmation(FUND_MANAGER, VERSION, 0L))),
+        FORBIDDEN);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {PORTFOLIO_MANAGER, "shared-admin-token", OUTSIDE_TULEVA})
+  void forbidsAnyoneWithoutANamedTokenSendAccessAndATulevaAddressToActOnASentEmail(
+      String operator) {
+    assertRefused(() -> rule.requireAllowedToActAfterSend(operator, List.of()), FORBIDDEN);
+  }
+
   private void assertSends(
       String sender, TransactionAuditEvent firstConfirmation, long orderTypeChanges) {
     assertThatCode(

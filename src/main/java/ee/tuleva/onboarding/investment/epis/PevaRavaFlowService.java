@@ -54,8 +54,8 @@ public class PevaRavaFlowService {
     if (activeCycle.isEmpty()) {
       return Optional.empty();
     }
-    Optional<EpisReportSummary> r17 = summaryForReport(activeCycle.get().r17ReportId(), fund);
-    Optional<EpisReportSummary> r21 = summaryForReport(activeCycle.get().r21ReportId(), fund);
+    Optional<EpisReportSummary> r17 = summaryForUpload(activeCycle.get().r17UploadId(), fund);
+    Optional<EpisReportSummary> r21 = summaryForUpload(activeCycle.get().r21UploadId(), fund);
     if (r17.isEmpty() && r21.isEmpty()) {
       return Optional.empty();
     }
@@ -121,16 +121,16 @@ public class PevaRavaFlowService {
     }
   }
 
-  private Optional<PevaRavaCycleReports> activeCycleReports(LocalDate asOfDate) {
+  public Optional<PevaRavaCycleReports> activeCycleReports(LocalDate asOfDate) {
     return periodService
         .getCurrentPeriod(asOfDate)
         .flatMap(period -> cycleRepository.findReportsByExecDate(period.cycle().execDate()));
   }
 
-  private Optional<EpisReportSummary> summaryForReport(@Nullable Long reportId, TulevaFund fund) {
-    if (reportId == null) {
+  private Optional<EpisReportSummary> summaryForUpload(@Nullable Long uploadId, TulevaFund fund) {
+    if (uploadId == null) {
       return Optional.empty();
     }
-    return summaryRepository.findByReportIdAndFund(reportId, fund);
+    return summaryRepository.findByUploadIdAndFund(uploadId, fund);
   }
 }

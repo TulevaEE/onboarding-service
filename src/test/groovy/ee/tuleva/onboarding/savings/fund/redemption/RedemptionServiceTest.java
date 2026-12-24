@@ -5,6 +5,9 @@ import static ee.tuleva.onboarding.auth.role.RoleType.PERSON;
 import static ee.tuleva.onboarding.currency.Currency.EUR;
 import static ee.tuleva.onboarding.event.TrackableEventType.MINOR_REDEMPTION;
 import static ee.tuleva.onboarding.event.TrackableEventType.SAVINGS_FUND_REDEMPTION_REQUESTED;
+import static java.math.BigDecimal.ZERO;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
@@ -23,6 +26,7 @@ import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.ledger.LedgerAccount;
 import ee.tuleva.onboarding.ledger.LedgerService;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
+import ee.tuleva.onboarding.ledger.UnitBalanceViolationException;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.FundNavProvider;
 import ee.tuleva.onboarding.savings.SavingFundDeadlinesService;
@@ -133,6 +137,17 @@ class RedemptionServiceTest {
   }
 
   @Test
+  void createRedemptionRequest_keepsTheOriginItWasRequestedFromOnTheRequest() {
+    AuthenticatedPerson self = sampleAuthenticatedPersonAndMember().build();
+    givenRedeemable(PartyId.from(self));
+    given(clientConnection.origin()).willReturn(REQUESTED_FROM);
+
+    RedemptionRequest request = redemptionService.createRedemptionRequest(self, AMOUNT, EUR, IBAN);
+
+    assertThat(request.getRequestOrigin()).isEqualTo(REQUESTED_FROM);
+  }
+
+  @Test
   void createRedemptionRequest_whileRepresentingChild_recordsTheRequestUnderTheActingParent() {
     AuthenticatedPerson parentRepresentingChild = parentRepresentingChild();
     givenRedeemable(new PartyId(PartyId.Type.PERSON, CHILD_CODE));
@@ -181,13 +196,34 @@ class RedemptionServiceTest {
                 PAYOUT_DEADLINE));
   }
 
+  @Test
+  void
+      createRedemptionRequest_losingAConcurrentRequestForTheSameUnits_isRefusedAsInsufficientUnits() {
+    var member = sampleAuthenticatedPersonAndMember().build();
+    givenRedeemable(PartyId.from(member));
+    given(savingsFundLedger.reserveFundUnitsForRedemption(any(), any(), any()))
+        .willThrow(
+            new UnitBalanceViolationException(
+                "FUND_UNITS", new BigDecimal("10.00000"), new BigDecimal("50.00000")));
+
+    assertThatThrownBy(() -> redemptionService.createRedemptionRequest(member, AMOUNT, EUR, IBAN))
+        .isInstanceOf(InsufficientFundUnitsException.class);
+  }
+
+  @Test
+  void createRedemptionRequest_withNoUnitsHeld_isRefusedAsInsufficientUnits() {
+    var member = sampleAuthenticatedPersonAndMember().build();
+    givenHolding(PartyId.from(member), ZERO);
+
+    assertThatThrownBy(
+            () ->
+                redemptionService.createRedemptionRequest(
+                    member, new BigDecimal("0.01"), EUR, IBAN))
+        .isInstanceOf(InsufficientFundUnitsException.class);
+  }
+
   private void givenRedeemable(PartyId party) {
-    given(savingsFundOnboardingService.isOnboardingCompleted(party)).willReturn(true);
-    given(savingFundPaymentRepository.findWithdrawableIbans(party)).willReturn(List.of(IBAN));
-    given(navProvider.getDisplayNav(any())).willReturn(new BigDecimal("1.00"));
-    LedgerAccount account = mock(LedgerAccount.class, RETURNS_DEEP_STUBS);
-    given(account.getBalance()).willReturn(new BigDecimal("-1000.00"));
-    given(ledgerService.getPartyAccount(any(), any(), any())).willReturn(account);
+    givenHolding(party, new BigDecimal("1000.00"));
     given(redemptionRequestRepository.save(any()))
         .willAnswer(
             invocation -> {
@@ -196,6 +232,15 @@ class RedemptionServiceTest {
               req.setRequestedAt(REQUESTED_AT);
               return req;
             });
+  }
+
+  private void givenHolding(PartyId party, BigDecimal units) {
+    given(savingsFundOnboardingService.isOnboardingCompleted(party)).willReturn(true);
+    given(savingFundPaymentRepository.findWithdrawableIbans(party)).willReturn(List.of(IBAN));
+    given(navProvider.getDisplayNav(any())).willReturn(new BigDecimal("1.00"));
+    LedgerAccount account = mock(LedgerAccount.class, RETURNS_DEEP_STUBS);
+    given(account.getBalance()).willReturn(units.negate());
+    given(ledgerService.getPartyAccount(any(), any(), any())).willReturn(account);
   }
 
   private AuthenticatedPerson parentRepresentingChild() {

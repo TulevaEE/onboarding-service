@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.Statem
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.INTERIM_AVAILABLE;
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.INTERIM_BOOKED;
 import static ee.tuleva.onboarding.banking.statement.BankStatementBalance.StatementBalanceType.OPEN;
+import static ee.tuleva.onboarding.banking.statement.BankStatementEntry.ReversalIndicator.ORIGINAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -480,7 +481,8 @@ class BankStatementTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private static BankStatementEntry creditEntry(String amount) {
@@ -494,7 +496,8 @@ class BankStatementTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 
   private static BankStatementEntry debitEntry(String amount) {
@@ -508,6 +511,7 @@ class BankStatementTest {
         null,
         null,
         null,
-        true);
+        true,
+        ORIGINAL);
   }
 }

@@ -57,7 +57,9 @@ class TransactionExportUploaderTest {
                 "month-folder-id", "Tehingud_UUID_20260216_1630.xlsx", new byte[] {7, 8}))
         .willReturn("https://drive.google.com/uuid-workbook");
 
-    var result = uploader.uploadExports("root-id", TRADE_DATE, HALF_PAST_FOUR_IN_TALLINN, files);
+    var result =
+        uploader.uploadExports(
+            "root-id", TRADE_DATE, FileStamp.firstPackage(HALF_PAST_FOUR_IN_TALLINN), files);
 
     assertThat(result)
         .isEqualTo(
@@ -77,15 +79,39 @@ class TransactionExportUploaderTest {
 
     var result =
         uploader.uploadExports(
-            "root-id", TRADE_DATE, HALF_PAST_FOUR_IN_TALLINN, Map.of(SEB_FUND, new byte[] {1, 2}));
+            "root-id",
+            TRADE_DATE,
+            FileStamp.firstPackage(HALF_PAST_FOUR_IN_TALLINN),
+            Map.of(SEB_FUND, new byte[] {1, 2}));
 
     assertThat(result).isEqualTo(Map.of("sebFundXlsx", "https://drive.google.com/fund-only"));
     then(driveClient).should(times(1)).uploadFile(any(), any(), any());
   }
 
   @Test
+  void uploadExports_namesTheDaysSecondPackagesFilesWithItsNumber() {
+    given(driveClient.getOrCreateFolder("root-id", "2026")).willReturn("year-folder-id");
+    given(driveClient.getOrCreateFolder("year-folder-id", "02")).willReturn("month-folder-id");
+    given(
+            driveClient.uploadFile(
+                "month-folder-id", "FT_ETF_orders_16022026_2.xlsx", new byte[] {5, 6}))
+        .willReturn("https://drive.google.com/ft-etf-2");
+
+    var result =
+        uploader.uploadExports(
+            "root-id",
+            TRADE_DATE,
+            new FileStamp(HALF_PAST_FOUR_IN_TALLINN, 2),
+            Map.of(FT_ETF, new byte[] {5, 6}));
+
+    assertThat(result).isEqualTo(Map.of("ftEtfXlsx", "https://drive.google.com/ft-etf-2"));
+  }
+
+  @Test
   void uploadExports_returnsEmptyMapWhenNoFiles() {
-    var result = uploader.uploadExports("root-id", TRADE_DATE, HALF_PAST_FOUR_IN_TALLINN, Map.of());
+    var result =
+        uploader.uploadExports(
+            "root-id", TRADE_DATE, FileStamp.firstPackage(HALF_PAST_FOUR_IN_TALLINN), Map.of());
 
     assertThat(result).isEmpty();
     verifyNoInteractions(driveClient);

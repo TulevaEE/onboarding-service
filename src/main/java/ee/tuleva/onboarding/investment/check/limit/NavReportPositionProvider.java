@@ -40,16 +40,16 @@ class NavReportPositionProvider {
         .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
-  Optional<BigDecimal> getCalculatedAum(TulevaFund fund, LocalDate navDate) {
+  Optional<BigDecimal> getGrossAssetValue(TulevaFund fund, LocalDate navDate) {
     return jdbcClient
         .sql(
             """
-            SELECT market_value
+            SELECT SUM(CASE WHEN account_type = 'CASH' AND market_value < 0 THEN 0
+                       ELSE market_value END)
             FROM nav_report
             WHERE fund_code = :fundCode
               AND nav_date = :navDate
-              AND account_type = 'UNITS'
-              AND account_name = 'Total outstanding units:'
+              AND account_type IN ('SECURITY', 'CASH', 'RECEIVABLES')
               AND calculation_id = (
                 SELECT calculation_id FROM nav_report
                 WHERE fund_code = :fundCode AND nav_date = :navDate

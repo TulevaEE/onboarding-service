@@ -157,6 +157,19 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
   @Query(
       value =
           """
+          SELECT * FROM nav_report
+          WHERE fund_code = :fundCode AND nav_date < :navDate
+            AND account_type = 'NAV'
+            AND published_at IS NOT NULL
+          ORDER BY nav_date DESC, published_at DESC, id DESC LIMIT 1
+          """,
+      nativeQuery = true)
+  Optional<NavReportRow> findLatestSentNavRowBefore(
+      @Param("fundCode") String fundCode, @Param("navDate") LocalDate navDate);
+
+  @Query(
+      value =
+          """
           SELECT COALESCE(SUM(nr.market_value), 0)
           FROM nav_report nr
           WHERE nr.fund_code = :fundCode AND nr.nav_date = :navDate
@@ -190,6 +203,25 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
           """,
       nativeQuery = true)
   BigDecimal sumPublishedCalculationMarketValueByAccountTypes(
+      @Param("fundCode") String fundCode,
+      @Param("navDate") LocalDate navDate,
+      @Param("accountTypes") List<String> accountTypes);
+
+  @Query(
+      value =
+          """
+          SELECT SUM(nr.market_value)
+          FROM nav_report nr
+          WHERE nr.fund_code = :fundCode AND nr.nav_date = :navDate
+            AND nr.account_type IN (:accountTypes)
+            AND nr.calculation_id = (
+              SELECT calculation_id FROM nav_report
+              WHERE nav_date = :navDate AND fund_code = :fundCode
+              ORDER BY id DESC LIMIT 1
+            )
+          """,
+      nativeQuery = true)
+  Optional<BigDecimal> sumLatestCalculationMarketValueByAccountTypes(
       @Param("fundCode") String fundCode,
       @Param("navDate") LocalDate navDate,
       @Param("accountTypes") List<String> accountTypes);
@@ -232,6 +264,11 @@ public interface NavReportRepository extends JpaRepository<NavReportRow, Long> {
         || findLatestCalculationId(fundCode, navDate)
             .filter(latest -> !latest.equals(calculationId))
             .isPresent();
+  }
+
+  default boolean isHeldForReview(String fundCode, LocalDate navDate) {
+    return !existsPublishedByNavDateAndFundCode(navDate, fundCode)
+        && findLatestUnsentUnitsRow(fundCode, navDate).isPresent();
   }
 
   default Optional<UUID> findLatestCalculationId(String fundCode, LocalDate navDate) {

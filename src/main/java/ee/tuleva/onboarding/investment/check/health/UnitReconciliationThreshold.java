@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -31,8 +32,11 @@ public class UnitReconciliationThreshold {
   private Long id;
 
   @Enumerated(STRING)
-  @Column(name = "fund_code", nullable = false, unique = true)
+  @Column(name = "fund_code", nullable = false)
   private TulevaFund fundCode;
+
+  @Column(name = "effective_date", nullable = false)
+  private LocalDate effectiveDate;
 
   @Column(name = "warning_units", nullable = false)
   private BigDecimal warningUnits;
@@ -41,9 +45,6 @@ public class UnitReconciliationThreshold {
   @Column(name = "fail_units")
   private BigDecimal failUnits;
 
-  @Column(name = "created_at")
+  @Column(name = "created_at", insertable = false, updatable = false)
   private Instant createdAt;
-
-  @Column(name = "updated_at")
-  private Instant updatedAt;
 }

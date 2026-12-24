@@ -28,6 +28,18 @@ class TransactionExecutionMapper {
     return execution;
   }
 
+  TransactionExecution replaceWith(
+      TransactionExecution execution,
+      SebPendingTransactionRow row,
+      TransactionOrder order,
+      LocalDate reportedDate) {
+    execution.setScheduledSettlementDate(null);
+    execution.setNavDate(null);
+    applyTo(execution, row, order);
+    execution.setReportedDate(reportedDate);
+    return execution;
+  }
+
   TransactionExecution applyTo(
       TransactionExecution execution, SebPendingTransactionRow row, TransactionOrder order) {
     execution.setOrderId(order.getId());

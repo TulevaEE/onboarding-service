@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.investment.kid;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.WARNING;
+import static java.math.RoundingMode.HALF_UP;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 record KidCalculationDigest(
     TulevaFund fund,
@@ -23,9 +25,11 @@ record KidCalculationDigest(
     List<StoredKidCalculation> stored,
     Map<Long, List<PrintedScenario>> printedScenarios,
     List<StoredKidCalculation> unpublished,
-    List<KidFailedMonth> failedMonths)
+    List<KidFailedMonth> failedMonths,
+    @Nullable KidInForceCheck kidInForce)
     implements KidDigestMessage {
 
+  private static final int ONGOING_CHARGES_SHOWN_TO_THE_OCF_DECIMALS = 8;
   private static final int FRACTION_TO_PERCENT = 2;
   private static final int PERCENT_SHOWN_WITH_AT_LEAST_DECIMALS = 2;
   private static final String NEXT = "Next: ";
@@ -33,24 +37,53 @@ record KidCalculationDigest(
       "kontrolli KID-i hinnaseeriat põhjuses nimetatud kuupäevadel; parandatud andmetega"
           + " arvutab töö kuu järgmisel tööpäeval uuesti";
 
+  KidCalculationDigest(
+      TulevaFund fund,
+      int holdingPeriodYears,
+      List<StoredKidCalculation> stored,
+      Map<Long, List<PrintedScenario>> printedScenarios,
+      List<StoredKidCalculation> unpublished,
+      List<KidFailedMonth> failedMonths) {
+    this(fund, holdingPeriodYears, stored, printedScenarios, unpublished, failedMonths, null);
+  }
+
   @Override
   public String text() {
     return Stream.of(
             Stream.of("%s põhiteabe kuu stsenaariumid".formatted(fund.getCode())),
             stored.stream().map(this::monthLine),
             failedMonths.stream().map(KidCalculationDigest::failedMonthLine),
+            kidInForceFindings(),
             awaitingPublication(),
             fixes(),
-            failedMonths.stream().map(this::failedMonthFix))
+            failedMonths.stream().map(this::failedMonthFix),
+            kidInForceNextSteps())
         .flatMap(lines -> lines)
         .collect(joining("\n"));
   }
 
   @Override
   public Severity severity() {
-    return failedMonths.isEmpty() && stored.stream().allMatch(StoredKidCalculation::complete)
+    return failedMonths.isEmpty()
+            && stored.stream().allMatch(StoredKidCalculation::complete)
+            && !kidInForceNeedsAttention()
         ? INFO
         : WARNING;
+  }
+
+  private boolean kidInForceNeedsAttention() {
+    var check = kidInForce;
+    return check != null && check.needsAttention();
+  }
+
+  private Stream<String> kidInForceFindings() {
+    var check = kidInForce;
+    return check == null ? Stream.empty() : check.findings();
+  }
+
+  private Stream<String> kidInForceNextSteps() {
+    var check = kidInForce;
+    return check == null ? Stream.empty() : check.nextSteps();
   }
 
   private static String failedMonthLine(KidFailedMonth failed) {
@@ -76,7 +109,8 @@ record KidCalculationDigest(
         .formatted(
             calculation.month(),
             calculation.id(),
-            percentInFull(ocf.ongoingCharges()),
+            percentInFull(
+                ocf.ongoingCharges().setScale(ONGOING_CHARGES_SHOWN_TO_THE_OCF_DECIMALS, HALF_UP)),
             holdingPeriodAmounts(calculation.id()));
   }
 
@@ -155,6 +189,8 @@ record KidCalculationDigest(
                       "kanna KID-i jooksvate tasude näitaja agent-gateway `ocf.publish_given`"
                           + " kaudu";
                   case SERIES_STOPPED, NO_PRICES -> "kontrolli KID-i hinnaseeria voogu";
+                  case ONGOING_CHARGES_OUT_OF_RANGE ->
+                      "kontrolli kehtiva KID-i jooksvate tasude ja tehingukulude näitajat";
                 })
         .orElse(FIX_THE_DATA_AND_THE_NEXT_WORKING_DAY_RECALCULATES);
   }

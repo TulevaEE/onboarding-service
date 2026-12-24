@@ -44,6 +44,7 @@ class FeeBaseCompletenessCheckerTest {
   private static final LocalDate SATURDAY = LocalDate.of(2026, 6, 6);
   private static final BigDecimal NAV_TOTAL = new BigDecimal("1000000.00");
   private static final BigDecimal ASSET_TOTAL = new BigDecimal("1080000.00");
+  private static final BigDecimal SWAPPED_QUANTITIES_OVERSTATEMENT = new BigDecimal("21165.30");
 
   @Mock private FeeAccrualRepository feeAccrualRepository;
   @Mock private FundNavQueryService fundNavQueryService;
@@ -306,6 +307,56 @@ class FeeBaseCompletenessCheckerTest {
     assertThat(check(TKF100).getFirst().severity()).isEqualTo(PASS);
   }
 
+  @Test
+  void aBaseFollowingAnUnsentRevisionOfThePublishedNavPasses() {
+    var revised = NAV_TOTAL.subtract(SWAPPED_QUANTITIES_OVERSTATEMENT);
+    givenAccruals(base(WORKING_DAY, MANAGEMENT, revised), base(WORKING_DAY, DEPOT, revised));
+    givenNavFeeBaseTotal(WORKING_DAY, NAV_TOTAL);
+    givenLatestCalculationFeeBaseTotal(WORKING_DAY, revised);
+
+    assertThat(check(TUK75)).singleElement().extracting(FeeCheckFinding::severity).isEqualTo(PASS);
+  }
+
+  @Test
+  void aBaseMatchingNeitherThePublishedNavNorItsUnsentRevisionFails() {
+    var revised = NAV_TOTAL.subtract(SWAPPED_QUANTITIES_OVERSTATEMENT);
+    var neither = revised.subtract(new BigDecimal("5.00"));
+    givenAccruals(base(WORKING_DAY, MANAGEMENT, neither), base(WORKING_DAY, DEPOT, neither));
+    givenNavFeeBaseTotal(WORKING_DAY, NAV_TOTAL);
+    givenLatestCalculationFeeBaseTotal(WORKING_DAY, revised);
+
+    assertThat(check(TUK75)).singleElement().extracting(FeeCheckFinding::severity).isEqualTo(FAIL);
+  }
+
+  @Test
+  void feeTypesFollowingDifferentCalculationsOfTheSameDayFail() {
+    var revised = NAV_TOTAL.subtract(SWAPPED_QUANTITIES_OVERSTATEMENT);
+    givenAccruals(base(WORKING_DAY, MANAGEMENT, NAV_TOTAL), base(WORKING_DAY, DEPOT, revised));
+    givenNavFeeBaseTotal(WORKING_DAY, NAV_TOTAL);
+    givenLatestCalculationFeeBaseTotal(WORKING_DAY, revised);
+
+    assertThat(check(TUK75)).singleElement().extracting(FeeCheckFinding::severity).isEqualTo(FAIL);
+  }
+
+  @Test
+  void aSavingsFundBaseFollowingAnUnsentRevisionCountsTheBlackrockAdjustmentOnTheRevisionToo() {
+    var blackrock = new BigDecimal("56980.96");
+    var revised = NAV_TOTAL.subtract(SWAPPED_QUANTITIES_OVERSTATEMENT);
+    givenAccruals(
+        base(WORKING_DAY, MANAGEMENT, revised.add(blackrock)),
+        base(WORKING_DAY, DEPOT, revised.add(blackrock)));
+    given(fundNavQueryService.findFeeBaseComponentTotal("TKF100", WORKING_DAY))
+        .willReturn(Optional.of(NAV_TOTAL));
+    given(fundNavQueryService.findLatestFeeBaseComponentTotal("TKF100", WORKING_DAY))
+        .willReturn(Optional.of(revised));
+    given(
+            navLedgerRepository.getSystemAccountBalanceBefore(
+                BLACKROCK_ADJUSTMENT.getAccountName(TKF100), navCutoffCharging(WORKING_DAY)))
+        .willReturn(blackrock);
+
+    assertThat(check(TKF100).getFirst().severity()).isEqualTo(PASS);
+  }
+
   private static Instant navCutoffCharging(LocalDate positionReportDate) {
     return new PublicHolidays()
         .nextWorkingDay(positionReportDate)
@@ -360,6 +411,11 @@ class FeeBaseCompletenessCheckerTest {
 
   private void givenNavFeeBaseTotal(LocalDate date, BigDecimal total) {
     given(fundNavQueryService.findFeeBaseComponentTotal("TUK75", date))
+        .willReturn(Optional.of(total));
+  }
+
+  private void givenLatestCalculationFeeBaseTotal(LocalDate date, BigDecimal total) {
+    given(fundNavQueryService.findLatestFeeBaseComponentTotal("TUK75", date))
         .willReturn(Optional.of(total));
   }
 

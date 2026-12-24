@@ -29,4 +29,8 @@ public class PortfolioBaselineEntry {
   @NotNull private BigDecimal quantity;
 
   @NotNull private BigDecimal avgUnitCost;
+
+  BigDecimal totalCost() {
+    return quantity.multiply(avgUnitCost);
+  }
 }

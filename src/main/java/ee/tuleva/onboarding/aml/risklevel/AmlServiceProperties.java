@@ -14,7 +14,9 @@ record AmlServiceProperties(
     Duration highRiskConnectTimeout,
     Duration highRiskReadTimeout,
     Duration kycOnboardingConnectTimeout,
-    Duration kycOnboardingReadTimeout) {
+    Duration kycOnboardingReadTimeout,
+    Duration screeningConnectTimeout,
+    Duration screeningReadTimeout) {
 
   Optional<String> configuredApiToken() {
     return Optional.ofNullable(apiToken).filter(token -> !token.isBlank());

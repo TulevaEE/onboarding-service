@@ -5,12 +5,15 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Se
 import static java.time.temporal.ChronoUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mock.Strictness.LENIENT;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 
@@ -25,6 +28,7 @@ import ee.tuleva.onboarding.investment.event.RunPevaRavaFlowRecalcRequested;
 import ee.tuleva.onboarding.investment.event.RunPevaRavaPhaseUpdateRequested;
 import ee.tuleva.onboarding.investment.event.RunPortfolioCostBasisRebuildFromBaselineRequested;
 import ee.tuleva.onboarding.investment.event.RunR16FlowRecalcRequested;
+import ee.tuleva.onboarding.investment.event.RunSebFundConfirmationBackfillRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReconciliationBackfillRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReconciliationRequested;
 import ee.tuleva.onboarding.investment.event.RunSebPendingTransactionReportReconciliationRequested;
@@ -32,6 +36,7 @@ import ee.tuleva.onboarding.investment.event.RunSebTradeListingCheckRequested;
 import ee.tuleva.onboarding.investment.event.RunSettlementFromBankRequested;
 import ee.tuleva.onboarding.investment.event.RunTrackingDifferenceBackfillRequested;
 import ee.tuleva.onboarding.investment.event.RunTrackingDifferenceCheckRequested;
+import ee.tuleva.onboarding.investment.jobrun.JobRunRecorder;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.time.MutableClock;
@@ -42,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -54,14 +60,50 @@ import org.springframework.context.ApplicationEventPublisher;
 @ExtendWith(MockitoExtension.class)
 class JobTriggerPollerTest {
 
-  @Mock(strictness = Mock.Strictness.LENIENT)
+  @Mock(strictness = LENIENT)
   JobTriggerRepository repository;
 
   @Mock ApplicationEventPublisher eventPublisher;
   @Mock OperationsNotificationService notificationService;
   @Spy JobTriggerLease jobTriggerLease = new JobTriggerLease();
 
+  @Mock(strictness = LENIENT)
+  JobRunRecorder recorder;
+
   @InjectMocks JobTriggerPoller poller;
+
+  @BeforeEach
+  void theRecorderRunsEachTriggeredJob() {
+    willAnswer(
+            recorded -> {
+              recorded.<Runnable>getArgument(2).run();
+              return null;
+            })
+        .given(recorder)
+        .recordTriggered(anyString(), anyLong(), any());
+  }
+
+  @Test
+  void aTriggeredJobIsRecordedUnderItsTriggerNameAndId() {
+    var trigger = JobTrigger.builder().jobName("LimitCheckJob").status("PENDING").build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(recorder).should().recordTriggered(eq("LimitCheckJob"), eq(trigger.getId()), any());
+    then(eventPublisher).should().publishEvent(any(RunLimitCheckRequested.class));
+  }
+
+  @Test
+  void aTriggeredJobRunsOnlyInsideItsRecordedRun() {
+    willDoNothing().given(recorder).recordTriggered(anyString(), anyLong(), any());
+    var trigger = JobTrigger.builder().jobName("LimitCheckJob").status("PENDING").build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(eventPublisher).shouldHaveNoInteractions();
+  }
 
   @Test
   void publishesEventForPendingTrigger() {
@@ -120,6 +162,18 @@ class JobTriggerPollerTest {
     poller.poll();
 
     then(eventPublisher).should().publishEvent(new RunSebTradeListingCheckRequested());
+    thenCompleted(trigger);
+  }
+
+  @Test
+  void aSebFundConfirmationBackfillTriggerRecordsEveryConfirmationKeptInS3() {
+    var trigger =
+        JobTrigger.builder().jobName("SebFundConfirmationBackfillJob").status("PENDING").build();
+    givenPending(trigger);
+
+    poller.poll();
+
+    then(eventPublisher).should().publishEvent(new RunSebFundConfirmationBackfillRequested());
     thenCompleted(trigger);
   }
 

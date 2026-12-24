@@ -3,9 +3,11 @@ package ee.tuleva.onboarding.investment.report.publishing.data;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.instrument.InstrumentReferenceFixture;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
+import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportRefusedException;
 import ee.tuleva.onboarding.investment.report.publishing.data.InvestmentReportRowsBuilder.CashAccountInfo;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportRow;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisSnapshot;
@@ -29,13 +31,29 @@ class InvestmentReportRowsBuilderTest {
   private static final LocalDate NAV_DATE = LocalDate.of(2026, 3, 31);
 
   @Test
+  void buildSecurityRowsRefusesASecurityWithoutAnIsinBeforeLookingUpInstruments() {
+    var sec =
+        navRow(
+            "SECURITY",
+            "Fund A",
+            null,
+            new BigDecimal("100"),
+            new BigDecimal("50"),
+            new BigDecimal("5000"));
+
+    assertThatThrownBy(
+            () -> builder.buildSecurityRows(List.of(sec), Map.of(), new BigDecimal("12000")))
+        .isInstanceOf(InvestmentReportRefusedException.class);
+    verifyNoInteractions(instrumentReferenceService);
+  }
+
+  @Test
   void buildSecurityRowsThrowsWhenMarketValueMissing() {
     var sec = navRow("SECURITY", "Fund A", "IE0009FT4LX4", new BigDecimal("100"), null, null);
 
     assertThatThrownBy(
             () -> builder.buildSecurityRows(List.of(sec), Map.of(), new BigDecimal("12000")))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("no market value");
+        .isInstanceOf(InvestmentReportRefusedException.class);
   }
 
   @Test

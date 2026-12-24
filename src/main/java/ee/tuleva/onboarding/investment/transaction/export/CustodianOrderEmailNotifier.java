@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.export;
 
+import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.markedSentByHand;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.noResultRecorded;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.notBuilt;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.notSent;
@@ -7,6 +8,7 @@ import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlack
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.resultUnknown;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.sent;
 import static ee.tuleva.onboarding.investment.transaction.export.OrderEmailSlackText.sentButNotToEveryCopy;
+import static ee.tuleva.onboarding.investment.transaction.export.SentLine.PER_PACKAGE_BY_THE_DASHBOARD;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.TRADING;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Severity.INFO;
 import static ee.tuleva.onboarding.notification.email.EmailSendResult.Outcome.SENT;
@@ -14,11 +16,15 @@ import static java.util.stream.Collectors.joining;
 
 import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
+import ee.tuleva.onboarding.investment.transaction.TradePageLink;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.notification.OperationsNotificationService.Severity;
 import ee.tuleva.onboarding.notification.email.EmailSendResult;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -28,6 +34,9 @@ class CustodianOrderEmailNotifier {
 
   private final OperationsNotificationService notificationService;
   private final OrderEmailAlertRows alertRows;
+
+  @Value(TradePageLink.URL_PROPERTY)
+  private final @Nullable String tradePageUrl;
 
   void reportSendAttempt(OrderEmailSummary summary) {
     alertRows.recordSendAttempt(
@@ -46,10 +55,29 @@ class CustodianOrderEmailNotifier {
           case FAILED -> notSent(summary, cause(result));
           case UNKNOWN -> resultUnknown(summary, cause(result));
         };
-    post(
-        summary.key(),
-        text,
-        result.outcome() == SENT && everyoneAccepted ? INFO : problemSeverity(summary.email()));
+    if (result.outcome() != SENT || !everyoneAccepted) {
+      post(summary.key(), text, problemSeverity(summary.email()));
+    } else if (summary.sentLine() == PER_PACKAGE_BY_THE_DASHBOARD) {
+      leaveToTheDashboard(summary.key(), text);
+    } else {
+      post(summary.key(), text, INFO);
+    }
+  }
+
+  private void leaveToTheDashboard(String emailKey, String text) {
+    Runnable record = () -> alertRows.recordSendResultLeftToTheDashboard(emailKey, text);
+    if (!written(emailKey, record) && !written(emailKey, record)) {
+      log.error(
+          "Order email send result not recorded on retry either, so the scheduled run may post an"
+              + " UNKNOWN for this email: emailKey={}, leftToTheDashboard=true, text={}",
+          emailKey,
+          text);
+    }
+  }
+
+  void postMarkedSentByHand(
+      OrderEmailSummary summary, String markedBy, Instant markedAt, String note) {
+    postedToSlack(summary.key(), markedSentByHand(summary, markedBy, markedAt, note), INFO);
   }
 
   void recordNotBuilt(OrderEmailSummary summary, String problem) {
@@ -106,7 +134,7 @@ class CustodianOrderEmailNotifier {
 
   private boolean postedToSlack(String emailKey, String text, Severity severity) {
     try {
-      notificationService.sendMessage(text, TRADING, severity);
+      notificationService.sendMessage(TradePageLink.below(text, tradePageUrl), TRADING, severity);
       return true;
     } catch (RuntimeException e) {
       log.warn(

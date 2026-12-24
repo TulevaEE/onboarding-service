@@ -7,6 +7,8 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,10 +22,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -144,6 +148,39 @@ class NavSelfHealJobTest {
     verify(navCalculationJob).recoverPipeline(eq(TUK75), any());
     verify(navCalculationJob).recoverPipeline(eq(TUK00), any());
     verify(navCalculationJob).recoverPipeline(eq(TUV100), any());
+  }
+
+  @Test
+  void healIfNeeded_recoversTuv100BeforeTkf100_whenBothMissingPastTheirCutoff() {
+    var job = jobOn(WED_1325_UTC);
+
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    stubAllPublished(today);
+    stubMissing(today, TKF100);
+    stubMissing(today, TUV100);
+
+    job.healIfNeeded();
+
+    InOrder inOrder = inOrder(navCalculationJob);
+    inOrder.verify(navCalculationJob).recoverPipeline(TUV100, List.of(TUV100));
+    inOrder.verify(navCalculationJob).recoverPipeline(TKF100, List.of(TKF100));
+  }
+
+  @Test
+  void healIfNeeded_stillRecoversTkf100_whenTuv100RecoveryThrows() {
+    var job = jobOn(WED_1325_UTC);
+
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    stubAllPublished(today);
+    stubMissing(today, TKF100);
+    stubMissing(today, TUV100);
+    willThrow(new IllegalStateException("NAV recovery failed: fund=TUV100"))
+        .given(navCalculationJob)
+        .recoverPipeline(TUV100, List.of(TUV100));
+
+    job.healIfNeeded();
+
+    verify(navCalculationJob).recoverPipeline(TKF100, List.of(TKF100));
   }
 
   @Test

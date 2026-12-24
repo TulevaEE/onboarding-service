@@ -68,6 +68,9 @@ public class MandateService {
 
   public Mandate save(
       AuthenticatedPerson authenticatedPerson, CreateMandateCommand createMandateCommand) {
+    if (authenticatedPerson.isRepresentingAnotherPerson()) {
+      throw InvalidMandateException.representingAnotherPerson();
+    }
     mandateValidator.validate(createMandateCommand, authenticatedPerson);
     User user = userService.getById(authenticatedPerson.getUserIdOrThrow()).orElseThrow();
     ConversionResponse conversion = conversionService.getConversion(user);

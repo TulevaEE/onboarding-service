@@ -116,7 +116,7 @@ public class TransactionExportService {
   }
 
   public byte[] generateSebFundExport(
-      List<TransactionOrder> orders, Map<String, String> labelsByIsin) {
+      List<TransactionOrder> orders, InstrumentDisplayNames displayNames) {
     List<TransactionOrder> fundOrders =
         orders.stream().filter(BrokerOrders::isSebFundOrder).toList();
 
@@ -125,7 +125,7 @@ public class TransactionExportService {
     lines.add(sebFundPreambleRow("Fund units"));
     lines.add(String.join(CSV_DELIMITER, SEB_FUND_HEADERS));
     for (var order : fundOrders) {
-      lines.add(sebFundDataRow(order, labelsByIsin));
+      lines.add(sebFundDataRow(order, displayNames));
     }
 
     return String.join("\n", lines).getBytes(UTF_8);
@@ -138,7 +138,7 @@ public class TransactionExportService {
     return String.join(CSV_DELIMITER, cells);
   }
 
-  private String sebFundDataRow(TransactionOrder order, Map<String, String> labelsByIsin) {
+  private String sebFundDataRow(TransactionOrder order, InstrumentDisplayNames displayNames) {
     boolean isSell = order.getTransactionType() != BUY;
     String[] cells = new String[SEB_FUND_HEADERS.length];
     Arrays.fill(cells, "");
@@ -148,7 +148,7 @@ public class TransactionExportService {
     cells[3] = fundAccounts.cashAccount(order.getFund());
     cells[4] = "EUR";
     cells[5] = isSell ? "REDM" : "SUBS";
-    cells[8] = labelsByIsin.getOrDefault(order.getInstrumentIsin(), "");
+    cells[8] = displayNames.of(order.getInstrumentIsin());
     cells[9] = order.getInstrumentIsin();
     if (isSell) {
       if (order.getOrderQuantity() != null) {
@@ -194,7 +194,7 @@ public class TransactionExportService {
 
   public byte[] generateFtEtfExport(
       List<TransactionOrder> orders,
-      Map<String, String> labelsByIsin,
+      InstrumentDisplayNames displayNames,
       Map<String, String> bbgByIsin,
       LocalDate tradeDate) {
     List<TransactionOrder> ftOrders = orders.stream().filter(BrokerOrders::isFtOrder).toList();
@@ -220,7 +220,7 @@ public class TransactionExportService {
         if (aggregation.settlementDate != null) {
           createDateCell(row, 4, aggregation.settlementDate, dateStyle);
         }
-        row.createCell(5).setCellValue(labelsByIsin.getOrDefault(aggregation.isin, ""));
+        row.createCell(5).setCellValue(displayNames.of(aggregation.isin));
         row.createCell(6).setCellValue(aggregation.isin);
         row.createCell(7).setCellValue(aggregation.totalAmount.doubleValue());
         createFundQuantityCell(row, 8, aggregation.quantityByFund.getOrDefault(TKF100, ZERO));

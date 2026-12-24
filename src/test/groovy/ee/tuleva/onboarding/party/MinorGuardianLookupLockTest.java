@@ -10,11 +10,13 @@ import javax.sql.DataSource;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 class MinorGuardianLookupLockTest {
 
   @Autowired private DataSource dataSource;
+
+  @AfterEach
+  void deleteTheLockRow() {
+    JdbcClient.create(dataSource).sql("DELETE FROM shedlock").update();
+  }
 
   @Test
   void letsOnlyOneLookupHoldItAtATime() {

@@ -24,6 +24,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.jspecify.annotations.Nullable;
 
 @Data
 @Builder
@@ -57,6 +58,8 @@ class TrackingDifferenceEvent {
   @NotNull private boolean breach;
 
   private int consecutiveBreachDays;
+
+  private @Nullable Boolean navResidualBreach;
 
   @NotNull
   @Builder.Default

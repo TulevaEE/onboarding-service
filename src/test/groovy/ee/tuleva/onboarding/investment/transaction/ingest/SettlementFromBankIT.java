@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACT
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SETTLED;
 import static ee.tuleva.onboarding.investment.transaction.SettlementSource.BANK_STATEMENT;
 import static ee.tuleva.onboarding.investment.transaction.SettlementSource.PENDING_REPORT_ABSENCE;
@@ -27,6 +28,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.banking.StoredTradeReferences;
 import ee.tuleva.onboarding.banking.seb.SebIntegrationTest;
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
@@ -34,7 +36,11 @@ import ee.tuleva.onboarding.investment.event.RunPortfolioCostBasisRebuildFromBas
 import ee.tuleva.onboarding.investment.event.trigger.JobTriggerQueue;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.transaction.CorrectionApproval;
+import ee.tuleva.onboarding.investment.transaction.DashboardConfirmations.Confirmation;
+import ee.tuleva.onboarding.investment.transaction.MissingExecutionRequest;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrections;
 import ee.tuleva.onboarding.investment.transaction.SettlementSource;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
@@ -88,6 +94,7 @@ class SettlementFromBankIT {
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private JobTriggerQueue jobTriggerQueue;
   @Autowired private StoredTradeReferences storedTradeReferences;
+  @Autowired private RegisterCorrections registerCorrections;
   private final OperationsNotificationService notificationService =
       mock(OperationsNotificationService.class);
 
@@ -115,6 +122,43 @@ class SettlementFromBankIT {
         .singleElement()
         .satisfies(
             event -> assertThat(event.getPayload()).containsEntry("reportDate", "2026-02-12"));
+  }
+
+  @Test
+  void anExecutionRecordedByARegisterCorrection_settlesFromTheBankLikeAReconciledOne() {
+    TransactionOrder order = executedOrder(OrderVenue.SEB, "11704");
+    order.setOrderStatus(SENT);
+    orderRepository.save(order);
+    entityManager.flush();
+    registerCorrections.recordMissingExecution(
+        order.getId(),
+        new MissingExecutionRequest(
+            new BigDecimal("11704"),
+            new BigDecimal("17.86"),
+            LocalDate.of(2026, 2, 10),
+            LocalDate.of(2026, 2, 12),
+            "DLA0553690",
+            "SEB listed the trade without our reference",
+            new CorrectionApproval(
+                "proposal-1",
+                new Confirmation(
+                    "proposer@tuleva.ee",
+                    "Proposing Operator",
+                    Instant.parse("2026-02-24T08:00:00Z")),
+                new Confirmation(
+                    "approver@tuleva.ee",
+                    "Approving Operator",
+                    Instant.parse("2026-02-24T09:00:00Z")))),
+        new StatedOperator("approver@tuleva.ee", "Approving Operator", "statement-1"));
+    bankBooks("DLA0553690", EJAP, "-209025.86", LocalDate.of(2026, 2, 12));
+
+    settleFromTheBank();
+
+    assertThat(settlementOf(order))
+        .extracting(TransactionSettlement::getReportDate, TransactionSettlement::getSource)
+        .containsExactly(LocalDate.of(2026, 2, 12), BANK_STATEMENT);
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(SETTLED);
   }
 
   @Test

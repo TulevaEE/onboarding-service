@@ -29,11 +29,11 @@ class AmlServiceConfiguration {
   private static void warnOfWhatAMissingApiTokenStops(AmlServiceProperties properties) {
     if (properties.configuredApiToken().isEmpty()) {
       log.warn(
-          "aml-service API token is not configured, so every KYC survey submission fails, every"
-              + " person and company redemption that screening does not freeze is held, at its"
-              + " screening deadline at the latest, until it is, no savings fund onboarding"
-              + " held for review moves on and no held redemption payout is released:"
-              + " missing=api-token (AML_SERVICE_API_TOKEN)");
+          "aml-service API token is not configured, so every sanctions and PEP screening and every"
+              + " KYC survey submission fails, every person and company redemption that screening"
+              + " does not freeze is held, at its screening deadline at the latest, until it is,"
+              + " no savings fund onboarding held for review moves on and no held redemption payout"
+              + " is released: missing=api-token (AML_SERVICE_API_TOKEN)");
     }
   }
 

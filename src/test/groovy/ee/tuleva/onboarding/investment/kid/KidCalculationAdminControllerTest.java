@@ -90,7 +90,7 @@ class KidCalculationAdminControllerTest {
                         "publicationId": 3,
                         "validFrom": "2026-01-12",
                         "ongoingCharges": 0.00500000,
-                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12"},
+                        "calculatedFrom": {"snapshotId": 11, "month": "2025-12", "kidTransactionCostId": null},
                         "rateSource": "CALCULATION_UNROUNDED"
                       },
                       "transactionCostSource": "PUBLISHED_OCF",
@@ -213,6 +213,7 @@ class KidCalculationAdminControllerTest {
                                 new BigDecimal("0.0051"),
                                 new BigDecimal("0.0281"),
                                 new BigDecimal("0.0230"))),
+                        "{\"transactionCostId\": 7, \"ongoingCharges\": 0.00446}",
                         new KidPublication(
                             TKF100,
                             JANUARY,
@@ -254,6 +255,7 @@ class KidCalculationAdminControllerTest {
                            "returnPerYearBeforeCosts": 0.0281,
                            "returnPerYearAfterCosts": 0.0230}
                         ],
+                        "costComposition": {"transactionCostId": 7, "ongoingCharges": 0.00446},
                         "published": {
                           "fund": "TKF100",
                           "month": "2026-01",

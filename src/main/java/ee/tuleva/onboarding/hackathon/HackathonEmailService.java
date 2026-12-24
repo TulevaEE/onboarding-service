@@ -30,7 +30,7 @@ public class HackathonEmailService {
             registration.getEmail(), templateName, getNameMergeVars(user), List.of("hackathon"));
 
     emailService
-        .send(user, message, templateName)
+        .send(message, templateName)
         .ifPresentOrElse(
             status ->
                 emailPersistenceService.save(

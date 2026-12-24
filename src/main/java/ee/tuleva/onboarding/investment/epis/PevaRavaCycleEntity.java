@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.epis;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static jakarta.persistence.EnumType.STRING;
 
-import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
@@ -19,7 +18,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.jspecify.annotations.Nullable;
 
 @Data
 @Builder
@@ -41,14 +39,6 @@ public class PevaRavaCycleEntity {
   @Enumerated(STRING)
   @Builder.Default
   private PevaRavaPhase phase = PevaRavaPhase.IGNORE;
-
-  @Nullable
-  @Column(name = "r17_report_id")
-  private Long r17ReportId;
-
-  @Nullable
-  @Column(name = "r21_report_id")
-  private Long r21ReportId;
 
   private Instant createdAt;
 

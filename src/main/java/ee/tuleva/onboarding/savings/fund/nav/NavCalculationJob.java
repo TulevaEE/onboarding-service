@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.savings.fund.nav.NavCalculationJob.FundOutcom
 import static ee.tuleva.onboarding.savings.fund.nav.NavCalculationJob.FundOutcome.SKIPPED;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPublication.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 
@@ -46,34 +47,43 @@ public class NavCalculationJob {
   private final PipelineTracker pipelineTracker;
   private final PipelineNotifier pipelineNotifier;
 
-  @Scheduled(
-      cron = "#{T(ee.tuleva.onboarding.tulevafund.TulevaFund).TKF100.navCronExpression()}",
-      zone = "Europe/Tallinn")
-  @SchedulerLock(name = "NavCalculationJob_TKF100", lockAtMostFor = "5m", lockAtLeastFor = "1m")
-  public void calculateDailyNav() {
-    runPipeline(TKF100, List.of(TKF100), PipelineRun.TriggerSource.SCHEDULED);
-  }
+  private static final List<TulevaFund> AFTERNOON_FUNDS_PENSIONIKESKUS_RELAYED_FIRST =
+      List.of(TUV100, TKF100);
 
   @Scheduled(
       cron = "#{T(ee.tuleva.onboarding.tulevafund.TulevaFund).TUK75.navCronExpression()}",
       zone = "Europe/Tallinn")
   @SchedulerLock(name = "NavCalculationJob_Pillar2", lockAtMostFor = "5m", lockAtLeastFor = "1m")
   public void calculatePillar2Nav() {
-    TulevaFund.getPillar2Funds()
-        .forEach(fund -> runPipeline(fund, List.of(fund), PipelineRun.TriggerSource.SCHEDULED));
+    runEachFundInItsOwnPipeline(TulevaFund.getPillar2Funds());
   }
 
   @Scheduled(
       cron = "#{T(ee.tuleva.onboarding.tulevafund.TulevaFund).TUV100.navCronExpression()}",
       zone = "Europe/Tallinn")
-  @SchedulerLock(name = "NavCalculationJob_Pillar3", lockAtMostFor = "5m", lockAtLeastFor = "1m")
-  public void calculatePillar3Nav() {
-    TulevaFund.getPillar3Funds()
-        .forEach(fund -> runPipeline(fund, List.of(fund), PipelineRun.TriggerSource.SCHEDULED));
+  @SchedulerLock(name = "NavCalculationJob_Afternoon", lockAtMostFor = "5m", lockAtLeastFor = "1m")
+  public void calculateAfternoonNav() {
+    runEachFundInItsOwnPipeline(AFTERNOON_FUNDS_PENSIONIKESKUS_RELAYED_FIRST);
   }
 
   public void recoverPipeline(TulevaFund trigger, List<TulevaFund> funds) {
     runPipeline(trigger, funds, PipelineRun.TriggerSource.SELF_HEAL);
+  }
+
+  private void runEachFundInItsOwnPipeline(List<TulevaFund> funds) {
+    funds.forEach(this::runScheduledPipelineWithoutStoppingTheNextFund);
+  }
+
+  private void runScheduledPipelineWithoutStoppingTheNextFund(TulevaFund fund) {
+    try {
+      runPipeline(fund, List.of(fund), PipelineRun.TriggerSource.SCHEDULED);
+    } catch (RuntimeException e) {
+      log.error(
+          "Scheduled NAV pipeline failed, continuing with the next fund: fund={}, error={}",
+          fund,
+          e.getMessage(),
+          e);
+    }
   }
 
   private void runPipeline(

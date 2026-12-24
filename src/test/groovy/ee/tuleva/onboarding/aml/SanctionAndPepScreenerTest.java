@@ -2,6 +2,10 @@ package ee.tuleva.onboarding.aml;
 
 import static ee.tuleva.onboarding.aml.AmlCheckType.*;
 import static ee.tuleva.onboarding.aml.ScreeningOutcome.*;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.POLITICALLY_EXPOSED;
+import static ee.tuleva.onboarding.aml.sanctions.ScreeningHit.SANCTIONED;
+import static java.time.ZoneOffset.UTC;
+import static java.time.temporal.ChronoUnit.DAYS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,23 +20,31 @@ import static org.mockito.quality.Strictness.LENIENT;
 import ee.tuleva.onboarding.aml.notification.AmlCheckCreatedEvent;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.PepAndSanctionCheckService;
+import ee.tuleva.onboarding.aml.sanctions.ScreeningHit;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.conversion.UserConversionService;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.country.Country;
 import ee.tuleva.onboarding.kyc.KycCountryService;
+import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -78,6 +90,11 @@ class SanctionAndPepScreenerTest {
     lenient()
         .when(amlCheckRepository.save(any(AmlCheck.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
+  }
+
+  @AfterEach
+  void resetClock() {
+    ClockHolder.setDefaultClock();
   }
 
   private User createUser(String personalCode, String firstName, String lastName, Long id) {
@@ -133,7 +150,8 @@ class SanctionAndPepScreenerTest {
     properties.set("topics", JsonNodeFactory.instance.arrayNode().add("role.pep").add("sanction"));
     result.set("properties", properties);
     results.add(result);
-    return new MatchResponse(results, JsonNodeFactory.instance.objectNode());
+    return new MatchResponse(
+        results, JsonNodeFactory.instance.objectNode(), Set.of(SANCTIONED, POLITICALLY_EXPOSED));
   }
 
   @Test
@@ -152,18 +170,12 @@ class SanctionAndPepScreenerTest {
     result1.set("properties", properties);
     results.add(result1);
     JsonNode query = objectMapper.createObjectNode();
-    MatchResponse matchResponse = new MatchResponse(results, query);
+    MatchResponse matchResponse = new MatchResponse(results, query, Set.of(POLITICALLY_EXPOSED));
 
     when(pepAndSanctionCheckService.match(user, country)).thenReturn(matchResponse);
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(false);
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .thenReturn(List.of());
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), SANCTION_OVERRIDE, true))
-        .thenReturn(List.of());
 
     // when
     List<AmlCheck> addedChecks =
@@ -189,203 +201,6 @@ class SanctionAndPepScreenerTest {
     assertTrue(addedChecks.contains(sanctionCheck));
 
     verify(eventPublisher, times(2)).publishEvent(any(AmlCheckCreatedEvent.class));
-  }
-
-  @Test
-  void addSanctionAndPepCheckIfMissing_considersOverrides() {
-    // given
-    User user = createUser("123", "First", "Last", 1L);
-    Set<Country> country = Countries.of("EE");
-
-    ArrayNode resultsArray = objectMapper.createArrayNode();
-    ObjectNode resultNode = JsonNodeFactory.instance.objectNode();
-    resultNode.put("id", "matchId123");
-    resultNode.put("match", true);
-    ObjectNode propertiesNode = JsonNodeFactory.instance.objectNode();
-    propertiesNode.set(
-        "topics", JsonNodeFactory.instance.arrayNode().add("role.pep").add("sanction"));
-    resultNode.set("properties", propertiesNode);
-    resultsArray.add(resultNode);
-    JsonNode queryNode = JsonNodeFactory.instance.objectNode();
-    MatchResponse matchResponse = new MatchResponse(resultsArray, queryNode);
-
-    when(pepAndSanctionCheckService.match(user, country)).thenReturn(matchResponse);
-    when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
-            anyString(), any(AmlCheckType.class), any(Instant.class)))
-        .thenReturn(false);
-
-    AmlCheck pepOverride =
-        AmlCheck.builder()
-            .type(POLITICALLY_EXPOSED_PERSON_OVERRIDE)
-            .success(true)
-            .metadata(Map.of("results", List.of(Map.of("id", "matchId123"))))
-            .build();
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .thenReturn(List.of(pepOverride));
-
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), SANCTION_OVERRIDE, true))
-        .thenReturn(List.of());
-
-    // when
-    List<AmlCheck> addedChecks =
-        sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
-
-    // then
-    verify(amlCheckRepository, times(2)).save(amlCheckCaptor.capture());
-    List<AmlCheck> savedChecks = amlCheckCaptor.getAllValues();
-    AmlCheck pepAutoCheck =
-        savedChecks.stream()
-            .filter(c -> c.getType() == POLITICALLY_EXPOSED_PERSON_AUTO)
-            .findFirst()
-            .orElseThrow();
-    AmlCheck sanctionCheck =
-        savedChecks.stream().filter(c -> c.getType() == SANCTION).findFirst().orElseThrow();
-
-    assertTrue(pepAutoCheck.isSuccess(), "PEP check should be successful due to override");
-    assertFalse(
-        sanctionCheck.isSuccess(), "Sanction check should fail as there's a match and no override");
-  }
-
-  @Test
-  void blanketOverrideWithoutResultsMetadata_appliesToAllMatches() {
-    // given
-    User user = createUser("123", "First", "Last", 1L);
-    Set<Country> country = Countries.of("EE");
-
-    ArrayNode resultsArray = objectMapper.createArrayNode();
-    ObjectNode resultNode = JsonNodeFactory.instance.objectNode();
-    resultNode.put("id", "matchId123");
-    resultNode.put("match", true);
-    ObjectNode propertiesNode = JsonNodeFactory.instance.objectNode();
-    propertiesNode.set("topics", JsonNodeFactory.instance.arrayNode().add("role.pep"));
-    resultNode.set("properties", propertiesNode);
-    resultsArray.add(resultNode);
-    JsonNode queryNode = JsonNodeFactory.instance.objectNode();
-    MatchResponse matchResponse = new MatchResponse(resultsArray, queryNode);
-
-    when(pepAndSanctionCheckService.match(user, country)).thenReturn(matchResponse);
-    when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
-            anyString(), any(AmlCheckType.class), any(Instant.class)))
-        .thenReturn(false);
-
-    AmlCheck blanketOverrideWithoutResults =
-        AmlCheck.builder()
-            .type(POLITICALLY_EXPOSED_PERSON_OVERRIDE)
-            .success(true)
-            .metadata(Map.of("comment", "Kinnitan ärisuhte", "createdBy", "admin"))
-            .build();
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .thenReturn(List.of(blanketOverrideWithoutResults));
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), SANCTION_OVERRIDE, true))
-        .thenReturn(List.of());
-
-    // when
-    sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
-
-    // then
-    verify(amlCheckRepository, times(2)).save(amlCheckCaptor.capture());
-    List<AmlCheck> savedChecks = amlCheckCaptor.getAllValues();
-    AmlCheck pepAutoCheck =
-        savedChecks.stream()
-            .filter(c -> c.getType() == POLITICALLY_EXPOSED_PERSON_AUTO)
-            .findFirst()
-            .orElseThrow();
-
-    assertThat(pepAutoCheck.isSuccess()).isTrue();
-  }
-
-  @Test
-  void overrideWithObjectShapedResultsMetadata_doesNotCrashAndAppliesOverride() {
-    User user = createUser("123", "First", "Last", 1L);
-    Set<Country> country = Countries.of("EE");
-
-    ArrayNode resultsArray = objectMapper.createArrayNode();
-    ObjectNode resultNode = JsonNodeFactory.instance.objectNode();
-    resultNode.put("id", "matchId123");
-    resultNode.put("match", true);
-    ObjectNode propertiesNode = JsonNodeFactory.instance.objectNode();
-    propertiesNode.set("topics", JsonNodeFactory.instance.arrayNode().add("role.pep"));
-    resultNode.set("properties", propertiesNode);
-    resultsArray.add(resultNode);
-    MatchResponse matchResponse =
-        new MatchResponse(resultsArray, JsonNodeFactory.instance.objectNode());
-
-    when(pepAndSanctionCheckService.match(user, country)).thenReturn(matchResponse);
-    when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
-            anyString(), any(AmlCheckType.class), any(Instant.class)))
-        .thenReturn(false);
-
-    AmlCheck corruptOverride =
-        AmlCheck.builder()
-            .type(POLITICALLY_EXPOSED_PERSON_OVERRIDE)
-            .success(true)
-            .metadata(Map.of("results", Map.of("nodeType", "ARRAY", "array", true)))
-            .build();
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .thenReturn(List.of(corruptOverride));
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), SANCTION_OVERRIDE, true))
-        .thenReturn(List.of());
-
-    List<AmlCheck> addedChecks =
-        sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
-
-    AmlCheck pepAutoCheck =
-        addedChecks.stream()
-            .filter(check -> check.getType() == POLITICALLY_EXPOSED_PERSON_AUTO)
-            .findFirst()
-            .orElseThrow();
-    assertThat(pepAutoCheck.isSuccess()).isTrue();
-  }
-
-  @Test
-  void overrideWithNonMatchingResults_doesNotApplyAndCheckFails() {
-    User user = createUser("123", "First", "Last", 1L);
-    Set<Country> country = Countries.of("EE");
-
-    ArrayNode resultsArray = objectMapper.createArrayNode();
-    ObjectNode resultNode = JsonNodeFactory.instance.objectNode();
-    resultNode.put("id", "currentMatch");
-    resultNode.put("match", true);
-    ObjectNode propertiesNode = JsonNodeFactory.instance.objectNode();
-    propertiesNode.set("topics", JsonNodeFactory.instance.arrayNode().add("role.pep"));
-    resultNode.set("properties", propertiesNode);
-    resultsArray.add(resultNode);
-    MatchResponse matchResponse =
-        new MatchResponse(resultsArray, JsonNodeFactory.instance.objectNode());
-
-    when(pepAndSanctionCheckService.match(user, country)).thenReturn(matchResponse);
-    when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
-            anyString(), any(AmlCheckType.class), any(Instant.class)))
-        .thenReturn(false);
-
-    AmlCheck nonMatchingOverride =
-        AmlCheck.builder()
-            .type(POLITICALLY_EXPOSED_PERSON_OVERRIDE)
-            .success(true)
-            .metadata(Map.of("results", List.of("not-a-map", Map.of("id", "otherMatch"))))
-            .build();
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), POLITICALLY_EXPOSED_PERSON_OVERRIDE, true))
-        .thenReturn(List.of(nonMatchingOverride));
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            user.getPersonalCode(), SANCTION_OVERRIDE, true))
-        .thenReturn(List.of());
-
-    List<AmlCheck> addedChecks =
-        sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, country);
-
-    AmlCheck pepAutoCheck =
-        addedChecks.stream()
-            .filter(check -> check.getType() == POLITICALLY_EXPOSED_PERSON_AUTO)
-            .findFirst()
-            .orElseThrow();
-    assertThat(pepAutoCheck.isSuccess()).isFalse();
   }
 
   @Test
@@ -445,9 +260,7 @@ class SanctionAndPepScreenerTest {
   @Test
   void screening_recordsRecoveryWhenAPreviouslyFailingPersonNoLongerMatches() {
     User user = createUser("38812121215", "Test", "User", 1L);
-    when(pepAndSanctionCheckService.match(eq(user), anySet()))
-        .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+    when(pepAndSanctionCheckService.match(eq(user), anySet())).thenReturn(noMatch());
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(true);
@@ -466,9 +279,7 @@ class SanctionAndPepScreenerTest {
   @Test
   void screening_doesNotRecordAnUnchangedOutcomeWithinTheWindow() {
     User user = createUser("38812121215", "Test", "User", 1L);
-    when(pepAndSanctionCheckService.match(eq(user), anySet()))
-        .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+    when(pepAndSanctionCheckService.match(eq(user), anySet())).thenReturn(noMatch());
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(true);
@@ -483,9 +294,7 @@ class SanctionAndPepScreenerTest {
   @Test
   void screening_recordsAnUnchangedOutcomeOnceTheWindowHasExpired() {
     User user = createUser("38812121215", "Test", "User", 1L);
-    when(pepAndSanctionCheckService.match(eq(user), anySet()))
-        .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+    when(pepAndSanctionCheckService.match(eq(user), anySet())).thenReturn(noMatch());
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(false);
@@ -498,13 +307,79 @@ class SanctionAndPepScreenerTest {
   }
 
   @Test
+  void screening_renewsAnUnchangedOutcomeBeforeItsYearOfValidityLapses() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(351);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks = screened(user, noMatch());
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, true), tuple(SANCTION, true));
+  }
+
+  @Test
+  void screening_renewsAnUnchangedHitBeforeItsYearOfValidityLapses() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(351);
+    latestCheckIs(SANCTION, false);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, false);
+
+    List<AmlCheck> checks = screened(user, sanctionAndPepMatch());
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, false), tuple(SANCTION, false));
+  }
+
+  @Test
+  void screening_doesNotRenewAnUnchangedOutcomeNotYetDueForRenewal() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(349);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks = screened(user, noMatch());
+
+    assertThat(checks).isEmpty();
+    verify(amlCheckRepository, never()).save(any(AmlCheck.class));
+  }
+
+  @Test
+  void screening_recordsAChangedOutcomeNotYetDueForRenewal() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    latestScreeningRecordedDaysAgo(349);
+    latestCheckIs(SANCTION, true);
+    latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
+
+    List<AmlCheck> checks = screened(user, sanctionAndPepMatch());
+
+    assertThat(checks)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, false), tuple(SANCTION, false));
+  }
+
+  private void latestScreeningRecordedDaysAgo(long days) {
+    Instant now = Instant.parse("2026-12-17T10:00:00Z");
+    ClockHolder.setClock(Clock.fixed(now, UTC));
+    Instant recordedAt = now.minus(days, DAYS);
+    given(
+            amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
+                anyString(), any(AmlCheckType.class), any(Instant.class)))
+        .willAnswer(invocation -> recordedAt.isAfter(invocation.getArgument(2, Instant.class)));
+  }
+
+  @Test
   void addSanctionAndPepCheckIfMissing_screensOnKycSurveyCountriesAndRecordedCitizenships() {
     User user = savingsFundCustomer("38812121215", 3L);
     given(kycCountryService.getCountries(3L)).willReturn(Optional.of(Countries.of("EE", "RU")));
     givenRecordedCitizenships(user.getPersonalCode(), List.of("UA"));
-    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet())).willReturn(noMatch());
 
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user);
 
@@ -515,9 +390,7 @@ class SanctionAndPepScreenerTest {
   void addSanctionAndPepCheckIfMissing_screensOnEstoniaOnlyWhenNothingIsKnownAboutTheUser() {
     User user = savingsFundCustomer("38812121215", 4L);
     given(kycCountryService.getCountries(4L)).willReturn(Optional.empty());
-    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet())).willReturn(noMatch());
 
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user);
 
@@ -546,49 +419,9 @@ class SanctionAndPepScreenerTest {
     assertThat(sanctionAndPepScreener.screeningOutcome(user, country)).isEqualTo(UNAVAILABLE);
   }
 
-  private MatchResponse matchOn(String... topics) {
-    ArrayNode results = objectMapper.createArrayNode();
-    ObjectNode result = JsonNodeFactory.instance.objectNode();
-    result.put("id", "matchId123");
-    result.put("match", true);
-    ObjectNode properties = JsonNodeFactory.instance.objectNode();
-    var topicNodes = JsonNodeFactory.instance.arrayNode();
-    List.of(topics).forEach(topicNodes::add);
-    properties.set("topics", topicNodes);
-    result.set("properties", properties);
-    results.add(result);
-    return new MatchResponse(results, JsonNodeFactory.instance.objectNode());
-  }
-
-  @Test
-  void nameScreeningOutcome_isSanctionHitWhenTheNameMatchesASanctionedEntity() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(matchOn("role.pep", "sanction"));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter"))
-        .isEqualTo(SANCTION_HIT);
-  }
-
-  @Test
-  void nameScreeningOutcome_isPepHitWhenTheNameMatchesOnlyAPoliticallyExposedPerson() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter")).willReturn(matchOn("role.rca"));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(PEP_HIT);
-  }
-
-  @Test
-  void nameScreeningOutcome_isClearWhenNoListedEntityMatches() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
-
-    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter")).isEqualTo(CLEAR);
-  }
-
   @Test
   void nameScreeningOutcome_recordsNoCheckAsThereIsNoCodeToRecordItFor() {
-    given(pepAndSanctionCheckService.matchName("Peeter Meeter"))
-        .willReturn(matchOn("role.pep", "sanction"));
+    given(pepAndSanctionCheckService.matchName("Peeter Meeter")).willReturn(sanctionAndPepMatch());
 
     sanctionAndPepScreener.nameScreeningOutcome("Peeter Meeter");
 
@@ -605,12 +438,107 @@ class SanctionAndPepScreenerTest {
         .isEqualTo(1.0);
   }
 
+  private List<AmlCheck> screened(User user, MatchResponse response) {
+    given(pepAndSanctionCheckService.match(user, Countries.of("EE"))).willReturn(response);
+    return sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(user, Countries.of("EE"));
+  }
+
+  private static MatchResponse noMatch() {
+    return new MatchResponse(
+        objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
+  }
+
+  static Stream<Set<ScreeningHit>> everyCombinationOfHits() {
+    return Stream.of(
+        Set.of(),
+        Set.of(SANCTIONED),
+        Set.of(POLITICALLY_EXPOSED),
+        Set.of(SANCTIONED, POLITICALLY_EXPOSED));
+  }
+
+  @ParameterizedTest
+  @MethodSource("everyCombinationOfHits")
+  void personScreening_recordsTheHitsTheResponseCarriesWhateverItsResults(Set<ScreeningHit> hits) {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    MatchResponse match = sanctionAndPepMatch();
+
+    List<AmlCheck> checksOnAMatch =
+        screened(user, new MatchResponse(match.results(), match.query(), hits));
+    List<AmlCheck> checksOnNoMatch =
+        screened(
+            user,
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), hits));
+
+    assertThat(checksOnAMatch)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactly(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, !hits.contains(POLITICALLY_EXPOSED)),
+            tuple(SANCTION, !hits.contains(SANCTIONED)));
+    assertThat(checksOnNoMatch)
+        .extracting(AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactly(
+            tuple(POLITICALLY_EXPOSED_PERSON_AUTO, !hits.contains(POLITICALLY_EXPOSED)),
+            tuple(SANCTION, !hits.contains(SANCTIONED)));
+  }
+
+  @Test
+  void personScreening_recordsTheResultsAndQueryOnBothChecks() {
+    User user = createUser("38812121215", "Test", "User", 1L);
+    ObjectNode query = objectMapper.createObjectNode().put("schema", "Person");
+    MatchResponse response =
+        new MatchResponse(
+            sanctionAndPepMatch().results(), query, Set.of(SANCTIONED, POLITICALLY_EXPOSED));
+
+    List<AmlCheck> checks = screened(user, response);
+
+    Map<String, Object> expectedMetadata =
+        Map.of(
+            "results",
+            List.of(
+                Map.of(
+                    "id",
+                    "matchId123",
+                    "match",
+                    true,
+                    "properties",
+                    Map.of("topics", List.of("role.pep", "sanction")))),
+            "query",
+            Map.of("schema", "Person"));
+    assertThat(checks)
+        .extracting(AmlCheck::getMetadata)
+        .containsExactly(expectedMetadata, expectedMetadata);
+  }
+
+  static Stream<Arguments> nameScreeningOutcomeOfEveryCombinationOfHits() {
+    return Stream.of(
+        Arguments.of(Set.of(), CLEAR),
+        Arguments.of(Set.of(POLITICALLY_EXPOSED), PEP_HIT),
+        Arguments.of(Set.of(SANCTIONED), SANCTION_HIT),
+        Arguments.of(Set.of(SANCTIONED, POLITICALLY_EXPOSED), SANCTION_HIT));
+  }
+
+  @ParameterizedTest
+  @MethodSource("nameScreeningOutcomeOfEveryCombinationOfHits")
+  void nameScreeningOutcome_isTheHitsTheResponseCarriesWhateverItsResults(
+      Set<ScreeningHit> hits, ScreeningOutcome outcome) {
+    MatchResponse match = sanctionAndPepMatch();
+    given(pepAndSanctionCheckService.matchName("Matched Payer"))
+        .willReturn(new MatchResponse(match.results(), match.query(), hits));
+    given(pepAndSanctionCheckService.matchName("Unmatched Payer"))
+        .willReturn(
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), hits));
+
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Matched Payer")).isEqualTo(outcome);
+    assertThat(sanctionAndPepScreener.nameScreeningOutcome("Unmatched Payer")).isEqualTo(outcome);
+  }
+
   @Test
   void screeningOutcome_isPepHitWhenOnlyTheLatestPepCheckHasFailed() {
     User user = createUser("123", "First", "Last", 1L);
     Set<Country> country = Countries.of("EE");
-    MatchResponse emptyResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    MatchResponse emptyResponse = noMatch();
     when(pepAndSanctionCheckService.match(user, country)).thenReturn(emptyResponse);
     latestCheckIs(SANCTION, true);
     latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, false);
@@ -660,8 +588,7 @@ class SanctionAndPepScreenerTest {
   void screeningOutcome_isUnavailableWhenOnlyThePepRecordIsMissing() {
     User user = createUser("123", "First", "Last", 1L);
     Set<Country> country = Countries.of("EE");
-    MatchResponse emptyResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    MatchResponse emptyResponse = noMatch();
     when(pepAndSanctionCheckService.match(user, country)).thenReturn(emptyResponse);
     latestCheckIs(SANCTION, true);
     when(amlCheckRepository.findFirstByPersonalCodeAndTypeOrderByCreatedTimeDescIdDesc(
@@ -675,8 +602,7 @@ class SanctionAndPepScreenerTest {
   void screeningOutcome_isClearWhenLatestScreeningChecksPass() {
     User user = createUser("123", "First", "Last", 1L);
     Set<Country> country = Countries.of("EE");
-    MatchResponse emptyResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    MatchResponse emptyResponse = noMatch();
     when(pepAndSanctionCheckService.match(user, country)).thenReturn(emptyResponse);
     latestCheckIs(SANCTION, true);
     latestCheckIs(POLITICALLY_EXPOSED_PERSON_AUTO, true);
@@ -698,8 +624,7 @@ class SanctionAndPepScreenerTest {
   void screeningOutcome_isUnavailableWhenNoScreeningRecordExists() {
     User user = createUser("123", "First", "Last", 1L);
     Set<Country> country = Countries.of("EE");
-    MatchResponse emptyResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    MatchResponse emptyResponse = noMatch();
     when(pepAndSanctionCheckService.match(user, country)).thenReturn(emptyResponse);
     when(amlCheckRepository.findFirstByPersonalCodeAndTypeOrderByCreatedTimeDescIdDesc(
             eq("123"), any(AmlCheckType.class)))

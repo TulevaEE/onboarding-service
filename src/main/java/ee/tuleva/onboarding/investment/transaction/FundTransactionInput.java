@@ -13,13 +13,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import lombok.With;
 import org.jspecify.annotations.Nullable;
 
 public record FundTransactionInput(
     TulevaFund fund,
-    List<PositionSnapshot> positions,
-    List<PositionSnapshot> excludedPositions,
-    List<ModelWeight> modelWeights,
+    @With List<PositionSnapshot> positions,
+    @With List<PositionSnapshot> excludedPositions,
+    @With List<ModelWeight> modelWeights,
     BigDecimal grossPortfolioValue,
     BigDecimal cashBuffer,
     BigDecimal liabilities,
@@ -29,14 +30,17 @@ public record FundTransactionInput(
     Map<String, PositionLimitSnapshot> positionLimits,
     Set<String> fastSellIsins,
     Map<String, InstrumentType> instrumentTypes,
-    Map<String, OrderVenue> orderVenues,
+    @With Map<String, OrderVenue> orderVenues,
     @Nullable LiabilityBreakdown liabilityBreakdown,
     @Nullable BigDecimal reportCash,
     @Nullable BigDecimal appliedCash,
     @Nullable BigDecimal ledgerCash,
     @Nullable LocalDate positionDate,
     @Nullable LocalDate modelEffectiveDate,
-    List<CalculationWarning> inputWarnings) {
+    List<CalculationWarning> inputWarnings,
+    @Nullable CashSection cashSection,
+    Map<String, SellableUnits> sellableUnits,
+    PositionAdjustments positionAdjustments) {
 
   public static FundTransactionInputBuilder builder() {
     return new FundTransactionInputBuilder();
@@ -46,46 +50,39 @@ public record FundTransactionInput(
     if (isins.isEmpty()) {
       return this;
     }
-    requireInFund(isins);
+    requireInFund(isins, "Excluded instrument");
     requireNoNegativeModelWeights();
     List<ModelWeight> remainingWeights =
         modelWeights.stream().filter(weight -> !isins.contains(weight.isin())).toList();
-    return new FundTransactionInput(
-        fund,
-        positions.stream().filter(position -> !isExcluded(position, isins)).toList(),
-        setAside(isins),
-        spreadExcludedWeight(remainingWeights, isins),
-        grossPortfolioValue,
-        cashBuffer,
-        liabilities,
-        receivables,
-        freeCash,
-        minTransactionThreshold,
-        positionLimits,
-        fastSellIsins,
-        instrumentTypes,
-        orderVenues,
-        liabilityBreakdown,
-        reportCash,
-        appliedCash,
-        ledgerCash,
-        positionDate,
-        modelEffectiveDate,
-        inputWarnings);
+    return withPositions(
+            positions.stream().filter(position -> !isExcluded(position, isins)).toList())
+        .withExcludedPositions(setAside(isins))
+        .withModelWeights(spreadExcludedWeight(remainingWeights, isins));
   }
 
   private List<PositionSnapshot> setAside(Set<String> isins) {
-    Set<String> heldIsins =
-        positions.stream().map(PositionSnapshot::isin).filter(Objects::nonNull).collect(toSet());
     return Stream.of(
             excludedPositions.stream(),
             positions.stream().filter(position -> isExcluded(position, isins)),
             isins.stream()
-                .filter(isin -> !heldIsins.contains(isin))
+                .filter(
+                    isin -> positions.stream().noneMatch(position -> isin.equals(position.isin())))
                 .sorted()
                 .map(isin -> new PositionSnapshot(isin, ZERO)))
         .flatMap(identity())
         .toList();
+  }
+
+  public BigDecimal netAssetValue() {
+    return assetsLeftAfterTheReservedPayouts().add(reservedPayouts());
+  }
+
+  public BigDecimal assetsLeftAfterTheReservedPayouts() {
+    return grossPortfolioValue.subtract(liabilities).add(receivables);
+  }
+
+  private BigDecimal reservedPayouts() {
+    return liabilityBreakdown == null ? ZERO : liabilityBreakdown.reservedPayouts();
   }
 
   public BigDecimal excludedMarketValue() {
@@ -94,7 +91,7 @@ public record FundTransactionInput(
         .reduce(ZERO, BigDecimal::add);
   }
 
-  private void requireInFund(Set<String> isins) {
+  void requireInFund(Set<String> isins, String named) {
     Set<String> fundIsins =
         Stream.concat(
                 positions.stream().map(PositionSnapshot::isin),
@@ -105,8 +102,8 @@ public record FundTransactionInput(
         isins.stream().filter(isin -> !fundIsins.contains(isin)).sorted().toList();
     if (!unknown.isEmpty()) {
       throw new IllegalArgumentException(
-          "Excluded instrument is neither held nor in the model portfolio: fund=%s, isins=%s"
-              .formatted(fund.name(), unknown));
+          "%s names an instrument neither held nor in the model portfolio: fund=%s, isins=%s"
+              .formatted(named, fund.name(), unknown));
     }
   }
 
@@ -173,6 +170,9 @@ public record FundTransactionInput(
     private @Nullable LocalDate positionDate;
     private @Nullable LocalDate modelEffectiveDate;
     private List<CalculationWarning> inputWarnings = List.of();
+    private @Nullable CashSection cashSection;
+    private Map<String, SellableUnits> sellableUnits = Map.of();
+    private PositionAdjustments positionAdjustments = PositionAdjustments.NONE;
 
     public FundTransactionInputBuilder fund(TulevaFund fund) {
       this.fund = fund;
@@ -277,6 +277,22 @@ public record FundTransactionInput(
       return this;
     }
 
+    public FundTransactionInputBuilder sellableUnits(Map<String, SellableUnits> sellableUnits) {
+      this.sellableUnits = sellableUnits;
+      return this;
+    }
+
+    public FundTransactionInputBuilder positionAdjustments(
+        PositionAdjustments positionAdjustments) {
+      this.positionAdjustments = positionAdjustments;
+      return this;
+    }
+
+    public FundTransactionInputBuilder cashSection(@Nullable CashSection cashSection) {
+      this.cashSection = cashSection;
+      return this;
+    }
+
     public FundTransactionInputBuilder inputWarnings(List<CalculationWarning> inputWarnings) {
       this.inputWarnings = inputWarnings;
       return this;
@@ -304,14 +320,17 @@ public record FundTransactionInput(
           ledgerCash,
           positionDate,
           modelEffectiveDate,
-          inputWarnings);
+          inputWarnings,
+          cashSection,
+          sellableUnits,
+          positionAdjustments);
     }
+  }
 
-    private static <T> T requireField(@Nullable T value, String fieldName) {
-      if (value == null) {
-        throw new IllegalStateException("Missing required field: field=" + fieldName);
-      }
-      return value;
+  private static <T> T requireField(@Nullable T value, String fieldName) {
+    if (value == null) {
+      throw new IllegalStateException("Missing required field: field=" + fieldName);
     }
+    return value;
   }
 }

@@ -104,6 +104,7 @@ public class FundPositionImportService {
     existing.setQuantity(incoming.getQuantity());
     existing.setMarketPrice(incoming.getMarketPrice());
     existing.setMarketValue(incoming.getMarketValue());
+    existing.setReportDate(incoming.getReportDate());
     existing.setUpdatedAt(clock.instant());
     repository.save(existing);
     return true;

@@ -20,7 +20,7 @@ public final class JobRunSchedule {
   public static final String FEE_ACCRUAL_POSITION_BACKFILL = "0 25 7 12 3 *";
 
   public static final String PEVA_RAVA_PHASE_UPDATE = "0 0 7 * * MON-FRI";
-  public static final String PEVA_RAVA_FLOW_RECALC = "0 30 17 * * MON-FRI";
+  public static final String PEVA_RAVA_FLOW_RECALC = "0 0 9 * * MON-FRI";
   public static final String R16_FLOW_RECALC = "0 30 17 * * MON-FRI";
 
   public static final String RISK_INDICATOR_DAILY = "0 30 9 * * MON-FRI";
@@ -28,6 +28,8 @@ public final class JobRunSchedule {
   public static final String INSTRUMENT_FEE_ACCRUAL = "0 0 20 * * *";
 
   public static final String MODEL_REBALANCE_CHECK = "0 15 9 * * MON-FRI";
+
+  public static final String OFFICIAL_VALUES_APPLY = "0 50 * * * *";
 
   public static final String OFFICIAL_NAV_FETCH = "0 0 8-19 * * *";
 
@@ -37,4 +39,8 @@ public final class JobRunSchedule {
   public static final String CASH_BUFFER_REVIEW_BEFORE_THE_MORNING_IMPORTS = "0 30 7 1-14 * *";
 
   public static final String JOB_TRIGGER_POLL = "0 * * * * *";
+
+  public static final String JOB_RUN_RETENTION = "0 40 3 * * *";
+
+  public static final String HEALTH_CHECK_ALERT_POSTING = "30 * * * * *";
 }

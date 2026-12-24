@@ -43,7 +43,9 @@
         <mj-text>
           *|IF:paymentRateChange|*You chose a <strong>contribution rate of *|paymentRate|*%</strong> of your
           gross salary.*|ELSE:|*Your second pillar <strong>contribution rate is *|paymentRate|*%</strong> of
-          your gross salary.*|END:IF|* You can change your contribution rate every year until the
+          your gross salary.*|END:IF|**|IF:paymentRateFulfillmentDate|* It applies from
+          *|paymentRateFulfillmentDate|*; until then you pay *|paymentRateBeforeChange|*%, as
+          before.*|END:IF|* You can change your contribution rate every year until the
           end of November.
         </mj-text>
         <mj-text>
@@ -57,8 +59,7 @@
         </mj-text>
         <mj-text>
           If you change your mind, you can cancel the application in
-          <a href="https://pension.tuleva.ee/account">your Tuleva account</a>. The last day to do
-          so is *|cancellationDeadline|*.
+          <a href="https://pension.tuleva.ee/account">your Tuleva account</a>.
         </mj-text>
       </mj-column>
     </mj-section>

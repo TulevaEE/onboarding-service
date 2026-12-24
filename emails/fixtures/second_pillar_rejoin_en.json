@@ -3,7 +3,6 @@
     "stock-fund-6": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "selectedTulevaStockFund": true,
       "paymentRate": 6,
       "paymentRateChange": true
@@ -11,7 +10,6 @@
     "bond-fund-4": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "selectedTulevaBondFund": true,
       "paymentRate": 4,
       "paymentRateChange": true
@@ -19,7 +17,6 @@
     "other-fund": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "selectedOtherFund": true,
       "selectedFundName": "LHV Pensionifond Indeks",
       "paymentRate": 6,
@@ -28,14 +25,12 @@
     "kept-old-fund-2": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "paymentRate": 2,
       "paymentRateChange": false
     },
     "kept-tuleva-stock-fund": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaStockFund": true
@@ -43,10 +38,26 @@
     "kept-tuleva-bond-fund": {
       "FNAME": "Mari",
       "contributionStartDate": "1 May 2027",
-      "cancellationDeadline": "30 November 2026",
       "paymentRate": 2,
       "paymentRateChange": false,
       "keptTulevaBondFund": true
+    },
+    "stock-fund-6-from-january": {
+      "FNAME": "Mari",
+      "contributionStartDate": "September 1, 2027",
+      "selectedTulevaStockFund": true,
+      "paymentRate": 6,
+      "paymentRateChange": true,
+      "paymentRateFulfillmentDate": "January 1, 2028",
+      "paymentRateBeforeChange": 2
+    },
+    "kept-old-fund-6-from-january": {
+      "FNAME": "Mari",
+      "contributionStartDate": "September 1, 2027",
+      "paymentRate": 6,
+      "paymentRateChange": false,
+      "paymentRateFulfillmentDate": "January 1, 2028",
+      "paymentRateBeforeChange": 2
     }
   }
 }

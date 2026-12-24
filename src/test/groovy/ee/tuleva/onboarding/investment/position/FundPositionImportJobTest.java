@@ -12,6 +12,7 @@ import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
 import static ee.tuleva.onboarding.investment.report.ReportProvider.SWEDBANK;
 import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.investment.report.ReportType.POSITIONS;
+import static ee.tuleva.onboarding.pipeline.PipelineStep.POSITION_IMPORT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -21,6 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
+import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckFinding;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckNotifier;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckResult;
@@ -378,6 +380,73 @@ class FundPositionImportJobTest {
   }
 
   @Test
+  void failsThePositionImportStepWhenADaysImportCrashes() {
+    var crashedDate = LocalDate.now(ZoneOffset.UTC).minusDays(2);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, crashedDate))
+        .willThrow(new IllegalStateException("unparseable row"));
+
+    job.runImportPipeline();
+
+    verify(pipelineTracker)
+        .stepFailed(
+            POSITION_IMPORT,
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
+                + crashedDate
+                + "], error=IllegalStateException");
+    verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT));
+    verify(pipelineTracker, never()).stepCompleted(eq(POSITION_IMPORT), anyString());
+    verify(eventPublisher).publishEvent(any(FundPositionsImported.class));
+  }
+
+  @Test
+  void aCrashedDaysFailureAlsoSaysWhatTheOtherDaysImported() {
+    var crashedDate = LocalDate.now(ZoneOffset.UTC).minusDays(2);
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, crashedDate))
+        .willThrow(new IllegalStateException("unparseable row"));
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.runImportPipeline();
+
+    verify(pipelineTracker)
+        .stepFailed(
+            POSITION_IMPORT,
+            "Position import crashed, cause in the application log: provider=SEB, dates=["
+                + crashedDate
+                + "], error=IllegalStateException, imported=3 new, 0 updated");
+  }
+
+  @Test
+  void completesThePositionImportStepWithTheTotalsWhenDaysImportWithoutACrash() {
+    var importedDate = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+    given(reportService.getReport(SEB, POSITIONS, importedDate))
+        .willReturn(Optional.of(createSebReport(importedDate)));
+    given(repository.findByNavDateAndFundAndAccountTypeAndAccountName(any(), any(), any(), any()))
+        .willReturn(Optional.empty());
+
+    job.runImportPipeline();
+
+    verify(pipelineTracker).stepCompleted(POSITION_IMPORT, "3 new, 0 updated");
+    verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
+  }
+
+  @Test
+  void completesThePositionImportStepWhenNoDayCrashes() {
+    given(reportService.getReport(any(), any(), any())).willReturn(Optional.empty());
+
+    job.runImportPipeline();
+
+    verify(pipelineTracker).stepCompleted(POSITION_IMPORT);
+    verify(pipelineTracker, never()).stepFailed(eq(POSITION_IMPORT), any());
+  }
+
+  @Test
   void runImport_continuesOnError() {
     when(reportService.getReport(any(), any(), any())).thenThrow(new RuntimeException("DB error"));
 
@@ -423,12 +492,43 @@ class FundPositionImportJobTest {
 
     assertThat(result.changedRowsByFund()).containsOnlyKeys(TUV100);
     verify(repository, times(1)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
 
     verify(fundPositionLedgerService).recordPositionsToLedger(TUV100, date);
     verify(eventPublisher).publishEvent(new NavPositionsUpdated(TUV100, date, 1));
     verify(fundPositionLedgerService, never()).recordPositionsToLedger(TUK75, date);
     verify(fundPositionLedgerService, never()).rerecordPositionsFromDate(TUK75, date);
+  }
+
+  @Test
+  void importForProviderAndDate_tellsTheNotifierWhenItStartedReadingTheReportNotWhenItWasRead() {
+    LocalDate date = LocalDate.of(2026, 1, 5);
+    var startedAt = Instant.parse("2026-01-06T07:10:00Z");
+    var clock = new SettableClock();
+    clock.fixAt(startedAt, ZoneOffset.UTC);
+    var results = List.of(isinMatchFail(TUK75, date));
+    given(reportService.getReport(SEB, POSITIONS, date))
+        .willAnswer(
+            reading -> {
+              clock.fixAt(startedAt.plusSeconds(5), ZoneOffset.UTC);
+              return Optional.of(createSebReport(date));
+            });
+    given(healthCheckService.check(any(), anyList(), anyInt())).willReturn(results);
+    var jobWithAClockTheReportReadMovesOn =
+        new FundPositionImportJob(
+            sebParser,
+            importService,
+            reportService,
+            fundPositionLedgerService,
+            healthCheckService,
+            healthCheckNotifier,
+            clock,
+            eventPublisher,
+            pipelineTracker);
+
+    jobWithAClockTheReportReadMovesOn.importForProviderAndDate(SEB, date);
+
+    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(), startedAt);
   }
 
   @Test
@@ -444,7 +544,8 @@ class FundPositionImportJobTest {
 
     job.importForProviderAndDate(SEB, date);
 
-    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(TUK75, importedAt));
+    verify(healthCheckNotifier)
+        .notify(eq(SEB), eq(date), eq(results), eq(Map.of(TUK75, importedAt)), any());
   }
 
   @Test
@@ -468,7 +569,8 @@ class FundPositionImportJobTest {
 
     job.importForProviderAndDate(SEB, date);
 
-    verify(healthCheckNotifier).notify(SEB, date, results, Map.of(TUK00, importedAt));
+    verify(healthCheckNotifier)
+        .notify(eq(SEB), eq(date), eq(results), eq(Map.of(TUK00, importedAt)), any());
   }
 
   @Test
@@ -484,7 +586,7 @@ class FundPositionImportJobTest {
     assertThat(result.imported()).isEqualTo(0);
     assertThat(result.updated()).isEqualTo(0);
     verify(repository, never()).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test
@@ -555,7 +657,7 @@ class FundPositionImportJobTest {
     job.importForProviderAndDate(SEB, date);
 
     verify(repository, times(3)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test
@@ -580,7 +682,7 @@ class FundPositionImportJobTest {
     job.importForProviderAndDate(SEB, date);
 
     verify(repository, times(3)).save(any(FundPosition.class));
-    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()));
+    verify(healthCheckNotifier).notify(eq(SEB), eq(date), anyList(), eq(Map.of()), any());
   }
 
   @Test

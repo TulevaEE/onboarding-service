@@ -186,8 +186,8 @@ class TradeCalculationEngineRebalanceTest {
             .positions(List.of(new PositionSnapshot("IE00A", new BigDecimal("100000"))))
             .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
             .grossPortfolioValue(new BigDecimal("100000"))
-            .cashBuffer(ZERO)
-            .liabilities(new BigDecimal("150000"))
+            .cashBuffer(new BigDecimal("150000"))
+            .liabilities(ZERO)
             .freeCash(ZERO)
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
@@ -216,8 +216,8 @@ class TradeCalculationEngineRebalanceTest {
                     new ModelWeight("IE00A", new BigDecimal("0.50")),
                     new ModelWeight("IE00B", new BigDecimal("0.50"))))
             .grossPortfolioValue(new BigDecimal("103000"))
-            .cashBuffer(ZERO)
-            .liabilities(new BigDecimal("203000"))
+            .cashBuffer(new BigDecimal("203000"))
+            .liabilities(ZERO)
             .freeCash(ZERO)
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
@@ -268,6 +268,15 @@ class TradeCalculationEngineRebalanceTest {
             .reduce(ZERO, BigDecimal::add);
 
     assertThat(totalBought).isEqualByComparingTo(new BigDecimal("600000"));
+    var tradeA =
+        result.trades().stream().filter(t -> t.isin().equals("IE00A")).findFirst().orElseThrow();
+    assertThat(tradeA)
+        .isEqualTo(
+            new TradeCalculation(
+                "IE00A",
+                new BigDecimal("219900.00"),
+                new BigDecimal("0.319900"),
+                HARD_LIMIT_CAPPED));
     assertThat(result.trades())
         .allSatisfy(trade -> assertThat(trade.limitStatus()).isNotEqualTo(HARD_LIMIT_EXCEEDED));
   }

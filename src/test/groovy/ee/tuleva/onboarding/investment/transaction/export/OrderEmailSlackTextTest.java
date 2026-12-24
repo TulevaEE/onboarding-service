@@ -15,11 +15,14 @@ import org.junit.jupiter.api.Test;
 class OrderEmailSlackTextTest {
 
   private static final OrderEmailSummary SIX_FT_ORDERS =
-      new OrderEmailSummary("FT:12,13", FT, 6, 0, new BigDecimal("2463732.23"));
+      new OrderEmailSummary(
+          "FT:12,13", FT, 6, 0, new BigDecimal("2463732.23"), null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary ONE_SEB_FUND_ORDER =
-      new OrderEmailSummary("SEB_FUND:12,13", SEB_FUND, 1, 0, new BigDecimal("282868"));
+      new OrderEmailSummary(
+          "SEB_FUND:12,13", SEB_FUND, 1, 0, new BigDecimal("282868"), null, SentLine.PER_EMAIL);
   private static final OrderEmailSummary SIX_UUID_REFERENCES =
-      new OrderEmailSummary("UUID:12,13", UUID, 6, 0, new BigDecimal("2463732.23"));
+      new OrderEmailSummary(
+          "UUID:12,13", UUID, 6, 0, new BigDecimal("2463732.23"), null, SentLine.PER_EMAIL);
 
   @Test
   void anAcceptedEmailIsGreen_namingTheEmailItsOrdersTheSubjectAndTheSender() {
@@ -32,6 +35,54 @@ class OrderEmailSlackTextTest {
             """
             ✅ FT email sent: 6 orders, ≈ EUR 2,463,732.23
             "Tuleva ETF orders 26.11.2026 – MOC", from Fund Manager. Accepted by Mandrill.""");
+  }
+
+  @Test
+  void anAcceptedEmailOfADashboardPackage_namesThePackageAndItsVersion() {
+    var message = new MandrillMessage();
+    message.setSubject("Tuleva ETF orders 02.11.2026 – MOC");
+    message.setFromName("Fund Manager");
+    var secondPackage =
+        new OrderEmailSummary(
+            "FT:12,13",
+            FT,
+            6,
+            0,
+            new BigDecimal("2463732.23"),
+            "Trades 02.11 · package 2 · version 1",
+            SentLine.PER_EMAIL);
+
+    assertThat(OrderEmailSlackText.sent(secondPackage, message))
+        .isEqualTo(
+            """
+            ✅ FT email sent: 6 orders, ≈ EUR 2,463,732.23
+            Trades 02.11 · package 2 · version 1
+            "Tuleva ETF orders 02.11.2026 – MOC", from Fund Manager. Accepted by Mandrill.""");
+  }
+
+  @Test
+  void anEmailMarkedSentByHand_isGreen_namingWhoWhenAndTheNote() {
+    var secondPackage =
+        new OrderEmailSummary(
+            "FT:12,13",
+            FT,
+            6,
+            0,
+            new BigDecimal("2463732.23"),
+            "Trades 02.11 · package 2 · version 1",
+            SentLine.PER_EMAIL);
+
+    assertThat(
+            OrderEmailSlackText.markedSentByHand(
+                secondPackage,
+                "Fund Manager",
+                java.time.Instant.parse("2026-11-02T09:07:00Z"),
+                "desk confirmed by phone at 11:05"))
+        .isEqualTo(
+            """
+            ✅ FT email marked as sent by hand: 6 orders
+            Trades 02.11 · package 2 · version 1
+            Fund Manager 11:07: “desk confirmed by phone at 11:05”.""");
   }
 
   @Test
@@ -105,8 +156,11 @@ class OrderEmailSlackTextTest {
   @Test
   void ordersGivenAsAQuantity_areCountedApartFromTheAmount() {
     var someByQuantity =
-        new OrderEmailSummary("SEB_ETF:12", SEB_ETF, 3, 1, new BigDecimal("1000.005"));
-    var allByQuantity = new OrderEmailSummary("SEB_FUND:12", SEB_FUND, 2, 2, BigDecimal.ZERO);
+        new OrderEmailSummary(
+            "SEB_ETF:12", SEB_ETF, 3, 1, new BigDecimal("1000.005"), null, SentLine.PER_EMAIL);
+    var allByQuantity =
+        new OrderEmailSummary(
+            "SEB_FUND:12", SEB_FUND, 2, 2, BigDecimal.ZERO, null, SentLine.PER_EMAIL);
 
     assertThat(OrderEmailSlackText.notSent(someByQuantity, "cause"))
         .startsWith("🔴 SEB ETF email NOT sent: 3 orders, ≈ EUR 1,000.01 + 1 by quantity\n");

@@ -193,15 +193,28 @@ class UserUnitBalanceGuardConcurrencyIntegrationTest {
   }
 
   private void deleteParty(String ownerId) {
-    jdbcClient
-        .sql(
-            """
-            DELETE FROM ledger.entry WHERE account_id IN
-              (SELECT a.id FROM ledger.account a JOIN ledger.party p ON p.id = a.owner_party_id
-               WHERE p.owner_id = :ownerId)
-            """)
-        .param("ownerId", ownerId)
-        .update();
+    List<UUID> transactionIds =
+        jdbcClient
+            .sql(
+                """
+                SELECT DISTINCT e.transaction_id FROM ledger.entry e
+                  JOIN ledger.account a ON a.id = e.account_id
+                  JOIN ledger.party p ON p.id = a.owner_party_id
+                 WHERE p.owner_id = :ownerId
+                """)
+            .param("ownerId", ownerId)
+            .query(UUID.class)
+            .list();
+    if (!transactionIds.isEmpty()) {
+      jdbcClient
+          .sql("DELETE FROM ledger.entry WHERE transaction_id IN (:transactionIds)")
+          .param("transactionIds", transactionIds)
+          .update();
+      jdbcClient
+          .sql("DELETE FROM ledger.transaction WHERE id IN (:transactionIds)")
+          .param("transactionIds", transactionIds)
+          .update();
+    }
     jdbcClient
         .sql(
             "DELETE FROM ledger.account WHERE owner_party_id IN"
@@ -211,6 +224,11 @@ class UserUnitBalanceGuardConcurrencyIntegrationTest {
     jdbcClient
         .sql("DELETE FROM ledger.party WHERE owner_id = :ownerId")
         .param("ownerId", ownerId)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
         .update();
   }
 }

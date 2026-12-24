@@ -1,11 +1,11 @@
 package ee.tuleva.onboarding.investment.admin;
 
+import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -13,7 +13,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ee.tuleva.onboarding.admin.AdminTokenValidator;
@@ -22,8 +21,6 @@ import ee.tuleva.onboarding.investment.position.FundPositionImportJob;
 import ee.tuleva.onboarding.investment.position.FundPositionLedgerService;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.report.ReportImportJob;
-import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportPublisher;
-import ee.tuleva.onboarding.investment.report.publishing.InvestmentReportPublishingResult;
 import ee.tuleva.onboarding.investment.report.publishing.data.InvestmentReportDataService;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportContext;
 import ee.tuleva.onboarding.investment.report.publishing.pdf.InvestmentReportPdfGenerator;
@@ -36,7 +33,6 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -62,7 +58,6 @@ class InvestmentAdminControllerTest {
   @MockitoBean private FundPositionRepository fundPositionRepository;
   @MockitoBean private ReportImportJob reportImportJob;
   @MockitoBean private NavFeeBackfill navFeeBackfill;
-  @MockitoBean private InvestmentReportPublisher investmentReportPublisher;
   @MockitoBean private InvestmentReportDataService investmentReportDataService;
   @MockitoBean private InvestmentReportPdfGenerator investmentReportPdfGenerator;
 
@@ -292,92 +287,6 @@ class InvestmentAdminControllerTest {
   }
 
   @Test
-  void publishInvestmentReports_withValidTokenAndParams_publishesForGivenMonth() throws Exception {
-    var fixedInstant = Instant.parse("2026-04-15T10:00:00Z");
-    given(clock.instant()).willReturn(fixedInstant);
-    given(clock.getZone()).willReturn(ZoneId.of("UTC"));
-
-    var expectedResult =
-        new InvestmentReportPublishingResult(
-            Map.of("TUK75", "https://tuleva.ee/test.pdf"), true, List.of());
-    given(investmentReportPublisher.publish(YearMonth.of(2026, 3))).willReturn(expectedResult);
-
-    mockMvc
-        .perform(
-            post("/admin/publish-investment-reports")
-                .with(csrf())
-                .header("X-Admin-Token", "valid-token")
-                .param("month", "3")
-                .param("year", "2026"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.emailSent").value(true));
-
-    verify(investmentReportPublisher).publish(YearMonth.of(2026, 3));
-  }
-
-  @Test
-  void publishInvestmentReports_withoutParams_defaultsToPreviousMonth() throws Exception {
-    var fixedInstant = Instant.parse("2026-04-15T10:00:00Z");
-    given(clock.instant()).willReturn(fixedInstant);
-    given(clock.getZone()).willReturn(ZoneId.of("UTC"));
-
-    var expectedResult = new InvestmentReportPublishingResult(Map.of(), false, List.of());
-    given(investmentReportPublisher.publish(YearMonth.of(2026, 3))).willReturn(expectedResult);
-
-    mockMvc
-        .perform(
-            post("/admin/publish-investment-reports")
-                .with(csrf())
-                .header("X-Admin-Token", "valid-token"))
-        .andExpect(status().isOk());
-
-    verify(investmentReportPublisher).publish(YearMonth.of(2026, 3));
-  }
-
-  @Test
-  void publishInvestmentReports_withInvalidToken_returnsUnauthorized() throws Exception {
-    mockMvc
-        .perform(
-            post("/admin/publish-investment-reports")
-                .with(csrf())
-                .header("X-Admin-Token", "wrong-token"))
-        .andExpect(status().isUnauthorized());
-
-    verify(investmentReportPublisher, never()).publish(any());
-  }
-
-  @Test
-  void publishInvestmentReports_withInvalidMonth_returnsBadRequest() throws Exception {
-    mockMvc
-        .perform(
-            post("/admin/publish-investment-reports")
-                .with(csrf())
-                .header("X-Admin-Token", "valid-token")
-                .param("month", "13")
-                .param("year", "2026"))
-        .andExpect(status().isBadRequest());
-
-    verify(investmentReportPublisher, never()).publish(any());
-  }
-
-  @Test
-  void publishInvestmentReports_withFutureMonth_returnsBadRequest() throws Exception {
-    given(clock.instant()).willReturn(Instant.parse("2026-04-15T10:00:00Z"));
-    given(clock.getZone()).willReturn(ZoneId.of("UTC"));
-
-    mockMvc
-        .perform(
-            post("/admin/publish-investment-reports")
-                .with(csrf())
-                .header("X-Admin-Token", "valid-token")
-                .param("month", "12")
-                .param("year", "2026"))
-        .andExpect(status().isBadRequest());
-
-    verify(investmentReportPublisher, never()).publish(any());
-  }
-
-  @Test
   void previewInvestmentReport_returnsGeneratedPdf() throws Exception {
     given(clock.instant()).willReturn(Instant.parse("2026-04-15T10:00:00Z"));
     given(clock.getZone()).willReturn(ZoneId.of("UTC"));
@@ -440,12 +349,13 @@ class InvestmentAdminControllerTest {
             new BigDecimal("0.00070000"),
             ee.tuleva.onboarding.investment.fees.ocf.RebateBasis.NET,
             new BigDecimal("0.00020000"),
+            ZERO,
             new BigDecimal("0.00530000"),
             false,
             null,
             new ee.tuleva.onboarding.investment.fees.ocf.OcfAudit(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null));
+                null, null, null, null));
     given(ocfCalculationService.calculateOcf(TulevaFund.TUK75, java.time.YearMonth.of(2026, 4)))
         .willReturn(snapshot);
 

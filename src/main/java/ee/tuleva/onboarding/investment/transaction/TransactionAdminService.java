@@ -1,21 +1,22 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static java.util.Comparator.comparing;
+import static ee.tuleva.onboarding.investment.transaction.SendRequestChecks.BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -31,9 +32,6 @@ import org.springframework.web.server.ResponseStatusException;
 @NullMarked
 class TransactionAdminService {
 
-  private static final Comparator<ReviewedBatch>
-      BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER = comparing(ReviewedBatch::id);
-
   private final TransactionCommandRepository commandRepository;
   private final TransactionBatchRepository batchRepository;
   private final TransactionOrderRepository orderRepository;
@@ -44,7 +42,7 @@ class TransactionAdminService {
 
   @Nullable
   private Map<String, Object> snapshotOf(TransactionCommand command) {
-    return command.getBatchId() == null ? null : calculationSnapshot(command.getBatchId());
+    return TransactionAuditEvent.snapshotOf(command, auditEventRepository);
   }
 
   Optional<TransactionCommandResponse> getCommand(Long id) {
@@ -52,7 +50,16 @@ class TransactionAdminService {
         .findById(id)
         .map(
             command ->
-                TransactionCommandResponse.from(command, ordersOf(command), snapshotOf(command)));
+                TransactionCommandResponse.from(
+                    command, ordersOf(command), gateFailuresOf(command), snapshotOf(command)));
+  }
+
+  private List<GateFailure> gateFailuresOf(TransactionCommand command) {
+    return command.getStatus() == CommandStatus.FAILED
+        ? TransactionAuditEvent.inputGateFailuresIn(
+            auditEventRepository.findByEventTypeAndDedupKey(
+                "CALCULATION_FAILED", String.valueOf(command.getId())))
+        : List.of();
   }
 
   Optional<TransactionBatchResponse> getBatch(Long id) {
@@ -67,38 +74,81 @@ class TransactionAdminService {
 
   @Transactional
   TransactionBatchResponse giveFirstConfirmation(Long id, Long reviewedVersion, String actor) {
-    TransactionBatch batch = draftBatch(id);
+    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, id);
     batchConfirmations.giveFirst(batch, reviewedVersion, actor);
     return responseOf(batch);
   }
 
   @Transactional
   List<TransactionBatchResponse> confirmAndSend(List<ReviewedBatch> reviewedBatches, String actor) {
+    return confirmAndFinalize(reviewedBatches, actor, batchFinalizer::finalizeConfirmedBatches);
+  }
+
+  @Transactional
+  List<TransactionBatchResponse> confirmAndSend(
+      List<ReviewedBatch> reviewedBatches, DayFilesFingerprint confirmedFingerprint, String actor) {
+    return confirmAndFinalize(
+        reviewedBatches,
+        actor,
+        (batches, sender) ->
+            batchFinalizer.finalizeConfirmedBatches(batches, sender, confirmedFingerprint));
+  }
+
+  @Transactional
+  List<TransactionBatchResponse> sendConfirmedOnTheDashboard(
+      List<ReviewedBatch> reviewedBatches, DashboardSend send) {
+    ConfirmedDay day =
+        confirmTheDrafts(
+            reviewedBatches,
+            send.operator().recordedAs(),
+            draft -> send.requireAllowedToSend(draft.batch(), draft.reviewedVersion()));
+    batchFinalizer.finalizeConfirmedOnTheDashboard(day.batches(), send);
+    return day.batches().stream().map(this::responseOf).toList();
+  }
+
+  private List<TransactionBatchResponse> confirmAndFinalize(
+      List<ReviewedBatch> reviewedBatches,
+      String actor,
+      BiConsumer<List<TransactionBatch>, OrderSender> finalizeTheDay) {
+    ConfirmedDay day =
+        confirmTheDrafts(
+            reviewedBatches,
+            actor,
+            draft ->
+                batchConfirmations.requireAllowedToSend(
+                    draft.batch(), draft.reviewedVersion(), actor));
+    finalizeTheDay.accept(day.batches(), day.sender());
+    return day.batches().stream().map(this::responseOf).toList();
+  }
+
+  private ConfirmedDay confirmTheDrafts(
+      List<ReviewedBatch> reviewedBatches,
+      String confirmedBy,
+      Function<ReviewedDraft, OrderSender> allowedSender) {
     SendRequestChecks.requireEachBatchOnce(reviewedBatches);
     List<ReviewedDraft> drafts =
         reviewedBatches.stream()
             .sorted(BY_ID_SO_OVERLAPPING_SENDS_LOCK_THE_BATCHES_IN_ONE_ORDER)
-            .map(reviewed -> new ReviewedDraft(draftBatch(reviewed.id()), reviewed.version()))
+            .map(
+                reviewed ->
+                    new ReviewedDraft(
+                        DraftBatches.requireDraft(batchRepository, reviewed.id()),
+                        reviewed.version()))
             .toList();
     SendRequestChecks.requireOneBatchPerFund(drafts.stream().map(ReviewedDraft::batch).toList());
-    OrderSender sender =
-        drafts.stream()
-            .map(
-                draft ->
-                    batchConfirmations.requireAllowedToSend(
-                        draft.batch(), draft.reviewedVersion(), actor))
-            .toList()
-            .getFirst();
+    OrderSender sender = drafts.stream().map(allowedSender).toList().getFirst();
+    drafts.forEach(draft -> batchConfirmations.requireConfirmable(draft.batch()));
     log.info(
         "Admin confirmed transaction batches for sending: ids={}, actor={}",
         reviewedBatches.stream().map(ReviewedBatch::id).toList(),
-        actor);
+        confirmedBy);
     Instant confirmedAt = Instant.now(clock);
     List<TransactionBatch> batches = drafts.stream().map(ReviewedDraft::batch).toList();
-    batches.forEach(batch -> confirm(batch, actor, confirmedAt));
-    batchFinalizer.finalizeConfirmedBatches(batches, sender);
-    return batches.stream().map(this::responseOf).toList();
+    batches.forEach(batch -> confirm(batch, confirmedBy, confirmedAt));
+    return new ConfirmedDay(batches, sender);
   }
+
+  private record ConfirmedDay(List<TransactionBatch> batches, OrderSender sender) {}
 
   private record ReviewedDraft(TransactionBatch batch, Long reviewedVersion) {}
 
@@ -106,27 +156,16 @@ class TransactionAdminService {
     batch.setStatus(BatchStatus.CONFIRMED);
     batch.setConfirmedBy(actor);
     batch.setConfirmedAt(confirmedAt);
+    saveUnlessModifiedMeanwhile(batch);
+  }
+
+  private void saveUnlessModifiedMeanwhile(TransactionBatch batch) {
     try {
       batchRepository.saveAndFlush(batch);
     } catch (ObjectOptimisticLockingFailureException e) {
       throw new ResponseStatusException(
           CONFLICT, "Batch was modified concurrently: id=" + batch.getId());
     }
-  }
-
-  private TransactionBatch draftBatch(Long id) {
-    TransactionBatch batch =
-        batchRepository
-            .findById(id)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction batch not found: id=" + id));
-    if (batch.getStatus() != BatchStatus.DRAFT) {
-      throw new ResponseStatusException(
-          CONFLICT, "Batch not in DRAFT status: id=" + id + ", status=" + batch.getStatus());
-    }
-    return batch;
   }
 
   private TransactionBatchResponse responseOf(TransactionBatch batch) {
@@ -149,7 +188,7 @@ class TransactionAdminService {
           "Only SENT batches can be cancelled: id=" + id + ", status=" + batch.getStatus());
     }
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
-    if (orders.stream().anyMatch(TransactionAdminService::isInMarket)) {
+    if (orders.stream().anyMatch(TransactionOrder::isInMarket)) {
       throw new ResponseStatusException(
           CONFLICT,
           "Batch has orders past SENT and cannot be cancelled: id="
@@ -184,15 +223,11 @@ class TransactionAdminService {
 
   @Transactional
   TransactionBatchResponse discardBatch(Long id, String actor) {
-    TransactionBatch batch = draftBatch(id);
+    TransactionBatch batch = DraftBatches.requireDraft(batchRepository, id);
     Instant now = Instant.now(clock);
     log.info("Admin discarded transaction batch: id={}, actor={}", id, actor);
     batch.setStatus(BatchStatus.DISCARDED);
-    try {
-      batchRepository.saveAndFlush(batch);
-    } catch (ObjectOptimisticLockingFailureException e) {
-      throw new ResponseStatusException(CONFLICT, "Batch was modified concurrently: id=" + id);
-    }
+    saveUnlessModifiedMeanwhile(batch);
 
     List<TransactionOrder> orders = orderRepository.findByBatchId(batch.getId());
     orders.forEach(order -> order.setOrderStatus(OrderStatus.DISCARDED));
@@ -212,13 +247,7 @@ class TransactionAdminService {
 
   @Transactional
   TransactionOrderResponse cancelOrder(Long orderId, String reason, String actor) {
-    TransactionOrder order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction order not found: id=" + orderId));
+    TransactionOrder order = requireOrder(orderId);
     if (order.getOrderStatus() != OrderStatus.SENT) {
       throw new ResponseStatusException(
           CONFLICT,
@@ -247,14 +276,8 @@ class TransactionAdminService {
 
   @Transactional
   TransactionOrderResponse setOrderType(Long orderId, OrderType orderType, String actor) {
-    TransactionOrder order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        NOT_FOUND, "Transaction order not found: id=" + orderId));
-    batchConfirmations.lockForOrderTypeChange(order.getBatch());
+    TransactionOrder order = requireOrder(orderId);
+    batchConfirmations.lockForDraftChange(order.getBatch());
     if (order.getOrderStatus() != OrderStatus.DRAFT) {
       throw new ResponseStatusException(
           CONFLICT,
@@ -287,20 +310,20 @@ class TransactionAdminService {
     return TransactionOrderResponse.from(order);
   }
 
-  private static boolean isInMarket(TransactionOrder order) {
-    return order.getOrderStatus() == OrderStatus.EXECUTED
-        || order.getOrderStatus() == OrderStatus.SETTLED;
+  private TransactionOrder requireOrder(Long orderId) {
+    return orderRepository
+        .findById(orderId)
+        .orElseThrow(
+            () ->
+                new ResponseStatusException(
+                    NOT_FOUND, "Transaction order not found: id=" + orderId));
   }
 
   Optional<byte[]> exportFile(Long id, String type) {
     if (!TransactionBatchResponse.EXPORT_TYPES.contains(type)) {
       return Optional.empty();
     }
-    return batchRepository
-        .findById(id)
-        .flatMap(batch -> Optional.ofNullable(batch.getMetadata().get(type)))
-        .filter(String.class::isInstance)
-        .map(export -> Base64.getDecoder().decode((String) export));
+    return batchRepository.findById(id).flatMap(batch -> batch.exportFile(type));
   }
 
   TransactionDailySummary dailySummary() {

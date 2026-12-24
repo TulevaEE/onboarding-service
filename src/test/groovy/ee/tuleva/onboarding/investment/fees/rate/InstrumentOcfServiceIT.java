@@ -11,10 +11,12 @@ import static ee.tuleva.onboarding.investment.fees.rate.RebateKind.NONE;
 import static ee.tuleva.onboarding.investment.fees.rate.RebateKind.TIERED_VOLUME;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
+import static java.math.BigDecimal.ZERO;
 import static java.time.ZoneOffset.UTC;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -30,15 +32,19 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 
@@ -79,6 +85,7 @@ class InstrumentOcfServiceIT {
           + "\"funds\":[\"TUK75\",\"TUV100\"]}";
 
   @Autowired private FundValueProvider fundValueProvider;
+  @Autowired private SettledHoldings settledHoldings;
 
   @Autowired private InstrumentOcfService service;
   @Autowired private AccrualRates accrualRates;
@@ -643,7 +650,7 @@ class InstrumentOcfServiceIT {
                 RESOLVED,
                 rateId,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO,
+                ZERO,
                 AGREEMENT));
     assertThat(accrualRates.isinsWithoutAProviderAgreementOn(APRIL_29)).isEmpty();
   }
@@ -663,7 +670,7 @@ class InstrumentOcfServiceIT {
                 PROVISIONAL,
                 null,
                 new BigDecimal("0.0002"),
-                BigDecimal.ZERO,
+                ZERO,
                 AGREEMENT));
     assertThat(storedRates()).isZero();
   }
@@ -770,6 +777,321 @@ class InstrumentOcfServiceIT {
     assertThat(accrualRates.on(APRIL_29))
         .singleElement()
         .satisfies(rate -> assertThat(rate.status()).isEqualTo(PROVISIONAL));
+  }
+
+  @Test
+  void belowTheProvidersMinimumEveryEtfUnderItsAgreementGetsNoRebateThatMonth() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    valuedAt(APRIL_30, "49999999.99", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .usingRecursiveFieldByFieldElementComparator(IGNORING_ID_AMOUNTS_BY_VALUE)
+        .containsExactly(
+            new InstrumentRate(
+                0, ISIN, APRIL, PUBLISHED_OCF, PUBLISHED_OCF, AGREEMENT, null, FIXED),
+            new InstrumentRate(
+                0, SECOND_ISIN, APRIL, PUBLISHED_OCF, PUBLISHED_OCF, AGREEMENT, null, FIXED));
+    assertThat(storedVolumes())
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("49999999.99"), new BigDecimal("49999999.99"));
+  }
+
+  @Test
+  void belowTheProvidersMinimumAnEtfKeepsTheFeeItsAgreementInvoicesSeparately() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    jdbcClient
+        .sql(
+            "UPDATE investment_instrument_fee SET invoiced_fee_rate = 0.00010000 WHERE isin = :isin")
+        .param("isin", ISIN)
+        .update();
+    valuedAt(APRIL_30, "49999999.99", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::isin, InstrumentRate::netOcf, InstrumentRate::rateBasis)
+        .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
+        .containsExactly(
+            tuple(ISIN, new BigDecimal("0.0008"), AGREEMENT),
+            tuple(SECOND_ISIN, PUBLISHED_OCF, AGREEMENT));
+  }
+
+  @Test
+  void atTheProvidersMinimumEachEtfUnderItsAgreementGetsItsOwnRebate() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    valuedAt(APRIL_30, "50000000.00", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .usingRecursiveFieldByFieldElementComparator(IGNORING_ID_AMOUNTS_BY_VALUE)
+        .containsExactly(
+            new InstrumentRate(
+                0, ISIN, APRIL, PUBLISHED_OCF, new BigDecimal("0.0005"), AGREEMENT, null, FIXED),
+            new InstrumentRate(
+                0,
+                SECOND_ISIN,
+                APRIL,
+                PUBLISHED_OCF,
+                new BigDecimal("0.0004"),
+                AGREEMENT,
+                null,
+                FIXED));
+    assertThat(storedVolumes())
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("50000000.00"), new BigDecimal("50000000.00"));
+  }
+
+  @Test
+  void aUsdMinimumIsConvertedAtTheEcbRateOfTheDateTheOfficialNavsWereValuedAt() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "50000000.00", APRIL_29);
+    given(fundValueProvider.getLatestValue("EURUSD.ECB", APRIL_29))
+        .willReturn(Optional.of(ecbRate(APRIL_29, "1.1000")));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+    assertThat(storedEurUsds())
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("1.1000"), new BigDecimal("1.1000"));
+  }
+
+  @Test
+  void aUsdValueWithinHalfACentOfTheMinimumMeetsItSinceTheMinimumIsHeldInWholeCents() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "49999999.99636364", APRIL_30);
+    given(fundValueProvider.getLatestValue("EURUSD.ECB", APRIL_30))
+        .willReturn(Optional.of(ecbRate(APRIL_30, "1.1000")));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+  }
+
+  @Test
+  void aValueExactlyHalfACentShortOfAEurMinimumRoundsUpToMeetIt() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    valuedAt(APRIL_30, "49999999.995", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+  }
+
+  @Test
+  void aUsdValueACentShortOfTheMinimumStaysBelowIt() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "49999999.99", APRIL_30);
+    given(fundValueProvider.getLatestValue("EURUSD.ECB", APRIL_30))
+        .willReturn(Optional.of(ecbRate(APRIL_30, "1.1000")));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(PUBLISHED_OCF, PUBLISHED_OCF);
+  }
+
+  @Test
+  void aUsdMinimumWithoutTheEcbRateOfTheOfficialNavsDateFallsBackAndSaysWhy() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    valuedAt(APRIL_30, "50000000.00", APRIL_29);
+
+    var rates = service.resolve(APRIL);
+
+    var reason =
+        "the provider's USD minimum has no ECB rate on its holdings' NAV date: navDate=2026-04-29";
+    assertThat(rates)
+        .usingRecursiveFieldByFieldElementComparator(IGNORING_ID_AMOUNTS_BY_VALUE)
+        .containsExactly(fallback(reason, FIXED), fallback(SECOND_ISIN, reason, FIXED));
+  }
+
+  @Test
+  void nothingHeldIsBelowAUsdMinimumWithoutNeedingAnExchangeRate() {
+    twoEtfsUnderAProviderWithAMinimumOf("55000000.00", "USD");
+    given(settledHoldings.valuedOn(Set.of(ISIN, SECOND_ISIN), APRIL_30))
+        .willReturn(Optional.of(new ValuedHoldings(ZERO, null)));
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf, InstrumentRate::rateBasis)
+        .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
+        .containsExactly(tuple(PUBLISHED_OCF, AGREEMENT), tuple(PUBLISHED_OCF, AGREEMENT));
+  }
+
+  @Test
+  void holdingsThatCannotBeValuedAtTheirOfficialNavsFallBackAndSayWhy() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+
+    var rates = service.resolve(APRIL);
+
+    var reason =
+        "the provider's holdings cannot be valued at their official NAVs for its minimum: day=2026-04-30";
+    assertThat(rates)
+        .usingRecursiveFieldByFieldElementComparator(IGNORING_ID_AMOUNTS_BY_VALUE)
+        .containsExactly(fallback(reason, FIXED), fallback(SECOND_ISIN, reason, FIXED));
+  }
+
+  @Test
+  void anEtfUnderAnotherProviderIsNeitherGatedByTheMinimumNorCountedTowardsIt() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    inTheInstrumentReference(THIRD_ISIN);
+    givenAnAgreement(THIRD_ISIN, "FIXED", "{\"rate\":\"0.00010000\"}");
+    linkedToAProviderAgreement(THIRD_ISIN, "Another synthetic provider");
+    valuedAt(APRIL_30, "1.00", APRIL_30);
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::isin, InstrumentRate::netOcf)
+        .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
+        .containsExactly(
+            tuple(ISIN, PUBLISHED_OCF),
+            tuple(SECOND_ISIN, PUBLISHED_OCF),
+            tuple(THIRD_ISIN, new BigDecimal("0.0006")));
+  }
+
+  @Test
+  void aMinimumOfALaterVersionDoesNotGateTheMonthsBeforeIt() {
+    var providerAgreementId = twoEtfsUnderAProviderWithAMinimumOf(null, null);
+    aVersion(providerAgreementId, LocalDate.of(2026, 5, 1), "50000000.00", "EUR");
+
+    var rates = service.resolve(APRIL);
+
+    assertThat(rates)
+        .extracting(InstrumentRate::netOcf)
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("0.0005"), new BigDecimal("0.0004"));
+    then(settledHoldings).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void aProvisionalRateIsGatedOnTheProvidersHoldingsOfTheDay() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    valuedAt(APRIL_29, "1.00", APRIL_29);
+
+    assertThat(accrualRates.on(APRIL_29))
+        .extracting(AccrualRate::isin, AccrualRate::status, AccrualRate::rebateRate)
+        .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
+        .containsExactly(tuple(ISIN, PROVISIONAL, ZERO), tuple(SECOND_ISIN, PROVISIONAL, ZERO));
+  }
+
+  @Test
+  void anAgreementMeasuringItsOwnVolumeKeepsItOnceTheProvidersMinimumIsReached() {
+    twoEtfsUnderAProviderWithAMinimumOf("50000000.00", "EUR");
+    jdbcClient
+        .sql(
+            "UPDATE investment_instrument_fee SET rebate_kind = 'FIXED_NET', rebate_terms = :terms"
+                + " WHERE isin = :isin")
+        .param("terms", GATED_FIXED_NET)
+        .param("isin", ISIN)
+        .update();
+    heldOn(APRIL_30, TUK75, "30000000.00");
+    heldOn(APRIL_30, TUV100, "25000000.00");
+    valuedAt(APRIL_30, "60000000.00", APRIL_30);
+
+    service.resolve(APRIL);
+
+    assertThat(storedVolumes())
+        .usingElementComparator(BigDecimal::compareTo)
+        .containsExactly(new BigDecimal("55000000.00"), new BigDecimal("60000000.00"));
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "SPRING_PROFILES_ACTIVE", matches = ".*(pg|ci).*")
+  void aProviderVersionWithAMinimumButNoCurrencyIsRefused() {
+    var providerAgreementId = twoEtfsUnderAProviderWithAMinimumOf(null, null);
+
+    assertThatThrownBy(
+            () -> aVersion(providerAgreementId, LocalDate.of(2026, 5, 1), "50000000.00", null))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  private long twoEtfsUnderAProviderWithAMinimumOf(String minimum, String currency) {
+    inTheInstrumentReference(SECOND_ISIN);
+    givenAnAgreement(ISIN, "FIXED", "{\"rate\":\"0.00020000\"}");
+    givenAnAgreement(SECOND_ISIN, "FIXED", "{\"rate\":\"0.00030000\"}");
+    var providerAgreementId = linkedToAProviderAgreement(ISIN, "Synthetic provider");
+    linkTo(providerAgreementId, SECOND_ISIN);
+    aVersion(providerAgreementId, LocalDate.of(2026, 1, 1), minimum, currency);
+    return providerAgreementId;
+  }
+
+  private void aVersion(
+      long providerAgreementId, LocalDate validFrom, String minimum, String currency) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO investment_provider_agreement_version
+              (provider_agreement_id, accrual_method, valid_from, minimum_volume,
+               minimum_volume_currency)
+            VALUES (:providerAgreementId, 'MONTH_END_HOLDING_ACT_365', :validFrom, :minimum,
+                    :currency)
+            """)
+        .param("providerAgreementId", providerAgreementId)
+        .param("validFrom", validFrom)
+        .param("minimum", minimum == null ? null : new BigDecimal(minimum))
+        .param("currency", currency)
+        .update();
+  }
+
+  private long linkedToAProviderAgreement(String isin, String providerName) {
+    var keyHolder = new GeneratedKeyHolder();
+    jdbcClient
+        .sql("INSERT INTO investment_provider_agreement (name) VALUES (:name)")
+        .param("name", providerName)
+        .update(keyHolder, "id");
+    var providerAgreementId = requireNonNull(keyHolder.getKey()).longValue();
+    linkTo(providerAgreementId, isin);
+    return providerAgreementId;
+  }
+
+  private void linkTo(long providerAgreementId, String isin) {
+    jdbcClient
+        .sql(
+            "UPDATE investment_instrument_fee SET provider_agreement_id = :providerAgreementId"
+                + " WHERE isin = :isin")
+        .param("providerAgreementId", providerAgreementId)
+        .param("isin", isin)
+        .update();
+  }
+
+  private void valuedAt(LocalDate day, String valueEur, LocalDate navDate) {
+    given(settledHoldings.valuedOn(Set.of(ISIN, SECOND_ISIN), day))
+        .willReturn(Optional.of(new ValuedHoldings(new BigDecimal(valueEur), navDate)));
+  }
+
+  private static FundValue ecbRate(LocalDate day, String usdPerEur) {
+    return new FundValue(
+        "EURUSD.ECB", day, new BigDecimal(usdPerEur), "ECB", Instant.parse("2026-05-04T15:00:00Z"));
+  }
+
+  private List<BigDecimal> storedVolumes() {
+    return jdbcClient
+        .sql("SELECT volume_eur FROM investment_instrument_fee_rate ORDER BY isin")
+        .query(BigDecimal.class)
+        .list();
+  }
+
+  private List<BigDecimal> storedEurUsds() {
+    return jdbcClient
+        .sql("SELECT eur_usd FROM investment_instrument_fee_rate ORDER BY isin")
+        .query(BigDecimal.class)
+        .list();
   }
 
   private long linkedToAProviderAgreement() {

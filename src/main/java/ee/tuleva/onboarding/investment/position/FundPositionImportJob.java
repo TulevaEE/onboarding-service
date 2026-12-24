@@ -13,7 +13,6 @@ import ee.tuleva.onboarding.investment.check.health.HealthCheckResult;
 import ee.tuleva.onboarding.investment.check.health.HealthCheckService;
 import ee.tuleva.onboarding.investment.event.FundPositionsImported;
 import ee.tuleva.onboarding.investment.event.ReportImportCompleted;
-import ee.tuleva.onboarding.investment.event.RunFundPositionImportRequested;
 import ee.tuleva.onboarding.investment.position.FundPositionImportService.ImportResult;
 import ee.tuleva.onboarding.investment.position.parser.SebFundPositionParser;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
@@ -28,7 +27,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -73,19 +71,9 @@ public class FundPositionImportJob {
         .isPresent();
   }
 
-  @EventListener(RunFundPositionImportRequested.class)
-  public void onFundPositionImportRequested() {
-    runImportPipeline();
-  }
-
-  private void runImportPipeline() {
+  void runImportPipeline() {
     pipelineTracker.stepStarted(POSITION_IMPORT);
-    var totals = runImport();
-    if (totals == null) {
-      pipelineTracker.stepCompleted(POSITION_IMPORT);
-    } else {
-      pipelineTracker.stepCompleted(POSITION_IMPORT, totals);
-    }
+    runImport().reportTo(pipelineTracker);
 
     pipelineTracker.stepStarted(HEALTH_CHECK);
     if (healthCheckFailed) {
@@ -102,38 +90,23 @@ public class FundPositionImportJob {
   private boolean healthCheckFailed;
   private @Nullable String healthCheckFailureDetail;
 
-  public @Nullable String runImport() {
+  PositionImportRun runImport() {
     healthCheckFailed = false;
     healthCheckFailureDetail = null;
     LocalDate today = LocalDate.now(clock);
-    int[] totals = {0, 0};
+    var run = new PositionImportRun(SEB);
     IntStream.iterate(LOOKBACK_DAYS, i -> i >= 1, i -> i - 1)
         .mapToObj(today::minusDays)
         .forEach(
             date -> {
               try {
-                var result = importForProviderAndDate(SEB, date);
-                totals[0] += result.imported();
-                totals[1] += result.updated();
+                run.add(importForProviderAndDate(SEB, date));
               } catch (Exception e) {
                 log.error("Fund position import failed: provider={}, date={}", SEB, date, e);
+                run.crashed(date, e);
               }
             });
-    if (totals[0] == 0 && totals[1] == 0) {
-      return null;
-    }
-    return "%d new, %d updated".formatted(totals[0], totals[1]);
-  }
-
-  private void notifyHealth(
-      ReportProvider provider,
-      LocalDate date,
-      List<HealthCheckResult> healthResults,
-      Map<TulevaFund, Instant> earlierImports) {
-    var notified = healthCheckNotifier.notify(provider, date, healthResults, earlierImports);
-    if (notified) {
-      pipelineTracker.markHealthNotificationFired();
-    }
+    return run;
   }
 
   private Map<TulevaFund, Instant> earlierImportsOfFundsImportingNothing(
@@ -155,7 +128,8 @@ public class FundPositionImportJob {
       return ImportResult.none();
     }
 
-    Optional<InvestmentReport> report = reportService.getReport(provider, POSITIONS, date);
+    var checkedAt = clock.instant();
+    var report = reportService.getReport(provider, POSITIONS, date);
     if (report.isEmpty()) {
       log.info("No positions report in database: provider={}, date={}", provider, date);
       return ImportResult.none();
@@ -194,14 +168,17 @@ public class FundPositionImportJob {
 
     List<FundPosition> importablePositions =
         positions.stream().filter(position -> !blockedFunds.contains(position.getFund())).toList();
-    if (importablePositions.isEmpty()) {
-      notifyHealth(provider, date, healthResults, earlierImports);
-      return ImportResult.none();
+    ImportResult result =
+        importablePositions.isEmpty()
+            ? ImportResult.none()
+            : importService.upsertPositions(importablePositions);
+
+    if (healthCheckNotifier.notify(provider, date, healthResults, earlierImports, checkedAt)) {
+      pipelineTracker.markHealthNotificationFired();
     }
-
-    ImportResult result = importService.upsertPositions(importablePositions);
-
-    notifyHealth(provider, date, healthResults, earlierImports);
+    if (importablePositions.isEmpty()) {
+      return result;
+    }
     if (result.imported() > 0 || result.updated() > 0) {
       pipelineTracker.markChanged();
     }

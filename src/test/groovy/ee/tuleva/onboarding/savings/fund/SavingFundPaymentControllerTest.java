@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -45,6 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 @WithMockUser
 @RecordApplicationEvents
+@Import(ShownOnboardingStatus.class)
 class SavingFundPaymentControllerTest {
 
   @Autowired private MockMvc mvc;
@@ -59,6 +61,7 @@ class SavingFundPaymentControllerTest {
   @MockitoBean
   private LegalEntitySavingsFundOnboardingService legalEntitySavingsFundOnboardingService;
 
+  @MockitoBean private RefusedGuardians refusedGuardians;
   @MockitoBean private LocaleService localeService;
 
   @Test
@@ -187,6 +190,39 @@ class SavingFundPaymentControllerTest {
     mvc.perform(get("/v1/savings/onboarding/status").with(authentication(auth)))
         .andExpect(status().isOk())
         .andExpect(content().json("{\"status\":null}"));
+  }
+
+  @Test
+  void getSavingsFundOnboardingStatus_showsAParentRefusedAsTheirChildsGuardianAsRejected()
+      throws Exception {
+    var person = sampleAuthenticatedPersonAndMember().build();
+    var auth =
+        new UsernamePasswordAuthenticationToken(
+            person, null, List.of(new SimpleGrantedAuthority(USER)));
+    given(refusedGuardians.include(PartyId.from(person))).willReturn(true);
+
+    mvc.perform(get("/v1/savings/onboarding/status").with(authentication(auth)))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"status\":\"REJECTED\"}"));
+    mvc.perform(get("/v1/savings/onboarding/status/person").with(authentication(auth)))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"status\":\"REJECTED\"}"));
+  }
+
+  @Test
+  void getSavingsFundOnboardingStatus_keepsTheStatusOfAParentWhoHasTheirOwnAccount()
+      throws Exception {
+    var person = sampleAuthenticatedPersonAndMember().build();
+    var auth =
+        new UsernamePasswordAuthenticationToken(
+            person, null, List.of(new SimpleGrantedAuthority(USER)));
+    given(savingsFundOnboardingService.getOnboardingStatus(PartyId.from(person)))
+        .willReturn(COMPLETED);
+
+    mvc.perform(get("/v1/savings/onboarding/status").with(authentication(auth)))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"status\":\"COMPLETED\"}"));
+    verifyNoInteractions(refusedGuardians);
   }
 
   @Test

@@ -22,4 +22,24 @@ record ComputedRate(
   BigDecimal netOcf() {
     return publishedOcf.subtract(rebateRate).add(invoicedFeeRate);
   }
+
+  ComputedRate measuredOnTheProvidersHoldings(
+      MonthVolume providersVolume, @Nullable BigDecimal providersUsdPerEur) {
+    if (volumeEur != null) {
+      return this;
+    }
+    return new ComputedRate(
+        isin,
+        period,
+        publishedOcf,
+        rebateRate,
+        invoicedFeeRate,
+        rateBasis,
+        fallbackReason,
+        rebateKind,
+        providersVolume.amount(),
+        providersVolume.navDate(),
+        eurUsd == null ? providersUsdPerEur : eurUsd,
+        instrumentFeeId);
+  }
 }

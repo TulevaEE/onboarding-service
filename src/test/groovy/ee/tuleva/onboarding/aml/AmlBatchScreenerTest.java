@@ -37,6 +37,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,7 +138,8 @@ class AmlBatchScreenerTest {
     when(thirdPillarAnalytics.holdersInLatestSnapshot()).thenReturn(List.of(fail1, ok, fail2));
 
     MatchResponse emptyMatchResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+        new MatchResponse(
+            objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
     when(pepAndSanctionCheckService.match(eq(ok), anySet())).thenReturn(emptyMatchResponse);
     when(pepAndSanctionCheckService.match(eq(fail1), anySet()))
         .thenThrow(new RuntimeException("Match service error"));
@@ -190,18 +192,12 @@ class AmlBatchScreenerTest {
     when(thirdPillarAnalytics.holdersInLatestSnapshot()).thenReturn(List.of(record1));
 
     MatchResponse emptyMatchResponse =
-        new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+        new MatchResponse(
+            objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
     when(pepAndSanctionCheckService.match(eq(record1), anySet())).thenReturn(emptyMatchResponse);
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(false);
-
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            anyString(), eq(AmlCheckType.POLITICALLY_EXPOSED_PERSON_OVERRIDE), eq(true)))
-        .thenReturn(List.of());
-    when(amlCheckRepository.findAllByPersonalCodeAndTypeAndSuccess(
-            anyString(), eq(AmlCheckType.SANCTION_OVERRIDE), eq(true)))
-        .thenReturn(List.of());
 
     // when
     amlBatchScreener.runAmlChecksOnThirdPillarCustomers();
@@ -252,8 +248,8 @@ class AmlBatchScreenerTest {
             AML);
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 05.11.2026): viimase 12 kuu jooksul kontrollimata 2,"
-                + " kontrollitud 1, tõrkeid 1",
+            "III sammas (registri seis 05.11.2026): kontrolli vajas 2 (viimase 12 kuu jooksul"
+                + " kontrollimata), kontrolliti 1, tõrkeid 1",
             AML);
   }
 
@@ -269,8 +265,8 @@ class AmlBatchScreenerTest {
     verifyNoInteractions(pepAndSanctionCheckService);
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 05.11.2026): viimase 12 kuu jooksul kontrollimata 0,"
-                + " kontrollitud 0, tõrkeid 0",
+            "III sammas (registri seis 05.11.2026): kontrolli vajas 0 (viimase 12 kuu jooksul"
+                + " kontrollimata), kontrolliti 0, tõrkeid 0",
             AML);
     verifyNoMoreInteractions(notificationService);
   }
@@ -284,8 +280,8 @@ class AmlBatchScreenerTest {
 
     verify(notificationService)
         .sendMessage(
-            "III sammas (registri seis 04.11.2026, ei ole tänane): viimase 12 kuu jooksul"
-                + " kontrollimata 0, kontrollitud 0, tõrkeid 0",
+            "III sammas (registri seis 04.11.2026, ei ole tänane): kontrolli vajas 0 (viimase"
+                + " 12 kuu jooksul kontrollimata), kontrolliti 0, tõrkeid 0",
             AML);
   }
 
@@ -343,7 +339,8 @@ class AmlBatchScreenerTest {
   }
 
   private MatchResponse emptyMatchResponse() {
-    return new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    return new MatchResponse(
+        objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
   }
 
   @Test
@@ -361,7 +358,8 @@ class AmlBatchScreenerTest {
     givenRecordedCitizenships(child.getPersonalCode(), List.of("UA"));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
         .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
 
     amlBatchScreener.runAmlChecksOnSavingsFundCustomers();
 
@@ -380,7 +378,8 @@ class AmlBatchScreenerTest {
         .thenReturn(List.of(first, second));
     when(pepAndSanctionCheckService.match(any(Person.class), anySet()))
         .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenReturn(false);
@@ -401,7 +400,8 @@ class AmlBatchScreenerTest {
     when(userRepository.findAllByPersonalCodeIn(any())).thenReturn(List.of(ok, failing));
     when(pepAndSanctionCheckService.match(eq(ok), anySet()))
         .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     when(pepAndSanctionCheckService.match(eq(failing), anySet()))
         .thenThrow(new RuntimeException("Match service error"));
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
@@ -423,7 +423,8 @@ class AmlBatchScreenerTest {
     when(userRepository.findAllByPersonalCodeIn(any())).thenReturn(List.of(failing));
     when(pepAndSanctionCheckService.match(any(Person.class), anySet()))
         .thenReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     when(amlCheckRepository.existsByPersonalCodeAndTypeAndCreatedTimeAfter(
             anyString(), any(AmlCheckType.class), any(Instant.class)))
         .thenThrow(new RuntimeException("Database unavailable"));

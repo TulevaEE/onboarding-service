@@ -44,7 +44,7 @@ public class MemberEmailService {
             decision.emailTags("memberNumber"));
 
     emailService
-        .sendFromBackgroundJob(user, message, templateName)
+        .sendFromBackgroundJob(message, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

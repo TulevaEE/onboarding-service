@@ -6,8 +6,10 @@ import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Sta
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.VERIFIED;
 import static jakarta.persistence.EnumType.STRING;
 import static java.util.stream.Collectors.toUnmodifiableSet;
+import static org.hibernate.type.SqlTypes.JSON;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.time.ClockHolder;
 import jakarta.persistence.*;
@@ -23,6 +25,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.jspecify.annotations.Nullable;
 
 @Data
@@ -118,6 +121,11 @@ public class RedemptionRequest {
 
   @JsonIgnore @Nullable private UUID batchId;
 
+  @JsonIgnore
+  @JdbcTypeCode(JSON)
+  @Nullable
+  private ClientOrigin requestOrigin;
+
   @Column(nullable = false)
   private Instant updatedAt;
 
@@ -159,15 +167,28 @@ public class RedemptionRequest {
         reasons.isEmpty() ? EnumSet.noneOf(RedemptionHoldReason.class) : EnumSet.copyOf(reasons);
   }
 
+  void startHold(Set<RedemptionHoldReason> reasons, String by, @Nullable String comment) {
+    setHoldReasons(reasons);
+    holdComment = comment;
+    holdAt = ClockHolder.clock().instant();
+    heldBy = by;
+    holdNotifiedAt = null;
+    holdReleasedAt = null;
+  }
+
   public boolean hasActiveHold() {
     return !holdReasons.isEmpty() && holdReleasedAt == null;
   }
 
   public boolean isReleasableAs(@Nullable Instant releasedHoldAt, Set<String> releasedReasons) {
     return hasActiveHold()
-        && STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN.contains(status)
+        && isInAStatusAPayoutHoldIsReleasedIn()
         && Objects.equals(holdAt, releasedHoldAt)
         && holdReasonNames().equals(releasedReasons);
+  }
+
+  boolean isInAStatusAPayoutHoldIsReleasedIn() {
+    return STATUSES_A_PAYOUT_HOLD_IS_RELEASED_IN.contains(status);
   }
 
   private Set<String> holdReasonNames() {

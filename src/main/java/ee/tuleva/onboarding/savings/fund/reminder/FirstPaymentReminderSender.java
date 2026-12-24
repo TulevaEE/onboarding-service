@@ -41,7 +41,7 @@ class FirstPaymentReminderSender {
             reminder.recipientEmail(), templateName, mergeVars(reminder), TAGS);
 
     emailService
-        .attemptSendFromBackgroundJob(reminder, message, templateName)
+        .attemptSendFromBackgroundJob(message, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(

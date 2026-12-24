@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.pipeline.PipelineStep.NAV_CALCULATION;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPublication.NOT_SENT;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPublication.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -15,6 +16,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
+import static org.springframework.expression.ParserContext.TEMPLATE_EXPRESSION;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIndexingJob;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
@@ -24,12 +26,16 @@ import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import ee.tuleva.onboarding.savings.NavCalculationCompleted;
 import ee.tuleva.onboarding.time.ClockHolder;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +43,8 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.scheduling.annotation.Scheduled;
 
 @ExtendWith(MockitoExtension.class)
 class NavCalculationJobTest {
@@ -361,11 +369,14 @@ class NavCalculationJobTest {
     var notificationService = mock(OperationsNotificationService.class);
     var job = jobReportingTo(notificationService, "2025-01-15T09:00:00Z");
     LocalDate today = LocalDate.of(2025, 1, 15);
+    var tuv100Result = buildTestResult(TUV100, today);
     var tkf100Result = buildTestResult(TKF100, today);
+    given(navCalculationService.calculate(TUV100, today)).willReturn(tuv100Result);
     given(navCalculationService.calculate(TKF100, today)).willReturn(tkf100Result);
+    given(navPublisher.publish(tuv100Result)).willReturn(SENT);
     given(navPublisher.publish(tkf100Result)).willReturn(NOT_SENT);
 
-    job.calculateDailyNav();
+    job.calculateAfternoonNav();
 
     then(notificationService)
         .should()
@@ -473,16 +484,6 @@ class NavCalculationJobTest {
   }
 
   @Test
-  void calculateDailyNavPublishesEvent() {
-    var job = jobOn("2025-01-15T14:30:00Z");
-
-    job.calculateDailyNav();
-
-    verify(eventPublisher).publishEvent(any(RunNavCalculationRequested.class));
-    verify(pipelineNotifier).sendCompleted(any());
-  }
-
-  @Test
   void calculatePillar2NavRunsPipelinePerFund() {
     var job = jobOn("2025-01-15T09:00:00Z");
 
@@ -495,18 +496,114 @@ class NavCalculationJobTest {
   }
 
   @Test
-  void calculatePillar3NavRunsPipelinePerFund() {
-    var job = jobOn("2025-01-15T13:00:00Z");
+  void calculateAfternoonNav_runsTuv100BeforeTkf100EachInItsOwnPipeline() {
+    var job = jobOn("2025-01-15T13:20:00Z");
 
-    job.calculatePillar3Nav();
+    job.calculateAfternoonNav();
 
-    for (TulevaFund fund : getPillar3Funds()) {
-      verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(fund)));
+    InOrder inOrder = inOrder(eventPublisher);
+    inOrder.verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(TUV100)));
+    inOrder.verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(TKF100)));
+    inOrder.verifyNoMoreInteractions();
+    verify(pipelineNotifier, times(2)).sendCompleted(any());
+  }
+
+  @Test
+  void calculateAfternoonNav_stillCalculatesTkf100_whenTuv100PipelineThrows() {
+    List<Object> publishedEvents = new ArrayList<>();
+    var job =
+        jobOn(
+            "2025-01-15T13:20:00Z",
+            failingFor(new RunNavCalculationRequested(List.of(TUV100)), publishedEvents));
+
+    job.calculateAfternoonNav();
+
+    assertThat(publishedEvents).containsExactly(new RunNavCalculationRequested(List.of(TKF100)));
+    verify(pipelineNotifier, times(2)).sendCompleted(any());
+    verify(pipelineTracker, times(2)).clear();
+  }
+
+  @Test
+  void calculatePillar2Nav_stillCalculatesTuk00_whenTuk75PipelineThrows() {
+    List<Object> publishedEvents = new ArrayList<>();
+    var job =
+        jobOn(
+            "2025-01-15T09:00:00Z",
+            failingFor(new RunNavCalculationRequested(List.of(TUK75)), publishedEvents));
+
+    job.calculatePillar2Nav();
+
+    assertThat(publishedEvents).containsExactly(new RunNavCalculationRequested(List.of(TUK00)));
+    verify(pipelineNotifier, times(2)).sendCompleted(any());
+    verify(pipelineTracker, times(2)).clear();
+  }
+
+  @Test
+  void scheduledNavJobs_neverShareACron() {
+    assertThat(scheduledNavJobs().stream().map(NavCalculationJobTest::resolvedCron).toList())
+        .doesNotHaveDuplicates();
+  }
+
+  @Test
+  void scheduledNavJobs_calculateEveryNavFundOnceAtItsOwnCutoff() {
+    var cronByCalculatedFund =
+        scheduledNavJobs().stream()
+            .flatMap(
+                scheduledJob ->
+                    fundsCalculatedBy(scheduledJob).stream()
+                        .map(fund -> Map.entry(fund, resolvedCron(scheduledJob))))
+            .toList();
+
+    assertThat(cronByCalculatedFund)
+        .containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(TulevaFund.values())
+                .filter(TulevaFund::hasNavCalculation)
+                .map(fund -> Map.entry(fund, fund.navCronExpression()))
+                .toList());
+  }
+
+  private static List<Method> scheduledNavJobs() {
+    return Arrays.stream(NavCalculationJob.class.getMethods())
+        .filter(method -> method.isAnnotationPresent(Scheduled.class))
+        .toList();
+  }
+
+  private static String resolvedCron(Method scheduledJob) {
+    return new SpelExpressionParser()
+        .parseExpression(scheduledJob.getAnnotation(Scheduled.class).cron(), TEMPLATE_EXPRESSION)
+        .getValue(String.class);
+  }
+
+  private List<TulevaFund> fundsCalculatedBy(Method scheduledJob) {
+    List<Object> publishedEvents = new ArrayList<>();
+    var job = jobOn("2025-01-15T13:20:00Z", publishedEvents::add);
+    try {
+      scheduledJob.invoke(job);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(
+          "Scheduled NAV job could not be invoked: method=" + scheduledJob.getName(), e);
     }
-    verify(pipelineNotifier, times(getPillar3Funds().size())).sendCompleted(any());
+    return publishedEvents.stream()
+        .map(RunNavCalculationRequested.class::cast)
+        .flatMap(requested -> requested.funds().stream())
+        .toList();
+  }
+
+  private static ApplicationEventPublisher failingFor(
+      RunNavCalculationRequested failingRequest, List<Object> publishedEvents) {
+    return event -> {
+      if (event.equals(failingRequest)) {
+        throw new IllegalStateException("NAV pipeline failed: event=" + event);
+      }
+      publishedEvents.add(event);
+    };
   }
 
   private NavCalculationJob jobOn(String instant) {
+    return jobOn(instant, eventPublisher);
+  }
+
+  private NavCalculationJob jobOn(String instant, ApplicationEventPublisher publisher) {
     Clock clock = Clock.fixed(Instant.parse(instant), TALLINN);
     return new NavCalculationJob(
         navCalculationService,
@@ -515,7 +612,7 @@ class NavCalculationJobTest {
         publicHolidays,
         fundValueIndexingJob,
         clock,
-        eventPublisher,
+        publisher,
         pipelineTracker,
         pipelineNotifier);
   }

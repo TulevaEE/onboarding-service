@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.check.tracking;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.DEUTSCHE_BOERSE;
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.anInstrument;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceServiceFixture.instrumentReferenceService;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK_MODEL;
@@ -13,6 +15,7 @@ import static org.mockito.Mockito.mock;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
+import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
 import ee.tuleva.onboarding.instrument.BenchmarkCategoryProxy;
 import ee.tuleva.onboarding.instrument.BenchmarkProxy;
@@ -107,13 +110,17 @@ class BenchmarkCheckBuilderTest {
   @Test
   void anEtfHoldingIsMeasuredAgainstItsProxysEodhdCloseWhenDeutscheBoerseHasNotStoredTheDay() {
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(
+            Optional.of(
+                close(DEUTSCHE_BOERSE, PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE))
-        .willReturn(Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(
+            Optional.of(
+                close(DEUTSCHE_BOERSE, PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, CHECK_DATE, "130.955")));
+        .willReturn(Optional.of(close(EODHD, PROXY_EODHD_KEY, CHECK_DATE, "130.955")));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, PREVIOUS_DATE))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(Optional.of(close(EODHD, PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
     given(consecutiveBreachTracker.countConsecutiveBreaches(TUK75, BENCHMARK_MODEL, CHECK_DATE))
         .willReturn(streakOf(0, 0, 0));
 
@@ -143,9 +150,11 @@ class BenchmarkCheckBuilderTest {
   void anEtfHoldingWhoseProxyHasNoCloseForTheDayInAnySourceIsMeasuredAgainstTheLastOneAndFlagged() {
     givenProxyCloseInBothSources(PREVIOUS_DATE, "128.65");
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(
+            Optional.of(
+                close(DEUTSCHE_BOERSE, PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(Optional.of(close(EODHD, PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
     given(consecutiveBreachTracker.countConsecutiveBreaches(TUK75, BENCHMARK_MODEL, CHECK_DATE))
         .willReturn(streakOf(0, 0, 0));
 
@@ -170,9 +179,11 @@ class BenchmarkCheckBuilderTest {
   void anUnheldAllocationWhoseProxyIsStaleRaisesNoFlagSinceItMeasuresNothing() {
     givenProxyCloseInBothSources(PREVIOUS_DATE, "128.65");
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(
+            Optional.of(
+                close(DEUTSCHE_BOERSE, PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE, "128.65")));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, CHECK_DATE))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
+        .willReturn(Optional.of(close(EODHD, PROXY_EODHD_KEY, PREVIOUS_DATE, "128.65")));
 
     var result =
         measured(
@@ -217,9 +228,15 @@ class BenchmarkCheckBuilderTest {
   void aHoldingWithoutANewPriceAsksItsIndexForOneDateAndIsFlaggedOnceWhenThatDateIsMissing() {
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE))
         .willReturn(
-            Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, PREVIOUS_DATE.minusDays(1), "128.00")));
+            Optional.of(
+                close(
+                    DEUTSCHE_BOERSE,
+                    PROXY_DEUTSCHE_BOERSE_KEY,
+                    PREVIOUS_DATE.minusDays(1),
+                    "128.00")));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, PREVIOUS_DATE))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, PREVIOUS_DATE.minusDays(1), "128.00")));
+        .willReturn(
+            Optional.of(close(EODHD, PROXY_EODHD_KEY, PREVIOUS_DATE.minusDays(1), "128.00")));
     var unchangedSincePreviousDate =
         new SecurityData(
             DEVELOPED_MARKETS_ETF_ISIN,
@@ -244,13 +261,17 @@ class BenchmarkCheckBuilderTest {
 
   private void givenProxyCloseInBothSources(LocalDate date, String close) {
     given(fundValueProvider.getLatestValue(PROXY_DEUTSCHE_BOERSE_KEY, date))
-        .willReturn(Optional.of(price(PROXY_DEUTSCHE_BOERSE_KEY, date, close)));
+        .willReturn(Optional.of(close(DEUTSCHE_BOERSE, PROXY_DEUTSCHE_BOERSE_KEY, date, close)));
     given(fundValueProvider.getLatestValue(PROXY_EODHD_KEY, date))
-        .willReturn(Optional.of(price(PROXY_EODHD_KEY, date, close)));
+        .willReturn(Optional.of(close(EODHD, PROXY_EODHD_KEY, date, close)));
   }
 
   private static FundValue price(String key, LocalDate date, String value) {
     return new FundValue(key, date, new BigDecimal(value), "TEST", Instant.EPOCH);
+  }
+
+  private static FundValue close(PriceSource source, String key, LocalDate date, String value) {
+    return new FundValue(key, date, new BigDecimal(value), source.name(), Instant.EPOCH);
   }
 
   private BenchmarkCheckBuilder builderOver(InstrumentReferenceService instruments) {

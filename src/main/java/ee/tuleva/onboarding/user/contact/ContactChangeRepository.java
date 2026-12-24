@@ -6,6 +6,9 @@ import static java.util.Objects.requireNonNull;
 import ee.tuleva.onboarding.user.AsciiLetterCase;
 import ee.tuleva.onboarding.user.ContactChange;
 import ee.tuleva.onboarding.user.ContactChangeSource;
+import ee.tuleva.onboarding.user.ContactField;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -55,6 +58,48 @@ public class ContactChangeRepository {
                 new ReplacedEmail(
                     requireNonNull(rs.getString("old_value")), rs.getString("current_email")))
         .list();
+  }
+
+  public List<ContactChange> replacementsBetween(Long userId, Instant from, Instant until) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT field, old_value, new_value, changed_at
+            FROM user_contact_change
+            WHERE user_id = :userId
+              AND old_value IS NOT NULL
+              AND changed_at >= :from
+              AND changed_at <= :until
+            """)
+        .param("userId", userId)
+        .param("from", Timestamp.from(from))
+        .param("until", Timestamp.from(until))
+        .query(ContactChangeRepository::replacement)
+        .list();
+  }
+
+  public List<ContactChange> replacementsUntil(Long userId, Instant until) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT field, old_value, new_value, changed_at
+            FROM user_contact_change
+            WHERE user_id = :userId
+              AND old_value IS NOT NULL
+              AND changed_at <= :until
+            """)
+        .param("userId", userId)
+        .param("until", Timestamp.from(until))
+        .query(ContactChangeRepository::replacement)
+        .list();
+  }
+
+  private static ContactChange replacement(ResultSet rs, int rowNum) throws SQLException {
+    return new ContactChange(
+        ContactField.valueOf(rs.getString("field")),
+        requireNonNull(rs.getString("old_value")),
+        rs.getString("new_value"),
+        rs.getTimestamp("changed_at").toInstant());
   }
 
   private void save(Long userId, ContactChangeSource source, ContactChange change) {

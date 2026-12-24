@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.aml.RedemptionRelease;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentLookup;
 import ee.tuleva.onboarding.banking.payment.OutgoingPaymentStatus;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status;
+import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.TakeoverSignal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -58,26 +59,35 @@ public class RedemptionHoldService {
       throw new IllegalStateException(
           "Only reserved redemptions can be frozen: id=" + id + ", status=" + request.getStatus());
     }
-    startHold(request, Set.of(SANCTION), SYSTEM, null);
+    request.startHold(Set.of(SANCTION), SYSTEM, null);
+    repository.save(request);
     redemptionStatusService.changeStatus(id, FROZEN);
-    if (notifier.notifyFrozen(request)) {
-      markNotified(request);
-    }
+    markNotifiedIfSent(request, notifier::notifyFrozen);
     log.info("Redemption frozen: id={}, reason={}", id, SANCTION);
   }
 
   @Transactional
-  public void holdPayout(UUID id, Set<RedemptionHoldReason> reasons) {
-    holdPayout(id, reasons, SYSTEM, null);
+  public void holdPayout(
+      UUID id, Set<RedemptionHoldReason> reasons, Set<TakeoverSignal> takeoverSignals) {
+    TakeoverSignals signals = new TakeoverSignals(takeoverSignals);
+    holdPayout(id, reasons, SYSTEM, signals, signals.holdComment());
   }
 
   @Transactional
   public void holdPayoutManually(UUID id, String by, String comment) {
-    holdPayout(id, Set.of(MANUAL), by, comment);
+    if (SYSTEM.equals(by)) {
+      throw new IllegalArgumentException(
+          "Manual hold cannot be attributed to the system: id=" + id + ", by=" + by);
+    }
+    holdPayout(id, Set.of(MANUAL), by, TakeoverSignals.NONE, comment);
   }
 
   private void holdPayout(
-      UUID id, Set<RedemptionHoldReason> reasons, String by, @Nullable String comment) {
+      UUID id,
+      Set<RedemptionHoldReason> reasons,
+      String by,
+      TakeoverSignals takeoverSignals,
+      @Nullable String comment) {
     RedemptionRequest request = findForUpdate(id);
     if (!STATUSES_BEFORE_PAYOUT.contains(request.getStatus())) {
       throw new IllegalStateException(
@@ -87,16 +97,15 @@ public class RedemptionHoldService {
               + request.getStatus());
     }
     if (request.hasActiveHold()) {
-      addHoldReasons(request, reasons);
+      addHoldReasons(request, reasons, takeoverSignals);
       return;
     }
-    startHold(request, reasons, by, comment);
+    request.startHold(reasons, by, comment);
+    repository.save(request);
     if (isFundedAwaitingPayout(request)) {
       redemptionStatusService.changeStatus(id, PAYOUT_HELD);
     }
-    if (notifier.notifyPayoutHold(request)) {
-      markNotified(request);
-    }
+    markNotifiedIfSent(request, notifier::notifyPayoutHold);
     log.info("Redemption payout held: id={}, reasons={}, by={}", id, reasons, by);
   }
 
@@ -121,39 +130,41 @@ public class RedemptionHoldService {
 
   private ReleaseOutcome release(
       UUID id, String by, String reason, Predicate<RedemptionRequest> releasable) {
-    Optional<Status> releasedFrom =
+    Optional<Released> released =
         requireNonNull(
             transactionTemplate.execute(
                 tx ->
                     Optional.of(findForUpdate(id))
                         .filter(releasable)
                         .map(request -> recordRelease(request, by, reason))));
-    if (releasedFrom.isEmpty()) {
+    if (released.isEmpty()) {
       return SKIPPED;
     }
-    if (releasedFrom.get() == FAILED) {
-      notifier.notifyPayoutNotCompleted(id);
-      return RELEASED;
-    }
-    notifier.notifyReleased(id);
-    return releasedFrom.get() == PAYOUT_HELD ? payOutReleased(id) : RELEASED;
+    return switch (released.get().from()) {
+      case PAYOUT_HELD -> payOutReleased(id, released.get().claimedPayout());
+      case FAILED -> {
+        notifier.notifyPayoutNotCompleted(id);
+        yield RELEASED;
+      }
+      default -> {
+        notifier.notifyReleased(id);
+        yield RELEASED;
+      }
+    };
   }
 
-  private ReleaseOutcome payOutReleased(UUID id) {
-    try {
-      payoutService.payOutHeld(id);
+  private record Released(Status from, Optional<RedemptionRequest> claimedPayout) {}
+
+  private ReleaseOutcome payOutReleased(UUID id, Optional<RedemptionRequest> claimedPayout) {
+    if (claimedPayout.filter(payoutService::trySendReleasedPayout).isPresent()) {
+      notifier.notifyReleased(id);
       return RELEASED;
-    } catch (RuntimeException e) {
-      log.error(
-          "Redemption released but its payout did not complete, check it before a retry: id={}",
-          id,
-          e);
-      notifier.notifyPayoutNotCompleted(id);
-      return RELEASED_PAYOUT_FAILED;
     }
+    notifier.notifyPayoutNotCompleted(id);
+    return RELEASED_PAYOUT_FAILED;
   }
 
-  private Status recordRelease(RedemptionRequest request, String by, String reason) {
+  private Released recordRelease(RedemptionRequest request, String by, String reason) {
     Status status = request.getStatus();
     if (status == FROZEN) {
       requeue(request, by, reason);
@@ -161,7 +172,7 @@ public class RedemptionHoldService {
       recordReview(request, by, reason);
     }
     log.info("Redemption released: id={}, from={}, by={}", request.getId(), status, by);
-    return status;
+    return new Released(status, Optional.of(request).filter(payoutService::claimReleasedPayout));
   }
 
   private void requeue(RedemptionRequest request, String by, String reason) {
@@ -197,7 +208,10 @@ public class RedemptionHoldService {
     }
   }
 
-  private void addHoldReasons(RedemptionRequest request, Set<RedemptionHoldReason> reasons) {
+  private void addHoldReasons(
+      RedemptionRequest request,
+      Set<RedemptionHoldReason> reasons,
+      TakeoverSignals takeoverSignals) {
     Set<RedemptionHoldReason> merged = EnumSet.noneOf(RedemptionHoldReason.class);
     merged.addAll(request.getHoldReasons());
     if (merged.addAll(reasons)) {
@@ -205,23 +219,10 @@ public class RedemptionHoldService {
       repository.save(request);
     }
     log.info(
-        "Redemption already on hold, reasons merged: id={}, reasons={}",
+        "Redemption already on hold, reasons merged: id={}, reasons={}, takeoverSignals={}",
         request.getId(),
-        request.getHoldReasons());
-  }
-
-  private void startHold(
-      RedemptionRequest request,
-      Set<RedemptionHoldReason> reasons,
-      String by,
-      @Nullable String comment) {
-    request.setHoldReasons(reasons);
-    request.setHoldComment(comment);
-    request.setHoldAt(clock().instant());
-    request.setHeldBy(by);
-    request.setHoldNotifiedAt(null);
-    request.setHoldReleasedAt(null);
-    repository.save(request);
+        request.getHoldReasons(),
+        takeoverSignals.inSignalOrder());
   }
 
   private void recordReview(RedemptionRequest request, String by, String reason) {
@@ -232,9 +233,12 @@ public class RedemptionHoldService {
     repository.save(request);
   }
 
-  private void markNotified(RedemptionRequest request) {
-    request.setHoldNotifiedAt(clock().instant());
-    repository.save(request);
+  private void markNotifiedIfSent(
+      RedemptionRequest request, Predicate<RedemptionRequest> notification) {
+    if (notification.test(request)) {
+      request.setHoldNotifiedAt(clock().instant());
+      repository.save(request);
+    }
   }
 
   private boolean isFundedAwaitingPayout(RedemptionRequest request) {

@@ -12,6 +12,6 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public record CreateTransactionCommandBatchRequest(
     @Nullable List<TulevaFund> funds,
-    @NotNull TransactionMode mode,
+    @Nullable TransactionMode mode,
     @NotNull LocalDate asOfDate,
     @Nullable Map<TulevaFund, @NotNull @Valid CashOverride> cash) {}

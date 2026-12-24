@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.banking.seb;
 import static org.springframework.http.MediaType.APPLICATION_XML_VALUE;
 
 import ee.tuleva.onboarding.banking.ManagementCompanies;
+import ee.tuleva.onboarding.banking.seb.fetcher.CurrentDayFetches;
 import ee.tuleva.onboarding.banking.seb.fetcher.SebStatementFetcher;
 import ee.tuleva.onboarding.banking.seb.fetcher.SebStatementFetchingScheduler;
 import ee.tuleva.onboarding.banking.seb.fetcher.StatementCoverage;
@@ -12,6 +13,7 @@ import ee.tuleva.onboarding.banking.seb.processor.PensionFundEntryClassifier;
 import ee.tuleva.onboarding.banking.seb.processor.PensionFundStatementProcessor;
 import ee.tuleva.onboarding.banking.seb.processor.SebStatementRouter;
 import ee.tuleva.onboarding.banking.seb.processor.SuspenseReclassificationService;
+import ee.tuleva.onboarding.banking.seb.processor.UnderlyingFundFeeMoveService;
 import ee.tuleva.onboarding.banking.seb.reconciliation.SebReconciliator;
 import java.io.File;
 import java.security.KeyStore;
@@ -63,9 +65,11 @@ import org.springframework.web.client.RestClient;
   PensionFundEntryClassifier.class,
   PensionFundStatementProcessor.class,
   SuspenseReclassificationService.class,
+  UnderlyingFundFeeMoveService.class,
   SebStatementRouter.class,
   SebReconciliator.class,
   SebStatementFetcher.class,
+  CurrentDayFetches.class,
   StatementCoverage.class
 })
 public class SebGatewayConfiguration {
@@ -191,11 +195,12 @@ public class SebGatewayConfiguration {
   @Profile("!staging")
   SebStatementFetchingScheduler sebStatementFetchingScheduler(
       ApplicationEventPublisher eventPublisher,
+      CurrentDayFetches currentDayFetches,
       SebBankAccounts sebBankAccounts,
       StatementCoverage statementCoverage,
       Clock clock) {
     return new SebStatementFetchingScheduler(
-        eventPublisher, sebBankAccounts, statementCoverage, clock);
+        eventPublisher, currentDayFetches, sebBankAccounts, statementCoverage, clock);
   }
 
   @Bean

@@ -1,16 +1,20 @@
 package ee.tuleva.onboarding.mandate.generic;
 
 import static ee.tuleva.onboarding.auth.UserFixture.*;
+import static ee.tuleva.onboarding.auth.role.RoleType.PERSON;
 import static ee.tuleva.onboarding.mandate.MandateFixture.*;
 import static ee.tuleva.onboarding.mandate.MandateType.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.applicationtype.ApplicationType;
 import ee.tuleva.onboarding.auth.AuthenticatedPersonFixture;
+import ee.tuleva.onboarding.auth.role.Role;
 import ee.tuleva.onboarding.mandate.Mandate;
 import ee.tuleva.onboarding.mandate.MandateFixture;
 import ee.tuleva.onboarding.mandate.MandateService;
@@ -19,6 +23,7 @@ import ee.tuleva.onboarding.mandate.batch.MandateBatch;
 import ee.tuleva.onboarding.mandate.batch.MandateBatchFixture;
 import ee.tuleva.onboarding.mandate.details.EarlyWithdrawalCancellationMandateDetails;
 import ee.tuleva.onboarding.mandate.details.MandateDetails;
+import ee.tuleva.onboarding.mandate.exception.InvalidMandateException;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserService;
 import java.util.List;
@@ -81,6 +86,25 @@ public class GenericMandateServiceTest {
             AuthenticatedPersonFixture.authenticatedPersonFromUser(anUser).build(), anDto);
 
     assertThat(genericMandate).isEqualTo(aMandate);
+  }
+
+  @Test
+  void aPersonRepresentingAnotherPersonIsRefusedBeforeTheMandateIsBuilt() {
+    var representative =
+        AuthenticatedPersonFixture.authenticatedPersonFromUser(sampleUser().build())
+            .role(new Role(PERSON, "61506150006", "Child Name"))
+            .build();
+    var mandate =
+        MandateFixture.sampleMandateCreationDto(new EarlyWithdrawalCancellationMandateDetails());
+
+    assertThatThrownBy(() -> genericMandateService.createGenericMandate(representative, mandate))
+        .isInstanceOfSatisfying(
+            InvalidMandateException.class,
+            refusal ->
+                assertThat(refusal.getErrorsResponse().getErrors().getFirst().getCode())
+                    .isEqualTo("invalid.mandate.representing.another.person"));
+    verifyNoInteractions(
+        earlyWithdrawalCancellationMandateFactory, withdrawalCancellationMandateFactory);
   }
 
   @Test

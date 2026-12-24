@@ -37,8 +37,8 @@ public class EpisReportSummary {
   private Long id;
 
   @NotNull
-  @Column(name = "report_id")
-  private Long reportId;
+  @Column(name = "upload_id")
+  private Long uploadId;
 
   @NotNull
   @Enumerated(STRING)

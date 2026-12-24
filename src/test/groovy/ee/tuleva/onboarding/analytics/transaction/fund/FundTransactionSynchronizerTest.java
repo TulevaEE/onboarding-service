@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.analytics.transaction.fund;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -150,15 +151,16 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
   class WhenEpisFails {
 
     @Test
-    @DisplayName("it logs an error and does not delete or save")
-    void sync_logsErrorAndAborts() {
+    @DisplayName("it fails the sync and does not delete or save")
+    void sync_failsAndAborts() {
       // given
       RuntimeException simulatedException = new RuntimeException("EPIS connection failed");
       when(episService.getFundTransactions(fundIsin, startDate, endDate))
           .thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(fundIsin, startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(fundIsin, startDate, endDate))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getFundTransactions(fundIsin, startDate, endDate);
@@ -166,7 +168,6 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
           .deleteByIsinAndTransactionDateBetween(
               anyString(), any(LocalDate.class), any(LocalDate.class));
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("fund", syncIdentifier(), 0, 0));
     }
   }
 
@@ -177,8 +178,8 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
         List.of(FundTransactionFixture.Dto.newTransactionDto());
 
     @Test
-    @DisplayName("it logs an error and does not save")
-    void sync_logsErrorAndAbortsSave() {
+    @DisplayName("it fails the sync and does not save")
+    void sync_failsAndAbortsSave() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database delete failed");
       when(episService.getFundTransactions(fundIsin, startDate, endDate)).thenReturn(dtos);
@@ -186,13 +187,13 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
           .thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(fundIsin, startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(fundIsin, startDate, endDate))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getFundTransactions(fundIsin, startDate, endDate);
       verify(repository).deleteByIsinAndTransactionDateBetween(fundIsin, startDate, endDate);
       verify(repository, never()).saveAll(any());
-      assertThat(result).isEqualTo(new SyncResult("fund", syncIdentifier(), 0, 0));
     }
   }
 
@@ -203,8 +204,8 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
         List.of(FundTransactionFixture.Dto.newTransactionDto());
 
     @Test
-    @DisplayName("it logs an error after attempting delete and conversion")
-    void sync_logsErrorAfterDelete() {
+    @DisplayName("it fails the sync after attempting delete and conversion")
+    void sync_failsAfterDelete() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database save failed");
       when(episService.getFundTransactions(fundIsin, startDate, endDate)).thenReturn(dtos);
@@ -213,14 +214,14 @@ class FundTransactionSynchronizerTest extends FixedClockConfig {
       doThrow(simulatedException).when(repository).saveAll(anyList());
 
       // when
-      SyncResult result = synchronizer.sync(fundIsin, startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(fundIsin, startDate, endDate))
+          .isSameAs(simulatedException);
 
       // then
       verify(episService).getFundTransactions(fundIsin, startDate, endDate);
       verify(repository).deleteByIsinAndTransactionDateBetween(fundIsin, startDate, endDate);
       verify(repository).saveAll(savedEntitiesCaptor.capture());
       assertThat(savedEntitiesCaptor.getValue()).hasSize(1);
-      assertThat(result).isEqualTo(new SyncResult("fund", syncIdentifier(), 0, 0));
     }
   }
 }

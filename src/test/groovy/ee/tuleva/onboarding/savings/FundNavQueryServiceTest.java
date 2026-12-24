@@ -40,6 +40,13 @@ class FundNavQueryServiceTest {
   }
 
   @Test
+  void isHeldForReview_asksWhetherTheDatesNavWasHeldAndNotYetSent() {
+    given(navReportRepository.isHeldForReview("TKF100", NAV_DATE)).willReturn(true);
+
+    assertThat(service.isHeldForReview("TKF100", NAV_DATE)).isTrue();
+  }
+
+  @Test
   void findPublishedNavPerUnit_returnsTheOfficialNavPerUnit() {
     given(navReportRepository.findPublishedNavPerUnit(NAV_DATE, "TUK00", "NAV"))
         .willReturn(Optional.of(new BigDecimal("0.60985")));
@@ -86,6 +93,17 @@ class FundNavQueryServiceTest {
 
     assertThat(service.findFeeBaseComponentTotal("TUK00", NAV_DATE))
         .hasValue(new BigDecimal("11383812.71"));
+  }
+
+  @Test
+  void findLatestFeeBaseComponentTotal_sumsTheNewestCalculationsComponentsSentOrNot() {
+    given(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TUK00", NAV_DATE, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .willReturn(Optional.of(new BigDecimal("22852291.66")));
+
+    assertThat(service.findLatestFeeBaseComponentTotal("TUK00", NAV_DATE))
+        .hasValue(new BigDecimal("22852291.66"));
   }
 
   @Test

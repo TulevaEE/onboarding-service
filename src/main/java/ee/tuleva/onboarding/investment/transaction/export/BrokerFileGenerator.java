@@ -16,14 +16,15 @@ public class BrokerFileGenerator {
 
   public Map<ExportFile, byte[]> generate(
       List<TransactionOrder> orders,
-      Map<String, String> labelsByIsin,
+      Map<String, String> displayNamesByIsin,
       Map<String, String> ricByIsin,
       Map<String, String> bbgByIsin,
       LocalDate tradeDate) {
     BrokerOrders.requireOneVenueFileEach(orders);
+    var displayNames = new InstrumentDisplayNames(displayNamesByIsin);
     Map<ExportFile, byte[]> files = new EnumMap<>(ExportFile.class);
     if (orders.stream().anyMatch(BrokerOrders::isSebFundOrder)) {
-      files.put(ExportFile.SEB_FUND, exportService.generateSebFundExport(orders, labelsByIsin));
+      files.put(ExportFile.SEB_FUND, exportService.generateSebFundExport(orders, displayNames));
     }
     if (orders.stream().anyMatch(BrokerOrders::isSebEtfOrder)) {
       files.put(ExportFile.SEB_ETF, exportService.generateSebEtfExport(orders, ricByIsin));
@@ -31,7 +32,7 @@ public class BrokerFileGenerator {
     if (orders.stream().anyMatch(BrokerOrders::isFtOrder)) {
       files.put(
           ExportFile.FT_ETF,
-          exportService.generateFtEtfExport(orders, labelsByIsin, bbgByIsin, tradeDate));
+          exportService.generateFtEtfExport(orders, displayNames, bbgByIsin, tradeDate));
     }
     if (orders.stream().anyMatch(BrokerOrders::isUuidWorkbookOrder)) {
       files.put(ExportFile.UUID_WORKBOOK, exportService.generateUuidWorkbook(orders));

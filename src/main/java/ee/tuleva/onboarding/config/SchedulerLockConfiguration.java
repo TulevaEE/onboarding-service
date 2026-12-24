@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.config;
 
+import static org.springframework.core.Ordered.HIGHEST_PRECEDENCE;
+
 import javax.sql.DataSource;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
@@ -12,9 +14,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Configuration
 @EnableScheduling
-@EnableSchedulerLock(defaultLockAtMostFor = "10m")
+@EnableSchedulerLock(
+    defaultLockAtMostFor = "10m",
+    order = SchedulerLockConfiguration.TAKE_THE_LOCK_BEFORE_ANY_OTHER_ADVICE_RUNS)
 @ConditionalOnProperty(name = "scheduling.enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulerLockConfiguration {
+
+  static final int TAKE_THE_LOCK_BEFORE_ANY_OTHER_ADVICE_RUNS = HIGHEST_PRECEDENCE;
 
   @Bean
   public LockProvider lockProvider(DataSource dataSource) {

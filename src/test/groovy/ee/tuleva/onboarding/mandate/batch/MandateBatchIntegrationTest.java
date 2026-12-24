@@ -25,6 +25,7 @@ import static java.time.ZoneOffset.UTC;
 import static java.util.Locale.ENGLISH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -87,6 +88,8 @@ import ee.tuleva.onboarding.user.RecentlyReplacedEmails;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.withdrawals.WithdrawalEligibilityDto;
 import ee.tuleva.onboarding.withdrawals.WithdrawalEligibilityService;
+import ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverMeasuredBeforeSigningReturns;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -103,6 +106,7 @@ import org.mockito.ArgumentMatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.util.Streamable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -121,6 +125,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureRestTestClient
 @TestPropertySource(
     properties = "cloudflare.worker-secret=" + MandateBatchIntegrationTest.WORKER_SECRET)
+@Import(PayoutTakeoverMeasuredBeforeSigningReturns.class)
 class MandateBatchIntegrationTest {
 
   private static final String OLD_EMAIL = "old-address@example.com";
@@ -148,6 +153,7 @@ class MandateBatchIntegrationTest {
   @Autowired private SecurityContextRunner securityContextRunner;
   @Autowired private EmailPersistenceService emailPersistenceService;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private EntityManager entityManager;
   @Autowired private EventLogRepository eventLogRepository;
 
   @MockitoBean private EpisService episService;
@@ -166,6 +172,7 @@ class MandateBatchIntegrationTest {
   void cleanup() {
     RequestContextHolder.resetRequestAttributes();
     ClockHolder.setDefaultClock();
+    jdbcClient.sql("DELETE FROM mandate_batch_takeover_check").update();
     mandateProcessRepository.deleteAll();
     mandateRepository.deleteAll();
     mandateBatchRepository.deleteAll();
@@ -499,6 +506,9 @@ class MandateBatchIntegrationTest {
         .exchange()
         .expectStatus()
         .isOk();
+    var ownerPersonalCode = samplePerson().getPersonalCode();
+    var owner = userRepository.findByPersonalCode(ownerPersonalCode).orElseThrow();
+    userRepository.save(withContactDetails(owner, "withdrawer@example.com", "+37255555555"));
     var batch = Streamable.of(mandateBatchRepository.findAll()).toList().getFirst();
     batch.setFile(new byte[] {1, 2, 3});
     batch.setStatus(SIGNED);
@@ -509,7 +519,6 @@ class MandateBatchIntegrationTest {
         batch, Locale.ENGLISH, UNKNOWN);
     mandateBatchProcessingPoller.processQueue();
 
-    var ownerPersonalCode = samplePerson().getPersonalCode();
     await()
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
@@ -517,14 +526,14 @@ class MandateBatchIntegrationTest {
                 then(emailService)
                     .should()
                     .send(
-                        argThat(person -> person.getPersonalCode().equals(ownerPersonalCode)),
                         argThat(
                             message ->
-                                message
-                                    .getAttachments()
-                                    .getFirst()
-                                    .getName()
-                                    .endsWith("_avaldused_" + batch.getId() + ".asice")),
+                                addressedTo("withdrawer@example.com").matches(message)
+                                    && message
+                                        .getAttachments()
+                                        .getFirst()
+                                        .getName()
+                                        .endsWith("_avaldused_" + batch.getId() + ".asice")),
                         eq(WITHDRAWAL_BATCH.getTemplateName(Locale.ENGLISH))));
     assertThat(personalCodesEpisWasCalledAs).containsExactly(ownerPersonalCode, ownerPersonalCode);
   }
@@ -582,10 +591,7 @@ class MandateBatchIntegrationTest {
                 then(emailService)
                     .should()
                     .send(
-                        argThat(
-                            person ->
-                                person.getPersonalCode().equals(samplePerson().getPersonalCode())),
-                        any(),
+                        argThat(addressedTo("rejoiner@example.com")),
                         eq(SECOND_PILLAR_REJOIN.getTemplateName(Locale.ENGLISH))));
     then(emailService)
         .should()
@@ -639,7 +645,7 @@ class MandateBatchIntegrationTest {
             () ->
                 then(emailService)
                     .should()
-                    .send(any(), any(), eq(SECOND_PILLAR_REJOIN.getTemplateName(Locale.ENGLISH))));
+                    .send(any(), eq(SECOND_PILLAR_REJOIN.getTemplateName(Locale.ENGLISH))));
   }
 
   @Test
@@ -814,14 +820,14 @@ class MandateBatchIntegrationTest {
     then(emailService)
         .should()
         .send(
-            argThat(person -> person.getPersonalCode().equals(samplePerson().getPersonalCode())),
             argThat(
                 message ->
-                    message
-                        .getAttachments()
-                        .getFirst()
-                        .getName()
-                        .endsWith("_avaldus_" + mandateId + ".asice")),
+                    addressedTo("rejoiner@example.com").matches(message)
+                        && message
+                            .getAttachments()
+                            .getFirst()
+                            .getName()
+                            .endsWith("_avaldus_" + mandateId + ".asice")),
             eq(SECOND_PILLAR_REJOIN_CANCELLATION.getTemplateName(Locale.ENGLISH)));
     restTestClient
         .get()
@@ -941,18 +947,15 @@ class MandateBatchIntegrationTest {
   void changingTheEmailThroughTheApiTellsOnlyTheAddressItReplacedAndRecordsTheNotice() {
     willReturn(Optional.of(acceptedFor(OLD_EMAIL)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("contact_details_changed_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("contact_details_changed_en"));
 
     changeEmailThroughTheApi(OLD_EMAIL);
     changeEmailThroughTheApi(NEW_EMAIL);
 
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(samplePerson().getPersonalCode())),
-            argThat(addressedTo(OLD_EMAIL)),
-            eq("contact_details_changed_en"));
-    then(emailService).should(times(1)).send(any(), any(), eq("contact_details_changed_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("contact_details_changed_en"));
+    then(emailService).should(times(1)).send(any(), eq("contact_details_changed_en"));
     assertThat(
             emailPersistenceService.hasPendingOrSentEmail(samplePerson(), CONTACT_DETAILS_CHANGED))
         .isTrue();
@@ -978,11 +981,8 @@ class MandateBatchIntegrationTest {
             any());
     then(emailService)
         .should()
-        .send(
-            any(),
-            argThat(addressedTo("New-Address@example.com")),
-            eq("contact_details_changed_en"));
-    then(emailService).should(times(1)).send(any(), any(), eq("contact_details_changed_en"));
+        .send(argThat(addressedTo("New-Address@example.com")), eq("contact_details_changed_en"));
+    then(emailService).should(times(1)).send(any(), eq("contact_details_changed_en"));
   }
 
   @Test
@@ -992,24 +992,35 @@ class MandateBatchIntegrationTest {
     ClockHolder.setClock(Clock.fixed(EMAIL_CHANGED_AT.plus(Duration.ofDays(27)), UTC));
     willReturn(Optional.of(acceptedFor(OLD_EMAIL)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
 
     var batch = signedWithdrawalBatchPensionikeskusRejects(Set.of());
 
     then(emailService)
         .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(samplePerson().getPersonalCode())),
-            argThat(addressedTo(OLD_EMAIL)),
-            eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
     completeAsOwner(batch);
-    then(emailService)
-        .should()
-        .send(
-            argThat(person -> person.getPersonalCode().equals(samplePerson().getPersonalCode())),
-            argThat(addressedTo(NEW_EMAIL)),
-            eq("withdrawal_batch_en"));
-    then(emailService).should(times(1)).send(any(), any(), eq("previous_contact_activity_en"));
+    then(emailService).should().send(argThat(addressedTo(NEW_EMAIL)), eq("withdrawal_batch_en"));
+    then(emailService).should(times(1)).send(any(), eq("previous_contact_activity_en"));
+  }
+
+  @Test
+  void signingAPayoutBatchRecordsItsTakeoverVerdictWithEveryCheckAnswered() {
+    var batch = signedWithdrawalBatchPensionikeskusRejects(Set.of());
+
+    assertThat(
+            entityManager
+                .createQuery(
+                    "SELECT takeoverCheck FROM MandateBatchTakeoverCheck takeoverCheck"
+                        + " WHERE takeoverCheck.mandateBatchId = :mandateBatchId")
+                .setParameter("mandateBatchId", batch.getId())
+                .getResultList())
+        .singleElement()
+        .satisfies(
+            takeoverCheck -> {
+              assertThat(takeoverCheck).extracting("verdict").hasToString("WOULD_SEND");
+              assertThat(takeoverCheck).extracting("failedChecks", MAP).isEmpty();
+            });
   }
 
   @Test
@@ -1025,7 +1036,7 @@ class MandateBatchIntegrationTest {
 
     then(emailService)
         .should()
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
   }
 
   @Test
@@ -1035,10 +1046,8 @@ class MandateBatchIntegrationTest {
 
     completeAsOwner(signedWithdrawalBatchPensionikeskusRejects(Set.of()));
 
-    then(emailService)
-        .should()
-        .send(any(), argThat(addressedTo(NEW_EMAIL)), eq("withdrawal_batch_en"));
-    then(emailService).should(never()).send(any(), any(), eq("previous_contact_activity_en"));
+    then(emailService).should().send(argThat(addressedTo(NEW_EMAIL)), eq("withdrawal_batch_en"));
+    then(emailService).should(never()).send(any(), eq("previous_contact_activity_en"));
   }
 
   @Test
@@ -1046,19 +1055,19 @@ class MandateBatchIntegrationTest {
     changeEmailOn(EMAIL_CHANGED_AT);
     willReturn(Optional.of(acceptedFor(OLD_EMAIL)))
         .given(emailService)
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
     var batch = signedWithdrawalBatchPensionikeskusRejects(Set.of(PARTIAL_WITHDRAWAL));
 
     assertThatThrownBy(() -> completeAsOwner(batch)).isInstanceOf(MandateProcessingException.class);
 
     then(emailService)
         .should(times(1))
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
     then(emailService)
         .should()
         .sendFromBackgroundJob(
-            any(), argThat(addressedTo(NEW_EMAIL)), eq(BATCH_FAILED.getTemplateName(ENGLISH)));
-    then(emailService).should(never()).send(any(), any(), eq("withdrawal_batch_en"));
+            argThat(addressedTo(NEW_EMAIL)), eq(BATCH_FAILED.getTemplateName(ENGLISH)));
+    then(emailService).should(never()).send(any(), eq("withdrawal_batch_en"));
   }
 
   @Test
@@ -1072,8 +1081,8 @@ class MandateBatchIntegrationTest {
 
     then(emailService)
         .should(times(1))
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
-    then(emailService).should(never()).send(any(), any(), eq("withdrawal_batch_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+    then(emailService).should(never()).send(any(), eq("withdrawal_batch_en"));
   }
 
   @Test
@@ -1086,8 +1095,8 @@ class MandateBatchIntegrationTest {
 
     then(emailService)
         .should(times(1))
-        .send(any(), argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
-    then(emailService).should(never()).send(any(), any(), eq("withdrawal_batch_en"));
+        .send(argThat(addressedTo(OLD_EMAIL)), eq("previous_contact_activity_en"));
+    then(emailService).should(never()).send(any(), eq("withdrawal_batch_en"));
   }
 
   @Test
@@ -1136,7 +1145,7 @@ class MandateBatchIntegrationTest {
             () ->
                 then(emailService)
                     .should()
-                    .send(any(), any(), eq(SECOND_PILLAR_REJOIN.getTemplateName(ENGLISH))));
+                    .send(any(), eq(SECOND_PILLAR_REJOIN.getTemplateName(ENGLISH))));
     assertThat(recordedSuccessfulMandates())
         .containsExactly(
             signedThroughOurWorker(), signedThroughOurWorker(), signedThroughOurWorker());

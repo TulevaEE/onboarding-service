@@ -13,7 +13,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,61 +29,8 @@ class UnitOwnerRepositoryTest {
   @Autowired DataSource dataSource;
   private final LocalDateTime creationTime = LocalDateTime.now(TestClockHolder.clock);
 
-  private static final String CREATE_UNIT_OWNER_TABLE =
-      """
-      CREATE TABLE IF NOT EXISTS unit_owner (
-          id BIGSERIAL PRIMARY KEY,
-          personal_id VARCHAR(255) NOT NULL,
-          snapshot_date DATE NOT NULL,
-          first_name VARCHAR(255),
-          last_name VARCHAR(255),
-          phone VARCHAR(255),
-          email VARCHAR(255),
-          country VARCHAR(255),
-          language_preference VARCHAR(255),
-          pension_account VARCHAR(255),
-          death_date DATE,
-          fund_manager VARCHAR(255),
-          p2_choice VARCHAR(255), p2_choice_method VARCHAR(255), p2_choice_date DATE,
-          p2_rava_date DATE, p2_rava_status VARCHAR(255), p2_mmte_date DATE, p2_mmte_status VARCHAR(255),
-          p2_mate_date DATE, p2_mate_status TEXT,
-          p2_rate INTEGER, p2_next_rate INTEGER, p2_next_rate_date DATE,
-          p2_ykva_date DATE, p2_plav_date DATE, p2_fpaa_date DATE, p2_duty_start DATE, p2_duty_end DATE,
-          p3_identification_date DATE, p3_identifier VARCHAR(255), p3_block_flag VARCHAR(255), p3_blocker VARCHAR(255),
-          date_created TIMESTAMP NOT NULL,
-          CONSTRAINT uq_unit_owner_personal_id_snapshot_date_test UNIQUE (personal_id, snapshot_date)
-      );
-      """;
-  private static final String CREATE_UNIT_OWNER_BALANCE_TABLE =
-      """
-     CREATE TABLE IF NOT EXISTS unit_owner_balance (
-         unit_owner_id BIGINT NOT NULL,
-         security_short_name VARCHAR(255),
-         security_name VARCHAR(255),
-         balance_type VARCHAR(255),
-         balance_amount NUMERIC(19, 8),
-         start_date DATE,
-         last_updated DATE,
-         CONSTRAINT fk_unit_owner_balance_owner_test
-             FOREIGN KEY(unit_owner_id)
-             REFERENCES unit_owner(id)
-             ON DELETE CASCADE
-     );
-     """;
-
   private static final String DELETE_BALANCES = "DELETE FROM unit_owner_balance;";
   private static final String DELETE_OWNERS = "DELETE FROM unit_owner;";
-
-  @BeforeAll
-  static void createSchema(@Autowired DataSource dataSource) throws Exception {
-    try (Connection conn = dataSource.getConnection();
-        Statement stmt = conn.createStatement()) {
-      stmt.execute("DROP TABLE IF EXISTS unit_owner_balance CASCADE");
-      stmt.execute("DROP TABLE IF EXISTS unit_owner CASCADE");
-      stmt.execute(CREATE_UNIT_OWNER_TABLE);
-      stmt.execute(CREATE_UNIT_OWNER_BALANCE_TABLE);
-    }
-  }
 
   @BeforeEach
   void cleanUp() throws Exception {

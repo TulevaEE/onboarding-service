@@ -46,7 +46,9 @@ public class RegistryPensionFacts implements PensionRegistry {
             || owner.getP3identificationDate() != null
             || holdsAnyOf(owner, TULEVA_THIRD_PILLAR_FUNDS),
         tulevaFundChosen,
-        paymentRates.rateThatApplies());
+        paymentRates.rateThatApplies(),
+        paymentRates.getCurrent(),
+        owner.getP2nextRateDate());
   }
 
   private static @Nullable TulevaFund tulevaSecondPillarFundChosen(UnitOwner owner) {

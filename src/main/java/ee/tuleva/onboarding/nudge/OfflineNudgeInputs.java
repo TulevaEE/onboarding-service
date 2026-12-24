@@ -48,6 +48,7 @@ class OfflineNudgeInputs {
         .savesInSavingsFund(
             lookups.savesForAnyRepresentedParty(saver.personalCode(), savingsFundSaver))
         .savingsFundSaver(savingsFundSaver)
+        .refusedByTheSavingsFund(lookups.refusedByTheSavingsFund(saver.personalCode()))
         .taxHeadroom(Known.UNKNOWN)
         .feeComparison(null)
         .savingsFundFeePercent(lookups.savingsFundFeePercent())

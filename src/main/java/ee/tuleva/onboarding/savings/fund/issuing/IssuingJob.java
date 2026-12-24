@@ -15,6 +15,7 @@ import ee.tuleva.onboarding.savings.fund.SavingFundPaymentRepository;
 import ee.tuleva.onboarding.savings.fund.notification.IssuingCompletedEvent;
 import java.time.*;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -45,6 +46,17 @@ public class IssuingJob {
       log.info("No payments to issue, skipping");
       return;
     }
+    var navDate = dealingDate(cutoff);
+    var heldDealingDay =
+        navProvider.findDealingDayWaitingForTheRelease(TKF100, navDate, receivedTimes(payments));
+    if (heldDealingDay.isPresent()) {
+      log.info(
+          "Issuing waits for a dealing day's NAV, held for review until it is released: navDate={}, heldNavDate={}, payments={}",
+          navDate,
+          heldDealingDay.get(),
+          payments.size());
+      return;
+    }
     var previousCutoff = getPreviousCutoff(cutoff);
     payments.forEach(
         payment -> {
@@ -63,7 +75,6 @@ public class IssuingJob {
           }
         });
     log.info("Running issuing job for {} payments", payments.size());
-    var navDate = dealingDate(cutoff);
     var nav = navProvider.getVerifiedNavForIssuingAndRedeeming(TKF100, navDate);
     log.info("Running issuing job for {} payments with nav {}", payments.size(), nav);
     var totalAmount = ZERO;
@@ -76,6 +87,13 @@ public class IssuingJob {
     log.info("Issuing job completed: processed {} payments", payments.size());
     eventPublisher.publishEvent(
         new IssuingCompletedEvent(payments.size(), totalAmount, totalFundUnits, nav));
+  }
+
+  private static List<Instant> receivedTimes(List<SavingFundPayment> payments) {
+    return payments.stream()
+        .map(SavingFundPayment::getReceivedBefore)
+        .filter(Objects::nonNull)
+        .toList();
   }
 
   private Instant getCutoffForProcessing() {

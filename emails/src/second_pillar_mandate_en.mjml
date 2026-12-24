@@ -7,12 +7,29 @@
       <mj-column>
         <mj-text>Hello,&nbsp;*|FNAME|*</mj-text>
         <mj-text>
-          *|IF:selectedTulevaFund|*You are now saving in your second pillar alongside me and
-          other Tuleva savers.*|ELSE:|*Your second pillar application has been
+          *|IF:notContributing|*Your second pillar application has been
+          submitted.*|ELSEIF:selectedTulevaFund|*You are now saving in your second pillar
+          alongside me and other Tuleva savers.*|ELSE:|*Your second pillar application has been
           submitted.*|END:IF|*
         </mj-text>
         <mj-raw>*|IF:hasFundSelection|*</mj-raw>
+        <mj-raw>*|IF:notContributing|*</mj-raw>
         <mj-raw>*|IF:hasFundTransfer|*</mj-raw>
+        <mj-text>
+          The exchange of your existing fund units takes effect on&nbsp;*|transferDate|*.
+        </mj-text>
+        <mj-raw>*|END:IF|*</mj-raw>
+        <mj-raw>*|IF:contributionRestartDate|*</mj-raw>
+        <mj-text>From *|contributionRestartDate|*, your contributions will go to the selected fund.</mj-text>
+        <mj-raw>*|ELSEIF:contributionsCannotRestart|*</mj-raw>
+        <mj-raw>*|ELSE:|*</mj-raw>
+        <mj-text>
+          You are not paying II&nbsp;pillar contributions at the moment. When they start again,
+          they will go to the chosen fund.*|IF:rejoinPossibleFrom|*<br />You can rejoin the
+          II&nbsp;pillar from *|rejoinPossibleFrom|*.*|END:IF|*
+        </mj-text>
+        <mj-raw>*|END:IF|*</mj-raw>
+        <mj-raw>*|ELSEIF:hasFundTransfer|*</mj-raw>
         <mj-text>
           Your payments will be directed to the chosen fund starting from the next
           payment, and the exchange of your existing fund units takes effect

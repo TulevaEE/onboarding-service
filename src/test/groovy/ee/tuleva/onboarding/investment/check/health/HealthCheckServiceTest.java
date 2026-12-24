@@ -2,10 +2,10 @@ package ee.tuleva.onboarding.investment.check.health;
 
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckSeverity.*;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.BANK_BALANCE;
-import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.COMPLETENESS;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.FUND_IN_REPORT;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.LIABILITY_RECOGNITION;
 import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.NAV_FLOW_CONSISTENCY;
+import static ee.tuleva.onboarding.investment.check.health.HealthCheckType.REGISTRAR_MONEY;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.NAV_FLOW_CONSISTENCY_THRESHOLD;
 import static ee.tuleva.onboarding.investment.position.AccountType.*;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
@@ -13,7 +13,6 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
@@ -45,7 +44,6 @@ class HealthCheckServiceTest {
 
   @Mock FundPositionRepository fundPositionRepository;
   @Mock ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
-  @Mock HealthCheckEventRepository healthCheckEventRepository;
   @Mock FundInReportChecker fundInReportChecker;
   @Mock CompletenessChecker completenessChecker;
   @Mock IsinMatchChecker isinMatchChecker;
@@ -70,6 +68,7 @@ class HealthCheckServiceTest {
   @Mock OpenTradeSource openTradeSource;
   @Mock UnsettledTradesChecker unsettledTradesChecker;
   @Mock BankBalanceChecker bankBalanceChecker;
+  @Mock PositionBankReconciliationChecker positionBankReconciliationChecker;
 
   @InjectMocks HealthCheckService healthCheckService;
 
@@ -262,6 +261,31 @@ class HealthCheckServiceTest {
   }
 
   @Test
+  void reconcilesTheReportWithTheBankAgainstTheReportBeforeAndReportsWhatItFinds() {
+    var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")));
+
+    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, NAV_DATE))
+        .willReturn(List.of());
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
+        .willReturn(Optional.empty());
+
+    var finding =
+        new HealthCheckFinding(TUK75, REGISTRAR_MONEY, WARNING, "units and registrar money differ");
+    given(
+            positionBankReconciliationChecker.check(
+                TUK75,
+                NAV_DATE,
+                positions,
+                List.of(),
+                OpenTradeChanges.unavailable("no position report before %s".formatted(NAV_DATE))))
+        .willReturn(List.of(finding));
+
+    var results = healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
+
+    assertThat(results.getFirst().findings()).containsExactly(finding);
+  }
+
+  @Test
   void checksTodaysLiabilityRowsForOnesTheLedgerHasNoTreatmentFor() {
     var unrecognised = unrecognisedLiabilityPosition(TUK75, new BigDecimal("-8400.00"));
     var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")), unrecognised);
@@ -307,28 +331,6 @@ class HealthCheckServiceTest {
   }
 
   @Test
-  void savesEventsPerCheckType() {
-    var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")));
-
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, NAV_DATE))
-        .willReturn(List.of());
-    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
-        .willReturn(Optional.empty());
-
-    var finding = new HealthCheckFinding(TUK75, COMPLETENESS, WARNING, "test");
-    given(completenessChecker.check(eq(TUK75), eq(NAV_DATE), any())).willReturn(List.of(finding));
-    given(isinMatchChecker.check(any(), any(), any(), any())).willReturn(List.of());
-    given(outstandingUnitsChecker.check(any(), any(), any())).willReturn(List.of());
-    given(receivablesChecker.check(any(), any(), any(), any(), any())).willReturn(List.of());
-    given(payablesChecker.check(any(), any(), any(), any(), any())).willReturn(List.of());
-
-    healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
-
-    verify(healthCheckEventRepository, times(HealthCheckType.values().length))
-        .save(any(HealthCheckEvent.class));
-  }
-
-  @Test
   void aReportWithNoFundRowsReadIsStillCheckedForTheFundsItLacks() {
     var notRead =
         HealthCheckResult.notReadFromReport(
@@ -342,7 +344,7 @@ class HealthCheckServiceTest {
   }
 
   @Test
-  void aNavFundMissingFromTheReportGetsItsWarningSavedAsItsOnlyEvent() {
+  void aNavFundMissingFromTheReportIsReturnedWithItsWarningBesideTheFundsInIt() {
     var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")));
     var missing =
         new HealthCheckFinding(
@@ -353,55 +355,8 @@ class HealthCheckServiceTest {
 
     var results = healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
 
-    assertThat(results).contains(missingResult);
-    verify(healthCheckEventRepository)
-        .save(
-            HealthCheckEvent.builder()
-                .fund(TUV100)
-                .checkDate(NAV_DATE)
-                .checkType(FUND_IN_REPORT)
-                .issuesFound(true)
-                .severity(WARNING)
-                .result(
-                    Map.of("findings", List.of(missing), "reportPresence", "MISSING_FROM_REPORT"))
-                .build());
-    verify(healthCheckEventRepository, times(HealthCheckType.values().length + 1))
-        .save(any(HealthCheckEvent.class));
-  }
-
-  @Test
-  void persistsSeverityDerivedFromFindings() {
-    var positions = List.of(securityPosition(TUK75, "IE001", new BigDecimal("1000")));
-
-    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, NAV_DATE))
-        .willReturn(List.of());
-    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
-        .willReturn(Optional.empty());
-
-    var failFinding = new HealthCheckFinding(TUK75, COMPLETENESS, FAIL, "missing CASH");
-    given(completenessChecker.check(eq(TUK75), eq(NAV_DATE), any()))
-        .willReturn(List.of(failFinding));
-    given(isinMatchChecker.check(any(), any(), any(), any())).willReturn(List.of());
-    given(outstandingUnitsChecker.check(any(), any(), any())).willReturn(List.of());
-    given(receivablesChecker.check(any(), any(), any(), any(), any())).willReturn(List.of());
-    given(payablesChecker.check(any(), any(), any(), any(), any())).willReturn(List.of());
-
-    healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);
-
-    verify(healthCheckEventRepository)
-        .save(
-            org.mockito.ArgumentMatchers.argThat(
-                e ->
-                    e.getCheckType() == COMPLETENESS
-                        && e.getSeverity() == FAIL
-                        && e.isIssuesFound()));
-    verify(healthCheckEventRepository)
-        .save(
-            org.mockito.ArgumentMatchers.argThat(
-                e ->
-                    e.getCheckType() == HealthCheckType.ISIN_MATCH
-                        && e.getSeverity() == PASS
-                        && !e.isIssuesFound()));
+    assertThat(results)
+        .containsExactly(new HealthCheckResult(TUK75, NAV_DATE, List.of()), missingResult);
   }
 
   @Test
@@ -514,7 +469,7 @@ class HealthCheckServiceTest {
         .willReturn(List.of());
     given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
         .willReturn(Optional.empty());
-    given(unitReconciliationThresholdRepository.findByFundCode(TUK75))
+    given(unitReconciliationThresholdRepository.inForceOn(TUK75, NAV_DATE))
         .willReturn(Optional.of(threshold));
     given(authoritativeUnitsSource.resolve(TUK75, NAV_DATE)).willReturn(Optional.of(authoritative));
 
@@ -532,7 +487,8 @@ class HealthCheckServiceTest {
         .willReturn(List.of());
     given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUK75, NAV_DATE.minusDays(1)))
         .willReturn(Optional.empty());
-    given(unitReconciliationThresholdRepository.findByFundCode(TUK75)).willReturn(Optional.empty());
+    given(unitReconciliationThresholdRepository.inForceOn(TUK75, NAV_DATE))
+        .willReturn(Optional.empty());
     given(authoritativeUnitsSource.resolve(TUK75, NAV_DATE)).willReturn(Optional.empty());
 
     healthCheckService.check(NAV_DATE, positions, POSITION_ROWS);

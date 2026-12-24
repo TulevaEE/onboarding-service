@@ -10,7 +10,10 @@
         <mj-text>
           Sinu kingitus on teel. Kingituse saaja isikukood on *|recipientPersonalCode|*.
         </mj-text>
-        <mj-text>Uued osakud jõuavad tema pensionikontole 2&nbsp;tööpäeva jooksul.</mj-text>
+        <mj-text>
+          Uued osakud jõuavad tema pensionikontole järgmise tööpäeva lõpuks. Kui tegid
+          sissemakse nädalavahetusel, jõuavad osakud teisipäeva õhtuks.
+        </mj-text>
         <mj-text>Aitäh, et panustad lähedase tulevikku.</mj-text>
         <mj-raw>*|ELSE:|*</mj-raw>
         <mj-text>

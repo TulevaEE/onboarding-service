@@ -77,7 +77,8 @@ public class LedgerTransaction {
     OWN_ACCOUNT_TRANSFER,
     UNIT_TRANSFER,
     JOURNAL_ENTRY,
-    JOURNAL_ENTRY_REVERSAL
+    JOURNAL_ENTRY_REVERSAL,
+    UNDERLYING_FUND_MANAGEMENT_FEE_PAYMENT
   }
 
   @Id
@@ -217,7 +218,7 @@ public class LedgerTransaction {
     return Optional.ofNullable(navDate).map(value -> LocalDate.parse(value.toString()));
   }
 
-  private static BigDecimal normalizeScale(BigDecimal amount, AssetType assetType) {
+  static BigDecimal normalizeScale(BigDecimal amount, AssetType assetType) {
     int strippedScale = amount.stripTrailingZeros().scale();
     if (strippedScale <= assetType.getMaxPrecision()) {
       return amount.setScale(assetType.getMaxPrecision());

@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DataJpaTest
 @Import({AuditHealthService.class, AuditHealthRepository.class})
@@ -66,6 +67,11 @@ class AuditHealthServiceIntegrationTest {
       stmt.execute(CREATE_AUDIT_SCHEMA_IF_NOT_EXISTS);
       stmt.execute(CREATE_LOGGED_ACTIONS_TABLE);
     }
+  }
+
+  @AfterAll
+  static void dropTheAuditSchema(@Autowired DataSource dataSource) {
+    JdbcClient.create(dataSource).sql("DROP SCHEMA IF EXISTS audit CASCADE").update();
   }
 
   @BeforeEach

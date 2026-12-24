@@ -35,6 +35,7 @@ class SlackKidCalculationNotifierTest {
       Mockito.mock(KidCalculationRepository.class);
   private final KidPrintedFiguresRepository printedFigures =
       Mockito.mock(KidPrintedFiguresRepository.class);
+  private final KidInForceReviewer kidInForceReviewer = Mockito.mock(KidInForceReviewer.class);
 
   @Test
   void aMondayRunThatStoredNothingRemindsOfTheMonthsWaitingForPublication() {
@@ -129,6 +130,7 @@ class SlackKidCalculationNotifierTest {
         KidFunds.TULEVA_FUNDS,
         calculations,
         printedFigures,
+        kidInForceReviewer,
         Clock.fixed(now, ZoneId.of("Europe/Tallinn")));
   }
 

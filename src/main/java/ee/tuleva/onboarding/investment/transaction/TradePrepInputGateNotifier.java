@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -16,6 +17,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -25,15 +28,29 @@ class TradePrepInputGateNotifier {
 
   private final OperationsNotificationService notificationService;
 
+  @Value(TradePageLink.URL_PROPERTY)
+  private final @Nullable String tradePageUrl;
+
   void notifyStopped(List<StoppedByInputGates> stops) {
     stops.stream()
         .collect(groupingBy(StoppedByInputGates::asOfDate, LinkedHashMap::new, toList()))
         .forEach(this::send);
   }
 
+  void notifyStopped(List<StoppedByInputGates> stops, Actor startedBy) {
+    if (!theDashboardShowsTheStopOnItsPage(startedBy)) {
+      notifyStopped(stops);
+    }
+  }
+
+  private static boolean theDashboardShowsTheStopOnItsPage(Actor startedBy) {
+    return startedBy instanceof StatementOperator;
+  }
+
   private void send(LocalDate asOfDate, List<StoppedByInputGates> stops) {
     try {
-      notificationService.sendMessage(message(asOfDate, stops), INVESTMENT);
+      notificationService.sendMessage(
+          TradePageLink.below(message(asOfDate, stops), tradePageUrl), INVESTMENT);
     } catch (RuntimeException e) {
       log.error(
           "Trade prep input gate notification failed: asOfDate={}, funds={}",

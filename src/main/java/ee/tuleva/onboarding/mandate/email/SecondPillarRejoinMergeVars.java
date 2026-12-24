@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.util.Objects.requireNonNull;
 
+import ee.tuleva.onboarding.deadline.MandateDeadlines;
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
 import ee.tuleva.onboarding.fund.Fund;
 import ee.tuleva.onboarding.fund.FundRepository;
@@ -20,13 +21,13 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import ee.tuleva.onboarding.user.User;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -39,23 +40,22 @@ class SecondPillarRejoinMergeVars {
   private final PensionRegistry pensionRegistry;
 
   Map<String, Object> of(User user, MandateBatch mandateBatch, Locale locale) {
-    var mergeVars = new HashMap<String, Object>();
-    mergeVars.putAll(getRejoinMergeVars(mandateBatch, locale));
-    mergeVars.putAll(getRejoinFundMergeVars(user, mandateBatch, locale));
-    mergeVars.putAll(getRejoinPaymentRateMergeVars(user, mandateBatch));
-    return mergeVars;
-  }
-
-  private Map<String, Object> getRejoinMergeVars(MandateBatch mandateBatch, Locale locale) {
     var deadlines =
         mandateDeadlinesService.getDeadlines(
             dateSentToPensionikeskus(rejoinMandateOf(mandateBatch)));
+    var mergeVars = new HashMap<String, Object>();
+    mergeVars.putAll(getRejoinMergeVars(mandateBatch, deadlines, locale));
+    mergeVars.putAll(getRejoinFundMergeVars(user, mandateBatch, locale));
+    mergeVars.putAll(getRejoinPaymentRateMergeVars(user, mandateBatch, deadlines, locale));
+    return mergeVars;
+  }
+
+  private Map<String, Object> getRejoinMergeVars(
+      MandateBatch mandateBatch, MandateDeadlines deadlines, Locale locale) {
     var dateFormat = dateFormatIn(locale);
     return Map.of(
         "contributionStartDate",
         deadlines.getSecondPillarRejoinContributionStartDate().format(dateFormat),
-        "cancellationDeadline",
-        deadlines.getSecondPillarRejoinDeadlineDate().format(dateFormat),
         "paymentRateChange",
         contains(mandateBatch, PAYMENT_RATE_CHANGE),
         "fundSelection",
@@ -67,8 +67,9 @@ class SecondPillarRejoinMergeVars {
     var mergeVars = new HashMap<String, Object>();
     var selectedFund = selectedFundOf(mandateBatch);
     var selectedOtherFund = selectedFund.filter(fund -> !fund.isOwnFund());
-    mergeVars.put("selectedTulevaStockFund", selectedFund.filter(isTulevaFund(TUK75)).isPresent());
-    mergeVars.put("selectedTulevaBondFund", selectedFund.filter(isTulevaFund(TUK00)).isPresent());
+    var selectedTulevaFund = selectedFund.flatMap(fund -> TulevaFund.findByIsin(fund.getIsin()));
+    mergeVars.put("selectedTulevaStockFund", selectedTulevaFund.filter(TUK75::equals).isPresent());
+    mergeVars.put("selectedTulevaBondFund", selectedTulevaFund.filter(TUK00::equals).isPresent());
     mergeVars.put("selectedOtherFund", selectedOtherFund.isPresent());
     var keptTulevaFund =
         selectedFund.isPresent() ? Optional.<TulevaFund>empty() : tulevaFundOnFile(user);
@@ -100,17 +101,32 @@ class SecondPillarRejoinMergeVars {
     return fund;
   }
 
-  private static Predicate<Fund> isTulevaFund(TulevaFund tulevaFund) {
-    return fund -> tulevaFund.getIsin().equals(fund.getIsin());
+  private Map<String, Object> getRejoinPaymentRateMergeVars(
+      User user, MandateBatch mandateBatch, MandateDeadlines deadlines, Locale locale) {
+    LocalDate contributionStart = deadlines.getSecondPillarRejoinContributionStartDate();
+    int paymentRateOnRestart =
+        paymentRateOnFileOn(user, contributionStart).orElse(DEFAULT_SECOND_PILLAR_PAYMENT_RATE);
+    Optional<PaymentRateChange> paymentRateChange =
+        paymentRateFiledIn(mandateBatch)
+            .map(rate -> new PaymentRateChange(rate, deadlines.getPaymentRateFulfillmentDate()))
+            .or(() -> pendingPaymentRateChangeOnFile(user));
+    int paymentRate = paymentRateChange.map(PaymentRateChange::rate).orElse(paymentRateOnRestart);
+    return paymentRateChange
+        .filter(change -> change.from().isAfter(contributionStart))
+        .filter(change -> change.rate() != paymentRateOnRestart)
+        .<Map<String, Object>>map(
+            change ->
+                Map.of(
+                    "paymentRate",
+                    paymentRate,
+                    "paymentRateFulfillmentDate",
+                    change.from().format(inflectionFreeDateFormatIn(locale)),
+                    "paymentRateBeforeChange",
+                    paymentRateOnRestart))
+        .orElse(Map.of("paymentRate", paymentRate));
   }
 
-  private Map<String, Object> getRejoinPaymentRateMergeVars(User user, MandateBatch mandateBatch) {
-    int paymentRate =
-        paymentRateFiledIn(mandateBatch)
-            .or(() -> paymentRateOnFile(user))
-            .orElse(DEFAULT_SECOND_PILLAR_PAYMENT_RATE);
-    return Map.of("paymentRate", paymentRate);
-  }
+  private record PaymentRateChange(int rate, LocalDate from) {}
 
   private static Optional<Integer> paymentRateFiledIn(MandateBatch mandateBatch) {
     return mandateBatch.getMandates().stream()
@@ -121,10 +137,26 @@ class SecondPillarRejoinMergeVars {
         .findFirst();
   }
 
-  private Optional<Integer> paymentRateOnFile(User user) {
+  private Optional<PaymentRateChange> pendingPaymentRateChangeOnFile(User user) {
     return pensionRegistry
         .snapshotFor(user.getPersonalCode())
-        .map(PensionRegistrySnapshot::secondPillarPaymentRate);
+        .flatMap(SecondPillarRejoinMergeVars::pendingPaymentRateChange);
+  }
+
+  private static Optional<PaymentRateChange> pendingPaymentRateChange(
+      PensionRegistrySnapshot snapshot) {
+    Integer pendingRate = snapshot.secondPillarPaymentRate();
+    LocalDate pendingFrom = snapshot.secondPillarPendingPaymentRateFrom();
+    if (pendingRate == null || pendingFrom == null) {
+      return Optional.empty();
+    }
+    return Optional.of(new PaymentRateChange(pendingRate, pendingFrom));
+  }
+
+  private Optional<Integer> paymentRateOnFileOn(User user, LocalDate day) {
+    return pensionRegistry
+        .snapshotFor(user.getPersonalCode())
+        .map(snapshot -> snapshot.secondPillarPaymentRateOn(day));
   }
 
   private static boolean contains(MandateBatch mandateBatch, MandateType mandateType) {
@@ -146,6 +178,12 @@ class SecondPillarRejoinMergeVars {
     return requireNonNull(
         rejoin.getCreatedDate(),
         "Rejoin mandate has no document date: mandateId=" + rejoin.getId());
+  }
+
+  private static DateTimeFormatter inflectionFreeDateFormatIn(Locale locale) {
+    return "et".equals(locale.getLanguage())
+        ? DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        : dateFormatIn(locale);
   }
 
   private static DateTimeFormatter dateFormatIn(Locale locale) {

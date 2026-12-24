@@ -17,9 +17,27 @@ public record PortfolioReconciliationMismatchEvent(
     mismatches = mismatches == null ? List.of() : List.copyOf(mismatches);
   }
 
+  boolean hasUnexecutedPendingTrades() {
+    return mismatches.stream().anyMatch(MismatchEntry::hasUnexecutedPendingTrades);
+  }
+
   public record MismatchEntry(
       String isin,
       @Nullable BigDecimal ourQuantity,
       @Nullable BigDecimal theirQuantity,
-      BigDecimal delta) {}
+      BigDecimal delta,
+      BigDecimal unexecutedPendingQuantity) {
+
+    MismatchEntry withUnexecutedPendingQuantity(BigDecimal quantity) {
+      return new MismatchEntry(isin, ourQuantity, theirQuantity, delta, quantity);
+    }
+
+    BigDecimal unexplainedDelta() {
+      return delta.add(unexecutedPendingQuantity);
+    }
+
+    boolean hasUnexecutedPendingTrades() {
+      return unexecutedPendingQuantity.signum() != 0;
+    }
+  }
 }

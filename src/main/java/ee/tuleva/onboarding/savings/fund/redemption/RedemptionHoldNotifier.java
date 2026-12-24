@@ -1,9 +1,11 @@
 package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.SYSTEM;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.FROZEN;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,13 +36,24 @@ class RedemptionHoldNotifier {
 
   boolean notifyPayoutHold(RedemptionRequest request) {
     return send(
-        ("AML: redemption will be executed but the payout is held for review: "
-                + "id=%s, amount=%s EUR, reasons=%s. Vabasta AML rakenduses: %s")
+        ("AML: redemption will be executed but the payout is held for review: %s."
+                + " Vabasta AML rakenduses: %s")
+            .formatted(payoutHoldDetails(request), amlAppUrl));
+  }
+
+  private static String payoutHoldDetails(RedemptionRequest request) {
+    String details =
+        "id=%s, amount=%s EUR, reasons=%s"
             .formatted(
                 request.getId(),
                 request.getRequestedAmount().toPlainString(),
-                request.getHoldReasons(),
-                amlAppUrl));
+                request.getHoldReasons());
+    return systemHoldComment(request).map(comment -> details + ", " + comment).orElse(details);
+  }
+
+  private static Optional<String> systemHoldComment(RedemptionRequest request) {
+    return Optional.ofNullable(request.getHoldComment())
+        .filter(comment -> SYSTEM.equals(request.getHeldBy()));
   }
 
   boolean notifyPayoutHeldAtPricing(RedemptionRequest request) {
@@ -59,6 +72,13 @@ class RedemptionHoldNotifier {
                 + " whether the bank received it before any retry:"
                 + " POST /admin/redemptions/%s/retry-payout")
             .formatted(requestId, requestId));
+  }
+
+  boolean notifyReleaseNotApplied(UUID requestId, long releaseId) {
+    return send(
+        ("AML: a redemption release from the AML app failed on two polls in a row and is"
+                + " retried every 5 minutes: id=%s, releaseId=%s. Check the error log.")
+            .formatted(requestId, releaseId));
   }
 
   private boolean send(String message) {

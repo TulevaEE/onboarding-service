@@ -69,6 +69,7 @@ class CustodianOrderEmailAlerterIT {
   @Autowired MandrillWebhookService webhookService;
   @Autowired CustodianOrderEmailAlerter alerter;
   @Autowired EventLogRepository eventLogRepository;
+  @Autowired OrderEmailAlertRows alertRows;
 
   @MockitoBean OperationsNotificationService notificationService;
   @MockitoBean MandrillSignatureVerifier signatureVerifier;
@@ -228,6 +229,21 @@ class CustodianOrderEmailAlerterIT {
     assertThat(eventLogRepository.findAll())
         .singleElement()
         .satisfies(row -> assertThat(row.getData()).isEqualTo(notYetPosted("hard_bounce")));
+  }
+
+  @Test
+  void anAcceptedEmailOfADashboardSendIsLeftToTheDashboard_soNeitherTheRunNorTheSweepPostsIt() {
+    given(clock.instant()).willReturn(BOUNCED_AT);
+    alertRows.recordSendAttempt("FT:42", "🔴 FT email result UNKNOWN", ERROR);
+    alertRows.recordSendResultLeftToTheDashboard("FT:42", "✅ FT email sent");
+
+    runAt(BOUNCED_AT.plus(Duration.ofMinutes(10)));
+    sweepAt(BOUNCED_AT.plus(Duration.ofHours(49)));
+
+    then(notificationService).shouldHaveNoInteractions();
+    assertThat(eventLogRepository.findAll())
+        .extracting(row -> row.getData().get("alert"))
+        .containsExactly("LEFT_TO_THE_DASHBOARD");
   }
 
   private void sweepAt(Instant now) {

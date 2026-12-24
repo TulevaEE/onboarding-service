@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Se
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 
 import ee.tuleva.onboarding.investment.event.*;
+import ee.tuleva.onboarding.investment.jobrun.JobRunRecorder;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +51,9 @@ class JobTriggerPoller {
               RunSebPendingTransactionReconciliationBackfillRequested.JOB_NAME,
               RunSebPendingTransactionReconciliationBackfillRequested::new),
           Map.entry("SettlementFromBankHistoryJob", RunSettlementFromBankHistoryRequested::new),
+          Map.entry(
+              RunSebFundConfirmationBackfillRequested.JOB_NAME,
+              RunSebFundConfirmationBackfillRequested::new),
           Map.entry(RunSettlementFromBankRequested.JOB_NAME, RunSettlementFromBankRequested::new),
           Map.entry(
               RunSebTradeListingCheckRequested.JOB_NAME, RunSebTradeListingCheckRequested::new),
@@ -98,6 +102,7 @@ class JobTriggerPoller {
   private final ApplicationEventPublisher eventPublisher;
   private final OperationsNotificationService notificationService;
   private final JobTriggerLease jobTriggerLease;
+  private final JobRunRecorder jobRunRecorder;
 
   @Scheduled(cron = JOB_TRIGGER_POLL)
   @SchedulerLock(name = "JobTriggerPoller", lockAtMostFor = "60m", lockAtLeastFor = "30s")
@@ -137,7 +142,8 @@ class JobTriggerPoller {
       return;
     }
     try {
-      eventPublisher.publishEvent(eventFactory.get().get());
+      jobRunRecorder.recordTriggered(
+          jobName, id, () -> eventPublisher.publishEvent(eventFactory.get().get()));
       if (moved(repository.complete(id, clock().instant()), jobName, PROCESSING, "COMPLETED")) {
         log.info("Job trigger completed: jobName={}", jobName);
       }

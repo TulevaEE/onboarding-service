@@ -28,7 +28,18 @@ public class PublishedFeeBase {
   public Optional<BigDecimal> find(TulevaFund fund, LocalDate navDate) {
     return fundNavQueryService
         .findFeeBaseComponentTotal(fund.getCode(), navDate)
-        .map(total -> total.add(savingsFundBlackrockAdjustmentMissingFromNavReport(fund, navDate)));
+        .map(total -> withBlackrockAdjustment(fund, navDate, total));
+  }
+
+  public Optional<BigDecimal> findAsLastRecalculated(TulevaFund fund, LocalDate navDate) {
+    return fundNavQueryService
+        .findLatestFeeBaseComponentTotal(fund.getCode(), navDate)
+        .map(total -> withBlackrockAdjustment(fund, navDate, total));
+  }
+
+  private BigDecimal withBlackrockAdjustment(
+      TulevaFund fund, LocalDate navDate, BigDecimal navComponents) {
+    return navComponents.add(savingsFundBlackrockAdjustmentMissingFromNavReport(fund, navDate));
   }
 
   private BigDecimal savingsFundBlackrockAdjustmentMissingFromNavReport(

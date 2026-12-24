@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.modulith.core.ApplicationModule;
@@ -17,6 +18,7 @@ import org.springframework.modulith.core.ApplicationModules;
 import tools.jackson.databind.json.JsonMapper;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Tag("architecture")
 class ModuleMetricsTest {
 
   private static final Path BASELINE_FILE = Path.of("metrics/baseline.json");

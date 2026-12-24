@@ -11,5 +11,9 @@
   },
   "dependencies": {
     "mjml": "^5.4.1"
+  },
+  "overrides": {
+    "glob": "14.0.7",
+    "minimatch": "11.0.10"
   }
 }

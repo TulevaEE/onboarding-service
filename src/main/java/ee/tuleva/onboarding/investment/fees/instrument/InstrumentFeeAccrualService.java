@@ -142,8 +142,9 @@ class InstrumentFeeAccrualService {
   private Optional<InstrumentFeeAccrual> accrual(
       TulevaFund fund, LocalDate day, RatedAgreement agreement, DayHoldings holdings) {
     var isin = agreement.rate().isin();
+    var method = agreement.version().method();
     return holdings
-        .of(fund, isin, UnitsBasis.of(agreement.version().method()))
+        .of(fund, isin, UnitsBasis.of(method))
         .filter(holding -> held(holding, fund, isin, day))
         .map(
             holding ->
@@ -153,7 +154,7 @@ class InstrumentFeeAccrualService {
                     computedRateOf(agreement, fund, day),
                     agreement.version(),
                     holding,
-                    priceOf(fund, isin, day, holding)));
+                    priceOf(fund, isin, day, holding, method)));
   }
 
   private static AccrualRate computedRateOf(
@@ -176,22 +177,27 @@ class InstrumentFeeAccrualService {
 
   private static boolean held(Holding holding, TulevaFund fund, String isin, LocalDate day) {
     if (holding.units().signum() < 0) {
-      log.warn(
-          "Instrument not accrued, its units are negative: fund={}, isin={}, day={}, units={},"
-              + " unitsSource={}, unitsDate={}",
-          fund,
-          isin,
-          day,
-          holding.units(),
-          holding.source(),
-          holding.unitsDate());
+      throw new IllegalStateException(
+          "Instrument units negative, the fund's day is not accrued: fund="
+              + fund
+              + ", isin="
+              + isin
+              + ", day="
+              + day
+              + ", units="
+              + holding.units()
+              + ", unitsSource="
+              + holding.source()
+              + ", unitsDate="
+              + holding.unitsDate());
     }
     return holding.units().signum() > 0;
   }
 
-  private InstrumentPrice priceOf(TulevaFund fund, String isin, LocalDate day, Holding holding) {
+  private InstrumentPrice priceOf(
+      TulevaFund fund, String isin, LocalDate day, Holding holding, AccrualMethod method) {
     return dayPriceReader
-        .priceOn(isin, day, holding)
+        .priceOn(isin, day, holding, AccrualMethod.usdPerEurRateOf(method))
         .orElseThrow(
             () ->
                 new IllegalStateException(

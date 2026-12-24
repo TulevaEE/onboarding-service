@@ -49,6 +49,9 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
 
 class PaymentVerificationServiceTest {
@@ -584,6 +587,9 @@ class PaymentVerificationServiceTest {
 
     service.process(payment);
 
+    verify(sanctionAndPepScreener).nameScreeningOutcome("PÄRT ÕLEKÕRS");
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.CLEAR);
     verify(savingFundPaymentRepository).changeStatus(payment.getId(), TO_BE_RETURNED);
     verify(savingFundPaymentRepository)
         .addReturnReason(payment.getId(), "makse ei sisalda tuvastatavat isikukoodi/registrikoodi");
@@ -595,6 +601,71 @@ class PaymentVerificationServiceTest {
                 payment.getId(),
                 payment.getAmount(),
                 "makse ei sisalda tuvastatavat isikukoodi/registrikoodi"));
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @Test
+  void process_sanctionedPayerOfAPaymentWithNoCodeAnywhere_isFrozenInsteadOfReturned() {
+    var payment = createPayment(null, "my money").toBuilder().remitterName("IVAN IVANOV").build();
+    given(sanctionAndPepScreener.nameScreeningOutcome("IVAN IVANOV")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_sanctionedPayerWithAnUnrecognisedIdCodeAndNoCodeInDescription_isFrozen() {
+    var payment =
+        createPayment("AB1234567", "my money").toBuilder().remitterName("IVAN IVANOV").build();
+    given(sanctionAndPepScreener.nameScreeningOutcome("IVAN IVANOV")).willReturn(SANCTION_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.SANCTION_HIT);
+    assertFrozenWithoutAnAccountInsteadOfReturned(payment);
+  }
+
+  @Test
+  void process_payerScreeningUnavailableForAPaymentWithNoCodeAnywhere_paymentStaysReceived() {
+    var payment = createPayment(null, "my money");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(UNAVAILABLE);
+
+    service.process(payment);
+
+    verifyNoInteractions(savingFundPaymentRepository, savingsFundLedger, applicationEventPublisher);
+  }
+
+  @Test
+  void process_politicallyExposedPayerOfAPaymentWithNoCodeAnywhere_isRecordedAndReturned() {
+    var payment = createPayment(null, "my money");
+    given(sanctionAndPepScreener.nameScreeningOutcome("PÄRT ÕLEKÕRS")).willReturn(PEP_HIT);
+
+    service.process(payment);
+
+    verify(savingFundPaymentRepository)
+        .recordPayerNameScreening(payment.getId(), PaymentAcceptance.Screening.PEP_HIT);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), TO_BE_RETURNED);
+    verify(savingFundPaymentRepository)
+        .addReturnReason(payment.getId(), "makse ei sisalda tuvastatavat isikukoodi/registrikoodi");
+    verifyNoMoreInteractions(savingFundPaymentRepository);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", " "})
+  void process_paymentWithNoCodeAnywhereAndNoPayerName_isReturnedUnscreened(String payerName) {
+    var payment = createPayment(null, "my money").toBuilder().remitterName(payerName).build();
+
+    service.process(payment);
+
+    verifyNoInteractions(sanctionAndPepScreener);
+    verify(savingFundPaymentRepository).changeStatus(payment.getId(), TO_BE_RETURNED);
+    verify(savingFundPaymentRepository)
+        .addReturnReason(payment.getId(), "makse ei sisalda tuvastatavat isikukoodi/registrikoodi");
     verifyNoMoreInteractions(savingFundPaymentRepository);
   }
 

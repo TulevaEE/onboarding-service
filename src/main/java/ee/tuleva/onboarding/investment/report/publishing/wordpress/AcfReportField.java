@@ -14,17 +14,6 @@ record AcfReportField(@Nullable Object storedValue) {
   static final String NAME = "investment_report_file";
   private static final List<String> ATTACHMENT_ID_KEYS = List.of("ID", "id");
 
-  static Map<String, Object> pageUpdate(int attachmentId) {
-    return Map.of("acf", Map.of(NAME, attachmentId));
-  }
-
-  static AcfReportField storedIn(@Nullable Map<String, Object> pageResponse) {
-    if (pageResponse == null || !(pageResponse.get("acf") instanceof Map<?, ?> acf)) {
-      return new AcfReportField(null);
-    }
-    return new AcfReportField(acf.get(NAME));
-  }
-
   static AcfReportField readFrom(Map<String, Object> page) {
     if (!(page.get("acf") instanceof Map<?, ?> acf) || !acf.containsKey(NAME)) {
       throw new IllegalStateException(
@@ -34,10 +23,6 @@ record AcfReportField(@Nullable Object storedValue) {
               + page.get("id"));
     }
     return new AcfReportField(acf.get(NAME));
-  }
-
-  boolean holds(int attachmentId) {
-    return attachmentIdsIn(storedValue).anyMatch(id -> id == attachmentId);
   }
 
   Optional<Integer> attachmentId() {

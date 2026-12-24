@@ -18,20 +18,22 @@ final class TransactionInputPayloads {
         result,
         "positions",
         input.positions().stream()
-            .map(position -> serializePosition(position, input.grossPortfolioValue()))
+            .map(position -> serializePosition(position, input.netAssetValue()))
             .toList());
     if (!input.excludedPositions().isEmpty()) {
       result.put(
           "excludedPositions",
           input.excludedPositions().stream()
-              .map(position -> serializePosition(position, input.grossPortfolioValue()))
+              .map(position -> serializePosition(position, input.netAssetValue()))
               .toList());
     }
+    result.putAll(input.positionAdjustments().payload());
     putIfPresent(
         result,
         "modelWeights",
         input.modelWeights().stream().map(TransactionInputPayloads::serializeModelWeight).toList());
     putIfPresent(result, "grossPortfolioValue", plain(input.grossPortfolioValue()));
+    putIfPresent(result, "netAssetValue", plain(input.netAssetValue()));
     putIfPresent(result, "cashBuffer", plain(input.cashBuffer()));
     putIfPresent(result, "liabilities", plain(input.liabilities()));
     putIfPresent(result, "receivables", plain(input.receivables()));
@@ -79,6 +81,7 @@ final class TransactionInputPayloads {
     putIfPresent(map, "unitReceivable", plain(breakdown.unitReceivable()));
     putIfPresent(map, "unitReceivableReported", plain(breakdown.unitReceivableReported()));
     putIfPresent(map, "unitReceivableReceived", plain(breakdown.unitReceivableReceived()));
+    putIfPresent(map, "reservedPayouts", plain(breakdown.reservedPayouts()));
     return map;
   }
 
@@ -91,23 +94,22 @@ final class TransactionInputPayloads {
   }
 
   private static Map<String, Object> serializePosition(
-      PositionSnapshot position, BigDecimal grossPortfolioValue) {
+      PositionSnapshot position, BigDecimal netAssets) {
     Map<String, Object> map = new LinkedHashMap<>();
     putIfPresent(map, "isin", position.isin());
     putIfPresent(map, "marketValue", plain(position.marketValue()));
     putIfPresent(map, "quantity", plain(position.quantity()));
     putIfPresent(map, "unitPrice", plain(position.unitPrice()));
-    putIfPresent(map, "currentWeight", plain(currentWeight(position, grossPortfolioValue)));
+    putIfPresent(map, "currentWeight", plain(currentWeight(position, netAssets)));
     return map;
   }
 
   @Nullable
-  private static BigDecimal currentWeight(
-      PositionSnapshot position, BigDecimal grossPortfolioValue) {
-    if (grossPortfolioValue.signum() == 0 || position.marketValue() == null) {
+  private static BigDecimal currentWeight(PositionSnapshot position, BigDecimal netAssets) {
+    if (netAssets.signum() <= 0 || position.marketValue() == null) {
       return null;
     }
-    return position.marketValue().divide(grossPortfolioValue, 6, RoundingMode.HALF_UP);
+    return position.marketValue().divide(netAssets, 6, RoundingMode.HALF_UP);
   }
 
   private static Map<String, Object> serializeModelWeight(ModelWeight weight) {

@@ -12,7 +12,7 @@ final class KidCalendar {
   static final YearMonth ART_8_3_SCENARIO_HISTORY_STARTS_WITH_THE_MONTH =
       YearMonth.of(2026, JANUARY);
 
-  private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
+  static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
 
   private KidCalendar() {}
 

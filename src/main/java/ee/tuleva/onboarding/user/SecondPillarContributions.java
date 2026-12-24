@@ -28,7 +28,7 @@ public class SecondPillarContributions {
     return status != null && status.mayRejoinOn(today());
   }
 
-  @Nullable SecondPillarContributionStatus statusOf(
+  public @Nullable SecondPillarContributionStatus statusOf(
       Person person, List<SecondPillarContributionPeriod> periods) {
     LocalDate today = today();
     if (periods.stream().noneMatch(period -> period.hasStartedBy(today))) {

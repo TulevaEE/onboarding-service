@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.comparisons.fundvalue;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EURONEXT;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.comparisons.ComparisonsJpaTestConfiguration;
@@ -26,7 +28,7 @@ class PriorityPriceProviderIntegrationTest {
   @Autowired PriorityPriceProvider priorityPriceProvider;
 
   @Test
-  void resolvesAParisEtfToTheEuronextOfficialCloseWhenEodhdServedTheLastTrade() {
+  void prefersTheEuronextCloseToTheEodhdPriceOfTheSameDate() {
     fundValueRepository.saveAll(
         List.of(
             new FundValue(
@@ -39,14 +41,14 @@ class PriorityPriceProviderIntegrationTest {
     assertThat(resolved)
         .hasValueSatisfying(
             price -> {
-              assertThat(price.provider()).isEqualTo("EURONEXT");
-              assertThat(price.value()).isEqualByComparingTo("5.080");
-              assertThat(price.date()).isEqualTo(PRICE_DATE);
+              assertThat(price.source()).isEqualTo(EURONEXT);
+              assertThat(price.fundValue().value()).isEqualByComparingTo("5.080");
+              assertThat(price.fundValue().date()).isEqualTo(PRICE_DATE);
             });
   }
 
   @Test
-  void usesThePreviousEuronextCloseWhenEuronextHasNoCloseForTheDateYet() {
+  void usesTheEodhdCloseForTheDateWhenEuronextHasNoCloseForTheDateYet() {
     fundValueRepository.saveAll(
         List.of(
             new FundValue(
@@ -63,9 +65,9 @@ class PriorityPriceProviderIntegrationTest {
     assertThat(resolved)
         .hasValueSatisfying(
             price -> {
-              assertThat(price.provider()).isEqualTo("EURONEXT");
-              assertThat(price.value()).isEqualByComparingTo("5.094");
-              assertThat(price.date()).isEqualTo(PRICE_DATE.minusDays(3));
+              assertThat(price.source()).isEqualTo(EODHD);
+              assertThat(price.fundValue().value()).isEqualByComparingTo("5.080");
+              assertThat(price.fundValue().date()).isEqualTo(PRICE_DATE);
             });
   }
 }

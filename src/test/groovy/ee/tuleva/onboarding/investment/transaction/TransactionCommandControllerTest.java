@@ -10,7 +10,9 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -23,6 +25,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
+import ee.tuleva.onboarding.investment.transaction.export.DayFilesFingerprint;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmail;
+import ee.tuleva.onboarding.investment.transaction.export.OrderEmailDraft;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,7 +48,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(TransactionCommandController.class)
@@ -55,10 +65,17 @@ class TransactionCommandControllerTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.parse("2026-06-10");
   private static final UUID ORDER_UUID = UUID.fromString("3f29c4a7-1f7e-4b46-9c20-1111aaaa2222");
+  private static final StatedOperator THE_DASHBOARDS_STATED_PERSON =
+      new StatedOperator("operator@tuleva.ee", "Test Operator", "statement-1");
+  private static final Actor THE_STATED_OPERATOR =
+      new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1");
+  private static final Actor SHARED_TOKEN_HOLDER = new TokenOperator("shared-admin-token");
+  private static final Actor OPERATOR_7 = new TokenOperator("operator-7");
 
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private TransactionAdminService adminService;
+  @MockitoBean private DayFilesPreviewService previewService;
   @MockitoBean private TransactionCommandRunner commandRunner;
 
   private static TransactionOrderResponse orderResponse() {
@@ -89,11 +106,18 @@ class TransactionCommandControllerTest {
         AS_OF_DATE,
         CALCULATED,
         null,
+        List.of(),
         10L,
         null,
         null,
         List.of(),
+        List.of(),
+        null,
+        PriceDateRule.FRESHEST_PER_INSTRUMENT,
+        List.of(),
+        List.of(),
         List.of(orderResponse()),
+        null,
         null);
   }
 
@@ -116,8 +140,18 @@ class TransactionCommandControllerTest {
     given(
             commandRunner.createAndProcess(
                 new CreateTransactionCommandRequest(
-                    TUK75, REBALANCE, AS_OF_DATE, Map.of("IE00BFG1TM61", "1000.00"), null, null),
-                "shared-admin-token"))
+                    TUK75,
+                    REBALANCE,
+                    AS_OF_DATE,
+                    Map.of("IE00BFG1TM61", "1000.00"),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
+                SHARED_TOKEN_HOLDER))
         .willReturn(commandResponse());
 
     mockMvc
@@ -145,11 +179,73 @@ class TransactionCommandControllerTest {
   }
 
   @Test
+  void createCommand_aFundStoppedByItsInputGates_answersWithEachFailuresKindReasonAndDetails()
+      throws Exception {
+    given(
+            commandRunner.createAndProcess(
+                CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+                SHARED_TOKEN_HOLDER))
+        .willReturn(
+            new TransactionCommandResponse(
+                1L,
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                CommandStatus.FAILED,
+                "Trade prep inputs missing or stale, no DRAFT made",
+                List.of(
+                    new GateFailure(
+                        InputGateFailureKind.MISSING_R45,
+                        "R45 2026-06-10 puudub (viimane 2026-06-09): lae R45 EPIS-ist",
+                        Map.of(
+                            "reportTypes", List.of("R45"),
+                            "reportDate", "2026-06-10",
+                            "latestReportDate", "2026-06-09"))),
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                null,
+                PriceDateRule.FRESHEST_PER_INSTRUMENT,
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
+                null));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"status": "FAILED",
+                     "inputGateFailures": [
+                       {"kind": "MISSING_R45",
+                        "reason": "R45 2026-06-10 puudub (viimane 2026-06-09): lae R45 EPIS-ist",
+                        "details": {"reportTypes": ["R45"],
+                                    "reportDate": "2026-06-10",
+                                    "latestReportDate": "2026-06-09"}}]}
+                    """));
+  }
+
+  @Test
   void createCommand_passesAdminActorToService() throws Exception {
     given(
             commandRunner.createAndProcess(
-                new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-                "operator-7"))
+                new CreateTransactionCommandRequest(
+                    TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+                OPERATOR_7))
         .willReturn(commandResponse());
 
     mockMvc
@@ -167,8 +263,9 @@ class TransactionCommandControllerTest {
     then(commandRunner)
         .should()
         .createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-            "operator-7");
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+            OPERATOR_7);
   }
 
   @Test
@@ -176,8 +273,9 @@ class TransactionCommandControllerTest {
     var cash = new CashOverride(new BigDecimal("40000"), "Gateway balance at 10:15");
     given(
             commandRunner.createAndProcess(
-                new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, cash, null),
-                "shared-admin-token"))
+                new CreateTransactionCommandRequest(
+                    TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null, null),
+                SHARED_TOKEN_HOLDER))
         .willReturn(commandResponse());
 
     mockMvc
@@ -196,16 +294,27 @@ class TransactionCommandControllerTest {
     then(commandRunner)
         .should()
         .createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, cash, null),
-            "shared-admin-token");
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, cash, null, null, null, null, null, null),
+            SHARED_TOKEN_HOLDER);
   }
 
   @Test
   void createCommand_passesTheExcludedInstrumentsToService() throws Exception {
     var request =
         new CreateTransactionCommandRequest(
-            TUK75, REBALANCE, AS_OF_DATE, null, null, Set.of("IE00BFG1TM61", "IE00BMDBMY19"));
-    given(commandRunner.createAndProcess(request, "shared-admin-token"))
+            TUK75,
+            REBALANCE,
+            AS_OF_DATE,
+            null,
+            null,
+            Set.of("IE00BFG1TM61", "IE00BMDBMY19"),
+            null,
+            null,
+            null,
+            null,
+            null);
+    given(commandRunner.createAndProcess(request, SHARED_TOKEN_HOLDER))
         .willReturn(commandResponse());
 
     mockMvc
@@ -221,7 +330,90 @@ class TransactionCommandControllerTest {
                     """))
         .andExpect(status().isOk());
 
-    then(commandRunner).should().createAndProcess(request, "shared-admin-token");
+    then(commandRunner).should().createAndProcess(request, SHARED_TOKEN_HOLDER);
+  }
+
+  @Test
+  void createCommand_passesTheVenueOverridesToService() throws Exception {
+    var request =
+        new CreateTransactionCommandRequest(
+            TUK75,
+            REBALANCE,
+            AS_OF_DATE,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(new VenueOverride("IE00BMDBMY19", SEB)));
+    given(commandRunner.createAndProcess(request, SHARED_TOKEN_HOLDER))
+        .willReturn(commandResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "venueOverrides": [{"isin": "IE00BMDBMY19", "venue": "SEB"}]}
+                    """))
+        .andExpect(status().isOk());
+
+    then(commandRunner).should().createAndProcess(request, SHARED_TOKEN_HOLDER);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[{\"isin\": \"IE00BMDBMY19\"}]",
+        "[{\"isin\": \"ie00bmdbmy19\", \"venue\": \"SEB\"}]",
+        "[{\"isin\": \"IE00BMDBMY19\", \"venue\": \"LHV\"}]",
+        "[null]"
+      })
+  void createCommand_anIncompleteOrUnknownVenueOverride_isRejectedBeforeTheService(
+      String venueOverrides) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "venueOverrides": %s}
+                    """
+                        .formatted(venueOverrides)))
+        .andExpect(status().isBadRequest());
+
+    then(commandRunner).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void createCommand_anAcceptedDifferenceWithoutAnIsin_isRejectedByValidation() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "acceptedHoldingDifferences": {"isins": [null], "comment": "Late fill"}}
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result ->
+                assertThat(result.getResolvedException())
+                    .isInstanceOf(MethodArgumentNotValidException.class));
+
+    then(commandRunner).shouldHaveNoInteractions();
   }
 
   @Test
@@ -373,7 +565,7 @@ class TransactionCommandControllerTest {
     var cash = Map.of(TUK75, new CashOverride(new BigDecimal("40000"), "Gateway balance at 10:15"));
     given(
             commandRunner.createAndProcessAll(
-                List.of(TUK75), REBALANCE, AS_OF_DATE, "shared-admin-token", cash))
+                List.of(TUK75), REBALANCE, AS_OF_DATE, SHARED_TOKEN_HOLDER, cash))
         .willReturn(List.of(commandResponse()));
 
     mockMvc
@@ -391,7 +583,7 @@ class TransactionCommandControllerTest {
 
     then(commandRunner)
         .should()
-        .createAndProcessAll(List.of(TUK75), REBALANCE, AS_OF_DATE, "shared-admin-token", cash);
+        .createAndProcessAll(List.of(TUK75), REBALANCE, AS_OF_DATE, SHARED_TOKEN_HOLDER, cash);
   }
 
   @Test
@@ -497,7 +689,7 @@ class TransactionCommandControllerTest {
   void createCommandBatch_processesRequestedFunds() throws Exception {
     given(
             commandRunner.createAndProcessAll(
-                List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, "shared-admin-token", Map.of()))
+                List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, SHARED_TOKEN_HOLDER, Map.of()))
         .willReturn(
             List.of(
                 commandResponse(),
@@ -508,11 +700,18 @@ class TransactionCommandControllerTest {
                     AS_OF_DATE,
                     CALCULATED,
                     null,
+                    List.of(),
                     11L,
                     null,
                     null,
                     List.of(),
                     List.of(),
+                    null,
+                    PriceDateRule.FRESHEST_PER_INSTRUMENT,
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    null,
                     null)));
 
     mockMvc
@@ -534,7 +733,7 @@ class TransactionCommandControllerTest {
   void createCommandBatch_withoutFunds_processesAllFunds() throws Exception {
     given(
             commandRunner.createAndProcessAll(
-                null, REBALANCE, AS_OF_DATE, "shared-admin-token", Map.of()))
+                null, REBALANCE, AS_OF_DATE, SHARED_TOKEN_HOLDER, Map.of()))
         .willReturn(List.of(commandResponse()));
 
     mockMvc
@@ -546,6 +745,25 @@ class TransactionCommandControllerTest {
                 .content(
                     """
                     {"mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].fund").value("TUK75"));
+  }
+
+  @Test
+  void createCommandBatch_withoutAMode_leavesEachFundToItsSuggestedMode() throws Exception {
+    given(commandRunner.createAndProcessAll(null, null, AS_OF_DATE, SHARED_TOKEN_HOLDER, Map.of()))
+        .willReturn(List.of(commandResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands/batch")
+                .with(csrf())
+                .header("X-Admin-Token", "valid-token")
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"asOfDate": "2026-06-10"}
                     """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].fund").value("TUK75"));
@@ -637,6 +855,212 @@ class TransactionCommandControllerTest {
         .andExpect(jsonPath("$[0].version").value(3));
   }
 
+  private static final DashboardConfirmations THE_DASHBOARDS_TWO_CONFIRMATIONS =
+      new DashboardConfirmations(
+          "package-17",
+          3L,
+          new DashboardConfirmations.Confirmation(
+              "staff2@tuleva.ee", "Portfolio Manager", Instant.parse("2026-06-10T08:44:00Z")),
+          new DashboardConfirmations.Confirmation(
+              "operator@tuleva.ee", "Test Operator", Instant.parse("2026-06-10T08:58:00Z")));
+
+  private static final String THE_DASHBOARDS_CONFIRMATIONS_JSON =
+      """
+      "confirmations": {"packageId": "package-17", "packageVersion": 3,
+        "first": {"email": "staff2@tuleva.ee", "name": "Portfolio Manager",
+                  "at": "2026-06-10T08:44:00Z"},
+        "second": {"email": "operator@tuleva.ee", "name": "Test Operator",
+                   "at": "2026-06-10T08:58:00Z"}}
+      """;
+
+  private static String aDashboardSend(String moreFields) {
+    return """
+        {"batches": [{"id": 10, "version": 3}, {"id": 11, "version": 5}],
+         "confirmedFingerprint": "%s",
+         %s%s}
+        """
+        .formatted(A_FINGERPRINT, THE_DASHBOARDS_CONFIRMATIONS_JSON, moreFields);
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSigned_goesOutFromTheStatedPersonOnTheDashboardsConfirmations()
+      throws Exception {
+    given(
+            adminService.sendConfirmedOnTheDashboard(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DashboardSend(
+                    new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
+                    A_FINGERPRINT,
+                    2,
+                    Map.of(OrderEmail.FT, "The sender's own FT text"),
+                    THE_DASHBOARDS_TWO_CONFIRMATIONS)))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(
+                    aDashboardSend(
+                        """
+                        , "packageNumber": 2,
+                        "emailTexts": {"FT": "The sender's own FT text"}"""))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedWithoutAPackageNumber_isTheDaysFirstPackage()
+      throws Exception {
+    given(
+            adminService.sendConfirmedOnTheDashboard(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DashboardSend(
+                    new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1"),
+                    A_FINGERPRINT,
+                    1,
+                    Map.of(),
+                    THE_DASHBOARDS_TWO_CONFIRMATIONS)))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend("")))
+        .andExpect(status().isOk());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"batches\": [{\"id\": 10, \"version\": 3}], \"confirmations\": {\"packageId\": \"p\","
+            + " \"packageVersion\": 3, \"first\": {\"email\": \"staff2@tuleva.ee\", \"name\": \"A\","
+            + " \"at\": \"2026-06-10T08:44:00Z\"}, \"second\": {\"email\": \"operator@tuleva.ee\","
+            + " \"name\": \"B\", \"at\": \"2026-06-10T08:58:00Z\"}}}",
+        "{\"batches\": [{\"id\": 10, \"version\": 3}], \"confirmedFingerprint\":"
+            + " \"abababababababababababababababababababababababababababababababab\"}"
+      })
+  void sendBatches_aSendTheDashboardSignedWithoutItsFingerprintOrConfirmations_isRejected(
+      String body) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        ", \"packageNumber\": 0",
+        ", \"emailTexts\": {\"NOT_AN_EMAIL\": \"x\"}",
+        ", \"emailTexts\": {\"FT\": \" \"}"
+      })
+  void sendBatches_aSendTheDashboardSignedWithABadPackageNumberOrEmailText_isRejected(
+      String moreFields) throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend(moreFields)))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedByAnotherThanTheSecondConfirmer_isForbidden()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("staff3@tuleva.ee", "Someone Else", "statement-1"))
+                .contentType(APPLICATION_JSON)
+                .content(aDashboardSend("")))
+        .andExpect(status().isForbidden());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendBatches_aSendTheDashboardSignedWhoseTwoConfirmationsAreOnePersons_isForbidden()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .requestAttr(
+                    StatedOperator.ATTRIBUTE,
+                    new StatedOperator("staff2@tuleva.ee", "Portfolio Manager", "statement-1"))
+                .contentType(APPLICATION_JSON)
+                .content(
+                    aDashboardSend("")
+                        .replace(
+                            "\"second\": {\"email\": \"operator@tuleva.ee\"",
+                            "\"second\": {\"email\": \"STAFF2@tuleva.ee\"")))
+        .andExpect(status().isForbidden());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        ", \"packageNumber\": 2",
+        ", \"emailTexts\": {\"FT\": \"text\"}",
+        ", "
+            + "\"confirmations\": {\"packageId\": \"p\", \"packageVersion\": 3,"
+            + " \"first\": {\"email\": \"staff2@tuleva.ee\", \"name\": \"A\","
+            + " \"at\": \"2026-06-10T08:44:00Z\"}, \"second\": {\"email\": \"staff1@tuleva.ee\","
+            + " \"name\": \"B\", \"at\": \"2026-06-10T08:58:00Z\"}}"
+      })
+  void sendBatches_aTokenSendCarryingWhatOnlyTheDashboardSends_isRejected(String moreFields)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"batches": [{"id": 10, "version": 3}]%s}
+                    """
+                        .formatted(moreFields))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void sendBatches_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -690,6 +1114,198 @@ class TransactionCommandControllerTest {
                 .content(THE_DAYS_TWO_BATCHES)
                 .header("X-Admin-Token", "valid-token"))
         .andExpect(status().isConflict());
+  }
+
+  private static final String A_FINGERPRINT = "ab".repeat(32);
+
+  @Test
+  void sendBatches_withAConfirmedFingerprint_sendsOnlyAgainstThatFingerprint() throws Exception {
+    given(
+            adminService.confirmAndSend(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new DayFilesFingerprint(A_FINGERPRINT),
+                "operator-7"))
+        .willReturn(List.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(10));
+  }
+
+  @Test
+  void sendBatches_filesChangedSinceTheConfirmedFingerprint_returnsConflict() throws Exception {
+    given(adminService.confirmAndSend(any(), any(DayFilesFingerprint.class), any()))
+        .willThrow(new TransactionBatchRefusedException("the day's files changed"));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs(A_FINGERPRINT))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void sendBatches_aConfirmedFingerprintThatIsNotASha256_isRejectedBeforeTheService()
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/send")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(theDaysTwoBatchesConfirmedAs("not-a-fingerprint"))
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isBadRequest());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void previewBatches_returnsTheDaysFilesAndTheirFingerprint() throws Exception {
+    given(
+            previewService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new TokenOperator("operator-7")))
+        .willReturn(
+            new DayFilesPreview(
+                A_FINGERPRINT,
+                List.of(
+                    new DayFilesPreview.PreviewedFile(
+                        "ftEtfXlsx",
+                        "FT_ETF_orders_10062026.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "AQI=")),
+                List.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES)
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fingerprint").value(A_FINGERPRINT))
+        .andExpect(jsonPath("$.files[0].type").value("ftEtfXlsx"))
+        .andExpect(jsonPath("$.files[0].fileName").value("FT_ETF_orders_10062026.xlsx"))
+        .andExpect(
+            jsonPath("$.files[0].mimeType")
+                .value("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .andExpect(jsonPath("$.files[0].content").value("AQI="));
+  }
+
+  @Test
+  void previewBatches_draftsEachEmailTheDaysFilesWouldBeSentIn_sayingWhatAVenueLacks()
+      throws Exception {
+    given(
+            previewService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new TokenOperator("operator-7")))
+        .willReturn(
+            new DayFilesPreview(
+                A_FINGERPRINT,
+                List.of(),
+                List.of(
+                    new OrderEmailDraft(
+                        OrderEmail.FT,
+                        List.of("desk@ft.example"),
+                        List.of("funds@tuleva.ee"),
+                        "Tuleva ETF orders 10.06.2026 – MOC",
+                        "FT_ETF_orders_10062026.xlsx",
+                        "Hello,\n\nKind regards,\n",
+                        List.of()),
+                    new OrderEmailDraft(
+                        OrderEmail.SEB_FUND,
+                        List.of(),
+                        List.of("funds@tuleva.ee"),
+                        null,
+                        "SEB_FUND_ORDERS_10062026.csv",
+                        null,
+                        List.of(
+                            OrderEmailDraft.Problem.NO_RECIPIENTS,
+                            OrderEmailDraft.Problem.NO_SUBJECT,
+                            OrderEmailDraft.Problem.NO_TEXT)))));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES)
+                .header("X-Admin-Token", "operator-7-token"))
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"fingerprint": "%s",
+                     "files": [],
+                     "emails": [
+                       {"kind": "FT",
+                        "to": ["desk@ft.example"],
+                        "cc": ["funds@tuleva.ee"],
+                        "subject": "Tuleva ETF orders 10.06.2026 – MOC",
+                        "attachmentFileName": "FT_ETF_orders_10062026.xlsx",
+                        "text": "Hello,\\n\\nKind regards,\\n",
+                        "problems": []},
+                       {"kind": "SEB_FUND",
+                        "to": [],
+                        "cc": ["funds@tuleva.ee"],
+                        "subject": null,
+                        "attachmentFileName": "SEB_FUND_ORDERS_10062026.csv",
+                        "text": null,
+                        "problems": ["NO_RECIPIENTS", "NO_SUBJECT", "NO_TEXT"]}]}
+                    """
+                        .formatted(A_FINGERPRINT),
+                    JsonCompareMode.STRICT));
+  }
+
+  @Test
+  void previewBatches_givesTheOperatorTheDashboardStatedTheDaysFiles() throws Exception {
+    given(
+            previewService.previewDay(
+                List.of(new ReviewedBatch(10L, 3L), new ReviewedBatch(11L, 5L)),
+                new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1")))
+        .willReturn(new DayFilesPreview(A_FINGERPRINT, List.of(), List.of()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fingerprint").value(A_FINGERPRINT));
+  }
+
+  @Test
+  void previewBatches_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/preview")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(THE_DAYS_TWO_BATCHES))
+        .andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  private static String theDaysTwoBatchesConfirmedAs(String fingerprint) {
+    return """
+        {"batches": [{"id": 10, "version": 3}, {"id": 11, "version": 5}],
+         "confirmedFingerprint": "%s"}
+        """
+        .formatted(fingerprint);
   }
 
   @Test
@@ -1061,5 +1677,142 @@ class TransactionCommandControllerTest {
         .andExpect(status().isNotFound());
 
     then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void createCommand_runsTheCalculationAsThePersonTheDashboardStated() throws Exception {
+    given(commandRunner.createAndProcess(any(), eq(THE_STATED_OPERATOR)))
+        .willReturn(commandResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10",
+                     "cash": {"amount": 40000, "comment": "Gateway balance at 10:15"},
+                     "excludeIsins": ["IE00BFG1TM61"],
+                     "manualAdjustments": {"IE00BMDBMY19": "1000.00"}}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(1));
+
+    then(commandRunner).should().createAndProcess(any(), eq(THE_STATED_OPERATOR));
+  }
+
+  @Test
+  void createCommand_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands")
+                .with(csrf())
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"fund": "TUK75", "mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isUnauthorized());
+
+    then(commandRunner).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void createCommands_runsTheFundsCalculationsAsThePersonTheDashboardStated() throws Exception {
+    given(
+            commandRunner.createAndProcessAll(
+                List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, THE_STATED_OPERATOR, Map.of()))
+        .willReturn(List.of(commandResponse()));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-commands/batch")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"funds": ["TUK75", "TUK00"], "mode": "REBALANCE", "asOfDate": "2026-06-10"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(1));
+  }
+
+  @Test
+  void getBatch_isReadableByThePersonTheDashboardStated() throws Exception {
+    given(adminService.getBatch(10L)).willReturn(Optional.of(batchResponse()));
+
+    mockMvc
+        .perform(
+            get("/admin/transaction-batches/10")
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(10));
+  }
+
+  @Test
+  void getBatch_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc.perform(get("/admin/transaction-batches/10")).andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void downloadExport_isServedToThePersonTheDashboardStated() throws Exception {
+    byte[] xlsx = {1, 2, 3};
+    given(adminService.exportFile(10L, "sebEtfXlsx")).willReturn(Optional.of(xlsx));
+
+    mockMvc
+        .perform(
+            get("/admin/transaction-batches/10/exports/sebEtfXlsx")
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(xlsx));
+  }
+
+  @Test
+  void discardBatch_recordsThePersonTheDashboardStatedByTheirEmail() throws Exception {
+    given(adminService.discardBatch(10L, "operator@tuleva.ee")).willReturn(batchResponse());
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-batches/10/discard")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON))
+        .andExpect(status().isOk());
+
+    then(adminService).should().discardBatch(10L, "operator@tuleva.ee");
+  }
+
+  @Test
+  void discardBatch_withNeitherATokenNorAStatedOperator_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(post("/admin/transaction-batches/10/discard").with(csrf()))
+        .andExpect(status().isUnauthorized());
+
+    then(adminService).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void setOrderType_recordsThePersonTheDashboardStatedByTheirEmail() throws Exception {
+    given(adminService.setOrderType(100L, OrderType.NAV, "operator@tuleva.ee"))
+        .willReturn(orderResponse(OrderType.NAV));
+
+    mockMvc
+        .perform(
+            post("/admin/transaction-orders/100/order-type")
+                .with(csrf())
+                .requestAttr(StatedOperator.ATTRIBUTE, THE_DASHBOARDS_STATED_PERSON)
+                .contentType(APPLICATION_JSON)
+                .content(
+                    """
+                    {"orderType": "NAV"}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.orderType").value("NAV"));
+
+    then(adminService).should().setOrderType(100L, OrderType.NAV, "operator@tuleva.ee");
   }
 }

@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +46,8 @@ class BeneficialOwnerScreeningIntegrationTest {
   void setUp() {
     given(sanctionCheckService.matchCompany(any()))
         .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     given(ariregisterClient.getCompanyDetails(REGISTRY_CODE))
         .willReturn(
             Optional.of(

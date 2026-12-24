@@ -9,6 +9,7 @@ import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
+import ee.tuleva.onboarding.savings.fund.nav.SavingsFundPublicNav.PublicNavNotStoredException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -36,8 +37,6 @@ public class NavPublisher {
   private final TransactionOperations transactionOperations;
 
   public NavPublication publish(NavCalculationResult result) {
-    savingsFundPublicNav.publish(result);
-
     UUID calculationId = UUID.randomUUID();
     Optional<NavReportRow> earlierUnsent = earlierUnsentUnitsRow(result);
     List<NavReportRow> reportRows = persistReportRows(result, calculationId);
@@ -158,7 +157,15 @@ public class NavPublisher {
     }
     Optional<Hold> hold =
         checkGates(result)
-            .map(reason -> new Hold(reason, NavReviewMessages.held(result, reason, reviewEmail)))
+            .map(
+                reason ->
+                    new Hold(
+                        reason,
+                        NavReviewMessages.held(
+                            result,
+                            reason,
+                            reviewEmail,
+                            savingsFundPublicNav.whatAHoldMeansForThePublicNav(result))))
             .or(
                 () ->
                     savingsFundPublicNav
@@ -177,7 +184,7 @@ public class NavPublisher {
                 return NOT_SENT;
               }
               return hold.map(held -> holdForReview(result, reportRows, held, reviewEmail))
-                  .orElseGet(() -> sendToSeb(result, reportRows, calculationId));
+                  .orElseGet(() -> publishAndSendToSeb(result, reportRows, calculationId));
             }));
   }
 
@@ -219,6 +226,16 @@ public class NavPublisher {
       ReviewEmail reviewEmail) {
     routeToInternalReview(result, reportRows, hold.reason(), hold.actionMessage(), reviewEmail);
     return NOT_SENT;
+  }
+
+  private NavPublication publishAndSendToSeb(
+      NavCalculationResult result, List<NavReportRow> reportRows, UUID calculationId) {
+    try {
+      savingsFundPublicNav.publish(result);
+    } catch (PublicNavNotStoredException e) {
+      log.error("NAV goes to SEB without a public NAV: {}", e.getMessage());
+    }
+    return sendToSeb(result, reportRows, calculationId);
   }
 
   private NavPublication sendToSeb(

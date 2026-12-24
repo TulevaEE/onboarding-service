@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.PEVA_DEADLINE_MISS;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.*;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.*;
+import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.SELL;
@@ -10,8 +11,11 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.*;
 
@@ -19,8 +23,10 @@ import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.investment.transaction.ModeSuggester.ModeChoice;
 import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -36,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,25 +58,46 @@ class TransactionPreparationServiceTest {
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private SettlementTimingWarningService settlementTimingWarningService;
   @Mock private TradePrepInputGates inputGates;
+  @Mock private CalculationInputReader calculationInputReader;
+  @Mock private PreTradeChecks preTradeChecks;
+  @Mock private ModeSuggester modeSuggester;
   @Mock private Clock clock;
 
   private TransactionPreparationService service;
 
   @BeforeEach
   void setUp() {
-    var orderFactory = new TransactionOrderFactory(positionPriceResolver);
+    var orderFactory =
+        new TransactionOrderFactory(
+            positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class)));
     service =
         new TransactionPreparationService(
             inputService,
-            calculationEngine,
             batchRepository,
             orderRepository,
             auditEventRepository,
             commandRepository,
-            orderFactory,
             settlementTimingWarningService,
             inputGates,
+            preTradeChecks,
+            modeSuggester,
+            new DraftBatchCalculator(
+                calculationInputReader, calculationEngine, orderFactory, clock),
             clock);
+    lenient()
+        .when(calculationInputReader.read(any(), any(), any()))
+        .thenReturn(new CalculationInputs(null, null, null, null, null));
+    lenient()
+        .when(inputGates.verify(any()))
+        .thenReturn(new GateCheck(List.of(), noResolvedPrices(), List.of(), List.of(), List.of()));
+    lenient()
+        .when(preTradeChecks.onTheDraft(any()))
+        .thenReturn(new PreTradeCheckResult(List.of(), null, null));
+    lenient()
+        .when(modeSuggester.choose(any(), any()))
+        .thenAnswer(
+            invocation ->
+                new ModeChoice(null, invocation.<TransactionCommand>getArgument(0).getMode()));
   }
 
   private static BigDecimal netInvestable(FundTransactionInput input) {
@@ -104,6 +132,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -115,7 +145,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
-    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).thenReturn(input);
+    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .thenReturn(input);
     when(calculationEngine.calculate(input, BUY)).thenReturn(calculationResult);
     when(batchRepository.save(any(TransactionBatch.class)))
         .thenAnswer(
@@ -168,13 +199,28 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .cashSection(
+                new CashSection(
+                    new CashSourceReport(
+                        CashSource.OPERATOR_AMOUNT,
+                        new GatewayCash.NoCurrentDayReportToday(),
+                        null,
+                        List.of(),
+                        GatewayHold.NONE),
+                    List.of(),
+                    List.of(),
+                    R16Reserve.NONE))
             .build();
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, List.of(), netInvestable(input), null, List.of());
     given(
             inputService.gatherInput(
-                TUV100, command.getAsOfDate(), Map.of(), new BigDecimal("40000")))
+                TUV100,
+                command.getAsOfDate(),
+                Map.of(),
+                new BigDecimal("40000"),
+                noResolvedPrices()))
         .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
@@ -188,7 +234,8 @@ class TransactionPreparationServiceTest {
     service.processCommand(command);
 
     verify(inputService)
-        .gatherInput(TUV100, command.getAsOfDate(), Map.of(), new BigDecimal("40000"));
+        .gatherInput(
+            TUV100, command.getAsOfDate(), Map.of(), new BigDecimal("40000"), noResolvedPrices());
     verify(auditEventRepository)
         .save(
             argThat(
@@ -196,7 +243,12 @@ class TransactionPreparationServiceTest {
                     "CALCULATION_COMPLETED".equals(event.getEventType())
                         && "Cash line confirmed with the custodian"
                             .equals(event.getPayload().get("cashComment"))
-                        && !event.getPayload().containsKey("cash")));
+                        && Map.of(
+                                "source",
+                                "OPERATOR_AMOUNT",
+                                "gateway",
+                                Map.of("status", "NO_CURRENT_DAY_REPORT_TODAY"))
+                            .equals(event.getPayload().get("cash"))));
   }
 
   @Test
@@ -224,6 +276,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -235,7 +289,9 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), manualAdjustments))
+    given(
+            inputService.gatherInput(
+                TUV100, command.getAsOfDate(), manualAdjustments, noResolvedPrices()))
         .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
@@ -305,7 +361,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUK75, BUY, input, List.of(), netInvestable(input), null, List.of());
-    given(inputService.gatherInput(TUK75, asOfDate, Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUK75, asOfDate, Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -373,7 +430,8 @@ class TransactionPreparationServiceTest {
             netInvestable(input),
             "No trades: mode=BUY, reason=freeCashBelowMinTransactionThreshold",
             List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -421,7 +479,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, List.of(), netInvestable(input), null, List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -464,7 +523,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, List.of(), netInvestable(input), null, List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -508,7 +568,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, trades, new BigDecimal("950000"), null, List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -553,7 +614,8 @@ class TransactionPreparationServiceTest {
             TUV100, BUY, input, List.of(), netInvestable(input), null, List.of());
     var fixedInstant = Instant.parse("2026-01-15T10:00:00Z");
     given(clock.instant()).willReturn(fixedInstant);
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -603,6 +665,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -611,7 +675,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -790,7 +855,8 @@ class TransactionPreparationServiceTest {
                     new BigDecimal("400"),
                     new BigDecimal("250"),
                     new BigDecimal("650"),
-                    new BigDecimal("450")))
+                    new BigDecimal("450"),
+                    new BigDecimal("700")))
             .reportCash(new BigDecimal("100000"))
             .appliedCash(new BigDecimal("100000"))
             .ledgerCash(new BigDecimal("95000"))
@@ -828,7 +894,7 @@ class TransactionPreparationServiceTest {
             new TradeCalculation(
                 "IE00A", new BigDecimal("100000"), new BigDecimal("0.60"), LimitStatus.OK));
 
-    var result = TransactionAuditPayloads.serializeTrades(trades, Map.of(), Map.of());
+    var result = TransactionAuditPayloads.serializeTrades(trades, Map.of(), Map.of(), List.of());
 
     assertThat(result)
         .singleElement()
@@ -860,7 +926,8 @@ class TransactionPreparationServiceTest {
             .build();
 
     var result =
-        TransactionAuditPayloads.serializeTrades(trades, Map.of("IE00ETF", order), Map.of());
+        TransactionAuditPayloads.serializeTrades(
+            trades, Map.of("IE00ETF", order), Map.of(), List.of());
 
     assertThat(result.get(0))
         .containsEntry("isin", "IE00ETF")
@@ -882,8 +949,8 @@ class TransactionPreparationServiceTest {
             .validationStatus(ValidationStatus.OK)
             .priceDate(LocalDate.of(2026, 1, 14))
             .build();
-    var resolutions = new java.util.LinkedHashMap<String, ResolvedPrice>();
-    resolutions.put("IE00ETF", resolved);
+    var resolutions = new java.util.LinkedHashMap<String, TradePrepPrice>();
+    resolutions.put("IE00ETF", new TradePrepPrice.IndexPrice(resolved));
     resolutions.put("LU00NOPRICE", null);
 
     var result = TransactionAuditPayloads.serializePriceResolutions(resolutions);
@@ -910,7 +977,7 @@ class TransactionPreparationServiceTest {
             .build();
 
     when(clock.instant()).thenReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    when(inputService.gatherInput(any(), any(), any()))
+    when(inputService.gatherInput(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("No position data found"));
 
     var result = service.processCommand(command);
@@ -981,6 +1048,82 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
+  void processCommand_whenAnInputGateStopsTheFund_recordsEachFailureByItsKindInTheAuditEvent() {
+    var command =
+        TransactionCommand.builder()
+            .id(18L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var stalePositions =
+        new InputGateFailure.StalePositionReport(
+            LocalDate.of(2026, 11, 13), LocalDate.of(2026, 11, 17));
+    var noR45 = new InputGateFailure.NoR45Loaded(LocalDate.of(2026, 11, 18));
+    willThrow(
+            new TradePrepInputGateException(
+                new CommandOutcome.StoppedByInputGates(
+                    TUK75, LocalDate.of(2026, 11, 18), List.of(stalePositions, noR45))))
+        .given(inputGates)
+        .verify(command);
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && List.of(
+                                Map.of(
+                                    "kind",
+                                    "STALE_POSITION_REPORT",
+                                    "reason",
+                                    stalePositions.slackLine(),
+                                    "details",
+                                    Map.of(
+                                        "reportTypes", List.of("POSITIONS"),
+                                        "latestReportDate", "2026-11-13",
+                                        "requiredReportDate", "2026-11-17")),
+                                Map.of(
+                                    "kind",
+                                    "NO_R45_LOADED",
+                                    "reason",
+                                    noR45.slackLine(),
+                                    "details",
+                                    Map.of(
+                                        "reportTypes", List.of("R45"), "reportDate", "2026-11-18")))
+                            .equals(event.getPayload().get("inputGateFailures"))));
+  }
+
+  @Test
+  void processCommand_whenTheCalculationFailsForAnotherReason_recordsNoGateFailures() {
+    var command =
+        TransactionCommand.builder()
+            .id(19L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    willThrow(new IllegalStateException("No positions")).given(inputGates).verify(command);
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && !event.getPayload().containsKey("inputGateFailures")));
+  }
+
+  @Test
   void processCommand_onFailureWithACashOverride_recordsTheCashAndItsComment() {
     var command =
         TransactionCommand.builder()
@@ -995,7 +1138,7 @@ class TransactionPreparationServiceTest {
             .build();
 
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    given(inputService.gatherInput(any(), any(), any(), any()))
+    given(inputService.gatherInput(any(), any(), any(), any(), any()))
         .willThrow(new IllegalStateException("No position data found"));
 
     service.processCommand(command);
@@ -1052,7 +1195,7 @@ class TransactionPreparationServiceTest {
             .build();
 
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    given(inputService.gatherInput(any(), any(), any()))
+    given(inputService.gatherInput(any(), any(), any(), any()))
         .willThrow(new IllegalStateException("No position data found"));
 
     service.processCommand(command);
@@ -1071,6 +1214,29 @@ class TransactionPreparationServiceTest {
                         && "No position data found".equals(event.getPayload().get("errorMessage"))
                         && event.getPayload().containsKey("manualAdjustments")
                         && !event.getPayload().containsKey("input")));
+  }
+
+  @Test
+  void processCommand_whenReadingTheGatewayCashFails_makesNoDraftNextToTheFailedCommand() {
+    var command =
+        TransactionCommand.builder()
+            .id(16L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willThrow(new IllegalStateException("connection lost"));
+
+    var result = service.processCommand(command);
+
+    assertThat(result).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    assertThat(command.getBatchId()).isNull();
+    verifyNoInteractions(batchRepository, orderRepository);
   }
 
   @Test
@@ -1097,6 +1263,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -1107,7 +1275,8 @@ class TransactionPreparationServiceTest {
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -1162,7 +1331,8 @@ class TransactionPreparationServiceTest {
             .build();
 
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY))
         .willThrow(new IllegalStateException("engine blew up"));
     var savedEvents = new ArrayList<TransactionAuditEvent>();
@@ -1215,7 +1385,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF, "LU00FUND", InstrumentType.FUND))
-            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB, "LU00FUND", OrderVenue.FT))
+            .orderVenues(Map.of("IE00ETF", OrderVenue.FT, "LU00FUND", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1229,7 +1399,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
-    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).thenReturn(input);
+    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .thenReturn(input);
     when(calculationEngine.calculate(input, BUY)).thenReturn(calculationResult);
     when(batchRepository.save(any(TransactionBatch.class)))
         .thenAnswer(
@@ -1249,7 +1420,7 @@ class TransactionPreparationServiceTest {
             .findFirst()
             .orElseThrow();
     assertThat(etfOrder.getInstrumentType()).isEqualTo(InstrumentType.ETF);
-    assertThat(etfOrder.getOrderVenue()).isEqualTo(OrderVenue.SEB);
+    assertThat(etfOrder.getOrderVenue()).isEqualTo(OrderVenue.FT);
 
     var fundOrder =
         result.orders().stream()
@@ -1257,7 +1428,101 @@ class TransactionPreparationServiceTest {
             .findFirst()
             .orElseThrow();
     assertThat(fundOrder.getInstrumentType()).isEqualTo(InstrumentType.FUND);
-    assertThat(fundOrder.getOrderVenue()).isEqualTo(OrderVenue.FT);
+    assertThat(fundOrder.getOrderVenue()).isEqualTo(OrderVenue.SEB);
+  }
+
+  @Test
+  void processCommand_withAVenueOverride_buildsTheEtfOrderForTheChosenVenueAndRecordsTheOverride() {
+    var command =
+        TransactionCommand.builder()
+            .id(3L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .venueOverrides(List.of(new VenueOverride("IE00ETF", OrderVenue.SEB)))
+            .status(PROCESSING)
+            .build();
+    var input = etfThroughFtAndIndexFundThroughSeb();
+    var trades =
+        List.of(
+            new TradeCalculation(
+                "IE00ETF", new BigDecimal("50000"), new BigDecimal("0.58"), LimitStatus.OK),
+            new TradeCalculation(
+                "LU00FUND", new BigDecimal("40000"), new BigDecimal("0.40"), LimitStatus.OK));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(any(), eq(BUY)))
+        .willAnswer(
+            invocation -> {
+              FundTransactionInput calculated = invocation.getArgument(0);
+              return new FundCalculationResult(
+                  TUV100, BUY, calculated, trades, netInvestable(calculated), null, List.of());
+            });
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.orders())
+        .extracting(TransactionOrder::getInstrumentIsin, TransactionOrder::getOrderVenue)
+        .containsExactlyInAnyOrder(
+            tuple("IE00ETF", OrderVenue.SEB), tuple("LU00FUND", OrderVenue.SEB));
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && List.of(Map.of("isin", "IE00ETF", "venue", "SEB"))
+                            .equals(event.getPayload().get("venueOverrides"))));
+  }
+
+  @Test
+  void processCommand_withAVenueOverrideForAnIndexFund_failsWithoutADraftAndRecordsTheOverride() {
+    var command =
+        TransactionCommand.builder()
+            .id(4L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .venueOverrides(List.of(new VenueOverride("LU00FUND", OrderVenue.FT)))
+            .status(PROCESSING)
+            .build();
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(etfThroughFtAndIndexFundThroughSeb());
+
+    var outcome = service.processCommand(command);
+
+    assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    verifyNoInteractions(calculationEngine, batchRepository, orderRepository);
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_FAILED".equals(event.getEventType())
+                        && List.of(Map.of("isin", "LU00FUND", "venue", "FT"))
+                            .equals(event.getPayload().get("venueOverrides"))));
+  }
+
+  private static FundTransactionInput etfThroughFtAndIndexFundThroughSeb() {
+    return FundTransactionInput.builder()
+        .fund(TUV100)
+        .positions(
+            List.of(
+                new PositionSnapshot("IE00ETF", new BigDecimal("300000")),
+                new PositionSnapshot("LU00FUND", new BigDecimal("200000"))))
+        .modelWeights(
+            List.of(
+                new ModelWeight("IE00ETF", new BigDecimal("0.60")),
+                new ModelWeight("LU00FUND", new BigDecimal("0.40"))))
+        .grossPortfolioValue(new BigDecimal("600000"))
+        .cashBuffer(new BigDecimal("10000"))
+        .liabilities(ZERO)
+        .freeCash(new BigDecimal("90000"))
+        .minTransactionThreshold(new BigDecimal("5000"))
+        .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF, "LU00FUND", InstrumentType.FUND))
+        .orderVenues(Map.of("IE00ETF", OrderVenue.FT, "LU00FUND", OrderVenue.SEB))
+        .build();
   }
 
   @Test
@@ -1284,6 +1549,11 @@ class TransactionPreparationServiceTest {
                         new BigDecimal("12500"),
                         new BigDecimal("8")),
                     new PositionSnapshot("LU00FUND", new BigDecimal("200000"))))
+            .sellableUnits(
+                Map.of(
+                    "IE00ETF", new SellableUnits(new BigDecimal("1000000"), ZERO),
+                    "IE00ETF2", new SellableUnits(new BigDecimal("1000000"), ZERO),
+                    "LU00FUND", new SellableUnits(new BigDecimal("1000000"), ZERO)))
             .modelWeights(
                 List.of(
                     new ModelWeight("IE00ETF", new BigDecimal("0.50")),
@@ -1301,7 +1571,7 @@ class TransactionPreparationServiceTest {
                     "IE00ETF", InstrumentType.ETF,
                     "IE00ETF2", InstrumentType.ETF,
                     "LU00FUND", InstrumentType.FUND))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB, "IE00ETF2", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1317,7 +1587,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
-    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).thenReturn(input);
+    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .thenReturn(input);
     when(calculationEngine.calculate(input, BUY)).thenReturn(calculationResult);
     when(batchRepository.save(any(TransactionBatch.class)))
         .thenAnswer(
@@ -1372,7 +1643,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1384,7 +1655,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
 
-    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).thenReturn(input);
+    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .thenReturn(input);
     when(calculationEngine.calculate(input, BUY)).thenReturn(calculationResult);
     when(batchRepository.save(any(TransactionBatch.class)))
         .thenAnswer(
@@ -1433,7 +1705,7 @@ class TransactionPreparationServiceTest {
             .build();
 
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
-    given(inputService.gatherInput(any(), any(), any()))
+    given(inputService.gatherInput(any(), any(), any(), any()))
         .willThrow(new ArithmeticException("/ by zero"));
 
     var result = service.processCommand(command);
@@ -1472,7 +1744,7 @@ class TransactionPreparationServiceTest {
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
             .instrumentTypes(Map.of("IE00ETF", InstrumentType.ETF))
-            .orderVenues(Map.of())
+            .orderVenues(Map.of("IE00ETF", OrderVenue.SEB))
             .build();
     var trades =
         List.of(
@@ -1481,7 +1753,8 @@ class TransactionPreparationServiceTest {
     var calculationResult =
         new FundCalculationResult(
             TUV100, BUY, input, trades, netInvestable(input), null, List.of());
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -1544,6 +1817,10 @@ class TransactionPreparationServiceTest {
                 List.of(
                     new PositionSnapshot("LU00FUND", new BigDecimal("300000")),
                     new PositionSnapshot("LU00FUND2", new BigDecimal("100000"))))
+            .sellableUnits(
+                Map.of(
+                    "LU00FUND", new SellableUnits(new BigDecimal("1000000"), ZERO),
+                    "LU00FUND2", new SellableUnits(new BigDecimal("1000000"), ZERO)))
             .modelWeights(
                 List.of(
                     new ModelWeight("LU00FUND", new BigDecimal("0.60")),
@@ -1573,7 +1850,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, SELL, input, trades, netInvestable(input), null, List.of());
 
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, SELL)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -1633,7 +1911,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, SELL, input, trades, netInvestable(input), null, List.of());
 
-    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).willReturn(input);
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
     given(calculationEngine.calculate(input, SELL)).willReturn(calculationResult);
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(
@@ -1656,6 +1935,168 @@ class TransactionPreparationServiceTest {
         .filter(order -> order.getInstrumentIsin().equals(isin))
         .findFirst()
         .orElseThrow();
+  }
+
+  @Test
+  void processCommand_aFullSaleOnALowerPriceSellsTheUnitsHeldAndTheAuditSaysHowItWasSized() {
+    var command =
+        TransactionCommand.builder()
+            .id(4L)
+            .fund(TUV100)
+            .mode(SELL)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUV100)
+            .positions(
+                List.of(
+                    new PositionSnapshot(
+                        "IE00A",
+                        new BigDecimal("100000"),
+                        new BigDecimal("1000"),
+                        new BigDecimal("100"))))
+            .sellableUnits(Map.of("IE00A", new SellableUnits(new BigDecimal("1000"), ZERO)))
+            .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(new BigDecimal("50000"))
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("-100000"))
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, SELL))
+        .willReturn(
+            new FundCalculationResult(
+                TUV100,
+                SELL,
+                input,
+                List.of(
+                    new TradeCalculation("IE00A", new BigDecimal("-100000"), ZERO, LimitStatus.OK)),
+                netInvestable(input),
+                null,
+                List.of()));
+    given(positionPriceResolver.resolve("IE00A", command.getAsOfDate()))
+        .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("95")).build()));
+
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(
+            invocation -> {
+              TransactionBatch batch = invocation.getArgument(0);
+              batch.setId(1L);
+              return batch;
+            });
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.orders())
+        .singleElement()
+        .satisfies(order -> assertThat(order.getOrderQuantity()).isEqualByComparingTo("1000"));
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && List.of(
+                                Map.of(
+                                    "isin", "IE00A",
+                                    "reportUnits", "1000",
+                                    "unitsInSentSales", "0",
+                                    "quantitySold", "1000",
+                                    "price", "95",
+                                    "engineAmount", "100000",
+                                    "orderAmount", "95000",
+                                    "fullSale", true))
+                            .equals(event.getPayload().get("sizedSales"))));
+  }
+
+  @Test
+  void processCommand_aRunWhoseOnlySaleHasNoUnitsLeftToSellWritesNoOrderAndSaysWhy() {
+    var command =
+        TransactionCommand.builder()
+            .id(5L)
+            .fund(TUV100)
+            .mode(SELL)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUV100)
+            .positions(
+                List.of(
+                    new PositionSnapshot(
+                        "IE00A",
+                        new BigDecimal("100000"),
+                        new BigDecimal("1000"),
+                        new BigDecimal("100"))))
+            .sellableUnits(
+                Map.of("IE00A", new SellableUnits(new BigDecimal("1000"), new BigDecimal("1000"))))
+            .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(new BigDecimal("50000"))
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("-100000"))
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
+            .build();
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, SELL))
+        .willReturn(
+            new FundCalculationResult(
+                TUV100,
+                SELL,
+                input,
+                List.of(
+                    new TradeCalculation("IE00A", new BigDecimal("-100000"), ZERO, LimitStatus.OK)),
+                netInvestable(input),
+                null,
+                List.of()));
+    given(positionPriceResolver.resolve("IE00A", command.getAsOfDate()))
+        .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("95")).build()));
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(
+            invocation -> {
+              TransactionBatch batch = invocation.getArgument(0);
+              batch.setId(1L);
+              return batch;
+            });
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.orders()).isEmpty();
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && droppedOutput(event.getPayload())
+                        && "No trades: mode=SELL, reason=noUnitsTheFundMaySell, isins=[IE00A]"
+                            .equals(
+                                ((Map<?, ?>) event.getPayload().get("summary"))
+                                    .get("noTradeReason"))));
+  }
+
+  private static boolean droppedOutput(Map<String, Object> payload) {
+    return payload.get("output") instanceof List<?> output
+        && output.size() == 1
+        && output.get(0) instanceof Map<?, ?> trade
+        && Boolean.TRUE.equals(trade.get("dropped"))
+        && "noUnitsTheFundMaySell".equals(trade.get("droppedReason"));
   }
 
   @Test
@@ -1682,6 +2123,8 @@ class TransactionPreparationServiceTest {
             .minTransactionThreshold(new BigDecimal("5000"))
             .positionLimits(Map.of())
             .fastSellIsins(Set.of())
+            .instrumentTypes(Map.of("IE00A", InstrumentType.ETF))
+            .orderVenues(Map.of("IE00A", OrderVenue.SEB))
             .build();
 
     var trades =
@@ -1693,7 +2136,8 @@ class TransactionPreparationServiceTest {
         new FundCalculationResult(
             TUV100, SELL, input, trades, netInvestable(input), null, List.of());
 
-    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of())).thenReturn(input);
+    when(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .thenReturn(input);
     when(calculationEngine.calculate(input, SELL)).thenReturn(calculationResult);
     when(batchRepository.save(any(TransactionBatch.class)))
         .thenAnswer(
@@ -1729,7 +2173,10 @@ class TransactionPreparationServiceTest {
 
     var result =
         TransactionAuditPayloads.serializeTrades(
-            trades, Map.of(), Map.of("IE00ETF", resolvedPrice));
+            trades,
+            Map.of(),
+            Map.of("IE00ETF", new TradePrepPrice.IndexPrice(resolvedPrice)),
+            List.of());
 
     assertThat(result)
         .singleElement()
@@ -1883,5 +2330,353 @@ class TransactionPreparationServiceTest {
                 assertThat(warning)
                     .containsEntry("type", "REBALANCE_NET_CASH_MISMATCH")
                     .containsEntry("message", "inputs do not reconcile"));
+  }
+
+  @Test
+  void processCommand_recordsTheDraftsPreTradeChecksInTheCalculationSnapshot() {
+    var command =
+        TransactionCommand.builder()
+            .id(41L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .build();
+    var calculationResult =
+        new FundCalculationResult(
+            TUK75, BUY, input, List.of(), netInvestable(input), null, List.of());
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, BUY)).willReturn(calculationResult);
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(
+            invocation -> {
+              TransactionBatch batch = invocation.getArgument(0);
+              batch.setId(7L);
+              return batch;
+            });
+    var error =
+        PreTradeFinding.error(
+            PreTradeCheck.CASH_AFTER_TRADES,
+            PreTradeFindingKind.CASH_AFTER_TRADES,
+            null,
+            "Below reserve_hard: cash after the trades EUR 10.00");
+    given(preTradeChecks.onTheDraft(any()))
+        .willReturn(new PreTradeCheckResult(List.of(error), null, null));
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    Map.of(
+                            "errors",
+                            1,
+                            "warnings",
+                            0,
+                            "findings",
+                            List.of(
+                                Map.of(
+                                    "check",
+                                    "C3",
+                                    "kind",
+                                    "CASH_AFTER_TRADES",
+                                    "severity",
+                                    "ERROR",
+                                    "text",
+                                    "Below reserve_hard: cash after the trades EUR 10.00")))
+                        .equals(event.getPayload().get("preTradeChecks"))));
+  }
+
+  @Test
+  void processCommand_datesTheDraftFromBeforeItsInputsWereRead_andRecordsItsAsOfDate() {
+    var command =
+        TransactionCommand.builder()
+            .id(42L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(ZERO)
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .build();
+    var startedAt = Instant.parse("2026-01-15T08:00:00Z");
+    given(clock.instant()).willReturn(startedAt, Instant.parse("2026-01-15T08:00:05Z"));
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, BUY))
+        .willReturn(
+            new FundCalculationResult(
+                TUK75, BUY, input, List.of(), netInvestable(input), null, List.of()));
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(result.batch().getCreatedAt()).isEqualTo(startedAt);
+    assertThat(result.batch().getMetadata()).containsEntry("asOfDate", "2026-01-15");
+  }
+
+  @Test
+  void processCommand_withoutAChosenMode_calculatesTheSuggestedModeAndRecordsTheSuggestion() {
+    var command = commandWithoutAMode(51L);
+    command.setSuggestedMode(SuggestedMode.BUY);
+    var input = inputWithFreeCash("80000");
+    var suggestion =
+        new ModeSuggestion(
+            SuggestedMode.BUY, "Free cash EUR 80,000.00 is at least the minimum transaction");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, BUY));
+    given(calculationEngine.calculate(input, BUY))
+        .willReturn(
+            new FundCalculationResult(
+                TUK75, BUY, input, List.of(), netInvestable(input), null, List.of()));
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    var result = (ProcessCommandResult) service.processCommand(command);
+
+    assertThat(command.getMode()).isEqualTo(BUY);
+    assertThat(command.getStatus()).isEqualTo(CALCULATED);
+    assertThat(result.batch().getMetadata()).containsEntry("mode", "BUY");
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && Map.of(
+                                "mode",
+                                "BUY",
+                                "reason",
+                                "Free cash EUR 80,000.00 is at least the minimum transaction")
+                            .equals(event.getPayload().get("modeSuggestion"))
+                        && "BUY"
+                            .equals(
+                                ((Map<?, ?>) event.getPayload().get("summary"))
+                                    .get("suggestedMode"))
+                        && !((Map<?, ?>) event.getPayload().get("summary"))
+                            .containsKey("requestedMode")));
+  }
+
+  @Test
+  void processCommand_withoutAChosenMode_leavesTheModeEmptyWhenTheCalculationFails() {
+    var command = commandWithoutAMode(56L);
+    var input = inputWithFreeCash("80000");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input))
+        .willReturn(
+            new ModeChoice(
+                new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"), BUY));
+    willThrow(new IllegalStateException("Engine failed"))
+        .given(calculationEngine)
+        .calculate(input, BUY);
+
+    var outcome = service.processCommand(command);
+
+    assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    assertThat(command.getMode()).isNull();
+  }
+
+  @Test
+  void processCommand_withoutAChosenMode_makesNoDraftWhenNoTradesAreSuggested() {
+    var command = commandWithoutAMode(52L);
+    var input = inputWithFreeCash("1000");
+    var suggestion =
+        new ModeSuggestion(
+            SuggestedMode.NO_TRADES, "Free cash EUR 1,000.00 is below the minimum transaction");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, null));
+
+    var outcome = service.processCommand(command);
+
+    assertThat(outcome).isEqualTo(new CommandOutcome.NoTrades(suggestion));
+    assertThat(command.getMode()).isNull();
+    assertThat(command.getStatus()).isEqualTo(CALCULATED);
+    assertThat(command.getBatchId()).isNull();
+    verifyNoInteractions(calculationEngine, batchRepository, orderRepository, preTradeChecks);
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "NO_TRADES_SUGGESTED".equals(event.getEventType())
+                        && "52".equals(event.getDedupKey())
+                        && event.getBatch() == null
+                        && Map.of(
+                                "fund",
+                                "TUK75",
+                                "suggestedMode",
+                                "NO_TRADES",
+                                "tradeCount",
+                                0,
+                                "noTradeReason",
+                                "Free cash EUR 1,000.00 is below the minimum transaction")
+                            .equals(event.getPayload().get("summary"))));
+  }
+
+  @Test
+  void processCommand_withAChosenMode_calculatesTheChosenModeAndRecordsItAsRequested() {
+    var command = commandWithoutAMode(53L);
+    command.setMode(SELL);
+    var input = inputWithFreeCash("80000");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input))
+        .willReturn(
+            new ModeChoice(
+                new ModeSuggestion(SuggestedMode.BUY, "Free cash is above the minimum"), SELL));
+    given(calculationEngine.calculate(input, SELL))
+        .willReturn(
+            new FundCalculationResult(
+                TUK75, SELL, input, List.of(), netInvestable(input), null, List.of()));
+    given(batchRepository.save(any(TransactionBatch.class)))
+        .willAnswer(invocation -> invocation.getArgument(0));
+
+    service.processCommand(command);
+
+    assertThat(command.getMode()).isEqualTo(SELL);
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "CALCULATION_COMPLETED".equals(event.getEventType())
+                        && "SELL"
+                            .equals(
+                                ((Map<?, ?>) event.getPayload().get("summary"))
+                                    .get("requestedMode"))));
+  }
+
+  @Test
+  void processCommand_withoutAChosenMode_failsWhenTheSuggestionCannotBeMade() {
+    var command = commandWithoutAMode(55L);
+    var input = inputWithFreeCash("80000");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    willThrow(new IllegalStateException("Model portfolio unreadable"))
+        .given(modeSuggester)
+        .choose(command, input);
+
+    var outcome = service.processCommand(command);
+
+    assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
+    assertThat(command.getStatus()).isEqualTo(FAILED);
+    verifyNoInteractions(calculationEngine);
+  }
+
+  private static TransactionCommand commandWithoutAMode(Long id) {
+    return TransactionCommand.builder()
+        .id(id)
+        .fund(TUK75)
+        .asOfDate(LocalDate.of(2026, 1, 15))
+        .manualAdjustments(Map.of())
+        .status(PROCESSING)
+        .build();
+  }
+
+  private static FundTransactionInput inputWithFreeCash(String freeCash) {
+    return FundTransactionInput.builder()
+        .fund(TUK75)
+        .positions(List.of())
+        .modelWeights(List.of())
+        .grossPortfolioValue(new BigDecimal("1000000"))
+        .cashBuffer(ZERO)
+        .liabilities(ZERO)
+        .freeCash(new BigDecimal(freeCash))
+        .minTransactionThreshold(new BigDecimal("50000"))
+        .positionLimits(Map.of())
+        .fastSellIsins(Set.of())
+        .build();
+  }
+
+  @Test
+  void recordFailedRun_savesTheCommandFailedWithItsReasonAndTheTime_andAFailureEvent() {
+    Instant failedAt = Instant.parse("2026-11-18T08:00:00Z");
+    given(clock.instant()).willReturn(failedAt);
+    var command = processingCommand();
+
+    service.recordFailedRun(command, new IllegalStateException("Commit failed"));
+
+    then(commandRepository)
+        .should()
+        .save(
+            TransactionCommand.builder()
+                .id(1L)
+                .fund(TUK75)
+                .asOfDate(LocalDate.of(2026, 11, 18))
+                .status(FAILED)
+                .errorMessage("Commit failed")
+                .processedAt(failedAt)
+                .build());
+    then(auditEventRepository)
+        .should()
+        .save(
+            argThat(
+                event ->
+                    event.getEventType().equals("CALCULATION_FAILED")
+                        && event.getDedupKey().equals("1")
+                        && failedAt.equals(event.getCreatedAt())));
+  }
+
+  @Test
+  void recordFailedRun_keepsTheReasonTheRunRecordedBeforeItsCommitFailed() {
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var command = processingCommand();
+    command.setErrorMessage("could not execute statement");
+
+    service.recordFailedRun(command, new UnexpectedRollbackException("rolled back"));
+
+    assertThat(command.getErrorMessage()).isEqualTo("could not execute statement");
+  }
+
+  @Test
+  void
+      recordFailedRun_thatCannotBeSaved_leavesTheRunsOwnFailureToThrow_withTheSaveFailureAttached() {
+    given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
+    var saveFailed = new IllegalStateException("Database unavailable");
+    given(commandRepository.save(any())).willThrow(saveFailed);
+    var commitFailed = new IllegalStateException("Commit failed");
+
+    service.recordFailedRun(processingCommand(), commitFailed);
+
+    assertThat(commitFailed.getSuppressed()).containsExactly(saveFailed);
+  }
+
+  private static TransactionCommand processingCommand() {
+    return TransactionCommand.builder()
+        .id(1L)
+        .fund(TUK75)
+        .asOfDate(LocalDate.of(2026, 11, 18))
+        .status(PROCESSING)
+        .build();
   }
 }

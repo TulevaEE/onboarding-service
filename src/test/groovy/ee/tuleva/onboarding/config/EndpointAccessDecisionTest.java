@@ -33,6 +33,7 @@ class EndpointAccessDecisionTest {
   private enum WhoMayCall {
     ANYONE,
     ADMIN_TOKEN_HOLDER,
+    MACHINE_STATEMENT_SIGNER,
     LOGGED_IN_CALLER
   }
 

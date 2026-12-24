@@ -12,6 +12,7 @@ import org.springframework.test.context.bean.override.mockito.MockReset;
   OwnershipLimitCheckService.class,
   OwnershipLimitChecker.class,
   OwnershipLimitProvider.class,
+  RecordedOwnershipBasis.class,
   HeldSecurities.class,
   UnderlyingFunds.class,
   NavReportPositionProvider.class,

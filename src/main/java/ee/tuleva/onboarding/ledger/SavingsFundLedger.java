@@ -109,7 +109,8 @@ public class SavingsFundLedger {
     SUB_FAMILY_CODE("subFamilyCode"),
     RECIPIENT_CODE("recipientCode"),
     RECIPIENT_TYPE("recipientType"),
-    RECIPIENT_ACQUISITION_COST_EUR("recipientAcquisitionCostEur");
+    RECIPIENT_ACQUISITION_COST_EUR("recipientAcquisitionCostEur"),
+    REVERSAL_OF("reversalOf");
 
     private final String key;
   }

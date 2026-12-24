@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.comparisons.fundvalue.validation
 
+import ee.tuleva.onboarding.comparisons.fundvalue.PriceSource
 import ee.tuleva.onboarding.instrument.InstrumentReference
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -28,13 +29,15 @@ class FundValueIntegrityReportFormatterSpec extends Specification {
         "IWDA", date, 100.00, 99.00, 1.00, 1.0000, severity, "EODHD vs Yahoo", [])]
   }
 
+  static final Set<PriceSource> TWO_PRICING_SOURCES = [PriceSource.BLACKROCK, PriceSource.MORNINGSTAR] as Set
+
   static final LocalDate SOURCE_STATUS_DATE = LocalDate.of(2026, 6, 10)
 
   @Unroll
   def "sourceStatus for #scenario"() {
     given:
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENT, configured as Set, withData as Set, stale,
+        INSTRUMENT, configured as Set, withData as Set, TWO_PRICING_SOURCES, stale,
         discrepancyList(hasDiscrepancy, severity, SOURCE_STATUS_DATE))
 
     expect:
@@ -79,7 +82,7 @@ class FundValueIntegrityReportFormatterSpec extends Specification {
     def onOtherDate = new IntegrityCheckResult.Discrepancy(
         "IWDA", otherDate, 100.00000, 90.00000, 10.00000, 10.0000, Severity.CRITICAL, "EODHD vs Yahoo", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENT, [] as Set, [] as Set, [], [onLatestDate, onOtherDate])
+        INSTRUMENT, [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [onLatestDate, onOtherDate])
 
     when:
     String summary = FundValueIntegrityReportFormatter.buildLatestDaySummary(latestDate, [result])
@@ -96,7 +99,7 @@ class FundValueIntegrityReportFormatterSpec extends Specification {
     def infoIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", latestDate, 100.00000, 90.00000, 10.00000, 10.0000, Severity.INFO, "EODHD vs Yahoo", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENT, [] as Set, [] as Set, [], [infoIssue])
+        INSTRUMENT, [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [infoIssue])
 
     when:
     String summary = FundValueIntegrityReportFormatter.buildLatestDaySummary(latestDate, [result])
@@ -112,7 +115,7 @@ class FundValueIntegrityReportFormatterSpec extends Specification {
     def criticalIssue = new IntegrityCheckResult.Discrepancy(
         "IWDA", latestDate, 100.00000, 90.00000, 10.00000, 10.0000, Severity.CRITICAL, "EODHD vs BlackRock", [])
     def result = new FundValueIntegrityChecker.InstrumentCheckResult(
-        INSTRUMENT, [] as Set, [] as Set, [], [criticalIssue])
+        INSTRUMENT, [] as Set, [] as Set, TWO_PRICING_SOURCES, [], [criticalIssue])
 
     when:
     String summary = FundValueIntegrityReportFormatter.buildLatestDaySummary(latestDate, [result])

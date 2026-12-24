@@ -4,6 +4,7 @@ import ee.tuleva.onboarding.investment.transaction.TransactionType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +42,34 @@ record SebPendingTransactionRow(
         clientName,
         account,
         instrumentName);
+  }
+
+  Map<String, Object> auditPayload(LocalDate reportDate) {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("reportDate", reportDate.toString());
+    putIfNotNull(payload, "clientRef", clientRef == null ? null : clientRef.toString());
+    putIfNotNull(payload, "ourRef", ourRef);
+    putIfNotNull(payload, "isin", isin);
+    putIfNotNull(payload, "quantity", quantity);
+    putIfNotNull(payload, "price", price);
+    putIfNotNull(payload, "settlementAmount", settlementAmount);
+    putIfNotNull(payload, "brokerFee", brokerFee);
+    putIfNotNull(payload, "total", total);
+    putIfNotNull(payload, "side", side == null ? null : side.name());
+    putIfNotNull(payload, "tradeDate", tradeDate == null ? null : tradeDate.toString());
+    putIfNotNull(
+        payload, "settlementDate", settlementDate == null ? null : settlementDate.toString());
+    putIfNotNull(payload, "clientName", clientName);
+    putIfNotNull(payload, "account", account);
+    putIfNotNull(payload, "instrumentName", instrumentName);
+    return payload;
+  }
+
+  private static void putIfNotNull(
+      Map<String, Object> payload, String key, @Nullable Object value) {
+    if (value != null) {
+      payload.put(key, value);
+    }
   }
 
   static final Set<String> COLUMNS_READ =

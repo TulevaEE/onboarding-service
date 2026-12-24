@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.instrument;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.CONFIRMED;
 import static ee.tuleva.onboarding.investment.transaction.BatchStatus.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -7,16 +8,20 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceRepository;
+import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.transaction.export.BrokerFileGenerator;
 import ee.tuleva.onboarding.investment.transaction.export.CustodianOrderEmailSender;
+import ee.tuleva.onboarding.investment.transaction.export.DayPackage;
 import ee.tuleva.onboarding.investment.transaction.export.ExportFile;
 import ee.tuleva.onboarding.investment.transaction.export.GoogleDriveProperties;
 import ee.tuleva.onboarding.investment.transaction.export.OrderDay;
@@ -53,6 +58,7 @@ class TransactionBatchFinalizerTest {
   @Mock private TransactionExportService exportService;
   @Mock private BrokerFileGenerator brokerFileGenerator;
   @Mock private ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
+  @Mock private InstrumentReferenceRepository instruments;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private GoogleDriveProperties driveProperties;
   @Mock private TransactionExportUploader exportUploader;
@@ -60,6 +66,7 @@ class TransactionBatchFinalizerTest {
   @Mock private Runnable sendTheOrders;
   @Mock private PositionPriceResolver positionPriceResolver;
   @Mock private PlatformTransactionManager transactionManager;
+  @Mock private OrderSends orderSends;
   @Mock private Clock clock;
 
   private static final OrderSender SENDER =
@@ -69,21 +76,26 @@ class TransactionBatchFinalizerTest {
 
   @BeforeEach
   void setUp() {
-    var orderFactory = new TransactionOrderFactory(positionPriceResolver);
+    var orderFactory =
+        new TransactionOrderFactory(
+            positionPriceResolver, new OrderRouter(mock(InstrumentReferenceService.class)));
     finalizer =
         new TransactionBatchFinalizer(
             orderRepository,
             batchRepository,
             auditEventRepository,
-            settlementDateCalculator,
+            new DayFilesBuilder(
+                orderRepository,
+                settlementDateCalculator,
+                brokerFileGenerator,
+                new InstrumentNamesLookup(modelPortfolioAllocationRepository, instruments),
+                orderFactory),
             exportService,
-            brokerFileGenerator,
-            modelPortfolioAllocationRepository,
             eventPublisher,
             driveProperties,
             exportUploader,
             custodianOrderEmailSender,
-            orderFactory,
+            orderSends,
             transactionManager,
             clock);
   }
@@ -141,8 +153,7 @@ class TransactionBatchFinalizerTest {
     when(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, LocalDate.of(2026, 1, 15)))
         .thenReturn(List.of(allocation));
     when(exportService.generateOrdersExport(List.of(order))).thenReturn(new byte[] {1, 2, 3});
-    when(brokerFileGenerator.generate(
-            eq(List.of(order)), any(), any(), any(), eq(LocalDate.of(2026, 1, 15))))
+    when(brokerFileGenerator.generate(any(), any(), any(), any(), eq(LocalDate.of(2026, 1, 15))))
         .thenReturn(
             Map.of(
                 ExportFile.SEB_ETF, new byte[] {6, 7},
@@ -162,6 +173,8 @@ class TransactionBatchFinalizerTest {
                 "sebEtfXlsx", "Bgc=",
                 "uuidWorkbookXlsx", "Cgs="));
     verify(orderRepository).saveAll(List.of(order));
+    verify(brokerFileGenerator)
+        .generate(eq(List.of(order)), any(), any(), any(), eq(LocalDate.of(2026, 1, 15)));
     verify(batchRepository).save(batch);
     verify(auditEventRepository).save(argThat(event -> "system".equals(event.getActor())));
     verify(eventPublisher).publishEvent(any(BatchFinalizedEvent.class));
@@ -353,7 +366,6 @@ class TransactionBatchFinalizerTest {
         ModelPortfolioAllocation.builder()
             .fund(TUV100)
             .isin("IE00A")
-            .label("Old Label")
             .ticker("OLD.TICKER")
             .bbgTicker("OLD GY")
             .weight(new BigDecimal("0.50"))
@@ -363,7 +375,6 @@ class TransactionBatchFinalizerTest {
         ModelPortfolioAllocation.builder()
             .fund(TUV100)
             .isin("IE00A")
-            .label("New Label")
             .ticker("NEW.TICKER")
             .bbgTicker("NEW GY")
             .weight(new BigDecimal("0.60"))
@@ -385,7 +396,7 @@ class TransactionBatchFinalizerTest {
     verify(brokerFileGenerator)
         .generate(
             eq(List.of(order)),
-            argThat(labelsByIsin -> "New Label".equals(labelsByIsin.get("IE00A"))),
+            any(),
             argThat(ricByIsin -> "NEW.TICKER".equals(ricByIsin.get("IE00A"))),
             argThat(bbgByIsin -> "NEW GY".equals(bbgByIsin.get("IE00A"))),
             eq(LocalDate.of(2026, 1, 15)));
@@ -479,31 +490,44 @@ class TransactionBatchFinalizerTest {
     given(settlementDateCalculator.calculateSettlementDate(any(Instant.class), any(), any()))
         .willReturn(LocalDate.of(2026, 1, 19));
     given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUK75, LocalDate.of(2026, 1, 15)))
-        .willReturn(List.of(allocation(TUK75, "IE00A", "ETF A")));
+        .willReturn(List.of(allocation(TUK75, "IE00A")));
     given(
             modelPortfolioAllocationRepository.findLatestByFundAsOf(
                 TUV100, LocalDate.of(2026, 1, 15)))
-        .willReturn(List.of(allocation(TUV100, "IE00B", "ETF B")));
+        .willReturn(List.of(allocation(TUV100, "IE00B")));
+    given(instruments.findByIsin("IE00A"))
+        .willReturn(Optional.of(instrument("IE00A").displayName("ETF A").build()));
+    given(instruments.findByIsin("IE00B"))
+        .willReturn(Optional.of(instrument("IE00B").displayName("ETF B").build()));
     given(exportService.generateOrdersExport(any())).willReturn(new byte[] {1});
     Map<ExportFile, byte[]> theDaysFiles = Map.of(ExportFile.FT_ETF, new byte[] {8, 9});
     given(
             brokerFileGenerator.generate(
-                List.of(tuk75Order, tuv100Order),
-                Map.of("IE00A", "ETF A", "IE00B", "ETF B"),
-                Map.of("IE00A", "A.DE", "IE00B", "B.DE"),
-                Map.of("IE00A", "A GY", "IE00B", "B GY"),
-                LocalDate.of(2026, 1, 15)))
+                any(),
+                eq(Map.of("IE00A", "ETF A", "IE00B", "ETF B")),
+                eq(Map.of("IE00A", "A.DE", "IE00B", "B.DE")),
+                eq(Map.of("IE00A", "A GY", "IE00B", "B GY")),
+                eq(LocalDate.of(2026, 1, 15))))
         .willReturn(theDaysFiles);
 
     finalizer.finalizeConfirmedBatches(List.of(tuk75, tuv100), SENDER);
 
+    then(brokerFileGenerator)
+        .should()
+        .generate(
+            eq(List.of(tuk75Order, tuv100Order)),
+            any(),
+            any(),
+            any(),
+            eq(LocalDate.of(2026, 1, 15)));
     then(custodianOrderEmailSender)
         .should()
         .prepareSend(
+            0L,
             new OrderDay(
                 List.of(1L, 2L),
                 LocalDate.of(2026, 1, 15),
-                Instant.parse("2026-01-15T10:00:00Z"),
+                DayPackage.firstPackage(Instant.parse("2026-01-15T10:00:00Z")),
                 SENDER,
                 List.of(tuk75Order, tuv100Order),
                 theDaysFiles));
@@ -561,12 +585,12 @@ class TransactionBatchFinalizerTest {
         .build();
   }
 
-  private static ModelPortfolioAllocation allocation(TulevaFund fund, String isin, String label) {
+  private static ModelPortfolioAllocation allocation(TulevaFund fund, String isin) {
     String symbol = isin.substring(isin.length() - 1);
     return ModelPortfolioAllocation.builder()
         .fund(fund)
         .isin(isin)
-        .label(label)
+        .label("Model portfolio label, not the instrument's name")
         .ticker(symbol + ".DE")
         .bbgTicker(symbol + " GY")
         .weight(new BigDecimal("0.50"))
@@ -669,7 +693,7 @@ class TransactionBatchFinalizerTest {
     given(exportUploader.uploadExports(any(), any(), any(), any())).willReturn(driveFileUrls);
     given(batchRepository.findById(1L))
         .willThrow(new DataAccessResourceFailureException("database unavailable"));
-    given(custodianOrderEmailSender.prepareSend(any())).willReturn(sendTheOrders);
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any())).willReturn(sendTheOrders);
 
     finalizer.finalizeConfirmedBatches(List.of(batch), SENDER);
 
@@ -721,13 +745,13 @@ class TransactionBatchFinalizerTest {
     var committedBatch = committedCopyOf(batch);
     given(batchRepository.findById(1L)).willReturn(Optional.of(committedBatch));
 
-    given(custodianOrderEmailSender.prepareSend(any())).willReturn(sendTheOrders);
+    given(custodianOrderEmailSender.prepareSend(anyLong(), any())).willReturn(sendTheOrders);
     TransactionSynchronizationManager.initSynchronization();
 
     finalizer.finalizeConfirmedBatches(List.of(batch), SENDER);
 
     verifyNoInteractions(exportUploader);
-    then(custodianOrderEmailSender).should().prepareSend(any());
+    then(custodianOrderEmailSender).should().prepareSend(anyLong(), any());
     then(sendTheOrders).shouldHaveNoInteractions();
     verify(eventPublisher, never()).publishEvent(any(BatchFinalizedEvent.class));
 

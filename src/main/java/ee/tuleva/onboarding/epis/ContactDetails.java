@@ -40,7 +40,7 @@ public class ContactDetails implements Person {
   private boolean isThirdPillarActive;
   @Nullable private Instant secondPillarOpenDate;
   @Nullable private Instant secondPillarJoinDate;
-  private Instant thirdPillarInitDate;
+  @Nullable private Instant thirdPillarInitDate;
   @Nullable private PaymentRates secondPillarPaymentRates;
 
   @Nullable private List<ContributionPeriod> secondPillarContributionPeriods;

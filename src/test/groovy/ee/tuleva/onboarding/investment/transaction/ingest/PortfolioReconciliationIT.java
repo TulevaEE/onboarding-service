@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
@@ -7,7 +8,16 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
+import ee.tuleva.onboarding.investment.position.FundPosition;
+import ee.tuleva.onboarding.investment.position.FundPositionRepository;
+import ee.tuleva.onboarding.investment.report.InvestmentReport;
+import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
+import ee.tuleva.onboarding.investment.report.ReportProvider;
+import ee.tuleva.onboarding.investment.report.ReportType;
+import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisService;
+import ee.tuleva.onboarding.investment.transaction.PositionReconciliationResult.Compared;
+import ee.tuleva.onboarding.investment.transaction.PositionReconciliationResult.HoldingDifference;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatchRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
@@ -24,12 +34,15 @@ import ee.tuleva.onboarding.investment.transaction.portfolio.PortfolioCostBasis;
 import ee.tuleva.onboarding.investment.transaction.portfolio.PortfolioCostBasisRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.javacrumbs.shedlock.core.LockProvider;
 import org.junit.jupiter.api.AfterEach;
@@ -62,6 +75,8 @@ class PortfolioReconciliationIT {
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
   @Autowired private TransactionExecutionRepository executionRepository;
+  @Autowired private FundPositionRepository fundPositionRepository;
+  @Autowired private InvestmentReportRepository reportRepository;
 
   @BeforeEach
   void cleanData() {
@@ -185,6 +200,36 @@ class PortfolioReconciliationIT {
   }
 
   @Test
+  void aBuySebListsWithoutOurRefWhileItsExecutionIsNotRecorded_isNotAMismatch() {
+    seedCostBasis(ISIN_A, "10000.0000");
+    seedNavReport(ISIN_A, new BigDecimal("10500.0000"));
+    UUID buy = seedOrderWithoutExecution(ISIN_A, "500");
+    seedPendingReport(pendingRow(buy, ISIN_A, "500"));
+
+    service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
+
+    assertThat(mismatchEvents()).isEmpty();
+  }
+
+  @Test
+  void aPendingRowThatIsNotOneOfOurOrders_leavesTheDifferenceAMismatch() {
+    seedCostBasis(ISIN_A, "10000.0000");
+    seedNavReport(ISIN_A, new BigDecimal("10500.0000"));
+    seedOrderWithoutExecution(ISIN_A, "500");
+    seedPendingReport(pendingRow(UUID.randomUUID(), ISIN_A, "500"));
+
+    service.reconcile(TUK75, AS_OF, CostBasisRefresh.refreshed());
+
+    assertThat(mismatchEvents())
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.mismatches())
+                    .singleElement()
+                    .satisfies(entry -> assertThat(entry.delta()).isEqualByComparingTo("-500")));
+  }
+
+  @Test
   void wholeCostBasisLedgerMissing_emitsSkippedInsteadOfMismatch() {
     UUID calculationId = UUID.randomUUID();
     seedNavReport(ISIN_A, new BigDecimal("10000.0000"), calculationId);
@@ -273,6 +318,99 @@ class PortfolioReconciliationIT {
             .source("SEB_OOTEL")
             .reportedDate(tradeDate)
             .build());
+  }
+
+  @Test
+  void againstThePositionReport_comparesTheRegistryWithTheSebReportRowsOfThatDate() {
+    seedCostBasis(ISIN_A, "1000.0000");
+    seedCostBasis(ISIN_B, "500.0000");
+    seedPositionReport(ISIN_A, "990.000000");
+    seedPositionReport(ISIN_B, "500.400000");
+    seedNavReport(ISIN_A, new BigDecimal("1000.0000"));
+
+    assertThat(service.againstPositionReport(TUK75, AS_OF, Set.of()))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new Compared(
+                List.of(
+                    new HoldingDifference(ISIN_A, new BigDecimal("1000"), new BigDecimal("990")))));
+    assertThat(mismatchEvents()).isEmpty();
+    assertThat(skippedEvents()).isEmpty();
+  }
+
+  @Test
+  void againstThePositionReport_aOneUnitDifferenceInWholeUnitsIsADifference() {
+    seedCostBasis(ISIN_A, "99.0000");
+    seedPositionReport(ISIN_A, "100.000000");
+
+    assertThat(service.againstPositionReport(TUK75, AS_OF, Set.of()))
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new Compared(
+                List.of(
+                    new HoldingDifference(ISIN_A, new BigDecimal("99"), new BigDecimal("100")))));
+  }
+
+  private void seedPositionReport(String isin, String quantity) {
+    fundPositionRepository.save(
+        FundPosition.builder()
+            .navDate(AS_OF)
+            .fund(TUK75)
+            .accountType(SECURITY)
+            .accountName(isin)
+            .accountId(isin)
+            .quantity(new BigDecimal(quantity))
+            .marketValue(BigDecimal.ONE)
+            .currency("EUR")
+            .createdAt(Instant.now())
+            .updatedAt(Instant.now())
+            .build());
+  }
+
+  private UUID seedOrderWithoutExecution(String isin, String quantity) {
+    TransactionBatch batch =
+        batchRepository.save(TransactionBatch.builder().fund(TUK75).createdBy("test").build());
+    return orderRepository
+        .save(
+            TransactionOrder.builder()
+                .batch(batch)
+                .fund(TUK75)
+                .instrumentIsin(isin)
+                .transactionType(BUY)
+                .instrumentType(ETF)
+                .orderQuantity(new BigDecimal(quantity))
+                .orderVenue(SEB)
+                .orderTimestamp(AS_OF.atTime(9, 0).toInstant(ZoneOffset.UTC))
+                .orderStatus(OrderStatus.SENT)
+                .orderUuid(UUID.randomUUID())
+                .build())
+        .getOrderUuid();
+  }
+
+  private void seedPendingReport(Map<String, Object> row) {
+    reportRepository.save(
+        InvestmentReport.builder()
+            .provider(ReportProvider.SEB)
+            .reportType(ReportType.PENDING_TRANSACTIONS)
+            .reportDate(AS_OF)
+            .rawData(List.of(row))
+            .metadata(Map.of("asOfDate", AS_OF.toString()))
+            .createdAt(Instant.parse("2026-05-19T07:00:00Z"))
+            .build());
+  }
+
+  private static Map<String, Object> pendingRow(UUID clientRef, String isin, String quantity) {
+    Map<String, Object> row = new HashMap<>();
+    row.put("Client ref", clientRef.toString());
+    row.put("Our ref", "");
+    row.put("ISIN", isin);
+    row.put("Quantity", quantity);
+    row.put("Buy/Sell", "Buy");
+    row.put("Trade date", AS_OF.atTime(10, 9).toInstant(ZoneOffset.UTC).toString());
+    row.put("Settlement date", AS_OF.plusDays(2).toString());
+    return row;
   }
 
   private void seedCostBasis(String isin, String quantity) {

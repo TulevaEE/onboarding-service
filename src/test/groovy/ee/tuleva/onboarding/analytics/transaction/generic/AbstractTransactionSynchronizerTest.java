@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.analytics.transaction.generic;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -17,7 +16,6 @@ import ee.tuleva.onboarding.time.FixedClockConfig;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,44 +95,41 @@ class AbstractTransactionSynchronizerTest extends FixedClockConfig {
   }
 
   @Test
-  void fetchFailureIsLoggedAndSwallowedWithoutDeleteConvertOrSave() {
+  void fetchFailurePropagatesWithoutDeleteConvertOrSave() {
     synchronizer.fetchFailure = new RuntimeException("EPIS unavailable");
 
-    AtomicReference<SyncResult> result = new AtomicReference<>();
-    assertThatCode(() -> result.set(synchronizer.triggerSync(context))).doesNotThrowAnyException();
+    assertThatThrownBy(() -> synchronizer.triggerSync(context)).isSameAs(synchronizer.fetchFailure);
 
     assertThat(synchronizer.callLog)
         .containsExactly("getTransactionTypeName", "getSyncIdentifier", "fetch");
     assertThat(synchronizer.savedEntities).isEmpty();
     then(transactionManager).shouldHaveNoInteractions();
-    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(1);
-    assertThat(result.get()).isEqualTo(new SyncResult("test-type", "test-id", 0, 0));
+    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).isEmpty();
   }
 
   @Test
-  void convertFailureIsLoggedAndSwallowedWithoutOpeningTransaction() {
+  void convertFailurePropagatesWithoutOpeningTransaction() {
     synchronizer.transactionsToFetch = List.of("a");
     synchronizer.convertFailure = new RuntimeException("bad dto");
 
-    AtomicReference<SyncResult> result = new AtomicReference<>();
-    assertThatCode(() -> result.set(synchronizer.triggerSync(context))).doesNotThrowAnyException();
+    assertThatThrownBy(() -> synchronizer.triggerSync(context))
+        .isSameAs(synchronizer.convertFailure);
 
     assertThat(synchronizer.callLog)
         .containsExactly("getTransactionTypeName", "getSyncIdentifier", "fetch", "convert:a");
     then(transactionManager).shouldHaveNoInteractions();
-    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(1);
-    assertThat(result.get()).isEqualTo(new SyncResult("test-type", "test-id", 0, 0));
+    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).isEmpty();
   }
 
   @Test
-  void deleteFailureRollsBackTransactionAndSkipsSaveButIsSwallowed() {
+  void deleteFailureRollsBackTransactionSkipsSaveAndPropagates() {
     SimpleTransactionStatus status = new SimpleTransactionStatus();
     given(transactionManager.getTransaction(any())).willReturn(status);
     synchronizer.transactionsToFetch = List.of("a");
     synchronizer.deleteFailure = new RuntimeException("db locked");
 
-    AtomicReference<SyncResult> result = new AtomicReference<>();
-    assertThatCode(() -> result.set(synchronizer.triggerSync(context))).doesNotThrowAnyException();
+    assertThatThrownBy(() -> synchronizer.triggerSync(context))
+        .isSameAs(synchronizer.deleteFailure);
 
     assertThat(synchronizer.callLog)
         .containsExactly(
@@ -142,20 +137,18 @@ class AbstractTransactionSynchronizerTest extends FixedClockConfig {
     assertThat(synchronizer.savedEntities).isEmpty();
     then(transactionManager).should().rollback(status);
     then(transactionManager).should(never()).commit(any());
-    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(1);
-    assertThat(result.get()).isEqualTo(new SyncResult("test-type", "test-id", 0, 0));
+    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).isEmpty();
   }
 
   @Test
-  void saveFailureRollsBackTransactionAfterSaveWasAttemptedButIsSwallowed() {
+  void saveFailureRollsBackTransactionAfterSaveWasAttemptedAndPropagates() {
     SimpleTransactionStatus status = new SimpleTransactionStatus();
     given(transactionManager.getTransaction(any())).willReturn(status);
     synchronizer.transactionsToFetch = List.of("a");
     synchronizer.deleteResult = 1;
     synchronizer.saveFailure = new RuntimeException("constraint violation");
 
-    AtomicReference<SyncResult> result = new AtomicReference<>();
-    assertThatCode(() -> result.set(synchronizer.triggerSync(context))).doesNotThrowAnyException();
+    assertThatThrownBy(() -> synchronizer.triggerSync(context)).isSameAs(synchronizer.saveFailure);
 
     assertThat(synchronizer.callLog)
         .containsExactly(
@@ -168,8 +161,7 @@ class AbstractTransactionSynchronizerTest extends FixedClockConfig {
     assertThat(synchronizer.savedEntities).containsExactly(new TestEntity("a"));
     then(transactionManager).should().rollback(status);
     then(transactionManager).should(never()).commit(any());
-    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(1);
-    assertThat(result.get()).isEqualTo(new SyncResult("test-type", "test-id", 0, 0));
+    assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).isEmpty();
   }
 
   @Test

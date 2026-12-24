@@ -12,6 +12,8 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationReposit
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit
 import ee.tuleva.onboarding.investment.portfolio.PositionLimitRepository
 import ee.tuleva.onboarding.investment.portfolio.Provider
+import ee.tuleva.onboarding.investment.transaction.InstrumentTradingSettings
+import ee.tuleva.onboarding.investment.transaction.InstrumentType
 import spock.lang.Specification
 
 import java.time.Clock
@@ -32,12 +34,16 @@ class InstrumentDataValidatorSpec extends Specification {
   InstrumentReferenceService instrumentReferenceService = Mock()
   ModelPortfolioAllocationRepository allocationRepository = Mock()
   PositionLimitRepository positionLimitRepository = Mock()
+  Map<String, InstrumentType> instrumentTypes = [:]
+  InstrumentTradingSettings tradingSettings = Stub() {
+    knownTypeOf(_ as String) >> { String isin -> Optional.ofNullable(instrumentTypes[isin]) }
+  }
   FundValueProvider fundValueProvider = Mock()
   PublicHolidays publicHolidays = Mock()
   Clock clock = Clock.fixed(Instant.parse("2026-05-28T10:00:00Z"), ZoneId.of("Europe/Tallinn"))
 
   InstrumentDataValidator validator = new InstrumentDataValidator(
-      instrumentReferenceService, allocationRepository, positionLimitRepository,
+      instrumentReferenceService, allocationRepository, tradingSettings, positionLimitRepository,
       fundValueProvider, publicHolidays, clock)
 
   def effectiveDate = LocalDate.of(2026, 5, 28)
@@ -312,7 +318,7 @@ class InstrumentDataValidatorSpec extends Specification {
     findings.any { it.severity() == FAIL && it.message().contains("business days of prices") }
   }
 
-  def "does not count EODHD's last trade as a price day for a Paris-listed ETF, which is never priced at it"() {
+  def "counts an EODHD price day for a Paris-listed ETF, which the NAV prices at when Euronext has no close"() {
     given:
     def futureDate = LocalDate.of(2026, 6, 1)
     allocationRepository.findByFundAndEffectiveDate(TUK75, futureDate) >> [allocation(isin1, 1.0)]
@@ -328,7 +334,7 @@ class InstrumentDataValidatorSpec extends Specification {
     def findings = validator.validate(TUK75, futureDate)
 
     then:
-    findings.any { it.severity() == FAIL && it.message().contains("business days of prices") }
+    !findings.any { it.message().contains("business days of prices") }
   }
 
   def "no price history check when effective date is today or past"() {
@@ -430,11 +436,13 @@ class InstrumentDataValidatorSpec extends Specification {
   }
 
   private ModelPortfolioAllocation fundAllocation(String isin) {
-    allocation(isin, 1.0).tap { instrumentType = FUND }
+    instrumentTypes[isin] = FUND
+    allocation(isin, 1.0)
   }
 
   private ModelPortfolioAllocation etfAllocation(String isin) {
-    allocation(isin, 1.0).tap { instrumentType = ETF }
+    instrumentTypes[isin] = ETF
+    allocation(isin, 1.0)
   }
 
   private PositionLimit positionLimit(String isin) {

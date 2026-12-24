@@ -58,6 +58,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -86,6 +87,18 @@ class NavPipelineIntegrationTest {
   @Autowired NavReportRepository navReportRepository;
 
   User testUser = sampleUser().personalCode("38001010001").build();
+  final List<LocalDate> publishedNavDates = new ArrayList<>();
+
+  @AfterTransaction
+  void removeThePublicNavsThePublisherCommittedOnItsOwn() {
+    publishedNavDates.forEach(
+        navDate ->
+            jdbcClient
+                .sql("DELETE FROM index_values WHERE date = :date AND key IN (:keys)")
+                .param("date", navDate)
+                .param("keys", List.of(TKF100.getIsin(), TKF100.getAumKey()))
+                .update());
+  }
 
   @ParameterizedTest
   @MethodSource("testPairs")
@@ -106,6 +119,7 @@ class NavPipelineIntegrationTest {
       entityManager.clear();
 
       var result = navCalculationService.calculate(TKF100, pair.calculationDate);
+      publishedNavDates.add(navData.navDate);
       navPublisher.publish(result);
 
       assertThat(result.cashPosition()).isEqualByComparingTo(navData.cashPosition);
@@ -182,6 +196,7 @@ class NavPipelineIntegrationTest {
       entityManager.clear();
 
       var published = navCalculationService.calculate(TKF100, pair.calculationDate);
+      publishedNavDates.add(navData.navDate);
       navPublisher.publish(published);
       jdbcClient
           .sql("UPDATE nav_report SET published_at = CURRENT_TIMESTAMP WHERE nav_date = :navDate")

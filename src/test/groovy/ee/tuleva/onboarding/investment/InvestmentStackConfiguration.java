@@ -24,6 +24,7 @@ import ee.tuleva.onboarding.investment.config.InvestmentParameterRepository;
 import ee.tuleva.onboarding.investment.fees.FeesStackConfiguration;
 import ee.tuleva.onboarding.investment.fees.ocf.OcfStackConfiguration;
 import ee.tuleva.onboarding.investment.fees.rate.InstrumentOcfStackConfiguration;
+import ee.tuleva.onboarding.investment.fees.rate.SettledHoldings;
 import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
 import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.transaction.TransactionStackConfiguration;
@@ -116,6 +117,11 @@ public class InvestmentStackConfiguration {
   @Bean
   PriorityPriceProvider priorityPriceProvider() {
     return mock(PriorityPriceProvider.class, MockReset.after());
+  }
+
+  @Bean
+  SettledHoldings settledHoldings() {
+    return mock(SettledHoldings.class, MockReset.after());
   }
 
   @Bean

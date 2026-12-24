@@ -37,6 +37,8 @@ public class OcfPublicationService {
   public OcfPublicationPreview publish(OcfPublicationRequest request) {
     var fund = request.fund();
     refuseUnlessAfterTheMonth(fund, request.month(), request.validFrom());
+    request.refuseUnlessTheFundsKidTransactionCostFigure(
+        publicationRepository::namesTheFundsKidTransactionCostFigureFromBeforeTheKid);
     var snapshot = calculationVersions.unchanged(request);
     var fee = managementFeeOn(fund, request.validFrom());
     var publishedOcf = publishedOcf(snapshot, fee);
@@ -56,19 +58,21 @@ public class OcfPublicationService {
     }
     log.info(
         "OCF published from a calculation: fund={}, month={}, version={}, validFrom={},"
-            + " publishedOcf={}, publishedIn={}, complete={}",
+            + " publishedOcf={}, publishedIn={}, complete={}, kidTransactionCostId={}",
         fund.getCode(),
         request.month(),
         request.version(),
         request.validFrom(),
         publishedOcf,
         request.publishedIn(),
-        snapshot.complete());
+        snapshot.complete(),
+        request.kidTransactionCostId());
     return preview(fund, calculationVersions.unchanged(request), request.validFrom());
   }
 
   public KidFigure publishGiven(OcfGivenPublicationRequest request) {
     request.refuseUnlessThePeriodFitsTheBasis();
+    request.refuseATransactionCostFigure();
     var alreadyRecorded = kidAlreadyRecorded(request.validFrom(), request.publishedIn());
     if (publicationRepository.isRecorded(
         request.fund().getCode(), request.validFrom(), request.publishedIn())) {
@@ -88,6 +92,19 @@ public class OcfPublicationService {
         request.basis(),
         request.publishedIn());
     return recorded;
+  }
+
+  public OcfForANewKid forANewKid(TulevaFund fund, YearMonth month, LocalDate validFrom) {
+    refuseUnlessAfterTheMonth(fund, month, validFrom);
+    var snapshot = calculationVersions.latest(fund, month);
+    refuseUnlessCompleteOrExcepted(snapshot);
+    return new OcfForANewKid(
+        snapshot.storedId(),
+        month,
+        snapshot.version(),
+        validFrom,
+        publishedOcf(snapshot, managementFeeOn(fund, validFrom)),
+        snapshot.transactionCostRate());
   }
 
   public Optional<KidFigure> figureInForceOn(TulevaFund fund, LocalDate date) {
@@ -139,6 +156,21 @@ public class OcfPublicationService {
       throw request.refusal(
           NOT_PUBLISHED + "the publisher must be someone other than who decided the exception");
     }
+  }
+
+  private void refuseUnlessCompleteOrExcepted(OcfSnapshot snapshot) {
+    if (snapshot.complete()
+        || exceptionRepository.findForTheCurrentCalculation(snapshot).isPresent()) {
+      return;
+    }
+    throw new OcfPublicationRefusedException(
+        "The OCF calculation is incomplete and the fund manager has not decided an exception for"
+            + " it: fund=%s, month=%s, version=%d, checks=%s"
+                .formatted(
+                    snapshot.fundCode(),
+                    YearMonth.from(snapshot.snapshotMonth()),
+                    snapshot.version(),
+                    snapshot.checks()));
   }
 
   private static <T> T unlessRecordedMeanwhile(

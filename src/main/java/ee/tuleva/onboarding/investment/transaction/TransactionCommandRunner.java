@@ -2,7 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
-import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
+import ee.tuleva.onboarding.investment.transaction.TradePrepSummaryNotifier.PreparedFund;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -26,18 +26,19 @@ class TransactionCommandRunner {
   private final TransactionAuditEventRepository auditEventRepository;
   private final TransactionPreparationService preparationService;
   private final TradePrepInputGateNotifier inputGateNotifier;
+  private final TradePrepSummaryNotifier summaryNotifier;
   private final EntityManager entityManager;
 
   TransactionCommandResponse createAndProcess(
-      CreateTransactionCommandRequest request, String actor) {
+      CreateTransactionCommandRequest request, Actor actor) {
     return createAndProcessEach(List.of(request), actor).getFirst();
   }
 
   List<TransactionCommandResponse> createAndProcessAll(
       @Nullable List<TulevaFund> funds,
-      TransactionMode mode,
+      @Nullable TransactionMode mode,
       LocalDate asOfDate,
-      String actor,
+      Actor actor,
       Map<TulevaFund, CashOverride> cashOverrides) {
     List<TulevaFund> targetFunds =
         funds == null || funds.isEmpty() ? List.of(TulevaFund.values()) : funds;
@@ -53,26 +54,29 @@ class TransactionCommandRunner {
         targetFunds.stream()
             .map(
                 fund ->
-                    new CreateTransactionCommandRequest(
-                        fund, mode, asOfDate, null, cashOverrides.get(fund), null))
+                    CreateTransactionCommandRequest.withOnlyCash(
+                        fund, mode, asOfDate, cashOverrides.get(fund)))
             .toList(),
         actor);
   }
 
   private List<TransactionCommandResponse> createAndProcessEach(
-      List<CreateTransactionCommandRequest> requests, String actor) {
-    List<StoppedByInputGates> stops = new ArrayList<>();
+      List<CreateTransactionCommandRequest> requests, Actor actor) {
+    List<PreparedFund> prepared = new ArrayList<>();
     try {
-      return requests.stream().map(request -> createAndProcessOne(request, actor, stops)).toList();
+      return requests.stream()
+          .map(request -> createAndProcessOne(request, actor, prepared))
+          .toList();
     } finally {
-      inputGateNotifier.notifyStopped(stops);
+      inputGateNotifier.notifyStopped(PreparedFund.stopsAmong(prepared), actor);
+      summaryNotifier.notifyReady(prepared, actor);
     }
   }
 
   private TransactionCommandResponse createAndProcessOne(
-      CreateTransactionCommandRequest request, String actor, List<StoppedByInputGates> stops) {
+      CreateTransactionCommandRequest request, Actor actor, List<PreparedFund> prepared) {
     forgetEntitiesAnEarlierCommandOfThisRequestLoaded();
-    TransactionCommand command = TransactionCommand.requested(request, actor);
+    TransactionCommand command = TransactionCommand.requested(request, actor.recordedAs());
     commandRepository.save(command);
     log.info(
         "Admin transaction command created: id={}, fund={}, mode={}, asOfDate={}",
@@ -80,11 +84,23 @@ class TransactionCommandRunner {
         command.getFund(),
         command.getMode(),
         command.getAsOfDate());
-    CommandOutcome outcome = preparationService.processCommand(command);
-    if (outcome instanceof StoppedByInputGates stop) {
-      stops.add(stop);
+    CommandOutcome outcome = processedOrSummarisedAsFailed(command, prepared);
+    prepared.add(new PreparedFund(command, outcome));
+    return TransactionCommandResponse.from(
+        command, outcome.orders(), outcome.gateFailures(), snapshotOf(command));
+  }
+
+  private CommandOutcome processedOrSummarisedAsFailed(
+      TransactionCommand command, List<PreparedFund> prepared) {
+    TransactionCommand.BeforeTheRun before = command.beforeTheRun();
+    try {
+      return preparationService.processCommand(command);
+    } catch (RuntimeException e) {
+      prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
+      command.undoTheRun(before);
+      preparationService.recordFailedRun(command, e);
+      throw e;
     }
-    return TransactionCommandResponse.from(command, outcome.orders(), snapshotOf(command));
   }
 
   private void forgetEntitiesAnEarlierCommandOfThisRequestLoaded() {
@@ -93,10 +109,6 @@ class TransactionCommandRunner {
 
   @Nullable
   private Map<String, Object> snapshotOf(TransactionCommand command) {
-    Long batchId = command.getBatchId();
-    return batchId == null
-        ? null
-        : TransactionAuditEvent.calculationSnapshotIn(
-            auditEventRepository.findByBatchIdOrderByCreatedAt(batchId));
+    return TransactionAuditEvent.snapshotOf(command, auditEventRepository);
   }
 }

@@ -19,7 +19,6 @@ import org.springframework.security.config.annotation.authentication.builders.Au
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationServerMetadata;
 import org.springframework.security.oauth2.server.authorization.authentication.JwtClientAssertionAuthenticationProvider;
-import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.NullRequestCache;
@@ -41,21 +40,12 @@ class AuthorizationServerConfiguration {
     http.oauth2AuthorizationServer(
             authorizationServer -> {
               http.securityMatcher(authorizationServer.getEndpointsMatcher());
+              // Through the configurer, not on the provider: since Spring Security 7.2 a
+              // pre-validation filter checks the request before login, with its own validator.
               authorizationServer.authorizationEndpoint(
                   authorizationEndpoint ->
-                      authorizationEndpoint.authenticationProviders(
-                          providers ->
-                              providers.stream()
-                                  .filter(
-                                      OAuth2AuthorizationCodeRequestAuthenticationProvider.class
-                                          ::isInstance)
-                                  .map(
-                                      OAuth2AuthorizationCodeRequestAuthenticationProvider.class
-                                          ::cast)
-                                  .forEach(
-                                      provider ->
-                                          provider.setAuthenticationValidator(
-                                              AuthorizationRequestRules.VALIDATOR))));
+                      authorizationEndpoint.authorizationCodeRequestAuthenticationValidator(
+                          AuthorizationRequestRules.VALIDATOR));
               authorizationServer.authorizationServerMetadataEndpoint(
                   metadata ->
                       metadata.authorizationServerMetadataCustomizer(

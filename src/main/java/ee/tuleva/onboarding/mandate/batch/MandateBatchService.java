@@ -7,6 +7,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.error.response.ErrorResponse;
 import ee.tuleva.onboarding.error.response.ErrorsResponse;
@@ -14,6 +15,7 @@ import ee.tuleva.onboarding.mandate.MandateFileService;
 import ee.tuleva.onboarding.mandate.WithdrawalReadiness;
 import ee.tuleva.onboarding.mandate.batch.poller.MandateBatchProcessingPoller;
 import ee.tuleva.onboarding.mandate.event.MandateBatchSignatureStored;
+import ee.tuleva.onboarding.mandate.exception.InvalidMandateException;
 import ee.tuleva.onboarding.mandate.exception.MandateProcessingException;
 import ee.tuleva.onboarding.mandate.generic.GenericMandateService;
 import ee.tuleva.onboarding.mandate.generic.MandateDto;
@@ -73,6 +75,10 @@ public class MandateBatchService {
 
   public MandateBatch createMandateBatch(
       AuthenticatedPerson authenticatedPerson, MandateBatchDto mandateBatchDto) {
+
+    if (authenticatedPerson.isRepresentingAnotherPerson()) {
+      throw InvalidMandateException.representingAnotherPerson();
+    }
 
     if (mandateBatchDto.getMandates().isEmpty()) {
       throw new IllegalArgumentException("Mandate batch must have at least one mandate");
@@ -250,13 +256,15 @@ public class MandateBatchService {
       User user, MandateBatch mandateBatch, byte[] signedFile, Locale locale) {
     persistSignedFile(mandateBatch, signedFile);
     Instant signedAt = clock.instant();
+    ClientOrigin signedFrom = null;
     try {
       startProcessingBatch(user, mandateBatch);
+      signedFrom = clientConnection.origin();
       mandateBatchProcessingPoller.startPollingForBatchProcessingFinished(
-          mandateBatch, locale, clientConnection.origin());
+          mandateBatch, locale, signedFrom);
     } finally {
       applicationEventPublisher.publishEvent(
-          new MandateBatchSignatureStored(user, mandateBatch, locale, signedAt));
+          new MandateBatchSignatureStored(user, mandateBatch, locale, signedAt, signedFrom));
     }
 
     return OUTSTANDING_TRANSACTION;

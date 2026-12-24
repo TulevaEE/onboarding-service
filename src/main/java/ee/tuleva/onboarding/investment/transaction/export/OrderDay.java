@@ -4,7 +4,6 @@ import static java.util.stream.Collectors.joining;
 
 import ee.tuleva.onboarding.investment.transaction.OrderSender;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +11,7 @@ import java.util.Map;
 public record OrderDay(
     List<Long> batchIds,
     LocalDate tradeDate,
-    Instant sentAt,
+    DayPackage dayPackage,
     OrderSender sender,
     List<TransactionOrder> orders,
     Map<ExportFile, byte[]> brokerFiles) {

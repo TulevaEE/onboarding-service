@@ -31,7 +31,7 @@ class OrderEmailSummaryTest {
       new OrderDay(
           List.of(12L, 13L),
           LocalDate.parse("2026-11-26"),
-          Instant.parse("2026-11-26T08:50:00Z"),
+          DayPackage.firstPackage(Instant.parse("2026-11-26T08:50:00Z")),
           new OrderSender("fundmanager@tuleva.ee", "Fund Manager"),
           List.of(
               order(TUK75, ETF, FT, BUY, "1000.50"),
@@ -45,7 +45,30 @@ class OrderEmailSummaryTest {
   void countsOnlyTheOrdersItsEmailCarries_andAddsUpTheirAmounts() {
     assertThat(OrderEmailSummary.of(DAY, OrderEmail.FT))
         .isEqualTo(
-            new OrderEmailSummary("FT:12,13", OrderEmail.FT, 2, 0, new BigDecimal("3000.50")));
+            new OrderEmailSummary(
+                "FT:12,13",
+                OrderEmail.FT,
+                2,
+                0,
+                new BigDecimal("3000.50"),
+                null,
+                SentLine.PER_EMAIL));
+  }
+
+  @Test
+  void anEmailOfAPackageTheDashboardConfirmed_leavesItsSentLineToTheDashboard() {
+    var dashboardDay =
+        new OrderDay(
+            DAY.batchIds(),
+            DAY.tradeDate(),
+            new DayPackage(
+                FileStamp.firstPackage(Instant.parse("2026-11-26T08:50:00Z")), 3L, Map.of()),
+            DAY.sender(),
+            DAY.orders(),
+            DAY.brokerFiles());
+
+    assertThat(OrderEmailSummary.of(dashboardDay, OrderEmail.FT).sentLine())
+        .isEqualTo(SentLine.PER_PACKAGE_BY_THE_DASHBOARD);
   }
 
   @Test
@@ -53,17 +76,37 @@ class OrderEmailSummaryTest {
     assertThat(OrderEmailSummary.of(DAY, OrderEmail.SEB_FUND))
         .isEqualTo(
             new OrderEmailSummary(
-                "SEB_FUND:12,13", OrderEmail.SEB_FUND, 2, 1, new BigDecimal("300")));
+                "SEB_FUND:12,13",
+                OrderEmail.SEB_FUND,
+                2,
+                1,
+                new BigDecimal("300"),
+                null,
+                SentLine.PER_EMAIL));
   }
 
   @Test
   void anOrderGivenAsAQuantity_isCountedButLeftOutOfTheAmount() {
     assertThat(OrderEmailSummary.of(DAY, OrderEmail.SEB_ETF))
         .isEqualTo(
-            new OrderEmailSummary("SEB_ETF:12,13", OrderEmail.SEB_ETF, 1, 1, BigDecimal.ZERO));
+            new OrderEmailSummary(
+                "SEB_ETF:12,13",
+                OrderEmail.SEB_ETF,
+                1,
+                1,
+                BigDecimal.ZERO,
+                null,
+                SentLine.PER_EMAIL));
     assertThat(OrderEmailSummary.of(DAY, OrderEmail.UUID))
         .isEqualTo(
-            new OrderEmailSummary("UUID:12,13", OrderEmail.UUID, 3, 1, new BigDecimal("3000.50")));
+            new OrderEmailSummary(
+                "UUID:12,13",
+                OrderEmail.UUID,
+                3,
+                1,
+                new BigDecimal("3000.50"),
+                null,
+                SentLine.PER_EMAIL));
   }
 
   @Test

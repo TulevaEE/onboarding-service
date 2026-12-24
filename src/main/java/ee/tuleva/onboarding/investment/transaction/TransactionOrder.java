@@ -3,6 +3,9 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.CANCELLED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.DISCARDED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.DRAFT;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
+import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SETTLED;
 import static ee.tuleva.onboarding.time.ClockHolder.clock;
 import static jakarta.persistence.EnumType.STRING;
 
@@ -29,7 +32,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 @Entity
 @Table(name = "investment_transaction_order")
 @AllArgsConstructor
@@ -96,7 +99,23 @@ public class TransactionOrder {
     }
   }
 
+  void markSent(Instant sentAt, LocalDate settlementDate) {
+    orderTimestamp = sentAt;
+    expectedSettlementDate = settlementDate;
+    orderStatus = SENT;
+  }
+
+  TransactionOrder copySentAt(Instant sentAt, LocalDate settlementDate) {
+    TransactionOrder copy = toBuilder().build();
+    copy.markSent(sentAt, settlementDate);
+    return copy;
+  }
+
   public boolean isCancelledOrDiscarded() {
     return orderStatus == CANCELLED || orderStatus == DISCARDED;
+  }
+
+  boolean isInMarket() {
+    return orderStatus == EXECUTED || orderStatus == SETTLED;
   }
 }

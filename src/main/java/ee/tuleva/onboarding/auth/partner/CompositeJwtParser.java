@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.auth.partner;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
@@ -19,22 +20,24 @@ public class CompositeJwtParser {
   }
 
   public Jws<Claims> parseSignedClaims(String token) throws JwtException {
-    JwtException primaryException = null;
+    List<JwtException> failures = new ArrayList<>();
     for (JwtParser parser : parsers) {
       try {
         return parser.parseSignedClaims(token);
       } catch (JwtException e) {
         log.debug("JWT parser failed: reason={}", e.toString());
-        if (primaryException == null) {
-          primaryException = e;
-        } else {
-          primaryException.addSuppressed(e);
-        }
+        failures.add(e);
       }
     }
-    if (primaryException != null) {
-      throw primaryException;
+    if (failures.isEmpty()) {
+      throw new IllegalArgumentException("No parser available or token missing");
     }
-    throw new IllegalArgumentException("No parser available or token missing");
+    JwtException primary =
+        failures.stream()
+            .filter(ExpiredJwtException.class::isInstance)
+            .findFirst()
+            .orElse(failures.getFirst());
+    failures.stream().filter(failure -> failure != primary).forEach(primary::addSuppressed);
+    throw primary;
   }
 }

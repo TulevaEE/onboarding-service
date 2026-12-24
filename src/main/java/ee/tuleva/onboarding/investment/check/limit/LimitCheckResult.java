@@ -14,6 +14,10 @@ public record LimitCheckResult(
     @Nullable ReserveBreach reserveBreach,
     @Nullable FreeCashBreach freeCashBreach) {
 
+  List<PositionBreach> heldWithoutALimitRow() {
+    return positionBreaches.stream().filter(PositionBreach::isHeldWithoutALimitRow).toList();
+  }
+
   public boolean hasBreaches() {
     return positionBreaches.stream().anyMatch(b -> b.severity() != OK)
         || (reserveBreach != null && reserveBreach.severity() != OK);

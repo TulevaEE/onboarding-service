@@ -1,10 +1,14 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
+
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -29,6 +33,8 @@ class FtConfirmationS3Source {
 
   private static final String BUCKET = "tuleva-investment-reports";
   private static final String PREFIX = "ft-confirmations/";
+  private static final Pattern ALLOCATION_ID_WITH_OR_WITHOUT_THE_EMAILS_ID =
+      Pattern.compile(Pattern.quote(PREFIX) + "(.*-\\d+)(?:_\\w+)?\\.pdf", CASE_INSENSITIVE);
 
   private final S3Client s3Client;
 
@@ -95,6 +101,11 @@ class FtConfirmationS3Source {
               + key,
           e);
     }
+  }
+
+  static String allocationIdOf(String key) {
+    Matcher allocationId = ALLOCATION_ID_WITH_OR_WITHOUT_THE_EMAILS_ID.matcher(key);
+    return allocationId.matches() ? allocationId.group(1) : key;
   }
 
   private static ListObjectsV2Request request(@Nullable String continuationToken) {

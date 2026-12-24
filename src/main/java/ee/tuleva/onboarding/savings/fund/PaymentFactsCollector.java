@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Client.KNOWN;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Client.UNKNOWN;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.FOUND;
+import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Code.MISSING;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Minor.NAMED_IN_DESCRIPTION;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Minor.NOT_NAMED;
 import static ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Name.DIFFERS;
@@ -34,9 +35,11 @@ import ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Remitter;
 import ee.tuleva.onboarding.savings.fund.PaymentAcceptance.Screening;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 class PaymentFactsCollector {
@@ -65,6 +68,22 @@ class PaymentFactsCollector {
           ? Optional.of(screening)
           : Optional.empty();
     }
+  }
+
+  Collected collectUnidentified(SavingFundPayment payment) {
+    var facts = Payment.identified(MISSING);
+    var payerName = payment.getRemitterName();
+    if (payerName == null || payerName.isBlank()) {
+      log.warn(
+          "Payment without a code or a payer name cannot be screened: paymentId={}",
+          payment.getId());
+      return new Collected(facts, Optional.empty());
+    }
+    var payer =
+        new UncodedPayer(
+            UncodedPayer.Kind.THIRD_PARTY,
+            paymentPartyScreener.screenPayer(payment.getRemitterIdCode(), payerName));
+    return new Collected(facts.withPayerScreening(payer.screening()), payer.nameScreening());
   }
 
   Collected collect(

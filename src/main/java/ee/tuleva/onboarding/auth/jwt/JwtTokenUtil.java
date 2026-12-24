@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.auth.jwt.TokenType.*;
 import static ee.tuleva.onboarding.auth.role.RoleType.*;
 import static java.time.temporal.ChronoUnit.HOURS;
 import static java.time.temporal.ChronoUnit.MINUTES;
+import static java.util.Comparator.comparing;
 
 import ee.tuleva.onboarding.auth.ServiceTokenProvider;
 import ee.tuleva.onboarding.auth.partner.CompositeJwtParser;
@@ -15,16 +16,20 @@ import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.auth.role.Role;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.PublicKey;
+import java.security.cert.Certificate;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
@@ -37,6 +42,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class JwtTokenUtil implements ServiceTokenProvider {
 
   private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+
+  private static final String SIGNING_KEY_ALIAS = "jwt";
 
   private final Duration ACCESS_TOKEN_VALIDITY = Duration.of(30, MINUTES);
   private final Duration REFRESH_TOKEN_VALIDITY = Duration.of(4, HOURS);
@@ -56,12 +63,18 @@ public class JwtTokenUtil implements ServiceTokenProvider {
     this.clock = clock;
     KeyStore keystore = KeyStore.getInstance("PKCS12");
     keystore.load(keystoreResource.getInputStream(), keystorePassword);
-    this.signingKey = keystore.getKey("jwt", keystorePassword);
-    PublicKey ourPublicKey = keystore.getCertificate("jwt").getPublicKey();
+    this.signingKey = keystore.getKey(SIGNING_KEY_ALIAS, keystorePassword);
 
-    this.jwtParser =
-        new CompositeJwtParser(
-            Jwts.parser().verifyWith(ourPublicKey).clock(() -> Date.from(clock.instant())).build(),
+    Stream<JwtParser> ourParsers =
+        verificationKeys(keystore).stream()
+            .map(
+                ourPublicKey ->
+                    Jwts.parser()
+                        .verifyWith(ourPublicKey)
+                        .clock(() -> Date.from(clock.instant()))
+                        .build());
+    Stream<JwtParser> partnerParsers =
+        Stream.of(
             Jwts.parser()
                 .verifyWith(partnerPublicKey1)
                 .requireIssuer(partnerIssuer)
@@ -76,6 +89,21 @@ public class JwtTokenUtil implements ServiceTokenProvider {
                 .require(TOKEN_TYPE.value, HANDOVER.name())
                 .clock(() -> Date.from(clock.instant()))
                 .build());
+    this.jwtParser =
+        new CompositeJwtParser(Stream.concat(ourParsers, partnerParsers).toArray(JwtParser[]::new));
+  }
+
+  @SneakyThrows
+  private static List<PublicKey> verificationKeys(KeyStore keystore) {
+    return Collections.list(keystore.aliases()).stream()
+        .sorted(comparing(alias -> !SIGNING_KEY_ALIAS.equals(alias)))
+        .map(alias -> certificate(keystore, alias).getPublicKey())
+        .toList();
+  }
+
+  @SneakyThrows
+  private static Certificate certificate(KeyStore keystore, String alias) {
+    return keystore.getCertificate(alias);
   }
 
   public Person getPersonFromToken(String token) {

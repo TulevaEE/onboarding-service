@@ -151,6 +151,48 @@ class NavReportRepositoryTest {
   }
 
   @Test
+  void
+      aRerunOfADatePublishedBeforeTheInstrumentWasRenamed_replacesItsRowByIsinInsteadOfAddingASecond() {
+    var navDate = LocalDate.of(2026, 12, 11);
+    var beforeTheRename = UUID.randomUUID();
+    navReportRepository.replaceByNavDateAndFundCode(
+        navDate,
+        "TKF100",
+        List.of(
+            securityRow(
+                navDate,
+                beforeTheRename,
+                "iShares Developed World Screened Index Fund",
+                "1000.00")));
+    navReportRepository.markAsPublished(beforeTheRename);
+
+    var rerunAfterTheRename = UUID.randomUUID();
+    navReportRepository.replaceByNavDateAndFundCode(
+        navDate,
+        "TKF100",
+        List.of(
+            securityRow(
+                navDate,
+                rerunAfterTheRename,
+                "iShares Developed World Screened Index Fund (IE)",
+                "1100.00")));
+    navReportRepository.markAsPublished(rerunAfterTheRename);
+
+    assertThat(navReportRepository.findLatestByNavDateAndFundCode(navDate, "TKF100"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.getAccountId()).isEqualTo("IE00BFG1TM61");
+              assertThat(row.getAccountName())
+                  .isEqualTo("iShares Developed World Screened Index Fund (IE)");
+              assertThat(row.getCalculationId()).isEqualTo(rerunAfterTheRename);
+            });
+    assertThat(
+            navReportRepository.sumPublishedMarketValueByAccountType("TKF100", navDate, "SECURITY"))
+        .isEqualByComparingTo("1100.00");
+  }
+
+  @Test
   void markAsPublished_setsPublishedAt() {
     var navDate = LocalDate.of(2026, 4, 22);
     var calcId = UUID.randomUUID();
@@ -300,6 +342,54 @@ class NavReportRepositoryTest {
             navReportRepository.sumPublishedCalculationMarketValueByAccountTypes(
                 "TKF100", navDate, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
         .isEqualByComparingTo("16013135.38");
+  }
+
+  @Test
+  void sumLatestCalculationMarketValueByAccountTypes_readsARevisionWrittenAfterThePublishedNav() {
+    var navDate = LocalDate.of(2026, 12, 3);
+    var publishedCalculation = UUID.randomUUID();
+    navReportRepository.save(
+        componentRow(navDate, publishedCalculation, "SECURITY", "22873456.96"));
+    navReportRepository.markAsPublished(publishedCalculation);
+
+    var revision = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, revision, "SECURITY", "22952291.66"));
+    navReportRepository.save(componentRow(navDate, revision, "LIABILITY", "-100000.00"));
+
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100", navDate, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo("22852291.66");
+  }
+
+  @Test
+  void sumLatestCalculationMarketValueByAccountTypes_readsAnUnsentRevisionAfterAReleasedOne() {
+    var navDate = LocalDate.of(2026, 12, 3);
+    var original = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, original, "SECURITY", "22873456.96"));
+    navReportRepository.markAsPublished(original);
+    var releasedRevision = UUID.randomUUID();
+    navReportRepository.save(componentRow(navDate, releasedRevision, "SECURITY", "22860000.00"));
+    navReportRepository.markAsPublished(releasedRevision);
+
+    navReportRepository.save(componentRow(navDate, UUID.randomUUID(), "SECURITY", "22852291.66"));
+
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100", navDate, List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .get(as(BIG_DECIMAL))
+        .isEqualByComparingTo("22852291.66");
+  }
+
+  @Test
+  void sumLatestCalculationMarketValueByAccountTypes_isEmptyForADateWithoutACalculation() {
+    assertThat(
+            navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+                "TKF100",
+                LocalDate.of(2026, 12, 3),
+                List.of("SECURITY", "CASH", "RECEIVABLES", "LIABILITY")))
+        .isEmpty();
   }
 
   @Test
@@ -531,6 +621,121 @@ class NavReportRepositoryTest {
     navReportRepository.markAsPublished(sent);
 
     assertThat(navReportRepository.findLatestUnsentUnitsRow("TKF100", navDate)).isEmpty();
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_skipsAnEarlierDateSebNeverGot() {
+    var sentFriday = UUID.randomUUID();
+    navReportRepository.save(navRow(LocalDate.of(2026, 11, 20), sentFriday, "1.40000000", null));
+    navReportRepository.markAsPublished(sentFriday);
+    navReportRepository.save(
+        navRow(LocalDate.of(2026, 11, 23), UUID.randomUUID(), "1.41000000", null));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", LocalDate.of(2026, 11, 24)))
+        .hasValueSatisfying(
+            row -> {
+              assertThat(row.getNavDate()).isEqualTo(LocalDate.of(2026, 11, 20));
+              assertThat(row.getMarketPrice()).isEqualByComparingTo("1.40");
+            });
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_takesTheLatestEarlierDate_notAnOlderDateRevisedSince() {
+    navReportRepository.save(
+        navRow(
+            LocalDate.of(2026, 11, 19),
+            UUID.randomUUID(),
+            "1.39000000",
+            Instant.parse("2026-11-23T12:00:00Z")));
+    navReportRepository.save(
+        navRow(
+            LocalDate.of(2026, 11, 20),
+            UUID.randomUUID(),
+            "1.40000000",
+            Instant.parse("2026-11-23T09:00:00Z")));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", LocalDate.of(2026, 11, 23)))
+        .hasValueSatisfying(
+            row -> {
+              assertThat(row.getNavDate()).isEqualTo(LocalDate.of(2026, 11, 20));
+              assertThat(row.getMarketPrice()).isEqualByComparingTo("1.40");
+            });
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_readsTheRevisionOfThatDateSebGotLast() {
+    var navDate = LocalDate.of(2026, 11, 20);
+    navReportRepository.save(
+        navRow(navDate, UUID.randomUUID(), "1.40660000", Instant.parse("2026-11-23T12:00:00Z")));
+    navReportRepository.save(
+        navRow(navDate, UUID.randomUUID(), "1.40000000", Instant.parse("2026-11-23T09:00:00Z")));
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", navDate.plusDays(3)))
+        .hasValueSatisfying(row -> assertThat(row.getMarketPrice()).isEqualByComparingTo("1.4066"));
+  }
+
+  @Test
+  void findLatestSentNavRowBefore_isEmptyWhenOnlyTheDateItselfOrAnotherFundWasSent() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    var sent = UUID.randomUUID();
+    navReportRepository.save(navRow(navDate, sent, "1.41000000", null));
+    navReportRepository.markAsPublished(sent);
+    navReportRepository.save(
+        NavReportRow.builder()
+            .navDate(navDate.minusDays(3))
+            .fundCode("TUK75")
+            .accountType("NAV")
+            .accountName("Net Asset Value")
+            .marketPrice(new BigDecimal("1.20000"))
+            .marketValue(new BigDecimal("1000000.00"))
+            .calculationId(UUID.randomUUID())
+            .publishedAt(Instant.parse("2026-11-23T09:00:00Z"))
+            .build());
+
+    assertThat(navReportRepository.findLatestSentNavRowBefore("TKF100", navDate)).isEmpty();
+  }
+
+  @Test
+  void isHeldForReview_whileTheDatesOnlyCalculationIsUnsent() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    navReportRepository.save(unitsRow(navDate, UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isTrue();
+  }
+
+  @Test
+  void isHeldForReview_notOnceSebHasANavForTheDate_evenWithAnUnsentRevision() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    var sent = UUID.randomUUID();
+    navReportRepository.save(unitsRow(navDate, sent, "1.40000000", "16000000.00"));
+    navReportRepository.markAsPublished(sent);
+    navReportRepository.save(unitsRow(navDate, UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isFalse();
+  }
+
+  @Test
+  void isHeldForReview_notForADateWithoutAnyCalculation() {
+    var navDate = LocalDate.of(2026, 11, 23);
+    navReportRepository.save(
+        unitsRow(navDate.minusDays(1), UUID.randomUUID(), "1.40660000", "16010000.00"));
+
+    assertThat(navReportRepository.isHeldForReview("TKF100", navDate)).isFalse();
+  }
+
+  private static NavReportRow securityRow(
+      LocalDate navDate, UUID calculationId, String accountName, String marketValue) {
+    return NavReportRow.builder()
+        .navDate(navDate)
+        .fundCode("TKF100")
+        .accountType("SECURITY")
+        .accountName(accountName)
+        .accountId("IE00BFG1TM61")
+        .quantity(new BigDecimal("100.00"))
+        .marketPrice(new BigDecimal("10.00"))
+        .marketValue(new BigDecimal(marketValue))
+        .calculationId(calculationId)
+        .build();
   }
 
   private static NavReportRow unitsRow(

@@ -32,7 +32,9 @@ import ee.tuleva.onboarding.investment.report.InvestmentReportService;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRepository;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
+import ee.tuleva.onboarding.investment.transaction.SettlementDateCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -78,6 +80,7 @@ class SettlementCheckJobTest {
   @Mock private PublicHolidays publicHolidays;
   @Mock private TransactionOrderRepository orderRepository;
   @Mock private TransactionExecutionRepository executionRepository;
+  @Mock private RegisterCorrectionRepository correctionRepository;
   @Mock private InvestmentReportService reportService;
   @Mock private SebPendingTransactionExtractor extractor;
   @Mock private UnmatchedPendingTransactionFinder unmatchedFinder;
@@ -128,7 +131,11 @@ class SettlementCheckJobTest {
         unmatchedFinder,
         fundResolver,
         notificationService,
-        new OverdueSettlementDetector(jobCalendar, settlementDateCalculator(), executionRepository),
+        new OverdueSettlementDetector(
+            jobCalendar,
+            settlementDateCalculator(),
+            executionRepository,
+            new SettlementDateCorrections(correctionRepository)),
         registryComparisonsEnabled);
   }
 

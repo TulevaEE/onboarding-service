@@ -2,7 +2,6 @@ package ee.tuleva.onboarding.investment.report.publishing.wordpress;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -17,85 +16,16 @@ class WordPressConfigurationTest {
       new ApplicationContextRunner().withUserConfiguration(WordPressConfiguration.class);
 
   @Test
-  void contextStartsWhenPublishingIsEnabledWithoutWordPressConfiguration() {
-    contextRunner
-        .withPropertyValues("investment-report-publishing.enabled=true")
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(WordPressMediaClient.class);
-            });
-  }
-
-  @Test
-  void publishingRefusesToRunWhenNoWordPressPropertyIsConfigured() {
-    contextRunner
-        .withPropertyValues("investment-report-publishing.enabled=true")
-        .run(
-            context ->
-                assertThatThrownBy(
-                        () ->
-                            context
-                                .getBean(WordPressMediaClient.class)
-                                .updateAcfReportField("any-slug", 42))
-                    .isInstanceOf(IllegalStateException.class));
-  }
-
-  @Test
-  void uploadRefusesToRunWhenNoWordPressPropertyIsConfigured() {
-    contextRunner
-        .withPropertyValues("investment-report-publishing.enabled=true")
-        .run(
-            context ->
-                assertThatThrownBy(
-                        () ->
-                            context
-                                .getBean(WordPressMediaClient.class)
-                                .upload("report.pdf", new byte[] {1}))
-                    .isInstanceOf(IllegalStateException.class));
-  }
-
-  @Test
-  void publishingRefusesToRunWhenTheAppPasswordIsBlank() {
-    contextRunner
-        .withPropertyValues(
-            "investment-report-publishing.enabled=true",
-            "investment-report-publishing.wordpress.api-base=https://example.test/wp-json/wp/v2",
-            "investment-report-publishing.wordpress.username=wp-user",
-            "investment-report-publishing.wordpress.app-password=")
-        .run(
-            context ->
-                assertThatThrownBy(
-                        () ->
-                            context
-                                .getBean(WordPressMediaClient.class)
-                                .updateAcfReportField("any-slug", 42))
-                    .isInstanceOf(IllegalStateException.class));
-  }
-
-  @Test
-  void wordPressClientIsCreatedWhenAllPropertiesArePresent() {
-    contextRunner
-        .withPropertyValues(
-            "investment-report-publishing.enabled=true",
-            "investment-report-publishing.wordpress.api-base=https://example.test/wp-json/wp/v2",
-            "investment-report-publishing.wordpress.username=wp-user",
-            "investment-report-publishing.wordpress.app-password=wp-password")
-        .run(context -> assertThat(context).hasSingleBean(WordPressMediaClient.class));
-  }
-
-  @Test
-  void contextStartsWithOnlyThePageReaderWhenPublishingIsDisabled() {
+  void contextStartsWithThePageReaderWhenNoSiteIsConfigured() {
     contextRunner.run(
         context -> {
           assertThat(context).hasNotFailed();
-          assertThat(context).doesNotHaveBean(WordPressMediaClient.class);
           assertThat(context).hasSingleBean(WordPressPageReader.class);
         });
   }
 
   @Test
-  void pageReaderSendsNoCredentialsEvenWhenPublishingIsConfigured() throws Exception {
+  void pageReaderReadsTheConfiguredSiteWithoutCredentials() throws Exception {
     List<Boolean> requestsCarryingCredentials = new CopyOnWriteArrayList<>();
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
@@ -113,11 +43,8 @@ class WordPressConfigurationTest {
     try {
       contextRunner
           .withPropertyValues(
-              "investment-report-publishing.enabled=true",
               "investment-report-publishing.wordpress.api-base=http://127.0.0.1:"
-                  + server.getAddress().getPort(),
-              "investment-report-publishing.wordpress.username=wp-user",
-              "investment-report-publishing.wordpress.app-password=wp-password")
+                  + server.getAddress().getPort())
           .run(
               context ->
                   assertThat(

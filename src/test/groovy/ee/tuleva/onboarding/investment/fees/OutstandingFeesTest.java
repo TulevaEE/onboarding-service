@@ -3,7 +3,6 @@ package ee.tuleva.onboarding.investment.fees;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.MANAGEMENT_FEE_PAYMENT_THRESHOLD;
 import static ee.tuleva.onboarding.investment.fees.FeeType.DEPOT;
 import static ee.tuleva.onboarding.investment.fees.FeeType.MANAGEMENT;
-import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.MANAGEMENT_FEE_PAYMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 import static java.util.stream.Collectors.toMap;
@@ -180,9 +179,8 @@ class OutstandingFeesTest {
 
   private void givenDebits(LocalDate date, LedgerEntryAmount... debits) {
     given(
-            navLedgerRepository.findEntriesByTransactionTypeBetween(
-                "MANAGEMENT_FEE:TUK75",
-                MANAGEMENT_FEE_PAYMENT,
+            navLedgerRepository.findManagementFeePaymentsBetween(
+                TUK75,
                 startOf(FIRST_MONTH_SETTLED_BY_PAYMENT.plusMonths(1)),
                 startOf(date.plusDays(1))))
         .willReturn(List.of(debits));

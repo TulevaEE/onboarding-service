@@ -5,10 +5,9 @@ import static ee.tuleva.onboarding.event.TrackableEventType.SAVINGS_FUND_REDEMPT
 import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.*;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
-import static java.math.BigDecimal.ZERO;
-import static java.math.RoundingMode.HALF_UP;
 
 import ee.tuleva.onboarding.auth.ClientConnection;
+import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.company.BoardMembershipService;
 import ee.tuleva.onboarding.currency.Currency;
@@ -17,6 +16,7 @@ import ee.tuleva.onboarding.event.TrackableEventType;
 import ee.tuleva.onboarding.iban.IbanValidator;
 import ee.tuleva.onboarding.ledger.LedgerService;
 import ee.tuleva.onboarding.ledger.SavingsFundLedger;
+import ee.tuleva.onboarding.ledger.UnitBalanceViolationException;
 import ee.tuleva.onboarding.party.PartyId;
 import ee.tuleva.onboarding.savings.FundNavProvider;
 import ee.tuleva.onboarding.savings.SavingFundDeadlinesService;
@@ -44,8 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RedemptionService {
 
-  private static final int FUND_UNITS_SCALE = 5;
-  private static final BigDecimal MAX_WITHDRAWAL_TOLERANCE = new BigDecimal("0.01");
   private static final Set<RedemptionRequest.Status> CANCELLABLE_STATUSES =
       Set.of(RESERVED, VERIFIED);
 
@@ -81,11 +79,10 @@ public class RedemptionService {
     validateIbanBelongsToParty(canonicalIban, partyId);
 
     BigDecimal nav = navProvider.getDisplayNav(TKF100);
-    BigDecimal availableUnits = getEffectiveAvailableFundUnits(partyId);
-    BigDecimal fundUnits = convertAmountToFundUnits(amount, nav, availableUnits);
+    BigDecimal fundUnits =
+        new HeldFundUnits(getEffectiveAvailableFundUnits(partyId)).toRedeem(amount, nav);
 
-    validateFundUnits(fundUnits, availableUnits);
-
+    ClientOrigin origin = clientConnection.origin();
     RedemptionRequest request =
         RedemptionRequest.builder()
             .userId(authenticatedPerson.getUserIdOrThrow())
@@ -95,12 +92,12 @@ public class RedemptionService {
             .requestedAmount(amount)
             .customerIban(canonicalIban)
             .status(RESERVED)
+            .requestOrigin(origin)
             .build();
 
     RedemptionRequest saved = redemptionRequestRepository.save(request);
 
-    savingsFundLedger.reserveFundUnitsForRedemption(
-        LedgerRefs.from(partyId), fundUnits, saved.getId());
+    reserveFundUnits(partyId, fundUnits, saved.getId());
     log.info(
         "Created redemption request: id={}, userId={}, party={}, requestedAmount={}, fundUnits={}, nav={}, customerIban={}",
         saved.getId(),
@@ -127,7 +124,7 @@ public class RedemptionService {
             authenticatedPerson,
             SAVINGS_FUND_REDEMPTION_REQUESTED,
             Map.of("redemptionRequestId", saved.getId(), "amount", amount),
-            clientConnection.origin()));
+            origin));
 
     if (!authenticatedPerson.isActingAsSelf() && partyId.type() == PartyId.Type.PERSON) {
       applicationEventPublisher.publishEvent(
@@ -143,22 +140,13 @@ public class RedemptionService {
     return saved;
   }
 
-  private BigDecimal convertAmountToFundUnits(
-      BigDecimal amount, BigDecimal nav, BigDecimal availableUnits) {
-    BigDecimal fundUnits = amount.divide(nav, FUND_UNITS_SCALE, HALF_UP);
-    BigDecimal maxWithdrawalValue = availableUnits.multiply(nav);
-    BigDecimal difference = amount.subtract(maxWithdrawalValue).abs();
-
-    if (difference.compareTo(MAX_WITHDRAWAL_TOLERANCE) <= 0) {
-      log.info(
-          "Max withdrawal detected: requestedAmount={}, maxValue={}, roundingToAllUnits={}",
-          amount,
-          maxWithdrawalValue,
-          availableUnits);
-      return availableUnits;
+  private void reserveFundUnits(PartyId partyId, BigDecimal fundUnits, UUID redemptionRequestId) {
+    try {
+      savingsFundLedger.reserveFundUnitsForRedemption(
+          LedgerRefs.from(partyId), fundUnits, redemptionRequestId);
+    } catch (UnitBalanceViolationException concurrentRequestTookTheUnits) {
+      throw new InsufficientFundUnitsException(fundUnits, concurrentRequestTookTheUnits);
     }
-
-    return fundUnits;
   }
 
   public List<RedemptionRequest> getPendingRedemptionsForParty(PartyId partyId) {
@@ -235,17 +223,6 @@ public class RedemptionService {
     }
     if (!savingsFundOnboardingService.isOnboardingCompleted(partyId)) {
       throw new IllegalStateException("Savings fund onboarding not completed: party=" + partyId);
-    }
-  }
-
-  private void validateFundUnits(BigDecimal fundUnits, BigDecimal effectiveAvailable) {
-    if (fundUnits.compareTo(effectiveAvailable) > 0) {
-      throw new IllegalArgumentException(
-          "Insufficient fund units: requested=" + fundUnits + ", available=" + effectiveAvailable);
-    }
-
-    if (fundUnits.compareTo(ZERO) <= 0) {
-      throw new IllegalArgumentException("Fund units must be positive: " + fundUnits);
     }
   }
 

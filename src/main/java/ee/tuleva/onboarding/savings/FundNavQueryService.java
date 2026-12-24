@@ -26,6 +26,10 @@ public class FundNavQueryService {
     return navReportRepository.existsPublishedByNavDateAndFundCode(navDate, fundCode);
   }
 
+  public boolean isHeldForReview(String fundCode, LocalDate navDate) {
+    return navReportRepository.isHeldForReview(fundCode, navDate);
+  }
+
   public Optional<BigDecimal> findPublishedNavPerUnit(String fundCode, LocalDate navDate) {
     return navReportRepository.findPublishedNavPerUnit(navDate, fundCode, NAV_ACCOUNT_TYPE);
   }
@@ -58,6 +62,11 @@ public class FundNavQueryService {
 
   public Optional<BigDecimal> findFeeBaseComponentTotal(String fundCode, LocalDate navDate) {
     return sumForPublishedCalculation(fundCode, navDate, FEE_BASE_ACCOUNT_TYPES);
+  }
+
+  public Optional<BigDecimal> findLatestFeeBaseComponentTotal(String fundCode, LocalDate navDate) {
+    return navReportRepository.sumLatestCalculationMarketValueByAccountTypes(
+        fundCode, navDate, FEE_BASE_ACCOUNT_TYPES);
   }
 
   public List<LocalDate> findPublishedNavDatesBetween(

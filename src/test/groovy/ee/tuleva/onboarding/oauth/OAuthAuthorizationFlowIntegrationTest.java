@@ -63,6 +63,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -114,6 +115,11 @@ class OAuthAuthorizationFlowIntegrationTest {
   @AfterEach
   void resetClock() {
     ClockHolder.setDefaultClock();
+  }
+
+  @AfterTransaction
+  void deleteTheSubjectsInsertedInTheirOwnTransactions() {
+    jdbcClient.sql("DELETE FROM oauth_subject").update();
   }
 
   @Test

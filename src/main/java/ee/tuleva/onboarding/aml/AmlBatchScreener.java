@@ -66,7 +66,7 @@ class AmlBatchScreener {
       int failureCount =
           screenBatch(ScreeningBatch.THIRD_PILLAR, unscreened, c -> Countries.of(c.country()));
       sendToAmlChannel(
-          "III sammas (%s): viimase 12 kuu jooksul kontrollimata %d, kontrollitud %d, tõrkeid %d"
+          "III sammas (%s): kontrolli vajas %d (viimase 12 kuu jooksul kontrollimata), kontrolliti %d, tõrkeid %d"
               .formatted(
                   snapshotLabel(snapshotDate),
                   unscreened.size(),

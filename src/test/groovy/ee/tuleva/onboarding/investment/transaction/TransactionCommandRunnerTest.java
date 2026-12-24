@@ -14,23 +14,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.inOrder;
 
+import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
+import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,14 +44,31 @@ import org.springframework.web.server.ResponseStatusException;
 class TransactionCommandRunnerTest {
 
   private static final LocalDate AS_OF_DATE = LocalDate.parse("2026-06-10");
+  private static final Actor ADMIN = new TokenOperator("admin");
+  private static final Actor OPERATOR_9 = new TokenOperator("operator-9");
+  private static final Actor THE_DASHBOARDS_STATED_PERSON =
+      new StatementOperator("operator@tuleva.ee", "Test Operator", "statement-1");
 
   @Mock private TransactionCommandRepository commandRepository;
   @Mock private TransactionAuditEventRepository auditEventRepository;
   @Mock private TransactionPreparationService preparationService;
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
+  @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private EntityManager entityManager;
 
-  @InjectMocks private TransactionCommandRunner runner;
+  private TransactionCommandRunner runner;
+
+  @BeforeEach
+  void setUp() {
+    runner =
+        new TransactionCommandRunner(
+            commandRepository,
+            auditEventRepository,
+            preparationService,
+            inputGateNotifier,
+            summaryNotifier,
+            entityManager);
+  }
 
   private static TransactionBatch batch(Long id, BatchStatus status) {
     return TransactionBatch.builder()
@@ -92,8 +114,18 @@ class TransactionCommandRunnerTest {
     TransactionCommandResponse response =
         runner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, Map.of("IE00BFG1TM61", "1000.00"), null, null),
-            "operator-9");
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                Map.of("IE00BFG1TM61", "1000.00"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
+            OPERATOR_9);
 
     then(commandRepository)
         .should()
@@ -120,12 +152,13 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-            "admin");
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+            ADMIN);
 
     InOrder inOrder = inOrder(preparationService, inputGateNotifier);
     then(preparationService).should(inOrder).processCommand(any());
-    then(inputGateNotifier).should(inOrder).notifyStopped(List.of(stop));
+    then(inputGateNotifier).should(inOrder).notifyStopped(List.of(stop), ADMIN);
     assertThat(response.orders()).isEmpty();
   }
 
@@ -141,10 +174,10 @@ class TransactionCommandRunnerTest {
     assertThatThrownBy(
             () ->
                 runner.createAndProcessAll(
-                    List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, "admin", Map.of()))
+                    List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of()))
         .isInstanceOf(IllegalStateException.class);
 
-    then(inputGateNotifier).should().notifyStopped(List.of(tuk75));
+    then(inputGateNotifier).should().notifyStopped(List.of(tuk75), ADMIN);
   }
 
   @Test
@@ -160,9 +193,139 @@ class TransactionCommandRunnerTest {
                   default -> new ProcessCommandResult(batch(10L, DRAFT), List.of());
                 });
 
-    runner.createAndProcessAll(null, REBALANCE, AS_OF_DATE, "admin", Map.of());
+    runner.createAndProcessAll(null, REBALANCE, AS_OF_DATE, ADMIN, Map.of());
 
-    then(inputGateNotifier).should().notifyStopped(List.of(tuk75, tuk00));
+    then(inputGateNotifier).should().notifyStopped(List.of(tuk75, tuk00), ADMIN);
+  }
+
+  @Test
+  void createAndProcess_recordsThePersonTheDashboardStatedByTheirEmail() {
+    given(preparationService.processCommand(any()))
+        .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
+
+    runner.createAndProcess(
+        new CreateTransactionCommandRequest(
+            TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+        THE_DASHBOARDS_STATED_PERSON);
+
+    then(commandRepository)
+        .should()
+        .save(
+            TransactionCommand.builder()
+                .fund(TUK75)
+                .mode(REBALANCE)
+                .asOfDate(AS_OF_DATE)
+                .manualAdjustments(Map.of())
+                .actor("operator@tuleva.ee")
+                .status(PROCESSING)
+                .build());
+  }
+
+  @Test
+  void createAndProcessAll_namesThePersonTheDashboardStatedOnTheGateStop() {
+    var tuk75 = stopped(TUK75);
+    given(preparationService.processCommand(any())).willReturn(tuk75);
+
+    runner.createAndProcessAll(
+        List.of(TUK75), REBALANCE, AS_OF_DATE, THE_DASHBOARDS_STATED_PERSON, Map.of());
+
+    then(inputGateNotifier).should().notifyStopped(List.of(tuk75), THE_DASHBOARDS_STATED_PERSON);
+  }
+
+  @Test
+  void createAndProcessAll_withoutAMode_leavesEachFundsModeToItsSuggestion_andSummarisesTheRun() {
+    var tuk75 = stopped(TUK75);
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation ->
+                invocation.<TransactionCommand>getArgument(0).getFund() == TUK75 ? tuk75 : drafted);
+
+    runner.createAndProcessAll(List.of(TUK75, TUK00), null, AS_OF_DATE, ADMIN, Map.of());
+
+    InOrder inOrder = inOrder(inputGateNotifier, summaryNotifier);
+    then(inputGateNotifier).should(inOrder).notifyStopped(List.of(tuk75), ADMIN);
+    then(summaryNotifier)
+        .should(inOrder)
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream().allMatch(fund -> fund.command().getMode() == null)
+                        && prepared.get(0).outcome() == tuk75
+                        && prepared.get(1).outcome() == drafted),
+            eq(ADMIN));
+  }
+
+  @Test
+  void
+      createAndProcessAll_aFundWhoseProcessingThrows_isSummarisedAsFailed_andTheErrorStillReachesTheCaller() {
+    var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
+    given(preparationService.processCommand(any()))
+        .willReturn(drafted)
+        .willThrow(new IllegalStateException("Commit failed"));
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcessAll(
+                    List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of()))
+        .isInstanceOf(IllegalStateException.class);
+
+    then(summaryNotifier)
+        .should()
+        .notifyReady(
+            argThat(
+                prepared ->
+                    prepared.stream()
+                            .map(fund -> fund.command().getFund())
+                            .toList()
+                            .equals(List.of(TUK75, TUK00))
+                        && prepared.stream()
+                            .map(TradePrepSummaryNotifier.PreparedFund::outcome)
+                            .toList()
+                            .equals(List.of(drafted, new CommandOutcome.Failed()))),
+            eq(ADMIN));
+  }
+
+  @Test
+  void
+      createAndProcess_aCommandWhoseCommitFails_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun_andTheErrorReachesTheCaller() {
+    var commitFailed = new IllegalStateException("Commit failed");
+    List<List<Object>> recordedStates = new ArrayList<>();
+    given(preparationService.processCommand(any()))
+        .willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              command.setSuggestedMode(SuggestedMode.BUY);
+              command.setMode(TransactionMode.BUY);
+              command.setBatchId(10L);
+              throw commitFailed;
+            });
+    willAnswer(
+            invocation -> {
+              TransactionCommand command = invocation.getArgument(0);
+              return recordedStates.add(
+                  Arrays.asList(
+                      command.getFund(),
+                      command.getMode(),
+                      command.getSuggestedMode(),
+                      command.getBatchId()));
+            })
+        .given(preparationService)
+        .recordFailedRun(any(), eq(commitFailed));
+
+    assertThatThrownBy(
+            () ->
+                runner.createAndProcess(
+                    new CreateTransactionCommandRequest(
+                        TUK75, null, AS_OF_DATE, null, null, null, null, null, null, null, null),
+                    ADMIN))
+        .isSameAs(commitFailed);
+
+    assertThat(recordedStates).containsExactly(Arrays.asList(TUK75, null, null, null));
   }
 
   private static CommandOutcome.StoppedByInputGates stopped(TulevaFund fund) {
@@ -175,7 +338,7 @@ class TransactionCommandRunnerTest {
     given(preparationService.processCommand(any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
-    runner.createAndProcessAll(List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, "admin", Map.of());
+    runner.createAndProcessAll(List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of());
 
     InOrder inOrder = inOrder(entityManager, commandRepository, preparationService);
     then(entityManager).should(inOrder).clear();
@@ -192,8 +355,9 @@ class TransactionCommandRunnerTest {
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
-        new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-        "admin");
+        new CreateTransactionCommandRequest(
+            TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+        ADMIN);
 
     then(commandRepository)
         .should()
@@ -220,8 +384,13 @@ class TransactionCommandRunnerTest {
             AS_OF_DATE,
             null,
             new CashOverride(new BigDecimal("40000.00"), "Gateway balance at 10:15"),
+            null,
+            null,
+            null,
+            null,
+            null,
             null),
-        "operator-9");
+        OPERATOR_9);
 
     then(commandRepository)
         .should()
@@ -246,8 +415,18 @@ class TransactionCommandRunnerTest {
     TransactionCommandResponse response =
         runner.createAndProcess(
             new CreateTransactionCommandRequest(
-                TUK75, REBALANCE, AS_OF_DATE, null, null, Set.of("IE00BMDBMY19", "IE00BFG1TM61")),
-            "operator-9");
+                TUK75,
+                REBALANCE,
+                AS_OF_DATE,
+                null,
+                null,
+                Set.of("IE00BMDBMY19", "IE00BFG1TM61"),
+                null,
+                null,
+                null,
+                null,
+                null),
+            OPERATOR_9);
 
     then(commandRepository)
         .should()
@@ -283,8 +462,13 @@ class TransactionCommandRunnerTest {
                 AS_OF_DATE,
                 null,
                 new CashOverride(new BigDecimal("40000.00"), "Gateway balance at 10:15"),
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
-            "admin");
+            ADMIN);
 
     assertThat(response.cash()).isEqualByComparingTo("40000.00");
     assertThat(response.cashComment()).isEqualTo("Gateway balance at 10:15");
@@ -304,8 +488,9 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-            "admin");
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+            ADMIN);
 
     assertThat(response.status()).isEqualTo(FAILED);
     assertThat(response.errorMessage()).isEqualTo("No positions found");
@@ -318,7 +503,7 @@ class TransactionCommandRunnerTest {
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     List<TransactionCommandResponse> responses =
-        runner.createAndProcessAll(null, REBALANCE, AS_OF_DATE, "admin", Map.of());
+        runner.createAndProcessAll(null, REBALANCE, AS_OF_DATE, ADMIN, Map.of());
 
     assertThat(responses)
         .extracting(TransactionCommandResponse::fund)
@@ -331,7 +516,7 @@ class TransactionCommandRunnerTest {
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     List<TransactionCommandResponse> responses =
-        runner.createAndProcessAll(List.of(TUK75), REBALANCE, AS_OF_DATE, "admin", Map.of());
+        runner.createAndProcessAll(List.of(TUK75), REBALANCE, AS_OF_DATE, ADMIN, Map.of());
 
     assertThat(responses).extracting(TransactionCommandResponse::fund).containsExactly(TUK75);
   }
@@ -345,7 +530,7 @@ class TransactionCommandRunnerTest {
         List.of(TUK75, TUV100),
         REBALANCE,
         AS_OF_DATE,
-        "admin",
+        ADMIN,
         Map.of(TUK75, new CashOverride(new BigDecimal("40000"), "Gateway balance at 10:15")));
 
     then(commandRepository)
@@ -369,7 +554,7 @@ class TransactionCommandRunnerTest {
                     List.of(TUK75),
                     REBALANCE,
                     AS_OF_DATE,
-                    "admin",
+                    ADMIN,
                     Map.of(TUV100, new CashOverride(BigDecimal.ONE, "Gateway balance at 10:15"))))
         .isInstanceOf(ResponseStatusException.class)
         .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
@@ -397,9 +582,40 @@ class TransactionCommandRunnerTest {
 
     TransactionCommandResponse response =
         runner.createAndProcess(
-            new CreateTransactionCommandRequest(TUK75, REBALANCE, AS_OF_DATE, null, null, null),
-            "admin");
+            new CreateTransactionCommandRequest(
+                TUK75, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+            ADMIN);
 
     assertThat(response.calculationSnapshot()).isEqualTo(payload);
+  }
+
+  @Test
+  void createAndProcess_aFundStoppedByItsInputGates_answersWithEachFailureByItsKind() {
+    given(preparationService.processCommand(any())).willReturn(stopped(TUK75));
+
+    TransactionCommandResponse response =
+        runner.createAndProcess(
+            CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+            ADMIN);
+
+    assertThat(response.inputGateFailures())
+        .containsExactly(
+            new GateFailure(
+                InputGateFailureKind.NO_R45_LOADED,
+                new InputGateFailure.NoR45Loaded(AS_OF_DATE).slackLine(),
+                Map.of("reportTypes", List.of("R45"), "reportDate", "2026-06-10")));
+  }
+
+  @Test
+  void createAndProcess_aCalculatedFund_answersWithNoGateFailures() {
+    given(preparationService.processCommand(any()))
+        .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
+
+    TransactionCommandResponse response =
+        runner.createAndProcess(
+            CreateTransactionCommandRequest.withOnlyCash(TUK75, REBALANCE, AS_OF_DATE, null),
+            ADMIN);
+
+    assertThat(response.inputGateFailures()).isEmpty();
   }
 }

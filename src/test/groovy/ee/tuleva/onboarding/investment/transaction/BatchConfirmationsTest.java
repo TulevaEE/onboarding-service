@@ -39,6 +39,7 @@ class BatchConfirmationsTest {
 
   @Mock private TransactionBatchRepository batchRepository;
   @Mock private TransactionAuditEventRepository auditEventRepository;
+  @Mock private PreTradeCheckGate preTradeCheckGate;
 
   @Spy
   private TwoConfirmationsRule rule =
@@ -95,6 +96,25 @@ class BatchConfirmationsTest {
     InOrder inOrder = inOrder(batchRepository, auditEventRepository);
     then(batchRepository).should(inOrder).lockAgainstConcurrentChange(batch);
     then(auditEventRepository).should(inOrder).countOrderEventsInBatch(10L, "ORDER_TYPE_CHANGED");
+  }
+
+  @Test
+  void giveFirst_onADraftWhosePreTradeChecksFoundAnError_isRefusedAndRecordsNothing() {
+    willThrow(new TransactionBatchRefusedException("C3 below reserve_hard"))
+        .given(preTradeCheckGate)
+        .requireConfirmable(batch);
+
+    assertThatThrownBy(() -> confirmations.giveFirst(batch, 3L, PORTFOLIO_MANAGER))
+        .isInstanceOf(TransactionBatchRefusedException.class);
+    then(batchRepository).shouldHaveNoInteractions();
+    then(auditEventRepository).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void requireConfirmable_asksThePreTradeCheckGate() {
+    confirmations.requireConfirmable(batch);
+
+    then(preTradeCheckGate).should().requireConfirmable(batch);
   }
 
   @Test
@@ -160,28 +180,28 @@ class BatchConfirmationsTest {
   }
 
   @Test
-  void lockForOrderTypeChange_movesTheBatchVersionUnderALock() {
-    confirmations.lockForOrderTypeChange(batch);
+  void lockForDraftChange_movesTheBatchVersionUnderALock() {
+    confirmations.lockForDraftChange(batch);
 
     then(batchRepository).should().lockAgainstConcurrentConfirmation(batch);
   }
 
   @Test
-  void lockForOrderTypeChange_batchChangedSinceItWasLoaded_throwsConflict() {
+  void lockForDraftChange_batchChangedSinceItWasLoaded_throwsConflict() {
     willThrow(new ObjectOptimisticLockingFailureException(TransactionBatch.class, 10L))
         .given(batchRepository)
         .lockAgainstConcurrentConfirmation(batch);
 
-    assertRefused(() -> confirmations.lockForOrderTypeChange(batch), CONFLICT);
+    assertRefused(() -> confirmations.lockForDraftChange(batch), CONFLICT);
   }
 
   @Test
-  void lockForOrderTypeChange_lockNotAcquired_throwsConflict() {
+  void lockForDraftChange_lockNotAcquired_throwsConflict() {
     willThrow(new CannotAcquireLockException("lock timeout"))
         .given(batchRepository)
         .lockAgainstConcurrentConfirmation(batch);
 
-    assertRefused(() -> confirmations.lockForOrderTypeChange(batch), CONFLICT);
+    assertRefused(() -> confirmations.lockForDraftChange(batch), CONFLICT);
   }
 
   private void givenFirstConfirmations(TransactionAuditEvent... firstConfirmations) {

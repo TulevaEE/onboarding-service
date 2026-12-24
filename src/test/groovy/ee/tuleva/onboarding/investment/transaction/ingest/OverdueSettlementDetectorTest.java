@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.EXECUTED;
 import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
+import static ee.tuleva.onboarding.investment.transaction.RegisterCorrectionKind.EXPECTED_SETTLEMENT_DATE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -25,7 +26,10 @@ import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.transaction.InstrumentType;
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrection;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrectionRepository;
 import ee.tuleva.onboarding.investment.transaction.SettlementDateCalculator;
+import ee.tuleva.onboarding.investment.transaction.SettlementDateCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -56,6 +60,7 @@ class OverdueSettlementDetectorTest {
 
   @Mock private PublicHolidays publicHolidays;
   @Mock private TransactionExecutionRepository executionRepository;
+  @Mock private RegisterCorrectionRepository correctionRepository;
   @Mock private ModelPortfolioAllocationRepository allocationRepository;
   @Mock private InstrumentReferenceService instrumentReferenceService;
 
@@ -70,7 +75,10 @@ class OverdueSettlementDetectorTest {
 
   private OverdueSettlementDetector detector() {
     return new OverdueSettlementDetector(
-        publicHolidays, settlementDateCalculator(), executionRepository);
+        publicHolidays,
+        settlementDateCalculator(),
+        executionRepository,
+        new SettlementDateCorrections(correctionRepository));
   }
 
   private void givenProvider(String isin, Provider provider) {
@@ -206,6 +214,40 @@ class OverdueSettlementDetectorTest {
   }
 
   @Test
+  void collectOverdue_executedOrder_isOverdueByTheLatestCorrectionOfItsExpectedDate() {
+    TransactionOrder executed =
+        order(2L, FUND, EXECUTED, dateOnly(2026, 5, 4), TUV100, "EE3600109443", PRESENT_UUID);
+    TransactionExecution piece = execution(7L, 2L, LocalDate.of(2026, 5, 20), "REF2");
+    given(executionRepository.findByOrderIdIn(any())).willReturn(List.of(piece));
+    given(correctionRepository.findByKindAndExecutionIds(any(), any()))
+        .willReturn(
+            List.of(
+                expectedDateCorrection(1L, piece, LocalDate.of(2026, 5, 22)),
+                expectedDateCorrection(2L, piece, LocalDate.of(2026, 5, 13))));
+
+    List<OverdueLine> overdue =
+        detector().collectOverdue(TODAY, true, Set.of(PRESENT_UUID), Set.of(), List.of(executed));
+
+    assertThat(overdue)
+        .containsExactly(new OverdueLine(executed, EXECUTED, LocalDate.of(2026, 5, 13)));
+  }
+
+  @Test
+  void collectOverdue_executedOrderWhoseExpectedDateIsCorrectedLater_isNoLongerOverdue() {
+    TransactionOrder executed =
+        order(2L, FUND, EXECUTED, dateOnly(2026, 5, 4), TUV100, "EE3600109443", PRESENT_UUID);
+    TransactionExecution piece = execution(7L, 2L, LocalDate.of(2026, 5, 13), "REF2");
+    given(executionRepository.findByOrderIdIn(any())).willReturn(List.of(piece));
+    given(correctionRepository.findByKindAndExecutionIds(any(), any()))
+        .willReturn(List.of(expectedDateCorrection(1L, piece, LocalDate.of(2026, 5, 20))));
+
+    List<OverdueLine> overdue =
+        detector().collectOverdue(TODAY, true, Set.of(PRESENT_UUID), Set.of(), List.of(executed));
+
+    assertThat(overdue).isEmpty();
+  }
+
+  @Test
   void collectOverdue_executedPresentViaOurRef_isReportedOverdue() {
     // Order has no client ref; presence in the report is detected via the execution's Our ref.
     TransactionOrder executed =
@@ -331,6 +373,26 @@ class OverdueSettlementDetectorTest {
         .reportDate(reportDate)
         .rawData(List.of())
         .metadata(asOfDate == null ? Map.of() : Map.of("asOfDate", asOfDate))
+        .build();
+  }
+
+  private static TransactionExecution execution(
+      long id, long orderId, LocalDate scheduledSettlementDate, String brokerTransactionId) {
+    TransactionExecution execution =
+        execution(orderId, scheduledSettlementDate, brokerTransactionId);
+    execution.setId(id);
+    return execution;
+  }
+
+  private static RegisterCorrection expectedDateCorrection(
+      long id, TransactionExecution execution, LocalDate correctedDate) {
+    return RegisterCorrection.builder()
+        .id(id)
+        .correctionKind(EXPECTED_SETTLEMENT_DATE)
+        .orderId(execution.getOrderId())
+        .executionId(execution.getId())
+        .previousDate(execution.getScheduledSettlementDate())
+        .correctedDate(correctedDate)
         .build();
   }
 

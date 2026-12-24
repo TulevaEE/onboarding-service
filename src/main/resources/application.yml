@@ -4,12 +4,16 @@ server:
   error:
     whitelabel.enabled: false
     include-exception: true
-  forward-headers-strategy: NATIVE
+  request:
+    header:
+      forwarded:
+        strategy: web-server
   tomcat:
     remoteip:
       remote-ip-header: x-forwarded-for
       protocol-header: x-forwarded-proto
-    redirect-context-root: false
+    servlet:
+      redirect-context-root: false
     relaxed-query-chars: [ "[", "]" ]
   servlet:
     session:
@@ -66,11 +70,6 @@ mandrill:
 mailchimp:
   url: https://us13.api.mailchimp.com/3.0
   listId: abc
-opensanctions:
-  url: https://yente.tuleva.ee
-  connect-timeout: 5s
-  read-timeout: 30s
-  retry-delay: 500ms
 aml-service:
   url: https://aml-service.tuleva.ee
   api-token: ${AML_SERVICE_API_TOKEN:}
@@ -80,6 +79,9 @@ aml-service:
   high-risk-read-timeout: 2s
   kyc-onboarding-connect-timeout: 1s
   kyc-onboarding-read-timeout: 3s
+  screening-connect-timeout: 5s
+  # Just under aml-service's ALB idle timeout and above its worst case with its own yente retries.
+  screening-read-timeout: 118s
 
 eodhd:
   api-token: ${EODHD_API_TOKEN:}
@@ -92,6 +94,12 @@ admin:
   ops-token: ${ADMIN_OPS_TOKEN:}
   # Per-operator registry tokens bind from env vars: ADMIN_OPERATORTOKENS_<NAME>=<token>.
   # The name becomes the audited actor; api-token still works but audits as "shared-admin-token".
+  # The ops dashboard's statement keys pin as operator-statement.public-keys.<kid>=<P-256 PEM resource>;
+  # with none pinned every X-Operator-Statement is refused. A statement must name operator-statement.audience
+  # (default onboarding-service); its request body may be at most operator-statement.max-body-size (default 1MB).
+  # A machine's key pins as operator-statement.machine-keys.<kid>.public-key=<P-256 PEM resource> with
+  # operator-statement.machine-keys.<kid>.path=<the one admin path it may sign for>; its statements reach the
+  # handler as a StatedMachine, never as a StatedOperator.
 
 nudge:
   payment-rate-redirect:
@@ -295,8 +303,9 @@ transaction-registry:
       to: ${TRANSACTION_REGISTRY_CUSTODIAN_ORDER_EMAIL_UUID_TO:}
       cc: ${TRANSACTION_REGISTRY_CUSTODIAN_ORDER_EMAIL_UUID_CC:}
   settlement-check:
-    # How far back the daily settlement check scans SENT/EXECUTED orders. Bounds the
-    # scan because orders never transition to SETTLED, so the EXECUTED backlog grows.
+    # How far back (by order time) the settlement check, the pending-report settlement
+    # detection and the bank settlement listener scan for orders not yet SETTLED. A settled
+    # order leaves the scan by its status; one older than this drops out unsettled.
     scan-lookback-days: 60
   seb-fund-confirmation:
     max-nav-dates-after-receipt: 2
@@ -426,6 +435,15 @@ ledger:
 
 contact-change:
   replaced-email-notice-window: 28d
+
+payout-takeover:
+  contact-changed-within: 72h
+  new-iban-within: 30d
+  large-payout-percentage-above: 80
+  signals-that-hold: 2
+  check-timeout: 5s
+  threads: 2
+  queue-capacity: 100
 ---
 spring:
   config:
@@ -570,11 +588,8 @@ google-drive:
   root-folder-id: ${GOOGLE_DRIVE_ROOT_FOLDER_ID:}
 
 investment-report-publishing:
-  enabled: ${INVESTMENT_REPORT_PUBLISHING_ENABLED:false}
   wordpress:
     api-base: ${WP_API_BASE:https://tuleva.ee/wp-json/wp/v2}
-    username: ${WP_USERNAME:}
-    app-password: ${WP_APP_PASSWORD:}
 
 #Sentry environment configuration
 ---

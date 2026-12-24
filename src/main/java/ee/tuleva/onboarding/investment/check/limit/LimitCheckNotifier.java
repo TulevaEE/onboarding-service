@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.notification.OperationsNotificationService.Ch
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,38 +32,32 @@ class LimitCheckNotifier {
   }
 
   void notifyBackfillFailed(Exception failure) {
-    try {
-      notificationService.sendMessage(
-          ("🛑 Limit check backfill FAILED — the re-run that repairs missed days did not complete,"
-                  + " so gaps will persist until it succeeds: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
-    } catch (Exception e) {
-      log.error("Failed to send limit check backfill failure notification", e);
-    }
+    sendFailure(
+        "🛑 Limit check backfill FAILED — the re-run that repairs missed days did not complete,"
+            + " so gaps will persist until it succeeds: error=%s",
+        failure);
   }
 
   void notifyGapFillFailed(Exception failure) {
-    try {
-      notificationService.sendMessage(
-          ("🛑 Limit check gap fill FAILED — the days with no check were not repaired and will be"
-                  + " retried tomorrow: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
-    } catch (Exception e) {
-      log.error("Failed to send limit check gap fill failure notification", e);
-    }
+    sendFailure(
+        "🛑 Limit check gap fill FAILED — the days with no check were not repaired and will be"
+            + " retried tomorrow: error=%s",
+        failure);
   }
 
   void notifyPositionSyncFailed(Exception failure) {
+    sendFailure(
+        "⚠️ Fee accrual position sync failed before the limit check gap fill — the checks below"
+            + " ran against the positions already stored: error=%s",
+        failure);
+  }
+
+  private void sendFailure(String messageTemplate, Exception failure) {
     try {
-      notificationService.sendMessage(
-          ("⚠️ Fee accrual position sync failed before the limit check gap fill — the checks below"
-                  + " ran against the positions already stored: error=%s")
-              .formatted(failure.getMessage()),
-          INVESTMENT);
+      notificationService.sendMessage(messageTemplate.formatted(failure.getMessage()), INVESTMENT);
     } catch (Exception e) {
-      log.error("Failed to send limit check position sync failure notification", e);
+      log.error(
+          "Failed to send limit check failure notification: failure={}", failure.getMessage(), e);
     }
   }
 
@@ -73,9 +68,8 @@ class LimitCheckNotifier {
       return;
     }
     var message = new StringBuilder();
-    if (!run.results().isEmpty()) {
-      message.append(allClearNamingEachFundOnceAndEveryDateCovered(run));
-    }
+    allClearNamingEachFundOnceAndEveryDateCovered(run).ifPresent(message::append);
+    appendHoldingsWithoutALimitRow(message, run);
     appendWhatWasNotChecked(message, run);
     notificationService.sendMessage(message.toString(), INVESTMENT);
   }
@@ -85,28 +79,61 @@ class LimitCheckNotifier {
     var worst = SOFT;
 
     for (var result : run.results()) {
-      worst = worse(worst, appendResultBreaches(body, result));
+      worst = worse(worst, appendPositionBreaches(body, result));
+      worst = worse(worst, appendReserveBreach(body, result));
     }
 
     var message =
         new StringBuilder("%s LIMIT BREACH DETECTED\n".formatted(severityIcon(worst))).append(body);
+    appendHoldingsWithoutALimitRow(message, run);
     appendWhatWasNotChecked(message, run);
     notificationService.sendMessage(message.toString(), INVESTMENT);
   }
 
-  private static String allClearNamingEachFundOnceAndEveryDateCovered(LimitCheckRun run) {
+  private static Optional<String> allClearNamingEachFundOnceAndEveryDateCovered(LimitCheckRun run) {
+    var withinLimits =
+        run.results().stream().filter(r -> r.heldWithoutALimitRow().isEmpty()).toList();
+    if (withinLimits.isEmpty()) {
+      return Optional.empty();
+    }
     var fundNames =
-        run.results().stream()
+        withinLimits.stream()
             .map(r -> r.fund().getCode())
             .distinct()
             .sorted()
             .collect(Collectors.joining(", "));
-    var dates =
-        run.results().stream().map(LimitCheckResult::checkDate).distinct().sorted().toList();
-    return dates.size() == 1
-        ? "✅ Limit check completed: %s within limits on %s".formatted(fundNames, dates.getFirst())
-        : "✅ Limit check completed: %s within limits on %d dates, %s to %s"
-            .formatted(fundNames, dates.size(), dates.getFirst(), dates.getLast());
+    var dates = withinLimits.stream().map(LimitCheckResult::checkDate).distinct().sorted().toList();
+    return Optional.of(
+        dates.size() == 1
+            ? "✅ Limit check completed: %s within limits on %s"
+                .formatted(fundNames, dates.getFirst())
+            : "✅ Limit check completed: %s within limits on %d dates, %s to %s"
+                .formatted(fundNames, dates.size(), dates.getFirst(), dates.getLast()));
+  }
+
+  private void appendHoldingsWithoutALimitRow(StringBuilder message, LimitCheckRun run) {
+    var lines =
+        run.results().stream()
+            .flatMap(
+                result ->
+                    result.heldWithoutALimitRow().stream()
+                        .filter(holding -> holding.severity() == OK)
+                        .map(
+                            holding ->
+                                "\n  %s %s: %s (%s)=%s%%, legal cap=%s%%"
+                                    .formatted(
+                                        result.fund(),
+                                        result.checkDate(),
+                                        holding.label(),
+                                        holding.isin(),
+                                        holding.actualPercent(),
+                                        holding.hardLimitPercent())))
+            .toList();
+    if (lines.isEmpty()) {
+      return;
+    }
+    appendSection(message, "⚠️ Held without a limit row, checked against the legal cap instead:");
+    lines.forEach(message::append);
   }
 
   private void appendWhatWasNotChecked(StringBuilder message, LimitCheckRun run) {
@@ -120,29 +147,20 @@ class LimitCheckNotifier {
     }
     var fundNames =
         run.fundsNotChecked().stream().map(TulevaFund::getCode).collect(Collectors.joining(", "));
-    message
-        .append(message.isEmpty() ? "" : "\n\n")
-        .append("⏸ Not checked: %s — no limits were verified for these".formatted(fundNames));
+    appendSection(
+        message, "⏸ Not checked: %s — no limits were verified for these".formatted(fundNames));
   }
 
   private void appendUnfilledGaps(StringBuilder message, LimitCheckRun run) {
     if (run.unfilledGaps().isEmpty()) {
       return;
     }
-    message
-        .append(message.isEmpty() ? "" : "\n\n")
-        .append("⏸ Not checked — no limits were verified for these days:");
+    appendSection(message, "⏸ Not checked — no limits were verified for these days:");
     run.unfilledGaps().forEach(gap -> message.append("\n  ").append(gap.describe()));
   }
 
-  private BreachSeverity appendResultBreaches(StringBuilder body, LimitCheckResult result) {
-    if (!result.hasBreaches()) {
-      return OK;
-    }
-    var worst = OK;
-    worst = worse(worst, appendPositionBreaches(body, result));
-    worst = worse(worst, appendReserveBreach(body, result));
-    return worst;
+  private void appendSection(StringBuilder message, String heading) {
+    message.append(message.isEmpty() ? "" : "\n\n").append(heading);
   }
 
   private BreachSeverity appendPositionBreaches(StringBuilder body, LimitCheckResult result) {
@@ -150,20 +168,37 @@ class LimitCheckNotifier {
     for (var breach : result.positionBreaches()) {
       if (breach.severity() != OK) {
         worst = worse(worst, breach.severity());
-        body.append(
-            "\n%s [%s] POSITION %s %s: %s=%s%%, soft=%s%%, hard=%s%%"
-                .formatted(
-                    severityIcon(breach.severity()),
-                    breach.severity(),
-                    result.fund(),
-                    result.checkDate(),
-                    breach.label(),
-                    breach.actualPercent(),
-                    breach.softLimitPercent(),
-                    breach.hardLimitPercent()));
+        body.append(positionBreachLine(result, breach));
       }
     }
     return worst;
+  }
+
+  private String positionBreachLine(LimitCheckResult result, PositionBreach breach) {
+    var prefix =
+        "\n%s [%s] POSITION %s %s: "
+            .formatted(
+                severityIcon(breach.severity()),
+                breach.severity(),
+                result.fund(),
+                result.checkDate());
+    return prefix
+        + switch (breach.limitBasis()) {
+          case LIMIT_ROW ->
+              "%s=%s%%, soft=%s%%, hard=%s%%"
+                  .formatted(
+                      breach.label(),
+                      breach.actualPercent(),
+                      breach.softLimitPercent(),
+                      breach.hardLimitPercent());
+          case LEGAL_CAP_WITHOUT_A_LIMIT_ROW ->
+              "%s (%s)=%s%%, no limit row, legal cap=%s%%"
+                  .formatted(
+                      breach.label(),
+                      breach.isin(),
+                      breach.actualPercent(),
+                      breach.hardLimitPercent());
+        };
   }
 
   private BreachSeverity appendReserveBreach(StringBuilder body, LimitCheckResult result) {

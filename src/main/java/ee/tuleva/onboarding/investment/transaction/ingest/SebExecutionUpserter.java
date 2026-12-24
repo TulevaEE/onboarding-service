@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static ee.tuleva.onboarding.investment.transaction.ingest.ExecutionChange.EXECUTION_UPDATED;
+import static ee.tuleva.onboarding.investment.transaction.ingest.ExecutionChange.REGISTER_CORRECTION_REPLACED_BY_SEB;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.investment.transaction.OrderStatus;
@@ -25,6 +27,7 @@ class SebExecutionUpserter {
   private final TransactionExecutionRepository executionRepository;
   private final TransactionOrderRepository orderRepository;
   private final ReconciliationAuditRecorder auditRecorder;
+  private final SebFundConfirmationNavDateWriter navDateWriter;
 
   boolean upsert(
       SebPendingTransactionRow row,
@@ -38,10 +41,17 @@ class SebExecutionUpserter {
       return false;
     }
     Optional<TransactionExecution> existing =
-        executionRepository.findByBrokerTransactionId(
-            requireNonNull(row.ourRef(), "Missing ourRef: orderId=" + order.getId()));
-    if (existing.isPresent()) {
-      TransactionExecution execution = existing.get();
+        executionRepository
+            .findByBrokerTransactionId(
+                requireNonNull(row.ourRef(), "Missing ourRef: orderId=" + order.getId()))
+            .or(() -> executionRecordedByRegisterCorrection(order));
+    TransactionExecution execution;
+    if (existing.isPresent() && existing.get().isRecordedByRegisterCorrection()) {
+      execution = existing.get();
+      replaceRegisterCorrection(
+          execution, row, order, reportDate, asOfDate, sebReportedQuantity, run);
+    } else if (existing.isPresent()) {
+      execution = existing.get();
       Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
       executionMapper.applyTo(execution, row, order);
       if (run.mode() == ReconciliationMode.REPLAY) {
@@ -50,18 +60,53 @@ class SebExecutionUpserter {
       executionRepository.save(execution);
       Map<String, Object> after = executionMapper.mutableFieldsForDeltaAudit(execution);
       if (!before.equals(after)) {
-        auditRecorder.recordExecutionUpdated(
-            order, row, reportDate, before, after, sebReportedQuantity);
+        auditRecorder.recordExecutionChange(
+            EXECUTION_UPDATED, order, row, reportDate, before, after, sebReportedQuantity);
       }
     } else {
-      executionRepository.save(
-          executionMapper.toExecution(row, order, firstListedOn(run, row, asOfDate)));
+      execution = executionMapper.toExecution(row, order, firstListedOn(run, row, asOfDate));
+      executionRepository.save(execution);
       auditRecorder.recordExecutionMatched(order, row, reportDate, sebReportedQuantity);
     }
+    navDateWriter.writeTo(execution, order);
 
     order.setOrderStatus(OrderStatus.EXECUTED);
     orderRepository.save(order);
     return true;
+  }
+
+  private Optional<TransactionExecution> executionRecordedByRegisterCorrection(
+      TransactionOrder order) {
+    return executionRepository.findAllByOrderId(order.getId()).stream()
+        .filter(TransactionExecution::isRecordedByRegisterCorrection)
+        .findFirst();
+  }
+
+  private void replaceRegisterCorrection(
+      TransactionExecution execution,
+      SebPendingTransactionRow row,
+      TransactionOrder order,
+      LocalDate reportDate,
+      LocalDate asOfDate,
+      @Nullable BigDecimal sebReportedQuantity,
+      ReconciliationRun run) {
+    Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
+    executionMapper.replaceWith(execution, row, order, firstListedOn(run, row, asOfDate));
+    executionRepository.save(execution);
+    auditRecorder.recordExecutionChange(
+        REGISTER_CORRECTION_REPLACED_BY_SEB,
+        order,
+        row,
+        reportDate,
+        before,
+        executionMapper.mutableFieldsForDeltaAudit(execution),
+        sebReportedQuantity);
+    log.info(
+        "Register correction's execution replaced by SEB's listing: orderId={}, executionId={},"
+            + " brokerTransactionId={}",
+        order.getId(),
+        execution.getId(),
+        row.ourRef());
   }
 
   void dateByFirstListingOnly(
@@ -81,7 +126,8 @@ class SebExecutionUpserter {
               Map<String, Object> before = executionMapper.mutableFieldsForDeltaAudit(execution);
               execution.setReportedDate(firstListedOn);
               executionRepository.save(execution);
-              auditRecorder.recordExecutionUpdated(
+              auditRecorder.recordExecutionChange(
+                  EXECUTION_UPDATED,
                   owner,
                   row,
                   reportDate,

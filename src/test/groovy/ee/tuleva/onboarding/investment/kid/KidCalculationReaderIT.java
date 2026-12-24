@@ -108,7 +108,16 @@ class KidCalculationReaderIT {
     assertThat(read.getFirst())
         .isEqualTo(
             new KidMonthCalculation(
-                JUNE, june.id(), 1, NOW, june.refusalReasons(), null, List.of(), List.of(), null));
+                JUNE,
+                june.id(),
+                1,
+                NOW,
+                june.refusalReasons(),
+                null,
+                List.of(),
+                List.of(),
+                null,
+                null));
     assertThat(read.get(1).calculationId()).isEqualTo(august.id());
     assertThat(read.get(1).published()).isNull();
     assertThat(read.getLast())
@@ -122,6 +131,7 @@ class KidCalculationReaderIT {
                 new OcfBasis(kid, LocalDate.of(2026, 8, 3), new BigDecimal("0.00500000"), null),
                 SEPTEMBER_AT_HALF_A_PERCENT,
                 SEPTEMBER_COSTS_AT_HALF_A_PERCENT,
+                null,
                 new KidPublication(TKF100, SEPTEMBER, published.id(), PUBLISHER, NOW)));
   }
 

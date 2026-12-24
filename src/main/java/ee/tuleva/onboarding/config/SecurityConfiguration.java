@@ -48,6 +48,8 @@ public class SecurityConfiguration {
     "/v1/kyb/surveys/initial-validation"
   };
 
+  private static final String ENDPOINTS_CHECKING_THEIR_OWN_BEARER_TOKEN = "/admin/aml-service/**";
+
   @Bean
   @SneakyThrows
   public SecurityFilterChain securityFilterChain(
@@ -98,8 +100,7 @@ public class SecurityConfiguration {
                     .access(unlessWard(hasAuthority(USER)))
                     .requestMatchers(writesTo("/v1/**"))
                     .access(unlessWard(hasAuthority(USER)))
-                    .requestMatchers(
-                        GET, "/v1/me/capital", "/v1/me/capital/events", "/v1/capital/total")
+                    .requestMatchers("/v1/me/capital", "/v1/me/capital/events", "/v1/capital/total")
                     .hasAuthority(MEMBER)
                     .requestMatchers(MEMBER_PATHS)
                     .hasAuthority(MEMBER)
@@ -119,7 +120,7 @@ public class SecurityConfiguration {
                     .permitAll()
                     .requestMatchers(GET, "/v1/status")
                     .permitAll()
-                    .requestMatchers(GET, "/v1/members/lookup")
+                    .requestMatchers("/v1/members/lookup")
                     .hasAuthority(MEMBER)
                     .requestMatchers(GET, "/v1/payments/success")
                     .permitAll()
@@ -148,7 +149,11 @@ public class SecurityConfiguration {
                     .logoutSuccessHandler(
                         (request, response, authentication) -> response.setStatus(200)))
         .addFilterBefore(
-            new JwtAuthorizationFilter(jwtTokenUtil, principalService),
+            new JwtAuthorizationFilter(
+                jwtTokenUtil,
+                principalService,
+                PathPatternRequestMatcher.withDefaults()
+                    .matcher(ENDPOINTS_CHECKING_THEIR_OWN_BEARER_TOKEN)),
             UsernamePasswordAuthenticationFilter.class);
 
     return http.build();

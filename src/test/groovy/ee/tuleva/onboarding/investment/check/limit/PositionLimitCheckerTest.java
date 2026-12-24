@@ -1,17 +1,30 @@
 package ee.tuleva.onboarding.investment.check.limit;
 
 import static ee.tuleva.onboarding.investment.check.limit.BreachSeverity.*;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LEGAL_CAP_WITHOUT_A_LIMIT_ROW;
+import static ee.tuleva.onboarding.investment.check.limit.PositionBreach.LimitBasis.LIMIT_ROW;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.investment.portfolio.PositionLimit;
 import ee.tuleva.onboarding.investment.position.FundPosition;
+import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.util.List;
 import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class PositionLimitCheckerTest {
+
+  private static final RecursiveComparisonConfiguration BIG_DECIMALS_BY_VALUE =
+      RecursiveComparisonConfiguration.builder()
+          .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+          .build();
 
   private final PositionLimitChecker checker = new PositionLimitChecker();
 
@@ -80,18 +93,110 @@ class PositionLimitCheckerTest {
                 new BigDecimal("20"),
                 new BigDecimal("15"),
                 new BigDecimal("20"),
-                SOFT));
+                SOFT,
+                LIMIT_ROW));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = TulevaFund.class,
+      names = {"TUK75", "TUK00", "TUV100"})
+  void
+      aPensionFundHoldingWithNoLimitRowAboveTheThirtyPercentLegalCapIsAWarningUntilTheCheckHasRunInProduction(
+          TulevaFund pensionFund) {
+    var heldWithoutARow = position(pensionFund, "IE00UNKNOWN", "Unlisted fund", "300001");
+    var limit = positionLimit("IE00B4L5Y983", "iShares MSCI World", 15, 20);
+
+    var breaches =
+        checker.check(
+            pensionFund, List.of(heldWithoutARow), new BigDecimal("1000000"), List.of(limit));
+
+    assertThat(breaches)
+        .usingRecursiveFieldByFieldElementComparator(BIG_DECIMALS_BY_VALUE)
+        .containsExactly(
+            new PositionBreach(
+                pensionFund,
+                "IE00UNKNOWN",
+                "Unlisted fund",
+                new BigDecimal("30.0001"),
+                new BigDecimal("30"),
+                new BigDecimal("30"),
+                SOFT,
+                LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
   }
 
   @Test
-  void noMatchingLimitSkipsPosition() {
-    var position = position("IE00UNKNOWN", new BigDecimal("500000"));
+  void aPensionFundHoldingWithNoLimitRowAtTheThirtyPercentLegalCapIsNoBreach() {
+    var heldWithoutARow = position(TUK00, "IE00UNKNOWN", "Unlisted fund", "300000");
+
+    var breaches =
+        checker.check(TUK00, List.of(heldWithoutARow), new BigDecimal("1000000"), List.of());
+
+    assertThat(breaches)
+        .usingRecursiveFieldByFieldElementComparator(BIG_DECIMALS_BY_VALUE)
+        .containsExactly(
+            new PositionBreach(
+                TUK00,
+                "IE00UNKNOWN",
+                "Unlisted fund",
+                new BigDecimal("30"),
+                new BigDecimal("30"),
+                new BigDecimal("30"),
+                OK,
+                LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
+  }
+
+  @Test
+  void
+      aTkf100HoldingWithNoLimitRowAboveTheTwentyPercentLegalCapIsAWarningUntilTheCheckHasRunInProduction() {
+    var heldWithoutARow = position(TKF100, "IE00UNKNOWN", "Unlisted fund", "200001");
+
+    var breaches =
+        checker.check(TKF100, List.of(heldWithoutARow), new BigDecimal("1000000"), List.of());
+
+    assertThat(breaches)
+        .usingRecursiveFieldByFieldElementComparator(BIG_DECIMALS_BY_VALUE)
+        .containsExactly(
+            new PositionBreach(
+                TKF100,
+                "IE00UNKNOWN",
+                "Unlisted fund",
+                new BigDecimal("20.0001"),
+                new BigDecimal("20"),
+                new BigDecimal("20"),
+                SOFT,
+                LEGAL_CAP_WITHOUT_A_LIMIT_ROW));
+  }
+
+  @Test
+  void aTkf100HoldingWithNoLimitRowAtTheTwentyPercentLegalCapIsNoBreach() {
+    var heldWithoutARow = position(TKF100, "IE00UNKNOWN", "Unlisted fund", "200000");
+
+    var breaches =
+        checker.check(TKF100, List.of(heldWithoutARow), new BigDecimal("1000000"), List.of());
+
+    assertThat(breaches).extracting(PositionBreach::severity).containsExactly(OK);
+  }
+
+  @Test
+  void aHoldingWithALimitRowIsCheckedAgainstItsRowNotTheLegalCap() {
+    var held = position(TUV100, "IE00B4L5Y983", "Position name", "250000");
     var limit = positionLimit("IE00B4L5Y983", "iShares MSCI World", 15, 20);
-    var totalNav = new BigDecimal("1000000");
 
-    var breaches = checker.check(TUK75, List.of(position), totalNav, List.of(limit));
+    var breaches = checker.check(TUV100, List.of(held), new BigDecimal("1000000"), List.of(limit));
 
-    assertThat(breaches).isEmpty();
+    assertThat(breaches)
+        .usingRecursiveFieldByFieldElementComparator(BIG_DECIMALS_BY_VALUE)
+        .containsExactly(
+            new PositionBreach(
+                TUV100,
+                "IE00B4L5Y983",
+                "iShares MSCI World",
+                new BigDecimal("25"),
+                new BigDecimal("15"),
+                new BigDecimal("20"),
+                HARD,
+                LIMIT_ROW));
   }
 
   @Test
@@ -106,6 +211,15 @@ class PositionLimitCheckerTest {
 
   private FundPosition position(String isin, BigDecimal marketValue) {
     return FundPosition.builder().accountId(isin).fund(TUK75).marketValue(marketValue).build();
+  }
+
+  private FundPosition position(TulevaFund fund, String isin, String name, String marketValue) {
+    return FundPosition.builder()
+        .fund(fund)
+        .accountId(isin)
+        .accountName(name)
+        .marketValue(new BigDecimal(marketValue))
+        .build();
   }
 
   private PositionLimit positionLimit(

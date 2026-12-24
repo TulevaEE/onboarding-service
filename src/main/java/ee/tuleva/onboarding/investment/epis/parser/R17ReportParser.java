@@ -46,6 +46,10 @@ public class R17ReportParser {
     return results;
   }
 
+  public @Nullable LocalDate seisugaDate(String csv) {
+    return findSeisugaDate(csvParser.parse(csv, HEADER_MARKER).preHeaderLines());
+  }
+
   private static void validateSeisugaDate(
       List<String> preHeaderLines, LocalDate lockDate, LocalDate execDate) {
     LocalDate seisuga = findSeisugaDate(preHeaderLines);

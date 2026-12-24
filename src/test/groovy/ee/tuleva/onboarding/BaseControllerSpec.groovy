@@ -19,6 +19,7 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder
 import org.springframework.web.bind.support.WebDataBinderFactory
+import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.NativeWebRequest
 import org.springframework.web.method.support.HandlerMethodArgumentResolver
 import org.springframework.web.method.support.ModelAndViewContainer
@@ -37,6 +38,10 @@ Use @WebMvcTest instead
 class BaseControllerSpec extends Specification {
 
     protected final static JsonMapper mapper = JsonMapper.builder().build()
+
+    def cleanup() {
+        RequestContextHolder.resetRequestAttributes()
+    }
 
     protected MockMvc mockMvc(Object... controllers) {
         getMockMvcWithControllerAdvice(controllers)

@@ -45,9 +45,11 @@ public class FundBalanceSynchronizer
   public SyncResult sync(LocalDate requestDate) {
     FundBalanceSyncContext context =
         FundBalanceSyncContext.builder().requestDate(requestDate).build();
-    SyncResult result = super.syncInternal(context);
-    recordUnitCounts(requestDate);
-    return result;
+    try {
+      return super.syncInternal(context);
+    } finally {
+      recordUnitCounts(requestDate);
+    }
   }
 
   @Transactional

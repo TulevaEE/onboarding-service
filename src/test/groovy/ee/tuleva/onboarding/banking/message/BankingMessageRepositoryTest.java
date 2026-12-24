@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.banking.message.BankMessageType.HISTORIC_STAT
 import static ee.tuleva.onboarding.banking.message.BankMessageType.INTRA_DAY_REPORT;
 import static ee.tuleva.onboarding.banking.message.BankingMessageRepositoryTest.Outcome.FAILED;
 import static ee.tuleva.onboarding.banking.message.BankingMessageRepositoryTest.Outcome.PROCESSED;
+import static ee.tuleva.onboarding.banking.message.BankingMessageRepositoryTest.Outcome.PROCESSED_AND_FAILED;
 import static ee.tuleva.onboarding.banking.message.BankingMessageRepositoryTest.Outcome.UNPROCESSED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -116,6 +117,56 @@ class BankingMessageRepositoryTest {
   }
 
   @Test
+  void unprocessedCurrentDayReports_areTheDaysReportsOfTheAccountThatFailedOrWaitLatestFirst() {
+    var failedUndated = store(IBAN, INTRA_DAY_REPORT, null, "2026-11-20T08:00:00Z", FAILED);
+    var waiting = store(IBAN, INTRA_DAY_REPORT, null, "2026-11-20T09:00:00Z", UNPROCESSED);
+    var failedAfterItsDayWasRead =
+        store(IBAN, INTRA_DAY_REPORT, "2026-11-20", "2026-11-20T07:00:00Z", FAILED);
+    var failedAfterBeingMarkedProcessed =
+        store(IBAN, INTRA_DAY_REPORT, "2026-11-20", "2026-11-20T06:00:00Z", PROCESSED_AND_FAILED);
+    var failedJustAfterMidnightInTallinn =
+        store(IBAN, INTRA_DAY_REPORT, null, "2026-11-19T22:10:00Z", FAILED);
+    store(IBAN, INTRA_DAY_REPORT, "2026-11-20", "2026-11-20T10:00:00Z", PROCESSED);
+    store(OTHER_IBAN, INTRA_DAY_REPORT, null, "2026-11-20T10:05:00Z", FAILED);
+    store(IBAN, HISTORIC_STATEMENT, "2026-11-19", "2026-11-20T10:10:00Z", FAILED);
+    store(IBAN, INTRA_DAY_REPORT, null, "2026-11-19T21:50:00Z", FAILED);
+    store(IBAN, INTRA_DAY_REPORT, null, "2026-11-20T22:00:00Z", FAILED);
+    store(IBAN, INTRA_DAY_REPORT, "2026-11-19", "2026-11-20T10:15:00Z", FAILED);
+
+    assertThat(
+            repository.findUnprocessedCurrentDayReportsLatestFirst(
+                SEB,
+                IBAN,
+                LocalDate.of(2026, 11, 20),
+                Instant.parse("2026-11-19T22:00:00Z"),
+                Instant.parse("2026-11-20T22:00:00Z")))
+        .extracting(BankingMessage::getId)
+        .containsExactly(
+            waiting,
+            failedUndated,
+            failedAfterItsDayWasRead,
+            failedAfterBeingMarkedProcessed,
+            failedJustAfterMidnightInTallinn);
+  }
+
+  @Test
+  void unprocessedCurrentDayReports_countAFailedMessageOfUnknownAccountOrTypeForEveryAccount() {
+    var unknownAccount = store(null, INTRA_DAY_REPORT, null, null, "2026-11-20T08:00:00Z", FAILED);
+    var unknownAccountAndType = storeUntyped("2026-11-20T09:00:00Z", FAILED);
+    storeUntyped("2026-11-19T09:00:00Z", FAILED);
+
+    assertThat(
+            repository.findUnprocessedCurrentDayReportsLatestFirst(
+                SEB,
+                OTHER_IBAN,
+                LocalDate.of(2026, 11, 20),
+                Instant.parse("2026-11-19T22:00:00Z"),
+                Instant.parse("2026-11-20T22:00:00Z")))
+        .extracting(BankingMessage::getId)
+        .containsExactly(unknownAccountAndType, unknownAccount);
+  }
+
+  @Test
   void latestProcessedStatementEndingOn_countsAStatementCoveringSeveralDaysForItsLastDayOnly() {
     save(SEB, HISTORIC_STATEMENT, IBAN, period("2026-09-21", "2026-09-22"), PROCESSED_AT);
 
@@ -172,7 +223,16 @@ class BankingMessageRepositoryTest {
   enum Outcome {
     PROCESSED,
     UNPROCESSED,
-    FAILED
+    FAILED,
+    PROCESSED_AND_FAILED;
+
+    boolean processed() {
+      return this == PROCESSED || this == PROCESSED_AND_FAILED;
+    }
+
+    boolean failed() {
+      return this == FAILED || this == PROCESSED_AND_FAILED;
+    }
   }
 
   private UUID store(
@@ -217,8 +277,8 @@ class BankingMessageRepositoryTest {
         .param("iban", iban)
         .param("statementFrom", statementFrom == null ? null : LocalDate.parse(statementFrom))
         .param("statementTo", statementTo == null ? null : LocalDate.parse(statementTo))
-        .param("processedAt", outcome == PROCESSED ? received : null)
-        .param("failedAt", outcome == FAILED ? received : null)
+        .param("processedAt", outcome.processed() ? received : null)
+        .param("failedAt", outcome.failed() ? received : null)
         .param("receivedAt", received)
         .update();
     return id;

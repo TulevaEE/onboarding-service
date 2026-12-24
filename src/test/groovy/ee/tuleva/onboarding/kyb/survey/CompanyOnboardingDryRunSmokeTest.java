@@ -15,6 +15,7 @@ import ee.tuleva.onboarding.auth.role.Role;
 import ee.tuleva.onboarding.kyb.KybCheck;
 import ee.tuleva.onboarding.kyb.KybScreeningService;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,9 @@ class CompanyOnboardingDryRunSmokeTest {
 
   @BeforeEach
   void stubSanctionsToEmpty() {
-    var empty = new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode());
+    var empty =
+        new MatchResponse(
+            objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of());
     given(pepAndSanctionCheckService.match(any(), any())).willReturn(empty);
     given(pepAndSanctionCheckService.matchCompany(any())).willReturn(empty);
   }

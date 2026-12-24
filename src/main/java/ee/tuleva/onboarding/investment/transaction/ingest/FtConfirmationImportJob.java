@@ -2,12 +2,17 @@ package ee.tuleva.onboarding.investment.transaction.ingest;
 
 import static ee.tuleva.onboarding.investment.JobRunSchedule.IMPORT_BUSINESS_HOURS;
 import static ee.tuleva.onboarding.investment.JobRunSchedule.TIMEZONE;
+import static ee.tuleva.onboarding.investment.transaction.ingest.FtConfirmationS3Source.allocationIdOf;
+import static java.util.Map.entry;
+import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.investment.transaction.FtConfirmation;
 import ee.tuleva.onboarding.investment.transaction.FtConfirmationBatchResult;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,14 +44,31 @@ class FtConfirmationImportJob {
     log.info("Starting FT confirmation import: now={}", clock.instant());
     List<String> keys = s3Source.list();
     List<FtUnreadableConfirmation> unreadable = new ArrayList<>();
-    List<FtConfirmation> confirmations =
-        keys.stream()
-            .map(key -> fetch(key).flatMap(bytes -> parse(key, bytes, unreadable)))
-            .flatMap(Optional::stream)
-            .toList();
+    List<FtConfirmation> confirmations = oneConfirmationPerPdf(keys, unreadable);
     verifyAll(confirmations, keys.size());
     warnAbout(unreadable);
     checkUnconfirmedTrades(confirmations);
+  }
+
+  private List<FtConfirmation> oneConfirmationPerPdf(
+      List<String> keys, List<FtUnreadableConfirmation> unreadable) {
+    return keys.stream()
+        .flatMap(
+            key ->
+                fetch(key)
+                    .flatMap(bytes -> parse(key, bytes, unreadable))
+                    .map(confirmation -> entry(pdfIdentity(key, confirmation), confirmation))
+                    .stream())
+        .collect(
+            toMap(
+                Map.Entry::getKey, Map.Entry::getValue, (first, copy) -> first, LinkedHashMap::new))
+        .values()
+        .stream()
+        .toList();
+  }
+
+  private static List<String> pdfIdentity(String key, FtConfirmation confirmation) {
+    return List.of(allocationIdOf(key), FtConfirmationAuditRecorder.dedupKey(confirmation));
   }
 
   private void warnAbout(List<FtUnreadableConfirmation> unreadable) {

@@ -33,10 +33,7 @@ public class CustodyVerificationService {
   // the risk assessment treats a missing citizenship as unknown.
   public @Nullable String fetchGuardianCitizenship(String guardianPersonalCode, Duration maxAge) {
     try {
-      return populationRegisterClient
-          .fetchPerson(guardianPersonalCode, guardianPersonalCode, maxAge)
-          .data()
-          .citizenship();
+      return populationRegisterClient.fetchSelf(guardianPersonalCode, maxAge).data().citizenship();
     } catch (RuntimeException e) {
       log.warn("Guardian citizenship lookup failed: guardianCode={}", guardianPersonalCode, e);
       return null;

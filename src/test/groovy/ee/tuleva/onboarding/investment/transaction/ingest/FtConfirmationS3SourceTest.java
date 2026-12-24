@@ -13,6 +13,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -180,5 +182,21 @@ class FtConfirmationS3SourceTest {
     Optional<Instant> result = source.lastModified("ft-confirmations/missing.pdf");
 
     assertThat(result).isEmpty();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "ft-confirmations/MID9PXEr0E-00_19b0c1d2e3f4a5b6.pdf, MID9PXEr0E-00",
+    "ft-confirmations/MID9PXEr0E-00.pdf, MID9PXEr0E-00",
+    "ft-confirmations/TEST0002-00_cancellation.pdf, TEST0002-00",
+    "ft-confirmations/MID9_Ab-00_19b0c1d2e3f4a5b6.pdf, MID9_Ab-00",
+    "ft-confirmations/MID9_Ab-00.pdf, MID9_Ab-00",
+    "ft-confirmations/allocation-1.pdf, allocation-1",
+    "ft-confirmations/_19b0c1d2e3f4a5b6.pdf, ft-confirmations/_19b0c1d2e3f4a5b6.pdf",
+    "ft-confirmations/notes.txt, ft-confirmations/notes.txt"
+  })
+  void allocationIdOf_readsTheAllocationIdFromTheKey_orKeepsAKeyWithoutOneWhole(
+      String key, String allocationId) {
+    assertThat(FtConfirmationS3Source.allocationIdOf(key)).isEqualTo(allocationId);
   }
 }

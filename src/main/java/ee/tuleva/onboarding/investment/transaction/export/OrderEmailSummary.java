@@ -7,9 +7,16 @@ import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 record OrderEmailSummary(
-    String key, OrderEmail email, int orderCount, int ordersWithoutAmount, BigDecimal amount) {
+    String key,
+    OrderEmail email,
+    int orderCount,
+    int ordersWithoutAmount,
+    BigDecimal amount,
+    @Nullable String packageLine,
+    SentLine sentLine) {
 
   static OrderEmailSummary of(OrderDay day, OrderEmail email) {
     List<TransactionOrder> orders = day.orders().stream().filter(email::carries).toList();
@@ -24,6 +31,13 @@ record OrderEmailSummary(
         email,
         orders.size(),
         orders.size() - amounts.size(),
-        amounts.stream().reduce(ZERO, BigDecimal::add));
+        amounts.stream().reduce(ZERO, BigDecimal::add),
+        day.dayPackage().line(day.tradeDate()),
+        day.dayPackage().sentLine());
+  }
+
+  OrderEmailSummary sentAgain() {
+    return new OrderEmailSummary(
+        key, email, orderCount, ordersWithoutAmount, amount, packageLine, SentLine.PER_EMAIL);
   }
 }

@@ -15,13 +15,19 @@ import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.event.trigger.JobTriggerLease;
 import ee.tuleva.onboarding.investment.report.CsvToJsonConverter;
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.investment.report.InvestmentReportService;
+import ee.tuleva.onboarding.investment.transaction.CorrectionApproval;
+import ee.tuleva.onboarding.investment.transaction.DashboardConfirmations.Confirmation;
+import ee.tuleva.onboarding.investment.transaction.MissingExecutionRequest;
 import ee.tuleva.onboarding.investment.transaction.OrderVenue;
+import ee.tuleva.onboarding.investment.transaction.PortfolioCostBasisService;
+import ee.tuleva.onboarding.investment.transaction.RegisterCorrections;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEvent;
 import ee.tuleva.onboarding.investment.transaction.TransactionAuditEventRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionBatch;
@@ -34,6 +40,9 @@ import ee.tuleva.onboarding.investment.transaction.TransactionSettlement;
 import ee.tuleva.onboarding.investment.transaction.TransactionSettlementRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionSettlementService;
 import ee.tuleva.onboarding.investment.transaction.ingest.SebPendingReplayMessages.ReplaySummary;
+import ee.tuleva.onboarding.investment.transaction.portfolio.PortfolioBaseline;
+import ee.tuleva.onboarding.investment.transaction.portfolio.PortfolioBaselineEntry;
+import ee.tuleva.onboarding.investment.transaction.portfolio.PortfolioBaselineRepository;
 import jakarta.persistence.EntityManager;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -78,6 +87,12 @@ class SebPendingTransactionReconciliationIT {
   @Autowired private CsvToJsonConverter csvConverter;
   @Autowired private EntityManager entityManager;
   @Autowired private InvestmentReportService reportService;
+  @Autowired private RegisterCorrections registerCorrections;
+  @Autowired private SebListingsOfOrdersElsewhere listingsElsewhere;
+  @Autowired private Clock clock;
+  @Autowired private PortfolioCostBasisService costBasisService;
+  @Autowired private PortfolioBaselineRepository baselineRepository;
+  @Autowired private SebFundConfirmationRecorder confirmationRecorder;
 
   private SebReplayListings listings = new SebReplayListings();
 
@@ -134,6 +149,296 @@ class SebPendingTransactionReconciliationIT {
 
     TransactionOrder reloaded = orderRepository.findById(order.getId()).orElseThrow();
     assertThat(reloaded.getOrderStatus()).isEqualTo(EXECUTED);
+  }
+
+  @Test
+  void reconcile_givesTheNewExecutionThePricingDateOfItsRecordedSebConfirmationOnceAcrossReruns() {
+    LocalDate pricingDate = LocalDate.of(2026, 2, 11);
+    recordSebConfirmationOfTheTrade(pricingDate);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    TransactionExecution execution = executionRepository.findAllByOrderId(order.getId()).getFirst();
+    assertThat(execution.getNavDate()).isEqualTo(pricingDate);
+    assertThat(
+            auditEventRepository.findByEventTypeAndDedupKey(
+                "SEB_FUND_CONFIRMATION_NAV_DATE_SET", "DLA0000000"))
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.getPayload())
+                    .containsEntry("executionId", String.valueOf(execution.getId()))
+                    .containsEntry("navDate", "2026-02-11"));
+  }
+
+  @Test
+  void aCorrectionsExecutionReplacedBySebsListing_getsThePricingDateOfItsRecordedSebConfirmation() {
+    LocalDate pricingDate = LocalDate.of(2026, 2, 11);
+    recordSebConfirmationOfTheTrade(pricingDate);
+    recordMissingExecutionByACorrection(null);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .satisfies(
+            execution -> {
+              assertThat(execution.getSource()).isEqualTo("SEB_OOTEL");
+              assertThat(execution.getNavDate()).isEqualTo(pricingDate);
+            });
+  }
+
+  private void recordSebConfirmationOfTheTrade(LocalDate pricingDate) {
+    confirmationRecorder.record(
+        new SebFundConfirmationUpload(
+            "seb-confirmations/DLA0000000-001.pdf",
+            Instant.parse("2026-02-11T16:00:00Z"),
+            new SebFundConfirmation(
+                TKF100,
+                "DLA0000000",
+                Instant.parse("2026-02-10T09:00:00Z"),
+                pricingDate,
+                LocalDate.of(2026, 2, 17),
+                "IE00BFG1TM61",
+                BUY,
+                new BigDecimal("2669.9"),
+                new BigDecimal("34.37656841"),
+                new BigDecimal("91782.00"),
+                new BigDecimal("0.00"),
+                new BigDecimal("91782.00"))));
+  }
+
+  @Test
+  void
+      tradeDayRowOfOurOrderOnAnotherInstrument_isRaisedOnEachReconcileUntilItsAlertIsPosted_andRecordsNoExecution(
+          ApplicationEvents events) {
+    report.getRawData().get(0).put("Our ref", "");
+    report.getRawData().get(0).put("ISIN", "IE000O58J820");
+    reportRepository.save(report);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    MisbookedOrderRowEvent raised = events.stream(MisbookedOrderRowEvent.class).toList().getLast();
+    new ReconciliationAuditRecorder(auditEventRepository, clock).recordMisbookingAlerted(raised);
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(events.stream(MisbookedOrderRowEvent.class))
+        .hasSize(2)
+        .allSatisfy(
+            event ->
+                assertThat(event)
+                    .usingRecursiveComparison()
+                    .ignoringFields("order")
+                    .isEqualTo(
+                        new MisbookedOrderRowEvent(
+                            order,
+                            SebPendingTransactionRow.fromRawData(report.getRawData().get(0)),
+                            "ISIN_SIDE_MISMATCH",
+                            LocalDate.of(2026, 2, 13))))
+        .extracting(event -> event.order().getId())
+        .containsOnly(order.getId());
+    assertThat(executionRepository.findAllByOrderId(order.getId())).isEmpty();
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "INCONSISTENT_MATCHED_ROW"))
+        .singleElement()
+        .satisfies(
+            event -> assertThat(event.getPayload()).containsEntry("reason", "ISIN_SIDE_MISMATCH"));
+  }
+
+  @Test
+  void ftCheckReadsSebsLatestStoredReport_andNamesTheRowThatBooksOurOrderElsewhere() {
+    report.getRawData().get(0).put("Our ref", "");
+    report.getRawData().get(0).put("ISIN", "IE000O58J820");
+    reportRepository.save(report);
+    entityManager.flush();
+
+    assertThat(listingsElsewhere.latestOf(order))
+        .contains(
+            "SEB's pending report of 2026-02-13 lists it as BUY IE000O58J820 2669.9"
+                + " (Our ref not given yet)");
+  }
+
+  @Test
+  void tradeDayRowOfOurOrderWithoutOurRef_waitsForItWithoutAnAlert(ApplicationEvents events) {
+    report.getRawData().get(0).put("Our ref", "");
+    reportRepository.save(report);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(events.stream(MisbookedOrderRowEvent.class)).isEmpty();
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "INCONSISTENT_MATCHED_ROW"))
+        .singleElement()
+        .satisfies(
+            event -> assertThat(event.getPayload()).containsEntry("reason", "MISSING_OUR_REF"));
+  }
+
+  @Test
+  void
+      aCorrectionsExecution_isReplacedBySebsListingOfTheTradeUnderAnotherReference_andCountedOnce() {
+    recordMissingExecutionByACorrection("DLA9999999");
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertTheCorrectionIsReplacedBySebsListingAndCountedOnce("DLA9999999");
+  }
+
+  @Test
+  void
+      aCorrectionsExecutionWithoutABrokerReference_isReplacedBySebsListingOfTheTrade_andCountedOnce() {
+    recordMissingExecutionByACorrection(null);
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertTheCorrectionIsReplacedBySebsListingAndCountedOnce(null);
+  }
+
+  @Test
+  void aCorrectionsExecutionOfAnEtfOrder_isReplacedBySebsListing_notAddedToItAsAnOverfill() {
+    order.setInstrumentType(ETF);
+    orderRepository.save(order);
+    recordMissingExecutionByACorrection("DLA9999999");
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .satisfies(
+            execution -> {
+              assertThat(execution.getBrokerTransactionId()).isEqualTo("DLA0000000");
+              assertThat(execution.getExecutedQuantity()).isEqualByComparingTo("2669.9");
+            });
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "QUANTITY_AMOUNT_MISMATCH"))
+        .isEmpty();
+  }
+
+  @Test
+  void aCorrectionsExecutionReplacedBySeb_staysOneExecutionWhenSebListsTheTradeAgain() {
+    recordMissingExecutionByACorrection("DLA9999999");
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+
+    reconciliationService.reconcile(report, LOCK_HELD);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .extracting(TransactionExecution::getBrokerTransactionId)
+        .isEqualTo("DLA0000000");
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "REGISTER_CORRECTION_REPLACED_BY_SEB"))
+        .hasSize(1);
+  }
+
+  private void recordMissingExecutionByACorrection(String brokerReference) {
+    registerCorrections.recordMissingExecution(
+        order.getId(),
+        new MissingExecutionRequest(
+            new BigDecimal("2670"),
+            new BigDecimal("34.37"),
+            LocalDate.of(2026, 2, 10),
+            LocalDate.of(2026, 2, 16),
+            brokerReference,
+            "SEB had not listed the trade",
+            new CorrectionApproval(
+                "proposal-1",
+                new Confirmation(
+                    "proposer@tuleva.ee",
+                    "Proposing Operator",
+                    Instant.parse("2026-02-11T08:00:00Z")),
+                new Confirmation(
+                    "approver@tuleva.ee",
+                    "Approving Operator",
+                    Instant.parse("2026-02-11T09:00:00Z")))),
+        new StatedOperator("approver@tuleva.ee", "Approving Operator", "statement-1"));
+    entityManager.flush();
+  }
+
+  private void assertTheCorrectionIsReplacedBySebsListingAndCountedOnce(
+      String correctionsBrokerReference) {
+    assertThat(executionRepository.findAllByOrderId(order.getId()))
+        .singleElement()
+        .satisfies(
+            execution -> {
+              assertThat(execution.getBrokerTransactionId()).isEqualTo("DLA0000000");
+              assertThat(execution.getExecutedQuantity()).isEqualByComparingTo("2669.9");
+              assertThat(execution.getUnitPrice()).isEqualByComparingTo("34.37656841");
+              assertThat(execution.getTotalConsideration()).isEqualByComparingTo("91782.00");
+              assertThat(execution.getScheduledSettlementDate())
+                  .isEqualTo(LocalDate.of(2026, 2, 17));
+              assertThat(execution.getExecutionTimestamp())
+                  .isEqualTo(Instant.parse("2026-02-10T16:06:58Z"));
+              assertThat(execution.getReportedDate()).isEqualTo(LocalDate.of(2026, 2, 12));
+              assertThat(execution.getSource()).isEqualTo("SEB_OOTEL");
+            });
+    assertThat(orderRepository.findById(order.getId()).orElseThrow().getOrderStatus())
+        .isEqualTo(EXECUTED);
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "QUANTITY_AMOUNT_MISMATCH"))
+        .isEmpty();
+    assertThat(
+            auditEventRepository.findByOrderIdAndEventType(
+                order.getId(), "REGISTER_CORRECTION_REPLACED_BY_SEB"))
+        .singleElement()
+        .satisfies(
+            replaced -> {
+              assertThat(executionSnapshot(replaced, "before"))
+                  .containsEntry("brokerTransactionId", correctionsBrokerReference)
+                  .containsEntry("executedQuantity", "2670")
+                  .containsEntry("scheduledSettlementDate", "2026-02-16")
+                  .containsEntry("source", "REGISTER_CORRECTION");
+              assertThat(executionSnapshot(replaced, "after"))
+                  .containsEntry("brokerTransactionId", "DLA0000000")
+                  .containsEntry("scheduledSettlementDate", "2026-02-17")
+                  .containsEntry("source", "SEB_OOTEL");
+            });
+
+    holdsAtBaseline("1000");
+    costBasisService.runForFundAndDate(TKF100, LocalDate.of(2026, 2, 10));
+    assertThat(costBasisService.snapshotForFundAndDate(TKF100, LocalDate.of(2026, 2, 10)))
+        .filteredOn(snapshot -> snapshot.instrumentIsin().equals("IE00BFG1TM61"))
+        .singleElement()
+        .satisfies(snapshot -> assertThat(snapshot.quantity()).isEqualByComparingTo("3669.9"));
+  }
+
+  private void holdsAtBaseline(String quantity) {
+    baselineRepository.findByFundIsin(TKF100.getIsin()).ifPresent(baselineRepository::delete);
+    PortfolioBaseline baseline =
+        PortfolioBaseline.builder()
+            .fundIsin(TKF100.getIsin())
+            .baselineDate(LocalDate.of(2026, 2, 9))
+            .loadedBy("test")
+            .build();
+    baseline.addEntry(
+        PortfolioBaselineEntry.builder()
+            .instrumentIsin("IE00BFG1TM61")
+            .quantity(new BigDecimal(quantity))
+            .avgUnitCost(new BigDecimal("30.00000000"))
+            .build());
+    baselineRepository.save(baseline);
+    entityManager.flush();
   }
 
   @Test

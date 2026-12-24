@@ -25,9 +25,35 @@ interface LedgerTransactionRepository extends JpaRepository<LedgerTransaction, U
   List<LedgerTransaction> findAllByTransactionTypeAndTransactionDateGreaterThanEqual(
       TransactionType transactionType, Instant since);
 
+  @Query(
+      """
+      select distinct t from LedgerTransaction t join t.entries e
+      where t.transactionType = :transactionType
+        and t.transactionDate >= :fromInclusive
+        and t.transactionDate < :toExclusive
+        and e.account.name like :accountNamePrefix
+      """)
+  List<LedgerTransaction> findAllByTypeBetweenTouchingAccountsStartingWith(
+      @Param("transactionType") TransactionType transactionType,
+      @Param("fromInclusive") Instant fromInclusive,
+      @Param("toExclusive") Instant toExclusive,
+      @Param("accountNamePrefix") String accountNamePrefix);
+
   List<LedgerTransaction>
       findAllByTransactionTypeInAndTransactionDateGreaterThanEqualAndTransactionDateLessThan(
           Collection<TransactionType> transactionTypes, Instant from, Instant to);
+
+  @Query(
+      """
+      select distinct t from LedgerTransaction t join t.entries e
+      where t.transactionType in :transactionTypes
+        and e.account.id = :accountId
+        and t.transactionDate >= :fromInclusive
+      """)
+  List<LedgerTransaction> findAllOfTypesTouchingAccountSince(
+      @Param("transactionTypes") Collection<TransactionType> transactionTypes,
+      @Param("accountId") UUID accountId,
+      @Param("fromInclusive") Instant fromInclusive);
 
   @Query("select count(e) from LedgerEntry e where e.account.name = :accountName")
   long countEntriesForAccountName(@Param("accountName") String accountName);
@@ -123,6 +149,26 @@ interface LedgerTransactionRepository extends JpaRepository<LedgerTransaction, U
             and r.transactionType <> :transactionType)
       """)
   List<LedgerTransaction> findUnresolvedByTransactionTypeAndAccountName(
+      @Param("transactionType") TransactionType transactionType,
+      @Param("accountName") String accountName);
+
+  @Query(
+      """
+      select coalesce(sum(e.amount), 0) from LedgerEntry e
+      where e.transaction.externalReference = :externalReference
+        and e.account.name = :accountName
+      """)
+  BigDecimal sumByExternalReferenceAndAccountName(
+      @Param("externalReference") UUID externalReference, @Param("accountName") String accountName);
+
+  @Query(
+      """
+      select distinct t from LedgerTransaction t join t.entries e
+      where t.transactionType = :transactionType
+        and e.account.name = :accountName
+        and t.externalReference is not null
+      """)
+  List<LedgerTransaction> findReferencedByTransactionTypeAndAccountName(
       @Param("transactionType") TransactionType transactionType,
       @Param("accountName") String accountName);
 

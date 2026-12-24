@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 import ee.tuleva.onboarding.investment.transaction.ingest.SebFundConfirmationResult.RegistryComparison;
@@ -21,6 +22,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -33,6 +35,7 @@ class SebFundConfirmationImportJobTest {
 
   private static final String FIRST_KEY = "seb-confirmations/DLA0000001-001.pdf";
   private static final String SECOND_KEY = "seb-confirmations/DLA0000002-001.pdf";
+  private static final Instant UPLOADED_AT = Instant.parse("2026-01-07T16:00:00Z");
   private static final byte[] FIRST_PDF = {1};
   private static final byte[] SECOND_PDF = {2};
   private static final SebFundConfirmationMissingScan NOTHING_MISSING =
@@ -47,6 +50,7 @@ class SebFundConfirmationImportJobTest {
   @Mock private SebFundConfirmationMissingFinder missingFinder;
   @Mock private SebFundConfirmationAuditRecorder auditRecorder;
   @Mock private SebFundConfirmationDigest digest;
+  @Mock private SebFundConfirmationRecorder confirmationRecorder;
   @Mock private SebFundConfirmationNavDateWriter navDateWriter;
 
   private SebFundConfirmationImportJob job;
@@ -60,11 +64,11 @@ class SebFundConfirmationImportJobTest {
             verificationService,
             missingFinder,
             auditRecorder,
-            navDateWriter,
+            new SebFundConfirmationPricingDateKeeper(confirmationRecorder, navDateWriter),
             digest);
     given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY));
-    given(s3Source.get(FIRST_KEY)).willReturn(Optional.of(FIRST_PDF));
-    given(s3Source.get(SECOND_KEY)).willReturn(Optional.of(SECOND_PDF));
+    given(s3Source.get(FIRST_KEY)).willReturn(downloaded(FIRST_PDF));
+    given(s3Source.get(SECOND_KEY)).willReturn(downloaded(SECOND_PDF));
     given(parser.parse(FIRST_PDF)).willReturn(confirmation("DLA0000001"));
     given(parser.parse(SECOND_PDF)).willReturn(confirmation("DLA0000002"));
     given(verificationService.verify(any())).willReturn(clean());
@@ -173,7 +177,7 @@ class SebFundConfirmationImportJobTest {
     String correctedKey = "seb-confirmations/DLA0000001-002.pdf";
     byte[] correctedPdf = {3};
     given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY, correctedKey));
-    given(s3Source.get(correctedKey)).willReturn(Optional.of(correctedPdf));
+    given(s3Source.get(correctedKey)).willReturn(downloaded(correctedPdf));
     given(parser.parse(correctedPdf)).willReturn(confirmation("DLA0000001", "12.5"));
 
     job.run();
@@ -212,34 +216,84 @@ class SebFundConfirmationImportJobTest {
   }
 
   @Test
-  void run_offersThePricingDateOfEveryConfirmationToTheRegistry() {
+  void run_recordsEveryConfirmationWithItsPdfAndOffersItsPricingDateToTheRegistry() {
     job.run();
 
-    then(navDateWriter).should().write(confirmation("DLA0000001"));
-    then(navDateWriter).should().write(confirmation("DLA0000002"));
+    InOrder inOrder = inOrder(confirmationRecorder, navDateWriter);
+    inOrder
+        .verify(confirmationRecorder)
+        .record(new SebFundConfirmationUpload(FIRST_KEY, UPLOADED_AT, confirmation("DLA0000001")));
+    inOrder.verify(navDateWriter).write("DLA0000001");
+    inOrder
+        .verify(confirmationRecorder)
+        .record(new SebFundConfirmationUpload(SECOND_KEY, UPLOADED_AT, confirmation("DLA0000002")));
+    inOrder.verify(navDateWriter).write("DLA0000002");
   }
 
   @Test
-  void run_writesThePricingDateOfAConfirmationItCouldNotVerify() {
+  void run_recordsOnlyTheLatestUploadOfATradeSebConfirmedTwice() {
+    String correctedKey = "seb-confirmations/DLA0000001-002.pdf";
+    byte[] correctedPdf = {3};
+    given(s3Source.recentKeys()).willReturn(List.of(FIRST_KEY, SECOND_KEY, correctedKey));
+    given(s3Source.get(correctedKey)).willReturn(downloaded(correctedPdf));
+    given(parser.parse(correctedPdf)).willReturn(confirmation("DLA0000001", "12.5"));
+
+    job.run();
+
+    then(confirmationRecorder)
+        .should()
+        .record(
+            new SebFundConfirmationUpload(
+                correctedKey, UPLOADED_AT, confirmation("DLA0000001", "12.5")));
+    then(confirmationRecorder)
+        .should(never())
+        .record(new SebFundConfirmationUpload(FIRST_KEY, UPLOADED_AT, confirmation("DLA0000001")));
+  }
+
+  @Test
+  void run_recordsAndWritesThePricingDateOfAConfirmationItCouldNotVerify() {
     willThrow(new IllegalStateException("report store down"))
         .given(verificationService)
         .verify(confirmation("DLA0000001"));
 
     job.run();
 
-    then(navDateWriter).should().write(confirmation("DLA0000001"));
-    then(navDateWriter).should().write(confirmation("DLA0000002"));
+    then(confirmationRecorder)
+        .should()
+        .record(new SebFundConfirmationUpload(FIRST_KEY, UPLOADED_AT, confirmation("DLA0000001")));
+    then(navDateWriter).should().write("DLA0000001");
+    then(navDateWriter).should().write("DLA0000002");
+  }
+
+  @Test
+  void run_reportsAConfirmationThatCouldNotBeRecordedAndStillRecordsTheOthers() {
+    willThrow(new IllegalStateException("database down"))
+        .given(confirmationRecorder)
+        .record(new SebFundConfirmationUpload(FIRST_KEY, UPLOADED_AT, confirmation("DLA0000001")));
+
+    job.run();
+
+    then(navDateWriter).should(never()).write("DLA0000001");
+    then(navDateWriter).should().write("DLA0000002");
+    then(digest)
+        .should()
+        .publish(
+            List.of(outcome("DLA0000001"), outcome("DLA0000002")),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(
+                new SebFundConfirmationCheckFailure(
+                    "tehingu DLA0000001 hinnapäeva salvestamine", "database down")));
   }
 
   @Test
   void run_reportsAPricingDateThatCouldNotBeWrittenAndStillWritesTheOthers() {
-    willThrow(new IllegalStateException("registry down"))
-        .given(navDateWriter)
-        .write(confirmation("DLA0000001"));
+    willThrow(new IllegalStateException("registry down")).given(navDateWriter).write("DLA0000001");
 
     job.run();
 
-    then(navDateWriter).should().write(confirmation("DLA0000002"));
+    then(navDateWriter).should().write("DLA0000002");
     then(digest)
         .should()
         .publish(
@@ -256,7 +310,7 @@ class SebFundConfirmationImportJobTest {
   void run_leavesAPricingDateForTheNextRunWhenTheExecutionChangedMeanwhile() {
     willThrow(new OptimisticLockingFailureException("execution changed"))
         .given(navDateWriter)
-        .write(confirmation("DLA0000001"));
+        .write("DLA0000001");
 
     job.run();
 
@@ -410,5 +464,9 @@ class SebFundConfirmationImportJobTest {
         BigDecimal.ZERO,
         ON_TIME,
         1);
+  }
+
+  private static Optional<DownloadedSebFundConfirmation> downloaded(byte[] pdf) {
+    return Optional.of(new DownloadedSebFundConfirmation(pdf, UPLOADED_AT));
   }
 }

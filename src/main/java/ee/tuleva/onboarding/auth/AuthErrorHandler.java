@@ -107,11 +107,7 @@ public class AuthErrorHandler {
   }
 
   @ExceptionHandler(AuthNotCompleteException.class)
-  public ResponseEntity<Object> handleErrors(AuthNotCompleteException exception) {
-    /*
-     * Keeping the oauth error format. In the future this method should be removed and the exception
-     * should be handled as other ErrorsResponseExceptions
-     */
+  public ResponseEntity<Object> handleAuthNotCompleteInOauthErrorFormat() {
     return new ResponseEntity<>(
         Map.of("error", "AUTHENTICATION_NOT_COMPLETE", "error_description", "Please keep polling."),
         OK);

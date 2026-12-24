@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.comparisons.fundvalue;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.BLACKROCK;
 import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
 import static ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus.NO_PRICE_DATA;
 import static ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus.OK;
@@ -45,7 +46,8 @@ class PositionPriceResolverTest {
     givenKnownIsin();
     BigDecimal price = new BigDecimal("100.00");
     FundValue fundValue = new FundValue(EODHD_TICKER, DATE, price, "EODHD", null);
-    when(priorityPriceProvider.resolve(ISIN, DATE, null)).thenReturn(Optional.of(fundValue));
+    when(priorityPriceProvider.resolve(ISIN, DATE, null))
+        .thenReturn(Optional.of(new SourcedPrice(EODHD, fundValue)));
 
     Optional<ResolvedPrice> result = resolver.resolve(ISIN, DATE);
 
@@ -77,7 +79,8 @@ class PositionPriceResolverTest {
     givenKnownIsin();
     BigDecimal price = new BigDecimal("99.00");
     FundValue fundValue = new FundValue(EODHD_TICKER, OLDER_DATE, price, "EODHD", null);
-    when(priorityPriceProvider.resolve(ISIN, DATE, null)).thenReturn(Optional.of(fundValue));
+    when(priorityPriceProvider.resolve(ISIN, DATE, null))
+        .thenReturn(Optional.of(new SourcedPrice(EODHD, fundValue)));
 
     Optional<ResolvedPrice> result = resolver.resolve(ISIN, DATE);
 
@@ -92,7 +95,8 @@ class PositionPriceResolverTest {
     BigDecimal price = new BigDecimal("100.00");
     FundValue fundValue = new FundValue(EODHD_TICKER, DATE, price, "EODHD", null);
 
-    when(priorityPriceProvider.resolve(ISIN, DATE, cutoff)).thenReturn(Optional.of(fundValue));
+    when(priorityPriceProvider.resolve(ISIN, DATE, cutoff))
+        .thenReturn(Optional.of(new SourcedPrice(EODHD, fundValue)));
 
     Optional<ResolvedPrice> result = resolver.resolve(ISIN, DATE, cutoff);
 
@@ -109,15 +113,16 @@ class PositionPriceResolverTest {
   }
 
   @Test
-  void resolve_mapsProviderToPriceSource() {
+  void resolve_takesThePriceSourceFromTheFeed() {
     givenKnownIsin();
     FundValue fundValue = new FundValue("key", DATE, new BigDecimal("150.00"), "BLACKROCK", null);
-    when(priorityPriceProvider.resolve(ISIN, DATE, null)).thenReturn(Optional.of(fundValue));
+    when(priorityPriceProvider.resolve(ISIN, DATE, null))
+        .thenReturn(Optional.of(new SourcedPrice(BLACKROCK, fundValue)));
 
     Optional<ResolvedPrice> result = resolver.resolve(ISIN, DATE);
 
     assertThat(result).isPresent();
-    assertThat(result.get().priceSource()).isEqualTo(PriceSource.BLACKROCK);
+    assertThat(result.get().priceSource()).isEqualTo(BLACKROCK);
     assertThat(result.get().storageKey()).isEqualTo("key");
   }
 }

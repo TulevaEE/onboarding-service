@@ -8,6 +8,10 @@ import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.investment.fees.rate.AgreementOutcome.Computed;
 import ee.tuleva.onboarding.investment.fees.rate.AgreementOutcome.Uncomputable;
+import ee.tuleva.onboarding.investment.fees.rate.ProviderGate.Below;
+import ee.tuleva.onboarding.investment.fees.rate.ProviderGate.NoProviderMinimum;
+import ee.tuleva.onboarding.investment.fees.rate.ProviderGate.Reached;
+import ee.tuleva.onboarding.investment.fees.rate.ProviderGate.Unmeasured;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -37,6 +41,7 @@ class AgreementRates {
   private final FundValueProvider fundValueProvider;
   private final RebateCalculator calculator;
   private final JsonMapper jsonMapper;
+  private final ProviderMinimumGate providerMinimumGate;
 
   ComputedRate ofTheMonth(InstrumentFeeAgreement agreement, YearMonth period) {
     return compute(
@@ -55,6 +60,31 @@ class AgreementRates {
   }
 
   private ComputedRate compute(
+      InstrumentFeeAgreement agreement,
+      YearMonth period,
+      Function<List<TulevaFund>, Optional<MonthVolume>> volumeOf,
+      LocalDate day) {
+    return switch (providerMinimumGate.on(agreement, day)) {
+      case NoProviderMinimum _ -> withTheAgreementsTerms(agreement, period, volumeOf, day);
+      case Reached reached ->
+          withTheAgreementsTerms(agreement, period, volumeOf, day)
+              .measuredOnTheProvidersHoldings(volumeOf(reached.holdings()), reached.usdPerEur());
+      case Below below ->
+          rate(
+              agreement,
+              period,
+              NO_REBATE,
+              agreement.invoicedFeeRate(),
+              AGREEMENT,
+              null,
+              volumeOf(below.holdings()),
+              below.usdPerEur());
+      case Unmeasured unmeasured ->
+          publishedFallback(agreement, period, unmeasured.reason(), null, null);
+    };
+  }
+
+  private ComputedRate withTheAgreementsTerms(
       InstrumentFeeAgreement agreement,
       YearMonth period,
       Function<List<TulevaFund>, Optional<MonthVolume>> volumeOf,
@@ -179,6 +209,10 @@ class AgreementRates {
         volume == null ? null : volume.navDate(),
         eurUsd,
         agreement.id());
+  }
+
+  private static MonthVolume volumeOf(ValuedHoldings holdings) {
+    return new MonthVolume(holdings.valueEur(), holdings.navDate());
   }
 
   private static LocalDate rateDate(

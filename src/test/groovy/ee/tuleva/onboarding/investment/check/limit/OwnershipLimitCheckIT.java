@@ -59,6 +59,7 @@ class OwnershipLimitCheckIT {
   private static final LocalDate EODHD_UPDATED = LocalDate.of(2026, 10, 3);
 
   @Autowired private OwnershipLimitCheckService service;
+  @Autowired private RecordedOwnershipBasis recordedOwnershipBasis;
   @Autowired private LimitCheckEventRepository limitCheckEventRepository;
   @Autowired private JdbcClient jdbcClient;
   @Autowired private EntityManager entityManager;
@@ -442,6 +443,49 @@ class OwnershipLimitCheckIT {
     assertThat(service.everyFundIsChecked(SEPTEMBER)).isTrue();
     then(fundSizeClient).should().fetch(INVESCO_EM_TICKER);
     then(fundSizeClient).shouldHaveNoMoreInteractions();
+  }
+
+  @Test
+  void theRecordedBasis_carriesTheStoredMonthEndSizes_theLeftOutFunds_andTheLimitInForce() {
+    givenInvescoEmInstrument();
+    givenFundSize(new FundSize.Reported(HUNDRED_MILLION, EODHD_UPDATED));
+    given(instrumentReferenceService.findByIsin(ISHARES_DEVELOPED_WORLD))
+        .willReturn(Optional.of(instrument(ISHARES_DEVELOPED_WORLD).build()));
+    insertSecurity(TKF100.name(), MONTH_END, INVESCO_EM, "1000000");
+    insertSecurity(TKF100.name(), MONTH_END, ISHARES_DEVELOPED_WORLD, "40000000");
+    service.checkMonthEnd(SEPTEMBER);
+    entityManager.flush();
+    entityManager.clear();
+
+    var basis = recordedOwnershipBasis.asOf(TKF100, LocalDate.of(2026, 10, 6)).orElseThrow();
+
+    assertThat(basis.sizesCheckedOn()).isEqualTo(MONTH_END);
+    assertThat(basis.fundSizesInEur()).containsOnlyKeys(INVESCO_EM);
+    assertThat(basis.fundSizesInEur().get(INVESCO_EM)).isEqualByComparingTo(HUNDRED_MILLION);
+    assertThat(basis.leftOutByDesign()).containsExactly(ISHARES_DEVELOPED_WORLD);
+    assertThat(basis.project(INVESCO_EM, new BigDecimal("26000000")))
+        .hasValueSatisfying(
+            ownership -> {
+              assertThat(ownership.percent()).isEqualByComparingTo("26");
+              assertThat(ownership.severity()).isEqualTo(HARD);
+            });
+    assertThat(basis.project(INVESCO_EM, new BigDecimal("21000000")))
+        .hasValueSatisfying(ownership -> assertThat(ownership.severity()).isEqualTo(SOFT));
+    assertThat(basis.project(ISHARES_DEVELOPED_WORLD, new BigDecimal("1"))).isEmpty();
+  }
+
+  @Test
+  void aFundWithAnOwnershipLimitButNoStoredCheck_hasABasisWithoutSizes() {
+    var basis = recordedOwnershipBasis.asOf(TKF100, LocalDate.of(2026, 10, 6)).orElseThrow();
+
+    assertThat(basis.sizesCheckedOn()).isNull();
+    assertThat(basis.fundSizesInEur()).isEmpty();
+    assertThat(basis.project(INVESCO_EM, new BigDecimal("1"))).isEmpty();
+  }
+
+  @Test
+  void aFundWithoutAnOwnershipLimit_hasNoBasis() {
+    assertThat(recordedOwnershipBasis.asOf(TUK75, LocalDate.of(2026, 10, 6))).isEmpty();
   }
 
   @Test

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.check.tracking;
 
+import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.EODHD;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceFixture.anInstrument;
 import static ee.tuleva.onboarding.instrument.InstrumentReferenceServiceFixture.instrumentReferenceService;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK;
@@ -37,6 +38,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.instrument.BenchmarkCategoryProxy;
@@ -1521,13 +1523,13 @@ class TrackingDifferenceServiceTest {
 
     // Component benchmark: two ISINs resolved via priorityPriceProvider
     given(priorityPriceProvider.resolve("LU0826455353", CHECK_DATE))
-        .willReturn(Optional.of(fundValue("51.00")));
+        .willReturn(Optional.of(feedPrice("51.00", CHECK_DATE)));
     given(priorityPriceProvider.resolve("LU0826455353", PREVIOUS_DATE))
-        .willReturn(Optional.of(fundValue("50.00", PREVIOUS_DATE)));
+        .willReturn(Optional.of(feedPrice("50.00", PREVIOUS_DATE)));
     given(priorityPriceProvider.resolve("LU0839970364", CHECK_DATE))
-        .willReturn(Optional.of(fundValue("41.00")));
+        .willReturn(Optional.of(feedPrice("41.00", CHECK_DATE)));
     given(priorityPriceProvider.resolve("LU0839970364", PREVIOUS_DATE))
-        .willReturn(Optional.of(fundValue("40.00", PREVIOUS_DATE)));
+        .willReturn(Optional.of(feedPrice("40.00", PREVIOUS_DATE)));
 
     var results = service.runChecksAsOf(CHECK_DATE);
 
@@ -1632,9 +1634,9 @@ class TrackingDifferenceServiceTest {
 
     // IWDA.DE benchmark looked up on instrument's actual price dates
     given(priorityPriceProvider.resolve("IE00B4L5Y983", todayPriceDate))
-        .willReturn(Optional.of(fundValue("81.60", todayPriceDate)));
+        .willReturn(Optional.of(feedPrice("81.60", todayPriceDate)));
     given(priorityPriceProvider.resolve("IE00B4L5Y983", previousPriceDate))
-        .willReturn(Optional.of(fundValue("80.00", previousPriceDate)));
+        .willReturn(Optional.of(feedPrice("80.00", previousPriceDate)));
 
     var results = service.runChecksAsOf(CHECK_DATE);
 
@@ -1718,10 +1720,10 @@ class TrackingDifferenceServiceTest {
     // IEAG.DE benchmark for Euro Aggregate bonds
     lenient()
         .when(priorityPriceProvider.resolve("IE00B3DKXQ41", CHECK_DATE))
-        .thenReturn(Optional.of(fundValue("105.30", CHECK_DATE)));
+        .thenReturn(Optional.of(feedPrice("105.30", CHECK_DATE)));
     lenient()
         .when(priorityPriceProvider.resolve("IE00B3DKXQ41", PREVIOUS_DATE))
-        .thenReturn(Optional.of(fundValue("105.00", PREVIOUS_DATE)));
+        .thenReturn(Optional.of(feedPrice("105.00", PREVIOUS_DATE)));
 
     var results = service.runChecksAsOf(CHECK_DATE);
 
@@ -2036,9 +2038,9 @@ class TrackingDifferenceServiceTest {
 
     // EUNM.DE benchmark for EM ETF
     given(priorityPriceProvider.resolve("IE00B4L5YC18", CHECK_DATE))
-        .willReturn(Optional.of(fundValue("40.80", CHECK_DATE)));
+        .willReturn(Optional.of(feedPrice("40.80", CHECK_DATE)));
     given(priorityPriceProvider.resolve("IE00B4L5YC18", PREVIOUS_DATE))
-        .willReturn(Optional.of(fundValue("40.00", PREVIOUS_DATE)));
+        .willReturn(Optional.of(feedPrice("40.00", PREVIOUS_DATE)));
 
     var results = service.runChecksAsOf(CHECK_DATE);
 
@@ -2181,13 +2183,13 @@ class TrackingDifferenceServiceTest {
   void calculatesCompositeBondBenchmarkForTUK00() {
     setupFundData(TUK00);
     given(priorityPriceProvider.resolve("LU0826455353", CHECK_DATE))
-        .willReturn(Optional.of(fundValue("115.45")));
+        .willReturn(Optional.of(feedPrice("115.45", CHECK_DATE)));
     given(priorityPriceProvider.resolve("LU0826455353", PREVIOUS_DATE))
-        .willReturn(Optional.of(fundValue("115.00")));
+        .willReturn(Optional.of(feedPrice("115.00", CHECK_DATE)));
     given(priorityPriceProvider.resolve("LU0839970364", CHECK_DATE))
-        .willReturn(Optional.of(fundValue("93.73")));
+        .willReturn(Optional.of(feedPrice("93.73", CHECK_DATE)));
     given(priorityPriceProvider.resolve("LU0839970364", PREVIOUS_DATE))
-        .willReturn(Optional.of(fundValue("93.50")));
+        .willReturn(Optional.of(feedPrice("93.50", CHECK_DATE)));
 
     var results = service.runChecksAsOf(CHECK_DATE);
 
@@ -3388,6 +3390,10 @@ class TrackingDifferenceServiceTest {
 
   private FundValue fundValue(String value, LocalDate date) {
     return new FundValue("test", date, new BigDecimal(value), "TEST", Instant.now());
+  }
+
+  private SourcedPrice feedPrice(String value, LocalDate date) {
+    return new SourcedPrice(EODHD, fundValue(value, date));
   }
 
   @Test

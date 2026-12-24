@@ -19,6 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,13 +27,15 @@ import tools.jackson.databind.json.JsonMapper;
 public class JwtAuthorizationFilter extends OncePerRequestFilter {
   private final JwtTokenUtil jwtTokenUtil;
   private final PrincipalService principalService;
+  private final RequestMatcher endpointsCheckingTheirOwnBearerToken;
 
   @Override
   @SneakyThrows
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) {
     final var requestTokenHeader = request.getHeader("Authorization");
-    if (Strings.CS.startsWith(requestTokenHeader, "Bearer ")) {
+    if (Strings.CS.startsWith(requestTokenHeader, "Bearer ")
+        && !endpointsCheckingTheirOwnBearerToken.matches(request)) {
       final var accessToken = requestTokenHeader.substring(7);
       // Frontend sends null when token is missing, remove if fixed
       if (accessToken.equals("null")) {

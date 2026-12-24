@@ -16,6 +16,7 @@ class SriCalculatorTest {
 
   private static final String KEY = "MSCI_ACWI";
   private static final double Z = 1.95996398454005;
+  private static final double HALF_OF_THE_LAST_PUBLISHED_DECIMAL = 5e-5;
 
   private final SriCalculator calculator = new SriCalculator();
 
@@ -174,6 +175,20 @@ class SriCalculatorTest {
     assertThat(shorterSample.observationCount()).isNotEqualTo(longerSample.observationCount());
     assertThat(shorterSample.volatility().doubleValue())
         .isCloseTo(longerSample.volatility().doubleValue(), within(1e-6));
+  }
+
+  @Test
+  void reproducesTheFiveYearRowOfTheEsasCategoryTwoEuroStoxx50ExampleInJc201749() {
+    var dailySigma = 0.01224357;
+    var skew = -0.351143435;
+    var excessKurtosis = 3.528503383;
+
+    var valueAtRisk = SriCalculator.valueAtRiskOverHoldingPeriod(dailySigma, skew, excessKurtosis);
+    var vev = SriCalculator.valueAtRiskEquivalentVolatility(valueAtRisk);
+
+    assertThat(valueAtRisk).isCloseTo(-0.9566, within(HALF_OF_THE_LAST_PUBLISHED_DECIMAL));
+    assertThat(vev).isCloseTo(0.1963, within(HALF_OF_THE_LAST_PUBLISHED_DECIMAL));
+    assertThat(RiskClassBucket.mrmClass(vev)).isEqualTo(4);
   }
 
   @Test

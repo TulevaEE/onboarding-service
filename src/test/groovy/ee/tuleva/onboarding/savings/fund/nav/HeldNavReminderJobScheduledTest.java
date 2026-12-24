@@ -15,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class HeldNavReminderJobScheduledTest {
 
   @MockitoBean NavReportRepository navReportRepository;
+  @MockitoBean SavingsFundPublicNav savingsFundPublicNav;
   @MockitoBean OperationsNotificationService notificationService;
   @MockitoBean Clock clock;
 

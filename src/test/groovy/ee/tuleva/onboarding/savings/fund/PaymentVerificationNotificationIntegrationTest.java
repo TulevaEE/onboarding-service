@@ -9,9 +9,10 @@ import static ee.tuleva.onboarding.savings.SavingFundPayment.Status.TO_BE_RETURN
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -40,6 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,7 +87,7 @@ class PaymentVerificationNotificationIntegrationTest {
   void payersScreenClear() {
     var json = JsonMapper.builder().build();
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
-        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode()));
+        .willReturn(new MatchResponse(json.createArrayNode(), json.createObjectNode(), Set.of()));
   }
 
   @BeforeEach
@@ -100,13 +102,22 @@ class PaymentVerificationNotificationIntegrationTest {
         .forEach(parentChildLinkRepository::delete);
     userRepository.findByPersonalCode(REMITTER_CODE).ifPresent(userRepository::delete);
     userRepository.findByPersonalCode(CHILD_CODE).ifPresent(userRepository::delete);
+    jdbcClient
+        .sql("delete from aml_check where personal_code = :code")
+        .param("code", REMITTER_CODE)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
+        .update();
   }
 
   @Test
   void emailFailureDoesNotRollBackTheVerificationDecision() {
     savePayer();
     var payment = receivedPaymentWithMismatchedCode();
-    given(emailService.send(any(), any(), any())).willThrow(new RuntimeException("Mandrill down"));
+    given(emailService.send(any(), any())).willThrow(new RuntimeException("Mandrill down"));
 
     paymentVerificationService.process(payment);
 
@@ -130,10 +141,9 @@ class PaymentVerificationNotificationIntegrationTest {
                 .formatted(AMOUNT, CODE_MISMATCH, payment.getId()),
             SAVINGS);
     verify(emailService)
-        .send(
-            argThat(user -> payer.getPersonalCode().equals(user.getPersonalCode())),
-            any(),
-            eq("savings_fund_payment_failed_et"));
+        .newMandrillMessage(
+            eq(payer.getEmail()), eq("savings_fund_payment_failed_et"), anyMap(), anyList());
+    verify(emailService).send(any(), eq("savings_fund_payment_failed_et"));
   }
 
   @Test
@@ -143,12 +153,12 @@ class PaymentVerificationNotificationIntegrationTest {
     var mandrillResponse = mock(MandrillMessageStatus.class);
     given(mandrillResponse.getId()).willReturn(MANDRILL_MESSAGE_ID);
     given(mandrillResponse.getStatus()).willReturn("sent");
-    given(emailService.send(any(), any(), eq("savings_fund_payment_failed_et")))
+    given(emailService.send(any(), eq("savings_fund_payment_failed_et")))
         .willReturn(Optional.of(mandrillResponse));
 
     paymentVerificationService.process(payment);
 
-    verify(emailService).send(any(), any(), eq("savings_fund_payment_failed_et"));
+    verify(emailService).send(any(), eq("savings_fund_payment_failed_et"));
     assertThat(persistedFailureEmailTypes()).containsExactly("SAVINGS_FUND_PAYMENT_FAIL");
   }
 
@@ -167,7 +177,7 @@ class PaymentVerificationNotificationIntegrationTest {
         .isInstanceOf(DeliberateRollback.class);
 
     verifyNoInteractions(notificationService);
-    verify(emailService, never()).send(any(), any(), any());
+    verify(emailService, never()).send(any(), any());
     assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus())
         .isEqualTo(RECEIVED);
     assertThat(savingsFundLedger.hasLedgerEntry(payment.getId(), UNATTRIBUTED_PAYMENT)).isFalse();

@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.investment.epis;
 
-import static ee.tuleva.onboarding.investment.report.ReportProvider.EPIS;
+import static ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction.INFLOW;
+import static ee.tuleva.onboarding.investment.epis.R45TransactionType.Direction.OUTFLOW;
+import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
@@ -18,8 +20,6 @@ import static org.mockito.Mockito.verify;
 
 import ee.tuleva.onboarding.investment.epis.parser.EpisCsvParser;
 import ee.tuleva.onboarding.investment.epis.parser.R45ReportParser;
-import ee.tuleva.onboarding.investment.report.InvestmentReport;
-import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -28,15 +28,16 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration;
 import org.junit.jupiter.api.Test;
 
 class R45ReportServiceTest {
 
-  private static final long REPORT_ID = 42L;
+  private static final long UPLOAD_ID = 42L;
   private static final LocalDate TODAY = LocalDate.of(2026, 8, 14);
 
-  private final InvestmentReportRepository reportRepository =
-      mock(InvestmentReportRepository.class);
+  private final EpisReportUploadRepository uploadRepository =
+      mock(EpisReportUploadRepository.class);
   private final EpisReportSummaryRepository summaryRepository =
       mock(EpisReportSummaryRepository.class);
   private final FundNavQueryService fundNavQueryService = mock(FundNavQueryService.class);
@@ -45,7 +46,7 @@ class R45ReportServiceTest {
 
   private final R45ReportService service =
       new R45ReportService(
-          reportRepository,
+          uploadRepository,
           summaryRepository,
           new OwnFundNavProvider(fundNavQueryService),
           new R45ReportParser(new EpisCsvParser()),
@@ -64,9 +65,8 @@ class R45ReportServiceTest {
         RED;EE3600001707;0.90000;0;300.00;18.08.2026
         RED;EE3600001707;0.90000;0;100.00;25.08.2026
         """;
-    givenStoredReport(csv);
 
-    Map<TulevaFund, R45Result> results = service.processAndStore(REPORT_ID);
+    Map<TulevaFund, R45Result> results = service.processAndStore(r45Upload(csv));
 
     assertThat(results).containsOnlyKeys(TUK75, TUV100);
     assertThat(results.get(TUK75))
@@ -82,7 +82,6 @@ class R45ReportServiceTest {
             new R45Result(
                 new BigDecimal("0"), new BigDecimal("400.00"), new BigDecimal("-400.00")));
 
-    verify(summaryRepository).deleteByReportId(REPORT_ID);
     verify(summaryRepository)
         .saveAll(
             List.of(
@@ -92,7 +91,17 @@ class R45ReportServiceTest {
                         "inflowEur", new BigDecimal("1500.00"),
                         "outflowEur", new BigDecimal("500.00"),
                         "netEur", new BigDecimal("1000.00"),
-                        "redRowSettlementDates", List.of("2026-08-18"))),
+                        "redRowSettlementDates", List.of("2026-08-18"),
+                        "rows",
+                            List.of(
+                                Map.of(
+                                    "direction", "INFLOW",
+                                    "valueEur", "1500.00",
+                                    "settlementDate", "2026-08-17"),
+                                Map.of(
+                                    "direction", "OUTFLOW",
+                                    "valueEur", "500.00",
+                                    "settlementDate", "2026-08-18")))),
                 summary(
                     TUV100,
                     Map.of(
@@ -103,7 +112,17 @@ class R45ReportServiceTest {
                         "netEur",
                         new BigDecimal("-400.00"),
                         "redRowSettlementDates",
-                        List.of("2026-08-18", "2026-08-25")))));
+                        List.of("2026-08-18", "2026-08-25"),
+                        "rows",
+                        List.of(
+                            Map.of(
+                                "direction", "OUTFLOW",
+                                "valueEur", "300.00",
+                                "settlementDate", "2026-08-18"),
+                            Map.of(
+                                "direction", "OUTFLOW",
+                                "valueEur", "100.00",
+                                "settlementDate", "2026-08-25"))))));
     verify(notificationService, never()).sendMessage(any(), any());
   }
 
@@ -115,9 +134,8 @@ class R45ReportServiceTest {
         Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
         RED;EE3600109435;0;1000.000;0;18.08.2026
         """;
-    givenStoredReport(csv);
 
-    service.processAndStore(REPORT_ID);
+    service.processAndStore(r45Upload(csv));
 
     verify(summaryRepository)
         .saveAll(
@@ -132,7 +150,9 @@ class R45ReportServiceTest {
                         "netEur",
                         BigDecimal.ZERO,
                         "redRowSettlementDates",
-                        List.of("2026-08-18")))));
+                        List.of("2026-08-18"),
+                        "rows",
+                        List.of()))));
     verify(notificationService).sendMessage(contains("EE3600109435"), eq(INVESTMENT));
   }
 
@@ -144,9 +164,8 @@ class R45ReportServiceTest {
         Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
         XXX;EE3600109435;0.80000;0;1500.00;18.08.2026
         """;
-    givenStoredReport(csv);
 
-    service.processAndStore(REPORT_ID);
+    service.processAndStore(r45Upload(csv));
 
     verify(summaryRepository)
         .saveAll(
@@ -161,6 +180,8 @@ class R45ReportServiceTest {
                         "netEur",
                         BigDecimal.ZERO,
                         "redRowSettlementDates",
+                        List.of(),
+                        "rows",
                         List.of()))));
     verify(notificationService).sendMessage(contains("XXX"), eq(INVESTMENT));
   }
@@ -174,9 +195,8 @@ class R45ReportServiceTest {
         SUB;XX0000000000;0.80000;0;1500.00;18.08.2026
         SUB;EE3600109435;0.80000;0;2000.00;18.08.2026
         """;
-    givenStoredReport(csv);
 
-    service.processAndStore(REPORT_ID);
+    service.processAndStore(r45Upload(csv));
 
     verify(summaryRepository)
         .saveAll(
@@ -191,7 +211,13 @@ class R45ReportServiceTest {
                         "netEur",
                         new BigDecimal("2000.00"),
                         "redRowSettlementDates",
-                        List.of()))));
+                        List.of(),
+                        "rows",
+                        List.of(
+                            Map.of(
+                                "direction", "INFLOW",
+                                "valueEur", "2000.00",
+                                "settlementDate", "2026-08-18"))))));
     verify(notificationService).sendMessage(contains("XX0000000000"), eq(INVESTMENT));
   }
 
@@ -203,46 +229,32 @@ class R45ReportServiceTest {
         Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
         RED;EE3600109443;0;1000.000;0;18.08.2026
         """;
-    givenStoredReport(csv);
     given(fundNavQueryService.findLatestPublishedNavDateOnOrBefore(TUK00.getCode(), TODAY))
         .willReturn(Optional.of(LocalDate.of(2026, 8, 13)));
     given(fundNavQueryService.findPublishedNavPerUnit(TUK00.getCode(), LocalDate.of(2026, 8, 13)))
         .willReturn(Optional.of(new BigDecimal("0.65")));
 
-    Map<TulevaFund, R45Result> results = service.processAndStore(REPORT_ID);
+    Map<TulevaFund, R45Result> results = service.processAndStore(r45Upload(csv));
 
     assertThat(results.get(TUK00).outflowEur()).isEqualByComparingTo("650.00");
   }
 
   @Test
-  void throwsWhenReportNotFound() {
-    given(reportRepository.findById(REPORT_ID)).willReturn(Optional.empty());
+  void throwsWhenUploadIsNotR45() {
+    EpisReportUpload r17 =
+        EpisReportUpload.builder().id(UPLOAD_ID).reportType(R17_PEVA).content("R17").build();
 
-    assertThatThrownBy(() -> service.processAndStore(REPORT_ID))
+    assertThatThrownBy(() -> service.processAndStore(r17))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
-  void throwsWhenReportIsNotR45() {
-    given(reportRepository.findById(REPORT_ID))
+  void latestFlowsComeFromTheNewestUploadOfTheLatestDataDate() {
+    given(uploadRepository.findTopByReportTypeAndDataDateIsNotNullOrderByDataDateDescIdDesc(R45))
+        .willReturn(Optional.of(r45Upload("R45")));
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
         .willReturn(
-            Optional.of(
-                InvestmentReport.builder()
-                    .id(REPORT_ID)
-                    .provider(EPIS)
-                    .reportType(ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA)
-                    .reportDate(TODAY)
-                    .build()));
-
-    assertThatThrownBy(() -> service.processAndStore(REPORT_ID))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void getLatestFlowsReturnsLatestPerFund() {
-    given(summaryRepository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(R45, TUK75))
-        .willReturn(
-            Optional.of(
+            List.of(
                 summary(
                     TUK75, Map.of("inflowEur", 1500.00, "outflowEur", 500.00, "netEur", 1000.00))));
 
@@ -259,7 +271,8 @@ class R45ReportServiceTest {
 
   @Test
   void flowsOnADayComeOnlyFromThatDaysReport() {
-    given(summaryRepository.findByReportTypeAndReportDate(R45, TODAY))
+    givenTheDaysUpload("R45");
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
         .willReturn(
             List.of(
                 summary(
@@ -280,7 +293,8 @@ class R45ReportServiceTest {
   void incompleteFundsOnADayAreTheFundsWhoseRowsInThatDaysReportCouldNotBeValued() {
     EpisReportSummary incomplete = summary(TUV100, Map.of("netEur", 0));
     incomplete.setComplete(false);
-    given(summaryRepository.findByReportTypeAndReportDate(R45, TODAY))
+    givenTheDaysUpload("R45");
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
         .willReturn(List.of(summary(TUK75, Map.of("netEur", 0)), incomplete));
 
     assertThat(service.getIncompleteFundsOn(TODAY)).containsExactly(TUV100);
@@ -288,9 +302,11 @@ class R45ReportServiceTest {
 
   @Test
   void getLatestRedRowSettlementDatesReturnsDatesForFund() {
-    given(summaryRepository.findTopByReportTypeAndFundOrderByReportDateDescIdDesc(R45, TUV100))
+    given(uploadRepository.findTopByReportTypeAndDataDateIsNotNullOrderByDataDateDescIdDesc(R45))
+        .willReturn(Optional.of(r45Upload("R45")));
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
         .willReturn(
-            Optional.of(
+            List.of(
                 summary(
                     TUV100,
                     Map.of(
@@ -309,52 +325,71 @@ class R45ReportServiceTest {
 
   @Test
   void redRowSettlementDatesOnADayComeFromThatDaysR45EvenWhenEveryRowHasSettled() {
-    given(reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY))
-        .willReturn(
-            Optional.of(
-                InvestmentReport.builder()
-                    .id(REPORT_ID)
-                    .provider(EPIS)
-                    .reportType(R45)
-                    .reportDate(TODAY)
-                    .rawData(
-                        List.of(
-                            Map.of(
-                                "csv",
-                                """
+    givenTheDaysUpload(
+        """
                                 Tehtud: 14.08.2026;;;;;
                                 ;;;;;
                                 Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
                                 RED;EE3600001707;0.90000;0;300.00;13.08.2026
                                 RED;EE3600001707;0.90000;0;100.00;18.08.2026
                                 RED;EE3600109435;0.80000;0;500.00;18.08.2026
-                                """)))
-                    .build()));
+                                """);
 
     assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
         .containsExactly(LocalDate.of(2026, 8, 13), LocalDate.of(2026, 8, 18));
   }
 
   @Test
-  void redRowSettlementDatesOnADayComeFromAStoredR45WhoseNumbersWouldBeRefused() {
-    given(reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY))
+  void rowsOnADayComeFromThatDaysStoredSummaryWithTheirDirectionValueAndSettlementDay() {
+    givenTheDaysUpload("R45");
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
         .willReturn(
-            Optional.of(
-                InvestmentReport.builder()
-                    .id(REPORT_ID)
-                    .provider(EPIS)
-                    .reportType(R45)
-                    .reportDate(TODAY)
-                    .rawData(
+            List.of(
+                summary(
+                    TUV100,
+                    Map.of(
+                        "netEur",
+                        -100,
+                        "rows",
                         List.of(
                             Map.of(
-                                "csv",
-                                """
+                                "direction", "OUTFLOW",
+                                "valueEur", "100.00",
+                                "settlementDate", "2026-08-14"),
+                            Map.of("direction", "INFLOW", "valueEur", "9.00"))))));
+
+    assertThat(service.getRowsOn(TUV100, TODAY).orElseThrow())
+        .usingRecursiveFieldByFieldElementComparator(
+            RecursiveComparisonConfiguration.builder()
+                .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .build())
+        .containsExactly(
+            new R45Row(OUTFLOW, new BigDecimal("100.00"), LocalDate.of(2026, 8, 14)),
+            new R45Row(INFLOW, new BigDecimal("9.00"), null));
+  }
+
+  @Test
+  void aFundWithNoRowsInThatDaysR45HasNoRows() {
+    assertThat(service.getRowsOn(TUV100, TODAY)).contains(List.of());
+  }
+
+  @Test
+  void aSummaryStoredBeforeRowsWereKeptCannotServeRows() {
+    givenTheDaysUpload("R45");
+    given(summaryRepository.findByUploadId(UPLOAD_ID))
+        .willReturn(List.of(summary(TUV100, Map.of("netEur", -100))));
+
+    assertThat(service.getRowsOn(TUV100, TODAY)).isEmpty();
+  }
+
+  @Test
+  void redRowSettlementDatesOnADayComeFromAStoredR45WhoseNumbersWouldBeRefused() {
+    givenTheDaysUpload(
+        """
                                 Tehtud: 14.08.2026;;;;;
                                 Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
                                 RED;EE3600001707;0,90000;0;300.00;18.08.2026
-                                """)))
-                    .build()));
+                                """);
 
     assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
         .containsExactly(LocalDate.of(2026, 8, 18));
@@ -362,26 +397,14 @@ class R45ReportServiceTest {
 
   @Test
   void redRowSettlementDatesOnADaySkipAnotherManagersRowWithAnImpossibleDate() {
-    given(reportRepository.findByProviderAndReportTypeAndReportDate(EPIS, R45, TODAY))
-        .willReturn(
-            Optional.of(
-                InvestmentReport.builder()
-                    .id(REPORT_ID)
-                    .provider(EPIS)
-                    .reportType(R45)
-                    .reportDate(TODAY)
-                    .rawData(
-                        List.of(
-                            Map.of(
-                                "csv",
-                                """
+    givenTheDaysUpload(
+        """
                                 Tehtud: 14.08.2026;;;;;
                                 Tehingu liik;ISIN;NAV;Osakuid;Summa;Täitmise kuupäev
                                 RED;EE0000000000;0.90000;0;300.00;31.02.2026
                                 RED;EE3600001707;0.90000;0;50.00;
                                 RED;EE3600001707;0.90000;0;100.00;18.08.2026
-                                """)))
-                    .build()));
+                                """);
 
     assertThat(service.getRedRowSettlementDatesOn(TUV100, TODAY))
         .containsExactly(LocalDate.of(2026, 8, 18));
@@ -397,22 +420,23 @@ class R45ReportServiceTest {
     assertThat(service.getLatestRedRowSettlementDates(TUV100)).isEmpty();
   }
 
-  private void givenStoredReport(String csv) {
-    given(reportRepository.findById(REPORT_ID))
-        .willReturn(
-            Optional.of(
-                InvestmentReport.builder()
-                    .id(REPORT_ID)
-                    .provider(EPIS)
-                    .reportType(R45)
-                    .reportDate(TODAY)
-                    .rawData(List.of(Map.of("csv", csv)))
-                    .build()));
+  private void givenTheDaysUpload(String csv) {
+    given(uploadRepository.findTopByReportTypeAndDataDateOrderByIdDesc(R45, TODAY))
+        .willReturn(Optional.of(r45Upload(csv)));
+  }
+
+  private static EpisReportUpload r45Upload(String csv) {
+    return EpisReportUpload.builder()
+        .id(UPLOAD_ID)
+        .reportType(R45)
+        .content(csv)
+        .dataDate(TODAY)
+        .build();
   }
 
   private EpisReportSummary summary(TulevaFund fund, Map<String, Object> data) {
     return EpisReportSummary.builder()
-        .reportId(REPORT_ID)
+        .uploadId(UPLOAD_ID)
         .reportType(R45)
         .reportDate(TODAY)
         .fund(fund)

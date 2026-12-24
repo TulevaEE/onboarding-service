@@ -28,6 +28,9 @@ public class ApplicationCancellationService {
 
   public ApplicationCancellationResponse createCancellationMandate(
       AuthenticatedPerson authenticatedPerson, Long applicationId) {
+    if (authenticatedPerson.isRepresentingAnotherPerson()) {
+      throw InvalidMandateException.representingAnotherPerson();
+    }
     ApplicationSnapshot applicationToCancel = getApplication(applicationId, authenticatedPerson);
     if (applicationToCancel.getType() == REJOIN) {
       requireCancelableRejoin(authenticatedPerson, applicationToCancel);

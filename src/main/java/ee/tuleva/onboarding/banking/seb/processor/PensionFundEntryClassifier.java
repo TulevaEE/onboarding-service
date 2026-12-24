@@ -16,9 +16,11 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor
 public class PensionFundEntryClassifier {
 
+  private static final String REMITTANCE_PHRASE_OF_UNDERLYING_FUND_FEES = "br tasud";
+
   private static final List<String>
       REMITTANCE_PHRASES_THAT_MAKE_A_MANAGEMENT_COMPANY_CREDIT_A_REBATE =
-          List.of("rebate", "kickback", "br tasud");
+          List.of("rebate", "kickback", REMITTANCE_PHRASE_OF_UNDERLYING_FUND_FEES);
 
   private final TradeSettlementParser tradeSettlementParser;
   private final SebAccountConfiguration sebAccountConfiguration;
@@ -26,12 +28,16 @@ public class PensionFundEntryClassifier {
 
   public sealed interface Classification
       permits InterestReceived,
+          OverdraftInterest,
+          Reversal,
           BankFee,
+          FormerDepositaryFee,
           BankAdjustment,
           ManagementFeeRebate,
           UnrecognisedManagementCompanyCredit,
           UnrecognisedManagementCompanyDebit,
           ManagementFeePayment,
+          UnderlyingFundManagementFeePayment,
           RegistrarContribution,
           RegistrarPayout,
           OwnAccountTransfer,
@@ -40,7 +46,13 @@ public class PensionFundEntryClassifier {
 
   public record InterestReceived() implements Classification {}
 
+  public record OverdraftInterest() implements Classification {}
+
+  public record Reversal() implements Classification {}
+
   public record BankFee() implements Classification {}
+
+  public record FormerDepositaryFee() implements Classification {}
 
   public record BankAdjustment() implements Classification {}
 
@@ -51,6 +63,8 @@ public class PensionFundEntryClassifier {
   public record UnrecognisedManagementCompanyDebit() implements Classification {}
 
   public record ManagementFeePayment() implements Classification {}
+
+  public record UnderlyingFundManagementFeePayment() implements Classification {}
 
   public record RegistrarContribution() implements Classification {}
 
@@ -63,6 +77,21 @@ public class PensionFundEntryClassifier {
   public record Unclassified(String reason) implements Classification {}
 
   public Classification classify(BankStatementEntry entry) {
+    var classification = classifyAsBooked(entry);
+    return entry.isReversal() && isAChargeOrInterestTheBankReverses(classification)
+        ? new Reversal()
+        : classification;
+  }
+
+  private static boolean isAChargeOrInterestTheBankReverses(Classification classification) {
+    return classification instanceof InterestReceived
+        || classification instanceof OverdraftInterest
+        || classification instanceof BankFee
+        || classification instanceof FormerDepositaryFee
+        || classification instanceof BankAdjustment;
+  }
+
+  private Classification classifyAsBooked(BankStatementEntry entry) {
     var code = entry.subFamilyCode();
     if (code != null) {
       var byCode = classifyByCode(entry, code);
@@ -76,7 +105,7 @@ public class PensionFundEntryClassifier {
   private Optional<Classification> classifyByCode(BankStatementEntry entry, String code) {
     switch (code) {
       case "INTR" -> {
-        return Optional.of(new InterestReceived());
+        return Optional.of(interest(entry));
       }
       case "FEES", "COMM" -> {
         return Optional.of(new BankFee());
@@ -95,6 +124,10 @@ public class PensionFundEntryClassifier {
     return Optional.empty();
   }
 
+  private static Classification interest(BankStatementEntry entry) {
+    return entry.amount().signum() < 0 ? new OverdraftInterest() : new InterestReceived();
+  }
+
   private Classification classifyByCounterparty(BankStatementEntry entry, @Nullable String code) {
     var details = entry.details();
     if (details == null) {
@@ -102,7 +135,7 @@ public class PensionFundEntryClassifier {
     }
     if (managementCompanies.isManagementCompany(details.getName())) {
       return entry.amount().signum() < 0
-          ? managementCompanyDebit(entry.remittanceInformation())
+          ? classifyManagementCompanyDebit(entry.remittanceInformation())
           : managementCompanyCredit(entry.remittanceInformation());
     }
     if (sebAccountConfiguration.getRegistrarIbans().contains(details.getIban())) {
@@ -112,15 +145,25 @@ public class PensionFundEntryClassifier {
       return new OwnAccountTransfer();
     }
     if (sebAccountConfiguration.getBankFeeIbans().contains(details.getIban())) {
-      return new BankFee();
+      return new FormerDepositaryFee();
     }
     return new Unclassified("unknown counterparty");
   }
 
-  private Classification managementCompanyDebit(@Nullable String remittanceInformation) {
-    return managementCompanies.isManagementFeeDescription(remittanceInformation)
-        ? new ManagementFeePayment()
-        : new UnrecognisedManagementCompanyDebit();
+  Classification classifyManagementCompanyDebit(@Nullable String remittanceInformation) {
+    if (managementCompanies.isManagementFeeDescription(remittanceInformation)) {
+      return new ManagementFeePayment();
+    }
+    if (isUnderlyingFundManagementFee(remittanceInformation)) {
+      return new UnderlyingFundManagementFeePayment();
+    }
+    return new UnrecognisedManagementCompanyDebit();
+  }
+
+  private static boolean isUnderlyingFundManagementFee(@Nullable String remittanceInformation) {
+    return remittanceInformation != null
+        && comparableWording(remittanceInformation)
+            .contains(REMITTANCE_PHRASE_OF_UNDERLYING_FUND_FEES);
   }
 
   private static Classification managementCompanyCredit(@Nullable String remittanceInformation) {

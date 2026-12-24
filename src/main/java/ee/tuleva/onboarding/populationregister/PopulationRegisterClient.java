@@ -8,7 +8,13 @@ public interface PopulationRegisterClient {
   PopulationRegisterResult<PopulationRegisterPerson> fetchPerson(
       String requesterPersonalCode, String personalCode, Duration maxAge);
 
+  PopulationRegisterResult<PopulationRegisterPerson> fetchSelf(
+      String personalCode, Duration maxAge);
+
   PopulationRegisterResult<PopulationRegisterPerson> fetchPersonFresh(
+      String requesterPersonalCode, String personalCode);
+
+  PopulationRegisterResult<ResidentPerson> fetchPersonWithResidenceFresh(
       String requesterPersonalCode, String personalCode);
 
   PopulationRegisterResult<List<CustodyRight>> fetchCustodyRights(

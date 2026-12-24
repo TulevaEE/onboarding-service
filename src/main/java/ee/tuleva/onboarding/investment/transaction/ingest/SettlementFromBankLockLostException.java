@@ -1,8 +1,8 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-import ee.tuleva.onboarding.investment.event.JobBusyException;
+import ee.tuleva.onboarding.investment.event.JobLockLostException;
 
-class SettlementFromBankLockLostException extends JobBusyException {
+class SettlementFromBankLockLostException extends JobLockLostException {
 
   SettlementFromBankLockLostException(Long nextOrderId) {
     super(

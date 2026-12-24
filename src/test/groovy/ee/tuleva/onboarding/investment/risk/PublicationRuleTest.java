@@ -185,18 +185,31 @@ class PublicationRuleTest {
   }
 
   @Test
-  void aPublicHolidayShiftingTheWeekEndDoesNotCountAsAMissingWeek() {
-    var points = new ArrayList<ReferencePoint>();
-    for (int i = 0; i < 30; i++) {
-      points.add(point(friday(i), 4));
-    }
-    for (int i = 30; i < 50; i++) {
-      points.add(point(i == 40 ? friday(i).minusDays(1) : friday(i), 5));
-    }
-
-    var series = persistence.publish(points);
+  void aPublicHolidayShiftingTheWeekEndDoesNotCountAsASecondMissingWeek() {
+    var series = persistence.publish(migratingSeriesWithAHolidayWeekWithoutWeeks(44));
 
     assertThat(series.points().getLast().riskClass()).isEqualTo(5);
+  }
+
+  @Test
+  void aPublicHolidayShiftingTheWeekEndDoesNotHideASecondMissingWeek() {
+    var series = persistence.publish(migratingSeriesWithAHolidayWeekWithoutWeeks(42, 44));
+
+    assertThat(distinctPublished(series)).containsExactly(4);
+  }
+
+  private static List<ReferencePoint> migratingSeriesWithAHolidayWeekWithoutWeeks(
+      Integer... missingWeeks) {
+    var holidayWeek = 40;
+    var missing = Set.of(missingWeeks);
+    var points = new ArrayList<ReferencePoint>();
+    for (int week = 0; week < 50; week++) {
+      if (!missing.contains(week)) {
+        var weekEnd = week == holidayWeek ? friday(week).minusDays(1) : friday(week);
+        points.add(point(weekEnd, week < 30 ? 4 : 5));
+      }
+    }
+    return points;
   }
 
   private static LocalDate friday(int week) {

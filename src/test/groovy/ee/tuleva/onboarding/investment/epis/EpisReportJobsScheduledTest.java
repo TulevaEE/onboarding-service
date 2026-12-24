@@ -17,8 +17,9 @@ class EpisReportJobsScheduledTest {
   @MockitoBean Clock clock;
   @MockitoBean PevaRavaPeriodService periodService;
   @MockitoBean PevaRavaCycleRepository cycleRepository;
-  @MockitoBean PevaRavaFlowService flowService;
+  @MockitoBean PevaRavaLimitNotices limitNotices;
   @MockitoBean R16StatusService statusService;
+  @MockitoBean R16BufferCheck bufferCheck;
   @MockitoBean OperationsNotificationService notificationService;
 
   @Test

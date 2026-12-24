@@ -1,10 +1,5 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_FUND_MISMATCH;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_ISIN_SIDE_MISMATCH;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_MISSING_ISIN;
-import static ee.tuleva.onboarding.investment.transaction.ingest.ReconciliationAuditRecorder.REASON_MISSING_OUR_REF;
-
 import ee.tuleva.onboarding.investment.report.InvestmentReport;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -60,19 +55,8 @@ class UnmatchedPendingTransactionFinder {
 
   private Optional<String> inconsistencyReason(
       TransactionOrder order, SebPendingTransactionRow row) {
-    if (row.ourRef() == null) {
-      return Optional.of(REASON_MISSING_OUR_REF);
-    }
-    if (row.isin() == null || row.isin().isBlank()) {
-      return Optional.of(REASON_MISSING_ISIN);
-    }
-    if (!row.isin().equals(order.getInstrumentIsin()) || row.side() != order.getTransactionType()) {
-      return Optional.of(REASON_ISIN_SIDE_MISMATCH);
-    }
-    return fundResolver
-        .resolve(row.clientName())
-        .filter(rowFund -> rowFund != order.getFund())
-        .map(rowFund -> REASON_FUND_MISMATCH);
+    return MatchedRowInconsistency.of(order, row, fundResolver.resolve(row.clientName()))
+        .map(MatchedRowInconsistency::reason);
   }
 
   private boolean isAlreadyLinkedToExecution(SebPendingTransactionRow row) {

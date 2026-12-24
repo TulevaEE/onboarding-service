@@ -5,6 +5,7 @@ import static ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceC
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueProvider;
 import ee.tuleva.onboarding.comparisons.fundvalue.PriorityPriceProvider;
+import ee.tuleva.onboarding.comparisons.fundvalue.SourcedPrice;
 import ee.tuleva.onboarding.instrument.BenchmarkProxy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -33,7 +34,7 @@ class BenchmarkPrices {
   }
 
   Optional<FundValue> instrumentPrice(String isin, LocalDate date) {
-    return priorityPriceProvider.resolve(isin, date);
+    return priorityPriceProvider.resolve(isin, date).map(SourcedPrice::fundValue);
   }
 
   Optional<LegReturn> legReturn(

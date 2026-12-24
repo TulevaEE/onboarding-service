@@ -1,6 +1,10 @@
 package ee.tuleva.onboarding.config
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import ee.tuleva.onboarding.auth.TokenService
+import ee.tuleva.onboarding.auth.jwt.JwtAuthorizationFilter
 import ee.tuleva.onboarding.auth.jwt.JwtTokenUtil
 import ee.tuleva.onboarding.auth.principal.Person
 import ee.tuleva.onboarding.auth.principal.PersonImpl
@@ -14,7 +18,9 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpMethod
+import org.springframework.mock.web.MockFilterChain
 import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.authorization.AuthorizationManager
@@ -25,9 +31,11 @@ import org.springframework.security.core.annotation.CurrentSecurityContext
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.web.FilterChainProxy
 import org.springframework.security.web.access.intercept.AuthorizationFilter
+import org.slf4j.LoggerFactory
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.method.HandlerMethod
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
@@ -40,6 +48,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.function.Supplier
 
+import static ch.qos.logback.classic.Level.ERROR
 import static ee.tuleva.onboarding.auth.JwtTokenGenerator.generateJwtToken
 import static ee.tuleva.onboarding.auth.PersonFixture.samplePerson
 import static ee.tuleva.onboarding.auth.authority.Authority.*
@@ -106,8 +115,56 @@ class SecurityConfigurationSpec extends Specification {
       .lastName("Maasikas")
       .build()
 
+  static final String A_BEARER_TOKEN_THAT_IS_NO_JWT = "a-shared-secret-that-is-no-jwt"
+
+  final Logger loginTokenFilterLogger = LoggerFactory.getLogger(JwtAuthorizationFilter) as Logger
+
+  final ListAppender<ILoggingEvent> loginTokenFilterLog = new ListAppender<>()
+
+  def setup() {
+    loginTokenFilterLog.start()
+    loginTokenFilterLogger.addAppender(loginTokenFilterLog)
+  }
+
   def cleanup() {
+    loginTokenFilterLogger.detachAppender(loginTokenFilterLog)
     ClockHolder.setDefaultClock()
+  }
+
+  def "the login token filter leaves every route that checks its own bearer token alone"() {
+    given:
+    def routes = routesThatCheckTheirOwnBearerToken()
+
+    when:
+    routes.each { route ->
+      mvc.perform(request(route.method, route.url)
+          .header("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT)
+          .contentType(APPLICATION_JSON)
+          .content("{}"))
+    }
+
+    then:
+    !routes.empty
+    loginTokenFilterLog.list.empty
+  }
+
+  def "the login token filter leaves no route alone but those that check their own bearer token"() {
+    given:
+    def routesLeftAlone = everyRoute().findAll { route -> !loginTokenFilterReadsTheBearerTokenOf(route) }
+
+    expect:
+    routesLeftAlone as Set == routesThatCheckTheirOwnBearerToken() as Set
+    !routesLeftAlone.empty
+  }
+
+  def "a bearer token that is no JWT is still refused and logged as an error on a person's route"() {
+    when:
+    def refusal = mvc.perform(get("/v1/me")
+        .header("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT))
+
+    then:
+    refusal.andExpect(status().isForbidden())
+    loginTokenFilterLog.list*.level == [ERROR]
   }
 
   def "PARTNER token may hit only specific endpoints"() {
@@ -360,6 +417,14 @@ class SecurityConfigurationSpec extends Specification {
     refusedGets.findAll { pattern -> grantsAWard(HEAD, pattern) }.isEmpty()
   }
 
+  def "a non-member is refused a HEAD wherever it is refused the GET"() {
+    given:
+    def refusedGets = routes(GET).findAll { pattern -> !grantsANonMember(GET, pattern) }
+
+    expect:
+    refusedGets.findAll { pattern -> grantsANonMember(HEAD, pattern) }.isEmpty()
+  }
+
   def "no public route reads who is logged in"() {
     given:
     def publicRoutesReadingThePerson = handlerMapping.handlerMethods.findAll { info, handler ->
@@ -474,6 +539,40 @@ class SecurityConfigurationSpec extends Specification {
         .unique()
   }
 
+  private List<Map<String, Object>> routesThatCheckTheirOwnBearerToken() {
+    routesOf(handlerMapping.handlerMethods.findAll { info, handler -> readsTheAuthorizationHeaderItself(handler) })
+  }
+
+  private List<Map<String, Object>> everyRoute() {
+    routesOf(handlerMapping.handlerMethods)
+  }
+
+  private static List<Map<String, Object>> routesOf(Map<RequestMappingInfo, HandlerMethod> handlerMethods) {
+    handlerMethods.collectMany { info, handler ->
+      [methodsOf(info), info.pathPatternsCondition.patternValues].combinations()
+          .collect { method, url -> [method: method, url: url] }
+    }
+  }
+
+  private boolean loginTokenFilterReadsTheBearerTokenOf(Map<String, Object> route) {
+    def request = new MockHttpServletRequest(route.method.name(), route.url.replaceAll(/\{[^}]+}/, "1"))
+    request.addHeader("Authorization", "Bearer " + A_BEARER_TOKEN_THAT_IS_NO_JWT)
+    loginTokenFilterLog.list.clear()
+    loginTokenFilter().doFilter(request, new MockHttpServletResponse(), new MockFilterChain())
+    !loginTokenFilterLog.list.empty
+  }
+
+  private JwtAuthorizationFilter loginTokenFilter() {
+    filterChainProxy.filterChains.collectMany { it.filters }.find { it instanceof JwtAuthorizationFilter } as JwtAuthorizationFilter
+  }
+
+  private static boolean readsTheAuthorizationHeaderItself(HandlerMethod handler) {
+    handler.methodParameters.any { parameter ->
+      def header = parameter.getParameterAnnotation(RequestHeader)
+      header != null && "Authorization" in [header.value(), header.name()]
+    }
+  }
+
   private static List<HttpMethod> methodsOf(RequestMappingInfo info) {
     def methods = info.methodsCondition.methods
     methods.isEmpty() ? [GET, HEAD, POST, PUT, PATCH, DELETE] : methods*.asHttpMethod()
@@ -499,6 +598,10 @@ class SecurityConfigurationSpec extends Specification {
   private boolean grantsAWard(HttpMethod method, String pattern) {
     def authorities = [USER, WARD, MEMBER].collect { new SimpleGrantedAuthority(it) }
     grants(new UsernamePasswordAuthenticationToken(samplePerson, wardMemberToken, authorities), method, pattern)
+  }
+
+  private boolean grantsANonMember(HttpMethod method, String pattern) {
+    grants(authenticationOf(userToken), method, pattern)
   }
 
   private boolean grants(Authentication authentication, HttpMethod method, String pattern) {

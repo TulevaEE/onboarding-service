@@ -307,5 +307,10 @@ class UnitTransferConcurrencyIntegrationTest {
         .sql("DELETE FROM ledger.party WHERE owner_id IN (:ownerIds)")
         .param("ownerIds", ownerIds)
         .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IS NULL"
+                + " AND id NOT IN (SELECT account_id FROM ledger.entry)")
+        .update();
   }
 }

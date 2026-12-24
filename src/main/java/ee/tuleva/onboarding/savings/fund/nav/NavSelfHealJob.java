@@ -41,12 +41,12 @@ public class NavSelfHealJob {
 
   private record NavPipeline(TulevaFund trigger, List<TulevaFund> funds) {}
 
-  private List<NavPipeline> pipelines() {
+  private List<NavPipeline> pipelinesPensionikeskusRelayedFirst() {
     return List.of(
-        new NavPipeline(TKF100, List.of(TKF100)),
         new NavPipeline(TUK75, List.of(TUK75)),
         new NavPipeline(TUK00, List.of(TUK00)),
-        new NavPipeline(TUV100, List.of(TUV100)));
+        new NavPipeline(TUV100, List.of(TUV100)),
+        new NavPipeline(TKF100, List.of(TKF100)));
   }
 
   @Scheduled(cron = "0 6/5 11 * * MON-FRI", zone = "Europe/Tallinn")
@@ -93,7 +93,23 @@ public class NavSelfHealJob {
     }
 
     LocalTime now = nowTallinn.toLocalTime();
-    pipelines().forEach(pipeline -> healPipelineIfNeeded(pipeline, today, now));
+    pipelinesPensionikeskusRelayedFirst()
+        .forEach(pipeline -> healWithoutStoppingTheNextPipeline(pipeline, today, now));
+  }
+
+  private void healWithoutStoppingTheNextPipeline(
+      NavPipeline pipeline, LocalDate today, LocalTime now) {
+    try {
+      healPipelineIfNeeded(pipeline, today, now);
+    } catch (RuntimeException e) {
+      log.error(
+          "NavSelfHealJob: recovery failed, continuing with the next pipeline: trigger={},"
+              + " date={}, error={}",
+          pipeline.trigger(),
+          today,
+          e.getMessage(),
+          e);
+    }
   }
 
   private void healPipelineIfNeeded(NavPipeline pipeline, LocalDate today, LocalTime now) {

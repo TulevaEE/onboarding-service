@@ -16,7 +16,9 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -30,6 +32,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 @AllArgsConstructor
 @NoArgsConstructor
 public class TransactionBatch {
+
+  static final String AS_OF_DATE = "asOfDate";
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -65,6 +69,12 @@ public class TransactionBatch {
   private Instant cancelledAt;
 
   @Version private Long version;
+
+  Optional<byte[]> exportFile(String type) {
+    return metadata.get(type) instanceof String export
+        ? Optional.of(Base64.getDecoder().decode(export))
+        : Optional.empty();
+  }
 
   @PrePersist
   protected void onCreate() {

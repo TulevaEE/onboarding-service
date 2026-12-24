@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.analytics.transaction.thirdpillar;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -148,22 +149,20 @@ class ThirdPillarTransactionSynchronizerTest extends FixedClockConfig {
   class WhenEpisFails {
 
     @Test
-    @DisplayName("it logs an error and does not delete or save")
-    void sync_logsErrorAndAborts() {
+    @DisplayName("it fails the sync and does not delete or save")
+    void sync_failsAndAborts() {
       // given
       RuntimeException simulatedException = new RuntimeException("EPIS connection failed");
       when(episService.getTransactions(startDate, endDate)).thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(startDate, endDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getTransactions(startDate, endDate);
       verify(repository, never())
           .deleteByReportingDateBetween(any(LocalDate.class), any(LocalDate.class));
       verify(repository, never()).saveAll(any());
-      assertThat(result)
-          .isEqualTo(new SyncResult("third pillar", "range=" + startDate + " to " + endDate, 0, 0));
     }
   }
 
@@ -174,8 +173,8 @@ class ThirdPillarTransactionSynchronizerTest extends FixedClockConfig {
         List.of(ThirdPillarTransactionFixture.johnDoeTransaction());
 
     @Test
-    @DisplayName("it logs an error and does not save")
-    void sync_logsErrorAndAbortsSave() {
+    @DisplayName("it fails the sync and does not save")
+    void sync_failsAndAbortsSave() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database delete failed");
       when(episService.getTransactions(startDate, endDate)).thenReturn(dtos);
@@ -183,14 +182,12 @@ class ThirdPillarTransactionSynchronizerTest extends FixedClockConfig {
           .thenThrow(simulatedException);
 
       // when
-      SyncResult result = synchronizer.sync(startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(startDate, endDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getTransactions(startDate, endDate);
       verify(repository).deleteByReportingDateBetween(startDate, endDate);
       verify(repository, never()).saveAll(any());
-      assertThat(result)
-          .isEqualTo(new SyncResult("third pillar", "range=" + startDate + " to " + endDate, 0, 0));
     }
   }
 
@@ -201,8 +198,8 @@ class ThirdPillarTransactionSynchronizerTest extends FixedClockConfig {
         List.of(ThirdPillarTransactionFixture.johnDoeTransaction());
 
     @Test
-    @DisplayName("it logs an error after attempting delete and conversion")
-    void sync_logsErrorAfterDelete() {
+    @DisplayName("it fails the sync after attempting delete and conversion")
+    void sync_failsAfterDelete() {
       // given
       RuntimeException simulatedException = new RuntimeException("Database save failed");
       when(episService.getTransactions(startDate, endDate)).thenReturn(dtos);
@@ -210,15 +207,13 @@ class ThirdPillarTransactionSynchronizerTest extends FixedClockConfig {
       doThrow(simulatedException).when(repository).saveAll(anyList());
 
       // when
-      SyncResult result = synchronizer.sync(startDate, endDate);
+      assertThatThrownBy(() -> synchronizer.sync(startDate, endDate)).isSameAs(simulatedException);
 
       // then
       verify(episService).getTransactions(startDate, endDate);
       verify(repository).deleteByReportingDateBetween(startDate, endDate);
       verify(repository).saveAll(savedEntitiesCaptor.capture());
       assertThat(savedEntitiesCaptor.getValue()).hasSize(1);
-      assertThat(result)
-          .isEqualTo(new SyncResult("third pillar", "range=" + startDate + " to " + endDate, 0, 0));
     }
   }
 }

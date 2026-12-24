@@ -1,5 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
+import static java.util.function.Predicate.not;
+
 import ee.tuleva.onboarding.investment.transaction.TransactionExecution;
 import ee.tuleva.onboarding.investment.transaction.TransactionExecutionRepository;
 import ee.tuleva.onboarding.investment.transaction.TransactionOrder;
@@ -35,7 +37,7 @@ class SebMatchedRowProcessor {
       LocalDate asOfDate,
       TransactionMatchingProperties matchingProperties,
       ReconciliationRun run) {
-    if (!consistencyChecker.isConsistent(order, row, reportDate)) {
+    if (!consistencyChecker.isConsistent(order, row, reportDate, run)) {
       executionUpserter.dateByFirstListingOnly(row, reportDate, asOfDate, run);
       return RowOutcome.MATCHED;
     }
@@ -53,7 +55,9 @@ class SebMatchedRowProcessor {
       return RowOutcome.MATCHED;
     }
     List<TransactionExecution> existingExecutions =
-        executionRepository.findAllByOrderId(order.getId());
+        executionRepository.findAllByOrderId(order.getId()).stream()
+            .filter(not(TransactionExecution::isRecordedByRegisterCorrection))
+            .toList();
     SebPendingTransactionRow normalizedRow =
         quantityNormalizer.normalize(order, row, existingExecutions);
     Optional<QuantityAmountMismatchEvent> mismatch =

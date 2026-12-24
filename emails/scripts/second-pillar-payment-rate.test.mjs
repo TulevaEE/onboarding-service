@@ -27,7 +27,8 @@ const languages = {
 };
 
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const directionOf = (vars) => (vars.increased ? 'raised' : vars.decreased ? 'lowered' : 'kept');
+const directionOf = (vars) =>
+  vars.notContributing ? 'notContributing' : vars.increased ? 'raised' : vars.decreased ? 'lowered' : 'kept';
 const carriesNudge = (vars) => Object.keys(vars).some((key) => key.startsWith('suggest') && vars[key]);
 
 for (const [language, copy] of Object.entries(languages)) {
@@ -36,13 +37,16 @@ for (const [language, copy] of Object.entries(languages)) {
   const variants = Object.entries(JSON.parse(readFileSync(join(root, 'fixtures', `${name}.json`), 'utf8')).variants);
   const rendered = (vars) => text(renderMergeLanguage(html, vars));
 
-  test(`${name}: says the rate went up, went down or stays the same, and never that an unchanged rate was changed`, () => {
-    assert.deepEqual(new Set(variants.map(([, vars]) => directionOf(vars))), new Set(['raised', 'lowered', 'kept']));
+  test(`${name}: says the rate went up, went down or stays the same, and never that it was changed when it is unchanged or nobody pays it`, () => {
+    assert.deepEqual(
+      new Set(variants.map(([, vars]) => directionOf(vars))),
+      new Set(['raised', 'lowered', 'kept', 'notContributing']),
+    );
     for (const [variant, vars] of variants) {
       for (const direction of ['raised', 'lowered', 'kept']) {
         assert.equal(rendered(vars).includes(copy[direction]), direction === directionOf(vars), `variant "${variant}": ${direction}`);
       }
-      assert.equal(rendered(vars).includes(copy.changed), directionOf(vars) !== 'kept', `variant "${variant}"`);
+      assert.equal(rendered(vars).includes(copy.changed), ['raised', 'lowered'].includes(directionOf(vars)), `variant "${variant}"`);
     }
   });
 

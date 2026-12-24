@@ -94,6 +94,7 @@ class FtConfirmationImportJobIT {
       Clock.fixed(Instant.parse("2026-06-09T08:00:00Z"), ZoneOffset.UTC);
   private static final String KEY = "ft-confirmations/allocation-1.pdf";
   private static final String FT_ISIN = "IE000I9HGDZ3";
+  private static final String OTHER_ISIN = "IE00BFG1TM61";
   private static final BigDecimal FT_QUANTITY = new BigDecimal("2500");
   private static final String DEDUP_KEY =
       TKF100.name() + "|IE00BFG1TM61|2026-01-15|2500|12.3456|NORMAL";
@@ -114,6 +115,7 @@ class FtConfirmationImportJobIT {
   @Autowired private InvestmentReportRepository reportRepository;
   @Autowired private PositionPriceResolver positionPriceResolver;
   @Autowired private ReconciliationAuditRecorder reconciliationRecorder;
+  @Autowired private SebListingsOfOrdersElsewhere listingsElsewhere;
   @Autowired private FtConfirmationAuditRecorder ftAuditRecorder;
   @Autowired private TransactionBatchRepository batchRepository;
   @Autowired private TransactionOrderRepository orderRepository;
@@ -198,6 +200,84 @@ class FtConfirmationImportJobIT {
 
     assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).containsExactly("VOIDED", "VOIDED");
     assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("CANCELLED", "CANCELLED");
+  }
+
+  @Test
+  void run_ftCancelledAConfirmationAndSentItAgainUnchanged_theTradeStandsAndNothingNeedsAction() {
+    TransactionOrder order = registerOrderExecutedInFull();
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_sent-again.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).first().isEqualTo("OK");
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("REPLACED", "REPLACED");
+    assertThat(latestStatuses(tradeKey(order))).containsExactly("CONFIRMED", "CONFIRMED");
+  }
+
+  @Test
+  void run_confirmationThatArrivedInTwoEmailsAndWasCancelledOnce_cancellationStillNeedsAction() {
+    TransactionOrder order = registerOrderExecutedInFull();
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_firstemail.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_secondemail.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).containsExactly("VOIDED", "VOIDED");
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("CANCELLED", "CANCELLED");
+    assertThat(latestStatuses(tradeKey(order))).first().isEqualTo("UNCONFIRMED");
+  }
+
+  @Test
+  void run_oneOfTwoEqualTradesCancelled_cancellationNeedsActionWhileBothOrdersAreLive() {
+    registerOrder("2500", SENT);
+    registerOrder("2500", SENT);
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first-trade.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_second-trade.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("AMBIGUOUS", "AMBIGUOUS");
+  }
+
+  @Test
+  void run_tradeConfirmedTwiceAndCancelledOnceThatSebNeverExecuted_confirmationNeedsAction() {
+    registerOrder("2500", SENT);
+    cancellationFirstSeenOnTheTradeDay();
+    s3Holds(
+        Map.of(
+            "ft-confirmations/TEST0002-00_first.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0002-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0003-00_second.pdf",
+            confirmationPdf("Trade Confirmation", "TEST0003-00", "12.000000 EUR"),
+            "ft-confirmations/TEST0002-00_cancellation.pdf",
+            confirmationPdf("Trade Cancellation", "TEST0002-00", "12.000000 EUR")));
+
+    job.run();
+
+    assertThat(latestStatuses(CANCELLATION_KEY)).containsExactly("REPLACED", "REPLACED");
+    assertThat(latestStatuses(FIRST_CONFIRMATION_KEY)).first().isEqualTo("ERROR");
   }
 
   @Test
@@ -780,6 +860,35 @@ class FtConfirmationImportJobIT {
   }
 
   @Test
+  void
+      ftTradeExecutedInFull_whileSebsLatestReportBooksItOnAnotherInstrument_errorsUntilSebCorrects() {
+    UUID orderUuid = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-000000005117");
+    seedFtOrder(orderUuid);
+    reconcileSebReport(LocalDate.of(2026, 11, 17), List.of(pendingRow(orderUuid, null)));
+    reconcileSebReport(LocalDate.of(2026, 11, 18), List.of(pendingRow(orderUuid, "DLA0000001")));
+    reconcileSebReport(
+        LocalDate.of(2026, 11, 19), List.of(pendingRow(orderUuid, "DLA0000001", OTHER_ISIN)));
+
+    FtConfirmationResult whileMisbooked = verifyAt("2026-11-20T06:00:00Z", tuesdayConfirmation());
+
+    assertThat(whileMisbooked.quantityStatus()).isEqualTo(ERROR);
+    assertThat(whileMisbooked.details())
+        .containsEntry("executedQuantity", "2500")
+        .containsEntry(
+            "sebListsElsewhere",
+            "SEB's pending report of 2026-11-19 lists it as BUY "
+                + OTHER_ISIN
+                + " 2500 (Our ref DLA0000001)");
+
+    reconcileSebReport(LocalDate.of(2026, 11, 20), List.of(pendingRow(orderUuid, "DLA0000001")));
+
+    FtConfirmationResult afterSebCorrects = verifyAt("2026-11-20T09:00:00Z", tuesdayConfirmation());
+
+    assertThat(afterSebCorrects.quantityStatus()).isEqualTo(OK);
+    assertThat(afterSebCorrects.details()).doesNotContainKey("sebListsElsewhere");
+  }
+
+  @Test
   void ftTradeWhoseNextDaySebReportListsNothingPending_isMissingOnceThatReportIsReconciled() {
     UUID orderUuid = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-000000004117");
     seedFtOrder(orderUuid);
@@ -835,11 +944,15 @@ class FtConfirmationImportJobIT {
   }
 
   private static Map<String, Object> pendingRow(UUID clientRef, String ourRef) {
+    return pendingRow(clientRef, ourRef, FT_ISIN);
+  }
+
+  private static Map<String, Object> pendingRow(UUID clientRef, String ourRef, String isin) {
     Map<String, Object> raw = new HashMap<>();
     raw.put("Client name", "Tuleva Täiendav Kogumisfond");
     raw.put("Account", "VP68168");
     raw.put("Our ref", ourRef);
-    raw.put("ISIN", FT_ISIN);
+    raw.put("ISIN", isin);
     raw.put("Instrument name", "SYNTHETIC TEST SECURITY");
     raw.put("Currency", "EUR");
     raw.put("Quantity", FT_QUANTITY);
@@ -893,6 +1006,7 @@ class FtConfirmationImportJobIT {
                 ALERTS_FROM),
             new FtQuantityCheck(
                 executionRepository,
+                listingsElsewhere,
                 new FtExecutionWait(
                     reconciliationRecorder, new EstonianCalendar(new PublicHolidays()), clock)),
             ftAuditRecorder,

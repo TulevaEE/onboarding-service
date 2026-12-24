@@ -73,6 +73,20 @@ class R16ReportParserTest {
   }
 
   @Test
+  void refusesAKuuMonthThatDoesNotExist() {
+    String csv =
+        """
+        Fondivalitseja: Tuleva Fondid AS;;;;;;
+        Kuu: 2026 13;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        ;;Osakud;Summa;Osakud;Summa;
+        EE3600109435;0,80;1000,000;800,00;5000,000;4000,00;EUR
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void skipsRowsWithUnknownSecurity() {
     String csv =
         """

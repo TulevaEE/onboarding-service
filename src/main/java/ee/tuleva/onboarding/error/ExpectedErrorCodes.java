@@ -22,6 +22,7 @@ public final class ExpectedErrorCodes {
           "mobile.id.phone.number.invalid",
           "mobile.id.phone.number.required",
           "invalid.mandate.checks.missing",
+          "invalid.mandate.representing.another.person",
           "new.user.flow.signup.error.email.duplicate",
           "gift.amount.invalid",
           "payment.channel.invalid",

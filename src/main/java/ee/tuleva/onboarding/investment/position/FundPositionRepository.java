@@ -90,6 +90,13 @@ public interface FundPositionRepository extends JpaRepository<FundPosition, Long
 
   @Query(
       """
+      SELECT MAX(fp.reportDate) FROM FundPosition fp
+      WHERE fp.fund = :fund AND fp.navDate = :navDate
+      """)
+  Optional<LocalDate> findReportDate(TulevaFund fund, LocalDate navDate);
+
+  @Query(
+      """
       SELECT COALESCE(SUM(fp.marketValue), 0) FROM FundPosition fp
       WHERE fp.fund = :fund
       AND fp.navDate = :navDate

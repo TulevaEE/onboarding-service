@@ -2,6 +2,9 @@ package ee.tuleva.onboarding.investment.kid;
 
 import static ee.tuleva.onboarding.investment.kid.OcfRateSource.CALCULATION_UNROUNDED;
 import static ee.tuleva.onboarding.investment.kid.OcfRateSource.PUBLISHED_FIGURE;
+import static ee.tuleva.onboarding.investment.kid.TransactionCostSource.KID_TRANSACTION_COST_FIGURE;
+import static ee.tuleva.onboarding.investment.kid.TransactionCostSource.PUBLISHED_OCF;
+import static java.math.RoundingMode.HALF_UP;
 import static java.util.Objects.requireNonNull;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -18,6 +21,13 @@ record OcfBasis(
     BigDecimal ongoingCharges,
     @Nullable CalculatedFrom calculatedFrom) {
 
+  private static final int STORED_ONGOING_CHARGES_SCALE = 24;
+  private static final int PUBLISHED_OCF_SCALE = 8;
+
+  OcfBasis {
+    ongoingCharges = asStored(ongoingCharges);
+  }
+
   static OcfBasis given(KidFigure kid) {
     return new OcfBasis(kid.publicationId(), kid.validFrom(), kid.publishedOcf(), null);
   }
@@ -27,9 +37,17 @@ record OcfBasis(
         kid.publicationId(),
         kid.validFrom(),
         kid.publishedOcf(),
+        new CalculatedFrom(snapshotIdOf(calculation), monthOf(calculation)));
+  }
+
+  static OcfBasis withTransactionCostFigure(
+      KidFigure kid, OcfSnapshot calculation, KidOngoingCosts ongoingCosts) {
+    return new OcfBasis(
+        kid.publicationId(),
+        kid.validFrom(),
+        ongoingCosts.ongoingCharges(),
         new CalculatedFrom(
-            requireNonNull(calculation.id(), "A published OCF calculation has an id"),
-            YearMonth.from(calculation.snapshotMonth())));
+            snapshotIdOf(calculation), monthOf(calculation), ongoingCosts.transactionCosts().id()));
   }
 
   @JsonProperty
@@ -37,5 +55,34 @@ record OcfBasis(
     return calculatedFrom == null ? PUBLISHED_FIGURE : CALCULATION_UNROUNDED;
   }
 
-  record CalculatedFrom(long snapshotId, YearMonth month) {}
+  TransactionCostSource transactionCostSource() {
+    return kidTransactionCostId() == null ? PUBLISHED_OCF : KID_TRANSACTION_COST_FIGURE;
+  }
+
+  @Nullable Long kidTransactionCostId() {
+    return calculatedFrom == null ? null : calculatedFrom.kidTransactionCostId();
+  }
+
+  private static BigDecimal asStored(BigDecimal ongoingCharges) {
+    var significant =
+        ongoingCharges.setScale(STORED_ONGOING_CHARGES_SCALE, HALF_UP).stripTrailingZeros();
+    return significant.scale() < PUBLISHED_OCF_SCALE
+        ? significant.setScale(PUBLISHED_OCF_SCALE)
+        : significant;
+  }
+
+  private static long snapshotIdOf(OcfSnapshot calculation) {
+    return requireNonNull(calculation.id(), "A published OCF calculation has an id");
+  }
+
+  private static YearMonth monthOf(OcfSnapshot calculation) {
+    return YearMonth.from(calculation.snapshotMonth());
+  }
+
+  record CalculatedFrom(long snapshotId, YearMonth month, @Nullable Long kidTransactionCostId) {
+
+    CalculatedFrom(long snapshotId, YearMonth month) {
+      this(snapshotId, month, null);
+    }
+  }
 }

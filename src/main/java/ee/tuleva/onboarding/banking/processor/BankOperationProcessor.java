@@ -2,17 +2,20 @@ package ee.tuleva.onboarding.banking.processor;
 
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckSeverity.WARNING;
 import static ee.tuleva.onboarding.banking.check.payment.PaymentCheckType.UNCLASSIFIED_BANK_OPERATION;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 import ee.tuleva.onboarding.banking.BankAccount;
+import ee.tuleva.onboarding.banking.BankEntryReference;
 import ee.tuleva.onboarding.banking.check.payment.PaymentCheckService;
 import ee.tuleva.onboarding.banking.statement.BankStatementEntry;
+import ee.tuleva.onboarding.ledger.BankCharge;
+import ee.tuleva.onboarding.ledger.BankReversals;
 import ee.tuleva.onboarding.ledger.FundBankLedger;
 import ee.tuleva.onboarding.ledger.UnclassifiedEntryDetails;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,8 +36,11 @@ public class BankOperationProcessor {
   private static final String SUBS = "SUBS";
   private static final String REDM = "REDM";
   private static final String BOOK = "BOOK";
+  private static final Set<String> CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST =
+      Set.of(INTR, FEES, COMM, ADJT, OTHR);
 
   private final FundBankLedger fundBankLedger;
+  private final BankReversals bankReversals;
   private final PaymentCheckService paymentCheckService;
   private final TradeSettlementParser tradeSettlementParser;
 
@@ -49,8 +55,7 @@ public class BankOperationProcessor {
               .formatted(account, entry.amount()));
     }
 
-    var externalReference =
-        UUID.nameUUIDFromBytes((account.iban() + ":" + entry.externalId()).getBytes(UTF_8));
+    var externalReference = BankEntryReference.of(account.iban(), entry.externalId());
 
     if (fundBankLedger.existsForExternalReference(externalReference)) {
       log.debug(
@@ -64,17 +69,21 @@ public class BankOperationProcessor {
 
     var bookingDate = bookingDate(entry);
 
+    if (entry.isReversal()
+        && subFamilyCode != null
+        && CODES_THE_BANK_REVERSES_AS_CHARGES_OR_INTEREST.contains(subFamilyCode)) {
+      bankReversals.recordReversal(
+          account.fund(),
+          amount,
+          externalReference,
+          clearingAccount,
+          bookingDate,
+          entry.remittanceInformation());
+      return;
+    }
+
     switch (subFamilyCode) {
-      case INTR -> {
-        log.info(
-            "Bank interest received: amount={}, externalRef={}, account={}, description={}",
-            amount,
-            externalReference,
-            account,
-            entry.remittanceInformation());
-        fundBankLedger.recordInterestReceived(
-            account.fund(), amount, externalReference, clearingAccount, bookingDate);
-      }
+      case INTR -> recordInterest(entry, account, amount, externalReference, bookingDate);
       case FEES, COMM -> {
         log.info(
             "Bank fee charged: amount={}, externalRef={}, account={}, description={}",
@@ -82,8 +91,14 @@ public class BankOperationProcessor {
             externalReference,
             account,
             entry.remittanceInformation());
-        fundBankLedger.recordBankFee(
-            account.fund(), amount, externalReference, clearingAccount, bookingDate);
+        fundBankLedger.recordCharge(
+            BankCharge.BANK_FEE,
+            account.fund(),
+            amount,
+            externalReference,
+            clearingAccount,
+            bookingDate,
+            entry.remittanceInformation());
       }
       case ADJT, OTHR -> {
         log.info(
@@ -143,6 +158,38 @@ public class BankOperationProcessor {
       case null, default ->
           parkInSuspense(entry, account, externalReference, amount, "unknown subFamilyCode");
     }
+  }
+
+  private void recordInterest(
+      BankStatementEntry entry,
+      BankAccount account,
+      BigDecimal amount,
+      UUID externalReference,
+      LocalDate bookingDate) {
+    log.info(
+        "Bank interest: amount={}, externalRef={}, account={}, description={}",
+        amount,
+        externalReference,
+        account,
+        entry.remittanceInformation());
+    if (amount.signum() < 0) {
+      fundBankLedger.recordCharge(
+          BankCharge.OVERDRAFT_INTEREST,
+          account.fund(),
+          amount,
+          externalReference,
+          account.ledgerAccount(),
+          bookingDate,
+          entry.remittanceInformation());
+      return;
+    }
+    fundBankLedger.recordInterestReceived(
+        account.fund(),
+        amount,
+        externalReference,
+        account.ledgerAccount(),
+        bookingDate,
+        entry.remittanceInformation());
   }
 
   private static boolean isManagementFeeRebate(@Nullable String remittanceInformation) {

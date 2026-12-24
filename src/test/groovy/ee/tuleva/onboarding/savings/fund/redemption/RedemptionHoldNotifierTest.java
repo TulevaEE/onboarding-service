@@ -1,9 +1,12 @@
 package ee.tuleva.onboarding.savings.fund.redemption;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.HIGH_RISK;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.MANUAL;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.SANCTION;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService.SYSTEM;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.FROZEN;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.PAYOUT_HELD;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.VERIFIED;
@@ -77,6 +80,49 @@ class RedemptionHoldNotifierTest {
   }
 
   @Test
+  void notifyHold_namesTheTakeoverSignalsASystemHoldRecordedInItsComment() {
+    var request =
+        redemptionRequestFixture()
+            .id(REQUEST_ID)
+            .status(VERIFIED)
+            .holdReasons(Set.of(ACCOUNT_TAKEOVER_SIGNALS))
+            .heldBy(SYSTEM)
+            .holdComment("takeoverSignals=[LARGE_PAYOUT, NEW_IBAN]")
+            .build();
+
+    assertThat(notifier.notifyHold(request)).isTrue();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: redemption will be executed but the payout is held for review: "
+                + "id=2db696b5-00ee-4937-87b4-8192c675e4b5, amount=10.00 EUR, "
+                + "reasons=[ACCOUNT_TAKEOVER_SIGNALS], takeoverSignals=[LARGE_PAYOUT, NEW_IBAN]. "
+                + "Vabasta AML rakenduses: https://aml-service.test",
+            AML);
+  }
+
+  @Test
+  void notifyHold_keepsTheFreeTextCommentOfAManualHoldOutOfTheMessage() {
+    var request =
+        redemptionRequestFixture()
+            .id(REQUEST_ID)
+            .status(VERIFIED)
+            .holdReasons(Set.of(MANUAL))
+            .heldBy("AML Specialist")
+            .holdComment("TKF volume alert")
+            .build();
+
+    assertThat(notifier.notifyHold(request)).isTrue();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: redemption will be executed but the payout is held for review: "
+                + "id=2db696b5-00ee-4937-87b4-8192c675e4b5, amount=10.00 EUR, reasons=[MANUAL]. "
+                + "Vabasta AML rakenduses: https://aml-service.test",
+            AML);
+  }
+
+  @Test
   void notifyPayoutHeldAtPricing_reportsThePricedAmount() {
     var request =
         redemptionRequestFixture()
@@ -114,6 +160,18 @@ class RedemptionHoldNotifierTest {
                 + "id=2db696b5-00ee-4937-87b4-8192c675e4b5. Check its error and whether the bank"
                 + " received it before any retry: "
                 + "POST /admin/redemptions/2db696b5-00ee-4937-87b4-8192c675e4b5/retry-payout",
+            AML);
+  }
+
+  @Test
+  void notifyReleaseNotApplied_saysItIsRetriedAndPointsToTheErrorLog() {
+    assertThat(notifier.notifyReleaseNotApplied(REQUEST_ID, 7L)).isTrue();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML: a redemption release from the AML app failed on two polls in a row and is"
+                + " retried every 5 minutes: id=2db696b5-00ee-4937-87b4-8192c675e4b5, releaseId=7."
+                + " Check the error log.",
             AML);
   }
 

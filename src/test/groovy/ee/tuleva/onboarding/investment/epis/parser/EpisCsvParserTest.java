@@ -283,6 +283,18 @@ class EpisCsvParserTest {
   }
 
   @Test
+  void refusesAFileThatEndsBeforeTheSecondRowOfATwoRowHeader() {
+    String csv =
+        """
+        Kuu: 2026 08;;;;;;
+        Väärtpaber;Jooksev NAV;Fondimaksed;;Ühekordsed maksed;;Valuuta
+        """;
+
+    assertThatThrownBy(() -> parser.parse(csv, "Väärtpaber", 2))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void throwsWhenHeaderMarkerNotFoundInFirstTenRows() {
     String csv =
         """

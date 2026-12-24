@@ -4,12 +4,15 @@ import static java.math.BigDecimal.ZERO;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.http.MediaType.TEXT_HTML;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
+import static org.springframework.test.web.client.ExpectedCount.times;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.FundValueRepository;
 import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import ee.tuleva.onboarding.time.ClockConfig;
 import ee.tuleva.onboarding.time.ClockHolder;
@@ -18,17 +21,21 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.restclient.test.autoconfigure.RestClientTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.client.MockRestServiceServer;
 
 @RestClientTest(EuronextValueRetriever.class)
 @Import(ClockConfig.class)
+@TestPropertySource(properties = "euronext.retry-delay=1ms")
 class EuronextValueRetrieverTest {
 
   @Autowired EuronextValueRetriever retriever;
@@ -37,9 +44,16 @@ class EuronextValueRetrieverTest {
 
   @MockitoBean InstrumentReferenceService instrumentReferenceService;
 
+  @MockitoBean FundValueRepository fundValueRepository;
+
   private static final List<String> EURONEXT_PARIS_ISINS = List.of("IE000F60HVH9", "LU1708330318");
   private static final String GAGH_ISIN = "LU1708330318";
   private static final LocalDate GAGH_PRICE_DATE = LocalDate.of(2026, 9, 28);
+  private static final String NOT_A_CSV =
+      """
+      <!DOCTYPE html>
+      <html><body>Please wait while we check your browser</body></html>
+      """;
 
   @BeforeEach
   void setUpInstruments() {
@@ -390,6 +404,146 @@ class EuronextValueRetrieverTest {
             });
   }
 
+  @Test
+  void skipsIsinAlreadyStoredThroughLatestFinalizedDay() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-17T08:00:00Z"), UTC));
+    var storedIsin = "IE000F60HVH9";
+    given(
+            fundValueRepository.findLatestDateByKeys(
+                Set.of(storedIsin + ".XPAR", GAGH_ISIN + ".XPAR")))
+        .willReturn(
+            Map.of(
+                storedIsin + ".XPAR", LocalDate.of(2026, 12, 16),
+                GAGH_ISIN + ".XPAR", LocalDate.of(2026, 12, 15)));
+    server
+        .expect(requestTo(downloadUrl(GAGH_ISIN, "2026-12-15", "2026-12-17")))
+        .andRespond(
+            withSuccess(
+                """
+                "Historical Data"
+                "From 2026-12-15 to 2026-12-17"
+                LU1708330318
+                Date;Open;High;Low;Last;Close;"Number of Shares";"Number of Trades";Turnover
+                16/12/2026;48.10;48.20;48.00;48.15;48.12;100;5;4812;48.1
+                15/12/2026;47.90;48.00;47.80;47.95;47.96;100;5;4796;47.9
+                """,
+                TEXT_PLAIN));
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 15), LocalDate.of(2026, 12, 17));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                GAGH_ISIN + ".XPAR",
+                LocalDate.of(2026, 12, 16),
+                new BigDecimal("48.12"),
+                "EURONEXT",
+                Instant.parse("2026-12-17T08:00:00Z")),
+            new FundValue(
+                GAGH_ISIN + ".XPAR",
+                LocalDate.of(2026, 12, 15),
+                new BigDecimal("47.96"),
+                "EURONEXT",
+                Instant.parse("2026-12-17T08:00:00Z")));
+    server.verify();
+  }
+
+  @Test
+  void skipsIsinStoredThroughFridayUntilMondayCloseIsFinalized() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-14T08:00:00Z"), UTC));
+    var storedIsin = "IE000F60HVH9";
+    given(
+            fundValueRepository.findLatestDateByKeys(
+                Set.of(storedIsin + ".XPAR", GAGH_ISIN + ".XPAR")))
+        .willReturn(
+            Map.of(
+                storedIsin + ".XPAR", LocalDate.of(2026, 12, 11),
+                GAGH_ISIN + ".XPAR", LocalDate.of(2026, 12, 10)));
+    server
+        .expect(requestTo(downloadUrl(GAGH_ISIN, "2026-12-10", "2026-12-14")))
+        .andRespond(
+            withSuccess(
+                """
+                "Historical Data"
+                "From 2026-12-10 to 2026-12-14"
+                LU1708330318
+                Date;Open;High;Low;Last;Close;"Number of Shares";"Number of Trades";Turnover
+                11/12/2026;48.10;48.20;48.00;48.15;48.12;100;5;4812;48.1
+                """,
+                TEXT_PLAIN));
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                GAGH_ISIN + ".XPAR",
+                LocalDate.of(2026, 12, 11),
+                new BigDecimal("48.12"),
+                "EURONEXT",
+                Instant.parse("2026-12-14T08:00:00Z")));
+    server.verify();
+  }
+
+  @Test
+  void retriesAResponseWithoutAHeaderRowUntilTheCsvArrives() {
+    givenOnlyGagh();
+    server
+        .expect(requestTo(downloadUrl(GAGH_ISIN, "2026-09-28", "2026-09-28")))
+        .andRespond(withSuccess(NOT_A_CSV, TEXT_HTML));
+    expectGaghResponse(
+        """
+        "Historical Data"
+        "From 2026-09-28 to 2026-09-28"
+        LU1708330318
+        Date;Open;High;Low;Last;Close;"Number of Shares";"Number of Trades";Turnover
+        28/09/2026;48.02;48.02;48.02;48.02;47.93;0;0;0;
+        """);
+
+    var result = retriever.retrieveValuesForRange(GAGH_PRICE_DATE, GAGH_PRICE_DATE);
+
+    assertThat(result)
+        .singleElement()
+        .satisfies(fundValue -> assertThat(fundValue.value()).isEqualByComparingTo("47.93"));
+    server.verify();
+  }
+
+  @Test
+  void storesNothingForAnIsinWhoseResponsesStayWithoutAHeaderRowAndKeepsTheOthers() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-17T08:00:00Z"), UTC));
+    var failingIsin = "IE000F60HVH9";
+    server
+        .expect(times(3), requestTo(downloadUrl(failingIsin, "2026-12-16", "2026-12-16")))
+        .andRespond(withSuccess(NOT_A_CSV, TEXT_HTML));
+    server
+        .expect(requestTo(downloadUrl(GAGH_ISIN, "2026-12-16", "2026-12-16")))
+        .andRespond(
+            withSuccess(
+                """
+                "Historical Data"
+                "From 2026-12-16 to 2026-12-16"
+                LU1708330318
+                Date;Open;High;Low;Last;Close;"Number of Shares";"Number of Trades";Turnover
+                16/12/2026;48.10;48.20;48.00;48.15;48.12;100;5;4812;48.1
+                """,
+                TEXT_PLAIN));
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 16), LocalDate.of(2026, 12, 16));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                GAGH_ISIN + ".XPAR",
+                LocalDate.of(2026, 12, 16),
+                new BigDecimal("48.12"),
+                "EURONEXT",
+                Instant.parse("2026-12-17T08:00:00Z")));
+    server.verify();
+  }
+
   private void givenOnlyGagh() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-09-29T07:00:00Z"), UTC));
     given(instrumentReferenceService.getEuronextParisIsins()).willReturn(List.of(GAGH_ISIN));
@@ -401,14 +555,17 @@ class EuronextValueRetrieverTest {
 
   private void expectGaghResponse(LocalDate startDate, String csv) {
     server
-        .expect(
-            requestTo(
-                "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getFullDownloadAjax/"
-                    + GAGH_ISIN
-                    + "-XPAR?format=csv&decimal_separator=.&date_form=d/m/Y&adjusted=Y&startdate="
-                    + startDate
-                    + "&enddate=2026-09-28"))
+        .expect(requestTo(downloadUrl(GAGH_ISIN, startDate.toString(), "2026-09-28")))
         .andRespond(withSuccess(csv, TEXT_PLAIN));
+  }
+
+  private static String downloadUrl(String isin, String startDate, String endDate) {
+    return "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getFullDownloadAjax/"
+        + isin
+        + "-XPAR?format=csv&decimal_separator=.&date_form=d/m/Y&adjusted=Y&startdate="
+        + startDate
+        + "&enddate="
+        + endDate;
   }
 
   private String mockCsvResponseForIsin(String isin) {

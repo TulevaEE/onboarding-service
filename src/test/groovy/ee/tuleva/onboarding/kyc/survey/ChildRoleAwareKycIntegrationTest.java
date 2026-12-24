@@ -64,6 +64,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -206,7 +207,8 @@ class ChildRoleAwareKycIntegrationTest {
     testKycChecker.reset();
     given(pepAndSanctionCheckService.match(any(), any()))
         .willReturn(
-            new MatchResponse(objectMapper.createArrayNode(), objectMapper.createObjectNode()));
+            new MatchResponse(
+                objectMapper.createArrayNode(), objectMapper.createObjectNode(), Set.of()));
     parent =
         userRepository.save(
             sampleUserNonMember()
@@ -420,6 +422,20 @@ class ChildRoleAwareKycIntegrationTest {
         .sql("DELETE FROM parent_child_link WHERE child_personal_code = :code")
         .param("code", CHILD_CODE)
         .update();
+    jdbcClient
+        .sql("DELETE FROM savings_fund_onboarding_status_change WHERE code IN (:codes)")
+        .param("codes", personalCodes)
+        .update();
+    jdbcClient
+        .sql(
+            "DELETE FROM ledger.account WHERE owner_party_id IN"
+                + " (SELECT id FROM ledger.party WHERE owner_id IN (:codes))")
+        .param("codes", personalCodes)
+        .update();
+    jdbcClient
+        .sql("DELETE FROM ledger.party WHERE owner_id IN (:codes)")
+        .param("codes", personalCodes)
+        .update();
     userRepository.deleteAll(List.of(parent, child));
   }
 
@@ -610,7 +626,7 @@ class ChildRoleAwareKycIntegrationTest {
   }
 
   private void givenTheRegisterKnowsTheGuardianAndTheWard() {
-    given(populationRegisterClient.fetchPerson(eq(GUARDIAN_CODE), eq(GUARDIAN_CODE), any()))
+    given(populationRegisterClient.fetchSelf(eq(GUARDIAN_CODE), any()))
         .willReturn(
             new PopulationRegisterResult<>(
                 new PopulationRegisterPerson(

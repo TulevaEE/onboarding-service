@@ -9,6 +9,7 @@ on:
 env:
   WATCHED: |
     src/main/java/ee/tuleva/onboarding/accounting/GeneralLedgerSync.java
+    src/main/java/ee/tuleva/onboarding/accounting/GeneralLedgerSyncJob.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccount.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoAccountMapper.java
     src/main/java/ee/tuleva/onboarding/accounting/directo/DirectoBook.java
@@ -33,18 +34,28 @@ env:
     src/main/java/ee/tuleva/onboarding/aml/ScheduledAmlCheckJob.java
     src/main/java/ee/tuleva/onboarding/aml/alert/TkfVolumeEvaluator.java
     src/main/java/ee/tuleva/onboarding/aml/alert/TkfVolumeReader.java
+    src/main/java/ee/tuleva/onboarding/auth/ClientConnection.java
+    src/main/java/ee/tuleva/onboarding/auth/ClientOrigin.java
     src/main/java/ee/tuleva/onboarding/auth/idcard/IdDocumentType.java
     src/main/java/ee/tuleva/onboarding/auth/idcard/IdDocumentTypeExtractor.java
     src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/BankReconciliation.java
     src/main/java/ee/tuleva/onboarding/banking/seb/reconciliation/SebReconciliator.java
     src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/PriorityPriceProvider.java
+    src/main/java/ee/tuleva/onboarding/comparisons/fundvalue/validation/FundValueIntegrityChecker.java
     src/main/java/ee/tuleva/onboarding/country/EuropeanEconomicArea.java
+    src/main/java/ee/tuleva/onboarding/iban/IbanValidator.java
+    src/main/java/ee/tuleva/onboarding/instrument/InstrumentReference.java
     src/main/java/ee/tuleva/onboarding/investment/CashKnownToArrive.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/BreachSeverity.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/FreeCashLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/HardPositionBreaches.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckNotifier.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckResult.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitCheckService.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/LimitSeverity.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/NavReportPositionProvider.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/OwnershipLimitChecker.java
+    src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionBreach.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/PositionLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/limit/ReserveLimitChecker.java
     src/main/java/ee/tuleva/onboarding/investment/check/rebalance/Deviation.java
@@ -62,16 +73,42 @@ env:
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeAccrualBuilder.java
     src/main/java/ee/tuleva/onboarding/investment/fees/FeeChargedToFundPolicy.java
     src/main/java/ee/tuleva/onboarding/investment/fees/ManagementFeeCalculator.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfCalculationService.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/OcfHolding.java
+    src/main/java/ee/tuleva/onboarding/investment/fees/ocf/UnderlyingFeeCapCheck.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/BatchConfirmations.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMark.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMarkType.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/BreachMarks.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/RebalanceDeadlines.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionAdminService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionInputService.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnitReceivableReader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/UnsettledTradeReader.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/TwoConfirmationsRule.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/PreTradeCheckGate.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/ProjectedLimitsCheck.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/FundTransactionInput.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/CashAfterTradesCheck.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/Actor.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/AdminTokenAuthenticator.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSendAccess.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionCommandController.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/DashboardSend.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/DashboardConfirmations.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionBatchFinalizer.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderSends.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/SentOrderEmails.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/AfterSendChecks.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/ModeSuggester.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/OrderRouter.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/HeadroomRedistribution.java
     src/main/java/ee/tuleva/onboarding/investment/transaction/calculation/TradeCalculationEngine.java
     src/main/java/ee/tuleva/onboarding/kyb/screener/CompanySanctionScreener.java
     src/main/java/ee/tuleva/onboarding/kyc/KycCheck.java
+    src/main/java/ee/tuleva/onboarding/kyc/ResidenceDeclaration.java
+    src/main/java/ee/tuleva/onboarding/kyc/ResidenceHistory.java
+    src/main/java/ee/tuleva/onboarding/kyc/ResidenceHistoryRepository.java
     src/main/java/ee/tuleva/onboarding/ledger/GeneralLedger.java
     src/main/java/ee/tuleva/onboarding/ledger/GeneralLedgerAccount.java
     src/main/java/ee/tuleva/onboarding/ledger/JournalEntryLine.java
@@ -94,16 +131,45 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavAlertJob.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavDeadline.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavPublisher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavReleaseApproval.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/NavRevision.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/ContactChangeCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/LargePayoutCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/NewPayoutIbanCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionEvidenceCollector.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionHoldReason.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionPayoutValidator.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionService.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerdict.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionVerificationService.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RequestCountryCheck.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/TakeoverSignalCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportCsvGenerator.java
     src/main/java/ee/tuleva/onboarding/savings/fund/report/TrusteeReportRow.java
+    src/main/java/ee/tuleva/onboarding/user/AsciiLetterCase.java
+    src/main/java/ee/tuleva/onboarding/user/ContactChange.java
+    src/main/java/ee/tuleva/onboarding/user/ReplacedContacts.java
     src/main/resources/db/migration/V1_243__depot_fee_policy_and_tier_cutover.sql
+    src/main/resources/db/migration/V1_412__investment_order_send.sql
     build.gradle.kts
     .github/workflows/rules.yml
+    src/main/java/ee/tuleva/onboarding/investment/portfolio/PositionLimitRepository.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/TransactionParameterLoader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/InstrumentTradingSettings.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/R16OutflowReader.java
+    src/main/java/ee/tuleva/onboarding/deadline/PublicHolidays.java
+    src/main/java/ee/tuleva/onboarding/investment/calendar/EstonianCalendar.java
+    src/main/java/ee/tuleva/onboarding/party/PartyResolver.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/NameMatcher.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/PaymentPartyScreener.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/nav/SavingsFundPublicNav.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/PevaRavaForecastReader.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/PositionAssembler.java
+    src/main/java/ee/tuleva/onboarding/investment/transaction/UnitRegisterCashFlows.java
+    src/main/java/ee/tuleva/onboarding/ledger/LedgerAccountService.java
+    src/main/java/ee/tuleva/onboarding/ledger/LedgerTransactionService.java
+    src/main/java/ee/tuleva/onboarding/ledger/UserUnitBalanceGuard.java
+    src/main/java/ee/tuleva/onboarding/time/ClockConfig.java
 
 jobs:
   rules:
@@ -171,19 +237,27 @@ jobs:
             echo "::warning::The rules branch $ref is not merged into main yet; merging it there publishes the docs"
           fi
           echo "Checking against the rules branch $ref"
-          gh api -X POST "repos/$REPO/actions/workflows/generate.yml/dispatches" \
-            -f "ref=$ref" -f "inputs[onboarding_sha]=$SHA" -f "inputs[publish]=$PUBLISH" -f "inputs[request_id]=$request" >/dev/null
-          run=""
-          for _ in $(seq 1 30); do
-            run=$(gh run list -R "$REPO" -w generate.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle \
-              --jq ".[] | select(.displayTitle | endswith(\"$request\")) | .databaseId" | head -n1)
-            [ -n "$run" ] && break
-            sleep 10
-          done
-          if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
-          if gh run watch "$run" -R "$REPO" --exit-status --interval 30 >/dev/null 2>&1; then
-            echo "Rules match this commit"
-          else
-            echo "Rules do not match this commit; see the private repository"
-            exit 1
+          run_rules() {
+            gh api -X POST "repos/$REPO/actions/workflows/generate.yml/dispatches" \
+              -f "ref=$ref" -f "inputs[onboarding_sha]=$SHA" -f "inputs[publish]=$1" -f "inputs[request_id]=$2" >/dev/null
+            run=""
+            for _ in $(seq 1 30); do
+              run=$(gh run list -R "$REPO" -w generate.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle \
+                --jq ".[] | select(.displayTitle | endswith(\" $2\")) | .databaseId" | head -n1)
+              [ -n "$run" ] && break
+              sleep 10
+            done
+            if [ -z "$run" ]; then echo "The rules run did not start"; exit 1; fi
+            until [ "$(gh run view "$run" -R "$REPO" --json status --jq .status)" = completed ]; do sleep 30; done
+            conclusion=$(gh run view "$run" -R "$REPO" --json conclusion --jq .conclusion)
+          }
+          run_rules "$PUBLISH" "$request"
+          if [ "$conclusion" = cancelled ] && [ "$PUBLISH" = true ]; then
+            echo "::notice::A later publishing run replaced this one in the private repository's queue; checking this commit without publishing"
+            run_rules false "$request-check"
           fi
+          case "$conclusion" in
+            success) echo "Rules match this commit" ;;
+            failure) echo "Rules do not match this commit; see the private repository"; exit 1 ;;
+            *) echo "The rules run ended as '${conclusion:-unknown}', not as a verdict on this commit; rerun this job"; exit 1 ;;
+          esac

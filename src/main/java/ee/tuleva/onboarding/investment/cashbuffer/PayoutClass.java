@@ -1,18 +1,19 @@
 package ee.tuleva.onboarding.investment.cashbuffer;
 
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ENFORCEMENT_ORDER;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_SWITCH;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.INHERITANCE;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.SECOND_PILLAR_EXIT;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.SWITCH_TO_PENSION_INVESTMENT_ACCOUNT;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.THIRD_PILLAR_REDEMPTION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.THIRD_PILLAR_SWITCH;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.TRANSFER_TO_INSURANCE;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.ENFORCEMENT_ORDER;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.FUND_PENSION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.FUND_SWITCH;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.INHERITANCE;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.SECOND_PILLAR_EXIT;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.SWITCH_TO_PENSION_INVESTMENT_ACCOUNT;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.THIRD_PILLAR_REDEMPTION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.THIRD_PILLAR_SWITCH;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.TRANSFER_TO_INSURANCE;
 import static java.util.Arrays.stream;
 
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
+import ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason;
+import ee.tuleva.onboarding.ledger.RegistrarPayout;
 import java.util.Set;
 
 enum PayoutClass {
@@ -35,6 +36,10 @@ enum PayoutClass {
 
   boolean isOperating() {
     return this == RECURRING || this == TAIL;
+  }
+
+  static PayoutClass of(RegistrarPayout payout) {
+    return of(RegistrarPayoutReason.fromRemittance(payout.remittance()));
   }
 
   static PayoutClass of(RegistrarPayoutReason reason) {

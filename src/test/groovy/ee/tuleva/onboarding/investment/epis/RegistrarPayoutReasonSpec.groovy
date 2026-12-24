@@ -1,9 +1,9 @@
-package ee.tuleva.onboarding.ledger
+package ee.tuleva.onboarding.investment.epis
 
 import spock.lang.Specification
 import spock.lang.Unroll
 
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.*
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.*
 
 class RegistrarPayoutReasonSpec extends Specification {
 

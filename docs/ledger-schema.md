@@ -6,9 +6,10 @@ erDiagram
         UUID id PK
         String name "nullable"
         AccountPurpose purpose "USER_ACCOUNT | SYSTEM_ACCOUNT"
-        AccountType accountType "ASSET | LIABILITY | INCOME | EXPENSE"
+        AccountType accountType "ASSET | LIABILITY | EQUITY | INCOME | EXPENSE | OFF_BALANCE"
         AssetType assetType "EUR | FUND_UNIT"
-        UUID owner_id FK "nullable"
+        UUID owner_party_id FK "nullable"
+        JSONB metadata "nullable"
         Instant createdAt
     }
 
@@ -23,10 +24,11 @@ erDiagram
 
     Entry {
         UUID id PK
-        BigDecimal amount "numeric(15,5)"
+        BigDecimal amount "numeric, max 15 integer digits and 5 decimals"
         AssetType assetType "EUR | FUND_UNIT"
         UUID account_id FK
         UUID transaction_id FK
+        JSONB metadata "nullable"
         Instant createdAt
     }
 

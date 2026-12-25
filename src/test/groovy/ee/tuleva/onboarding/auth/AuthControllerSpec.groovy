@@ -9,6 +9,7 @@ import ee.tuleva.onboarding.auth.session.GenericSessionStore
 import ee.tuleva.onboarding.auth.webeid.WebEidAuthService
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import spock.lang.Unroll
 
 import ee.tuleva.onboarding.auth.partner.HandoverTokenRejectedException
 
@@ -133,6 +134,35 @@ class AuthControllerSpec extends BaseControllerSpec {
     result
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath('$.errors[0].code', is("auth.handover.token.rejected")))
+  }
+
+  @Unroll
+  def "POST /oauth/token with the unsupported grant type '#grantType' answers bad request"() {
+    when:
+    def result = mockMvc.perform(post("/oauth/token")
+        .param("grant_type", grantType))
+
+    then:
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath('$.errors[0].code', is("auth.grant.type.unsupported")))
+    0 * authService._
+
+    where:
+    grantType << ["password", "client_credentials", "PARTNER ", ""]
+  }
+
+  def "POST /oauth/token accepts the grant type in any letter case"() {
+    given:
+    1 * authService.authenticate(PARTNER, "validHandoverJwt") >> new AuthenticationTokens("validAccessToken", "refreshToken")
+
+    when:
+    def result = mockMvc.perform(post("/oauth/token")
+        .param("grant_type", "partner")
+        .param("authenticationHash", "validHandoverJwt"))
+
+    then:
+    result.andExpect(status().isOk())
   }
 
   def "Authenticate: return validation error with ValidPersonalCode for invalid personal code"() {

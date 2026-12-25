@@ -119,7 +119,7 @@ Sentry
 
 **Analytics**
 
-Google Analytics / Mixpanel
+Google Analytics
 
 **Hosting**
 
@@ -143,8 +143,6 @@ Authentication: oAuth2 with Mobile-ID, ID-card and Smart-ID
 
 [Swagger UI](https://onboarding-service.tuleva.ee/swagger-ui/index.html)
 
-[Postman API collection](reference/api.postman_collection) (outdated)
-
 
 ### Build pipeline
 
@@ -164,24 +162,14 @@ forward again: cancel the run or let it finish first. The next push to master, o
 `tag-ecs-latest`, moves `ecs-latest` forward again, so revert or fix the bad commit as well.
 
 ### How to add new pension funds?
-1. Add the new fund to the `funds` database table.
+1. Add the new fund to the `fund` database table with a Flyway migration.
 
 ### Development notes
 
-Code style:
-[Java](https://github.com/google/styleguide/blob/gh-pages/intellij-java-google-style.xml),
-[Kotlin](https://github.com/pinterest/ktlint#-with-intellij-idea)
+Code style: [Java](https://github.com/google/styleguide/blob/gh-pages/intellij-java-google-style.xml), applied by `./gradlew spotlessApply`
 
 If you don't want to run epis-service,
 then you can use `mock` spring profile to mock EpisService, and adjust `MockEpisService` to your needs.
-
-### Common Issues
-
-`error="unsupported_grant_type", error_description="Unsupported grant type: mobile_id"`
-
-Make sure you are running against the right backend environment (dev or prod).
-- If you do `npm run develop` your `package.json` must proxy to `http://localhost:9000`
-- If you do `npm run develop-production` your `package.json` must proxy to `https://onboarding-service.tuleva.ee`
 
 ### Known Issues
 
@@ -191,24 +179,10 @@ Make sure you are running against the right backend environment (dev or prod).
    `smartid.trusted-ca-certificates` config values in `application.yml` and change them to production
    values. Use VPN for testing.
 
-### Caveats
-
-When updating Spring Boot, sometimes you need to remove all of the existing access tokens from the
-`oauth_access_token` database table. However, there's one special token granted for tuleva.ee which
-allows it to fetch Fund NAV values and register new users. In order to generate a new token, you need to:
-token by
-```
-curl --location --request POST 'https://pension.tuleva.ee/api/oauth/token' \
---header 'Authorization: Basic <base64 of client_id:client_secret>' \
---data-urlencode 'grant_type=client_credentials' \
---data-urlencode 'client_id=tuleva.ee'
-```
-and then [update the token values](https://github.com/TulevaEE/wordpress-theme/commit/1796c1ba7c926847ff0edb3b9f8a61e273d40018) in the WordPress Tuleva template.
-
 ### SEB Gateway
 
 #### Certificates
-Download `test-seb-keystore.p12` from `tuleva-secrets` in S3 and place it in `test_keys`.
+Download `test-seb-keystore.p12` from the `tulevasecrets` S3 bucket and place it in `test_keys`.
 
 ### Testing ID-card Authentication
 
@@ -250,9 +224,9 @@ Configuration is available AWS S3 `s3://tulevasecrets/development-configuration/
 ### RDS
 
 1. Update `.pem` file in `etc/docker`
-2. If file was renamed, rename it in `gradle/packaging.gradle.kts`
+2. If file was renamed, rename it in `gradle/packaging.gradle.kts` and `etc/docker/Dockerfile`
 
-In case file has multiple certificate chains, `import-certs.sh` will add all of them.
+The `Dockerfile` imports one certificate per file, so a bundle has to be split.
 
 ### Smart-ID
 
@@ -272,7 +246,7 @@ Smart-ID runs on SK's RP API v3 through `ee.sk.smartid:smart-id-java-client`.
   (`smart-id-demo` on `sid.demo.sk.ee`, `smart-id` in production), otherwise every signature check fails.
 - After SK's login response validates, the authentication certificate's revocation status is checked at the
   OCSP responder named in its AIA, against the issuing CA from the same bundle, with a nonce
-  (`SmartIdCertificateRevocationCheck`). REVOKED or UNKNOWN refuses the login as `smart.id.certificate.revoked`;
+  (`CertificateRevocationCheck`). REVOKED or UNKNOWN refuses the login as `smart.id.certificate.revoked`;
   an unreachable responder or an answer that does not verify refuses it as `smart.id.technical.error`. SK's demo
   responder answers for demo certificates, so the check runs in every environment.
 - The same-device flow returns to `smartid.callback-url`, which has to be an `https://` URL of the frontend.
@@ -305,29 +279,21 @@ What a browser remembers lives server-side next to it:
 
 ### Smart-ID, Mobile-ID, ID-card TLS trust store
 1. Install keystore explorer if missing `brew install --cask keystore-explorer` or use command line `keytool`
-2. Navigate to the `tulevasecrets` S3 bucket, open either `staging` or `development` directory, download `truststore.jks`.
+2. Navigate to the `tulevasecrets` S3 bucket, open the environment's directory (`production` or `staging`), download `truststore.jks`.
 3. Add new certs and upload new version back to S3 bucket.
    * If there are errors with multiple certificates, either remove or split them by opening the `.pem` file with a text editor.
      * For example a root cert might be added (unnecessarily for our use case) to the cert you are trying to add to the truststore
-   * When changing `staging` certs, also add them to `src/test_keys/truststore.jks` for your local `dev` environment.
-4. **For ECS (primary)**: Truststore is downloaded from S3 during container startup via entrypoint script. Redeploy by re-running `deploy-ecs-production` (or `deploy-ecs-staging`) in GitHub Actions, or force a new deployment.
-5. **For Beanstalk (legacy)**: Do a clean deploy to ensure that new EC2 instance is spun up, and S3 files defined in `.ebextensions/keystore.config` are copied over.
-
+   * When changing `staging` certs, also add them to `test_keys/truststore.jks` for your local `dev` environment.
+4. Truststore is downloaded from S3 during container startup via entrypoint script. Redeploy by re-running `deploy-ecs-production` (or `deploy-ecs-staging`) in GitHub Actions, or force a new deployment.
 
 ### PostgreSQL <-> H2 compatibility for integration tests
 
 PostgreSQL (used while running the application) and H2 (used while running integration tests) have slightly different support for features, requiring some to be stubbed.  
 When adding a new migration for H2 <-> Postgres compatibility, the name must be `V1_{n-1}_1__.sql` for Flyway to execute the compatibility migration **before** it tries to execute the migration numbered `n`, for which the compatibility migration is required.
 
-### Adding mandrill emails
+### Email templates
 
-1. Create email type with unique template name.
-2. In [Mailchimp](mailchimp.com), under Content -> Email templates, add a template with the same name and `_et`
-   and `_en` prefix for languages. Click dropdown arrow in list view -> Send to mandrill.
-
-* Use available merge vars as well.
-
-3. In [Mandrill](mandrillapp.com), add a subject line for both templates.
+The Mandrill templates in `emails/manifest.json` are written in `emails/src/` and published by CI. See [emails/README.md](emails/README.md).
 
 #### References
 
@@ -359,10 +325,8 @@ When adding a new migration for H2 <-> Postgres compatibility, the name must be 
 
 Production and staging environments run on **AWS ECS Fargate** managed via Terraform.
 
-**Current Status (Nov 2025)**:
-- ✅ Production: Running on ECS (`pension.tuleva.ee`, `onboarding-service.tuleva.ee`)
-- ✅ Staging: Running on ECS (`staging.tuleva.ee`)
-- ⏳ Beanstalk: Scaled to zero, pending decommission
+- Production: `pension.tuleva.ee`, `onboarding-service.tuleva.ee`
+- Staging: `staging.tuleva.ee`
 
 **Key Resources**:
 - ECS Cluster: `onboarding-service-cluster`
@@ -469,38 +433,12 @@ curl -I https://pension.tuleva.ee/
 ---
 
 # Using AWS
-## Athena for log search
+## Logs
 
-Service logs are at `tuleva-papertrail Europe (Paris) eu-west-3`
-which means, that you need to use `eu-west-3` Athena output S3 bucket.
+Service logs are in CloudWatch (see [Production Logs](#tech-stack)). Production logs are also archived as gzip files
+in the `logs.tuleva.ee` bucket under `ecs/onboarding-service-production/`, partitioned by year, month, day and hour.
 
-Load Balancer logs are located at `logs.tuleva.ee` bucket.
-
-Service log table example
-```
-CREATE EXTERNAL TABLE IF NOT EXISTS `s3papertraillogsdatabase`.`S3PaperTrailLogsTableTSV` (
-  `ingestion_time` bigint,
-  `request_date` string,
-  `request_time` string,
-  `log_id` bigint,
-  `env` string,
-  `originating_ip` string,
-  `user_type` string,
-  `log_level` string,
-  `log_file` string,
-  `message` string
-)
-PARTITIONED BY (`dt` string)
-ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe'
-WITH SERDEPROPERTIES ('field.delim' = '\t')
-STORED AS INPUTFORMAT 'org.apache.hadoop.mapred.TextInputFormat' OUTPUTFORMAT 'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
-LOCATION 's3://tuleva-papertrail/logs/';
-```
-
-Then run `MSCK REPAIR TABLE S3PaperTrailLogsDatabase.s3papertraillogstabletsv;`
-For partitioning.
-
-And query `select * from s3papertraillogsdatabase.s3papertraillogstabletsv limit 10;`
+Load balancer access logs go to the bucket defined in `alb-access-logs.tf`.
 
 ## Adding VPN routes
 For example, Pensionikeskus new IP-s
@@ -528,7 +466,3 @@ To configure traffic routing through a VPN split tunnel:
       ```bash
        curl -H "Host: ipv4.icanhazip.com" http://104.16.184.241
       ```
-
-# Updating dependencies
-## Spring Boot
-Update `io.hypersistence:hypersistence-utils-hibernate` version as well

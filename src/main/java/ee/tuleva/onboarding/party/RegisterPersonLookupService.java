@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.party;
 
 import ee.tuleva.onboarding.populationregister.PopulationRegisterClient;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterException;
+import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,12 +14,14 @@ import org.springframework.stereotype.Service;
 public class RegisterPersonLookupService {
 
   private final PopulationRegisterClient populationRegisterClient;
+  private final ParentChildLinkRepository parentChildLinkRepository;
 
   public RegisterPersonLookup lookUp(String requesterPersonalCode, String personalCode) {
     return answerOf(
         () -> {
           var answer =
               populationRegisterClient.fetchPersonFresh(requesterPersonalCode, personalCode);
+          recordMissingParentName(answer.data());
           return new RegisterPersonLookup(answer.data().citizenships(), answer.messageId());
         });
   }
@@ -30,11 +33,21 @@ public class RegisterPersonLookupService {
           var answer =
               populationRegisterClient.fetchPersonWithResidenceFresh(
                   requesterPersonalCode, personalCode);
+          recordMissingParentName(answer.data().person());
           return new RegisterResidentLookup(
               answer.data().person().citizenships(),
               answer.data().residenceCountry(),
               answer.messageId());
         });
+  }
+
+  private void recordMissingParentName(PopulationRegisterPerson person) {
+    try {
+      parentChildLinkRepository.recordMissingParentName(
+          person.personalCode(), person.firstName(), person.lastName());
+    } catch (RuntimeException e) {
+      log.error("Recording the parent name failed: error={}", e.getClass().getSimpleName());
+    }
   }
 
   private static <T> T answerOf(Supplier<T> query) {

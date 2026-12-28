@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface ParentChildLinkRepository extends JpaRepository<ParentChildLink, UUID> {
 
@@ -35,4 +38,16 @@ public interface ParentChildLinkRepository extends JpaRepository<ParentChildLink
 
   boolean existsByChildPersonalCodeAndRelationshipTypeAndValidUntilAfter(
       String childPersonalCode, RepresentationType relationshipType, LocalDate date);
+
+  @Modifying
+  @Transactional
+  @Query(
+      """
+      UPDATE ParentChildLink link
+      SET link.parentFirstName = :firstName, link.parentLastName = :lastName
+      WHERE link.parentPersonalCode = :parentPersonalCode
+        AND link.status = PENDING_KYC
+        AND (link.parentFirstName IS NULL OR link.parentLastName IS NULL)
+      """)
+  int recordMissingParentName(String parentPersonalCode, String firstName, String lastName);
 }

@@ -27,6 +27,7 @@ import ee.tuleva.onboarding.config.SecurityConfiguration;
 import ee.tuleva.onboarding.party.AutomaticGuardianLookups;
 import ee.tuleva.onboarding.party.MinorGuardianLookupService;
 import ee.tuleva.onboarding.party.RegisterPersonLookupService;
+import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
 import ee.tuleva.onboarding.time.ClockConfig;
 import java.net.URI;
 import java.util.List;
@@ -68,6 +69,7 @@ class AmlServiceEndpointAccessTest {
       List.of(
           "/admin/aml-service/person-lookups",
           "/admin/aml-service/person-lookups/with-residence",
+          "/admin/aml-service/person-lookups/stored",
           "/admin/aml-service/minor-guardian-lookups",
           "/admin/aml-service/minor-guardian-lookups/child",
           "/admin/aml-service/minor-guardian-lookups/backfill");
@@ -75,7 +77,7 @@ class AmlServiceEndpointAccessTest {
   private static final String A_BODY_EVERY_ENDPOINT_ACCEPTS =
       """
       {"requesterPersonalCode": "38812121215", "personalCode": "60001019906",
-       "childPersonalCode": "61506150006", "batchSize": 25}
+       "personalCodes": ["60001019906"], "childPersonalCode": "61506150006", "batchSize": 25}
       """;
 
   enum Caller {
@@ -114,6 +116,7 @@ class AmlServiceEndpointAccessTest {
 
   @MockitoBean private PrincipalService principalService;
   @MockitoBean private RegisterPersonLookupService registerPersonLookupService;
+  @MockitoBean private StoredCitizenshipsReader storedCitizenshipsReader;
   @MockitoBean private MinorGuardianLookupService minorGuardianLookupService;
   @MockitoBean private AutomaticGuardianLookups automaticGuardianLookups;
 
@@ -148,7 +151,10 @@ class AmlServiceEndpointAccessTest {
     call(URI.create(endpoint), caller.authorization).andExpect(status().is(caller.refusal.value()));
 
     verifyNoInteractions(
-        registerPersonLookupService, minorGuardianLookupService, automaticGuardianLookups);
+        registerPersonLookupService,
+        storedCitizenshipsReader,
+        minorGuardianLookupService,
+        automaticGuardianLookups);
   }
 
   @ParameterizedTest
@@ -159,7 +165,10 @@ class AmlServiceEndpointAccessTest {
         .andExpect(status().is(refusal.value()));
 
     verifyNoInteractions(
-        registerPersonLookupService, minorGuardianLookupService, automaticGuardianLookups);
+        registerPersonLookupService,
+        storedCitizenshipsReader,
+        minorGuardianLookupService,
+        automaticGuardianLookups);
     if (loginToken == READ) {
       verify(principalService).getFrom(any(), any(), any());
     } else {

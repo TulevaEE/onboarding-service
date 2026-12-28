@@ -4,7 +4,10 @@ import ee.tuleva.onboarding.admin.AmlServiceTokenValidator;
 import ee.tuleva.onboarding.party.RegisterPersonLookup;
 import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.party.RegisterResidentLookup;
+import ee.tuleva.onboarding.populationregister.StoredCitizenships;
+import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,6 +20,7 @@ class RegisterPersonLookupController {
 
   private final AmlServiceTokenValidator amlServiceTokenValidator;
   private final RegisterPersonLookupService registerPersonLookupService;
+  private final StoredCitizenshipsReader storedCitizenshipsReader;
 
   @PostMapping("/admin/aml-service/person-lookups")
   RegisterPersonLookup lookUpPerson(
@@ -34,5 +38,13 @@ class RegisterPersonLookupController {
     amlServiceTokenValidator.validate(authorization);
     return registerPersonLookupService.lookUpWithResidence(
         request.requesterPersonalCode(), request.personalCode());
+  }
+
+  @PostMapping("/admin/aml-service/person-lookups/stored")
+  List<StoredCitizenships> storedCitizenships(
+      @RequestHeader("Authorization") String authorization,
+      @Valid @RequestBody StoredCitizenshipsRequest request) {
+    amlServiceTokenValidator.validate(authorization);
+    return storedCitizenshipsReader.latestFullListsOf(request.personalCodes());
   }
 }

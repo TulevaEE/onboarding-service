@@ -31,8 +31,7 @@ public class PaymentEmailService {
   private final EmailService emailService;
   private final EmailPersistenceService emailPersistenceService;
 
-  void sendThirdPillarPaymentSuccessEmail(
-      User user, Payment payment, NudgeDecision decision, Locale locale) {
+  void sendThirdPillarPaymentSuccessEmail(User user, Payment payment, Locale locale) {
     EmailType emailType = EmailType.THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE;
     String templateName = emailType.getTemplateName(locale);
 
@@ -40,15 +39,15 @@ public class PaymentEmailService {
         emailService.newMandrillMessage(
             user.getEmail(),
             templateName,
-            getMergeVars(user, payment, decision, locale),
-            decision.emailTags("pillar_3.1", "mandate", "payment"),
+            getMergeVars(user, payment),
+            List.of("pillar_3.1", "mandate", "payment"),
             payment.isGift() ? emptyList() : cancelReminderEmailsAndGetMandateAttachment(user));
     emailService
         .send(mandrillMessage, templateName)
         .ifPresent(
             response ->
                 emailPersistenceService.save(
-                    user, response.getId(), emailType, response.getStatus(), decision.emailTag()));
+                    user, response.getId(), emailType, response.getStatus()));
   }
 
   void sendSavingsFundPaymentEmail(
@@ -87,8 +86,7 @@ public class PaymentEmailService {
                     user, response.getId(), email.emailType(), response.getStatus(), nudge));
   }
 
-  private Map<String, Object> getMergeVars(
-      User user, Payment payment, NudgeDecision decision, Locale locale) {
+  private Map<String, Object> getMergeVars(User user, Payment payment) {
     Map<String, Object> variables =
         new HashMap<>(
             Map.of(
@@ -98,7 +96,6 @@ public class PaymentEmailService {
                 "recipientPersonalCode", payment.getRecipientPersonalCode(),
                 "gift", payment.isGift()));
     variables.putAll(getNameMergeVars(user));
-    variables.putAll(decision.mergeVars(locale));
 
     return variables;
   }

@@ -15,9 +15,7 @@ import static ee.tuleva.onboarding.auth.UserFixture.sampleUser
 import static ee.tuleva.onboarding.auth.role.RoleType.LEGAL_ENTITY
 import static ee.tuleva.onboarding.auth.role.RoleType.PERSON
 import static ee.tuleva.onboarding.nudge.NudgeContext.SAVINGS_FUND_PAYMENT
-import static ee.tuleva.onboarding.nudge.NudgeContext.THIRD_PILLAR_PAYMENT
 import static ee.tuleva.onboarding.nudge.NudgeKey.SAVINGS_FUND_RECURRING
-import static ee.tuleva.onboarding.nudge.NudgeKey.MEMBERSHIP
 import static ee.tuleva.onboarding.payment.PaymentData.PaymentType.MEMBER_FEE
 import static ee.tuleva.onboarding.payment.PaymentFixture.aNewSinglePayment
 import static java.util.Locale.ENGLISH
@@ -36,19 +34,18 @@ class PaymentEmailSenderSpec extends Specification {
 
   def paymentEmailSender = new PaymentEmailSender(paymentEmailService, securityContextRunner, nudgeDecisionService, accountHolderResolver)
 
-  def "send emails on payment creation"() {
+  def "sends the third pillar payment email without deciding a nudge"() {
     given:
     def user = sampleUser().build()
     def payment = aNewSinglePayment()
-    def decision = NudgeDecision.of(MEMBERSHIP)
     def paymentCreatedEvent = new PaymentCreatedEvent(this, user, payment, ENGLISH)
 
     when:
     paymentEmailSender.onThirdPillarPaymentCreated(paymentCreatedEvent)
 
     then:
-    1 * nudgeDecisionService.decide(user, THIRD_PILLAR_PAYMENT) >> decision
-    1 * paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, decision, ENGLISH)
+    0 * nudgeDecisionService._
+    1 * paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, ENGLISH)
   }
 
   def "does not send emails on payment creation if member fee payment"() {

@@ -1,82 +1,12 @@
 {
   "variants": {
-    "second pillar rejoin suggestion": {
-      "FNAME": "Mari",
-      "suggestSecondPillarRejoin": true,
-      "secondPillarRejoinDeadline": "November 30",
-      "anyPillarSuggestion": true
-    },
-    "second pillar start suggestion": {
-      "FNAME": "Mari",
-      "suggestSecondPillarStart": true,
-      "anyPillarSuggestion": true
-    },
-    "second pillar suggestion": {
-      "FNAME": "Mari",
-      "suggestSecondPillar": true,
-      "anyPillarSuggestion": true
-    },
-    "Second pillar fee comparison": {
-      "FNAME": "Mari",
-      "suggestSecondPillar": true,
-      "hasFeeComparison": true,
-      "secondPillarFeePercent": "0.65",
-      "secondPillarFeeAmount": 130,
-      "tulevaFeeAmount": 56,
-      "secondPillarSavingsAmount": 74,
-      "tulevaFeePercent": "0.28",
-      "secondPillarAssetsAmount": "20,000",
-      "feeComparisonDate": "16.10.2026",
-      "anyPillarSuggestion": true
-    },
-    "payment rate increase suggestion": {
-      "FNAME": "Mari",
-      "suggestPaymentRate": true,
-      "anyPillarSuggestion": true
-    },
-    "third pillar suggestion (cannot occur)": {
-      "FNAME": "Mari",
-      "suggestThirdPillar": true,
-      "anyPillarSuggestion": true
-    },
-    "third pillar fees suggestion (cannot occur)": {
-      "FNAME": "Mari",
-      "suggestThirdPillar": true,
-      "thirdPillarActive": true,
-      "anyPillarSuggestion": true
-    },
-    "third pillar recurring suggestion": {
-      "FNAME": "Mari",
-      "suggestThirdPillarRecurringPayment": true,
-      "anyPillarSuggestion": true
-    },
-    "third pillar raise suggestion": {
-      "FNAME": "Mari",
-      "suggestThirdPillarRaise": true,
-      "anyPillarSuggestion": true
-    },
-    "savings fund suggestion": {
-      "FNAME": "Mari",
-      "suggestSavingsFund": true,
-      "savingsFundFee": "0.28"
-    },
-    "savings fund recurring suggestion": {
-      "FNAME": "Mari",
-      "suggestSavingsFundRecurringPayment": true
-    },
-    "membership suggestion": {
-      "FNAME": "Mari",
-      "suggestMembership": true
-    },
-    "no nudge": {
+    "own payment": {
       "FNAME": "Mari"
     },
     "gift": {
       "FNAME": "Mari",
       "gift": true,
-      "recipientPersonalCode": "38888888888",
-      "suggestPaymentRate": true,
-      "anyPillarSuggestion": true
+      "recipientPersonalCode": "38888888888"
     }
   }
 }

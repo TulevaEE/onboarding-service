@@ -47,8 +47,7 @@ class FirstPaymentAudienceProviderTest {
             "first.last@example.com",
             "EST",
             BigDecimal.TEN,
-            LocalDate.of(2026, 1, 15),
-            true);
+            LocalDate.of(2026, 1, 15));
     given(firstPaymentRepository.fetchUnemailedFirstPayments(windowStart, adultBirthDateCutoff))
         .willReturn(List.of(payment));
 

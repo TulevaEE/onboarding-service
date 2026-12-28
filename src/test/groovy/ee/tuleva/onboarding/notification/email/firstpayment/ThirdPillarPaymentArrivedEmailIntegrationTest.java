@@ -26,10 +26,6 @@ import ee.tuleva.onboarding.notification.email.EmailPersistenceService;
 import ee.tuleva.onboarding.notification.email.EmailService;
 import ee.tuleva.onboarding.notification.email.EmailStatus;
 import ee.tuleva.onboarding.notification.email.persistence.EmailRepository;
-import ee.tuleva.onboarding.nudge.NudgeContext;
-import ee.tuleva.onboarding.nudge.NudgeDecision;
-import ee.tuleva.onboarding.nudge.NudgeDecisionService;
-import ee.tuleva.onboarding.nudge.NudgeKey;
 import ee.tuleva.onboarding.user.User;
 import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.user.UserService;
@@ -81,12 +77,9 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   @Autowired private PlatformTransactionManager transactionManager;
 
   @MockitoBean private EmailService emailService;
-  @MockitoBean private NudgeDecisionService nudgeDecisionService;
 
   @BeforeEach
   void stubMandrill() {
-    given(nudgeDecisionService.decideOffline(any(User.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.of(NudgeKey.SECOND_PILLAR_TRANSFER));
     given(emailService.newMandrillMessage(any(), any(), any(), any()))
         .willReturn(new MandrillMessage());
     var response = org.mockito.Mockito.mock(MandrillMessageStatus.class);
@@ -128,13 +121,11 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
             eq("third_pillar_payment_arrived_et"),
             argThat(
                 mergeVars ->
-                    Boolean.TRUE.equals(mergeVars.get("suggestSecondPillar"))
-                        && Boolean.TRUE.equals(mergeVars.get("hasTulevaUser"))
-                        && LocalDate.now()
-                            .minusDays(1)
-                            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
-                            .equals(mergeVars.get("paymentDate"))),
-            any());
+                    LocalDate.now()
+                        .minusDays(1)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                        .equals(mergeVars.get("paymentDate"))),
+            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_log_in")));
     verify(emailService, times(1))
         .sendFromBackgroundJob(any(), eq("third_pillar_payment_arrived_et"));
     assertThat(sentEmailCount()).isEqualTo(1);
@@ -202,10 +193,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
         .newMandrillMessage(
             eq("registry.only@example.com"),
             eq("third_pillar_payment_arrived_en"),
-            argThat(
-                mergeVars ->
-                    !mergeVars.containsKey("suggestSecondPillar")
-                        && Boolean.FALSE.equals(mergeVars.get("hasTulevaUser"))),
+            argThat(mergeVars -> !mergeVars.containsKey("suggestSecondPillar")),
             any());
     verify(emailService, times(1))
         .sendFromBackgroundJob(any(), eq("third_pillar_payment_arrived_en"));
@@ -225,10 +213,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
         .newMandrillMessage(
             eq("registry.only@example.com"),
             eq("third_pillar_payment_arrived_et"),
-            argThat(
-                mergeVars ->
-                    !mergeVars.containsKey("suggestSecondPillar")
-                        && Boolean.FALSE.equals(mergeVars.get("hasTulevaUser"))),
+            argThat(mergeVars -> !mergeVars.containsKey("suggestSecondPillar")),
             eq(java.util.List.of("third_pillar_payment_arrived", "nudge_log_in")));
     verify(emailService, never()).send(any(), any(), any(Instant.class));
     assertThat(arrivedNudges()).containsExactly("nudge_log_in");
@@ -370,8 +355,7 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
                 "already.claimed@example.com",
                 "EST",
                 new BigDecimal("100.00"),
-                LocalDate.now().minusDays(1),
-                false));
+                LocalDate.now().minusDays(1)));
 
     assertThat(sent).isFalse();
     verify(emailService, never()).sendFromBackgroundJob(any(), any());

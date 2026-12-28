@@ -33,13 +33,12 @@ class PaymentEmailServiceSpec extends Specification {
   PaymentEmailService paymentEmailService = new PaymentEmailService(mandateRepository, emailService,
       emailPersistenceService)
 
-  def "send third pillar payment success email"() {
+  def "send third pillar payment success email without any nudge"() {
     given:
     def user = sampleUser().build()
     def conversion = notConverted()
     def contactDetails = contactDetailsFixture()
 
-    def decision = NudgeDecision.of(NudgeKey.SECOND_PILLAR_PAYMENT_RATE)
     def payment = aNewSinglePayment()
     def message = new MandrillMessage()
     var mergeVars = [
@@ -50,8 +49,8 @@ class PaymentEmailServiceSpec extends Specification {
         "senderPersonalCode"   : user.personalCode,
         "recipientPersonalCode": payment.recipientPersonalCode,
         "gift"                 : false,
-    ] + decision.mergeVars(Locale.ENGLISH)
-    def tags = ["pillar_3.1", "mandate", "payment", decision.tag()]
+    ]
+    def tags = ["pillar_3.1", "mandate", "payment"]
     def locale = Locale.ENGLISH
     def mandrillMessageId = "mandrillMessageId123"
     def mandate = new Mandate(mandate: new byte[0])
@@ -68,21 +67,20 @@ class PaymentEmailServiceSpec extends Specification {
     }
 
     when:
-    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, decision, locale)
+    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, locale)
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", mergeVars, tags, {
       it.size() == 1 && it.first.getName() == mandateAttachments.first.getName() && it.first.getContent() == mandateAttachments.first.getContent()
     }) >> message
     1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
-    1 * emailPersistenceService.save(user, mandrillResponse.id, THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, decision.tag())
+    1 * emailPersistenceService.save(user, mandrillResponse.id, THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status)
   }
 
   def "a third pillar gift email tells the template it is a gift"() {
     given:
     def user = sampleUser().build()
     def payment = aNewGiftPayment()
-    def decision = NudgeDecision.of(NudgeKey.NONE)
     def message = new MandrillMessage()
     def mergeVars = [
         "fname"                : user.firstName,
@@ -92,10 +90,10 @@ class PaymentEmailServiceSpec extends Specification {
         "senderPersonalCode"   : user.personalCode,
         "recipientPersonalCode": "38888888888",
         "gift"                 : true,
-    ] + decision.mergeVars(Locale.ENGLISH)
+    ]
 
     when:
-    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, decision, Locale.ENGLISH)
+    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, payment, Locale.ENGLISH)
 
     then:
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", mergeVars, ["pillar_3.1", "mandate", "payment"], []) >> message
@@ -107,31 +105,12 @@ class PaymentEmailServiceSpec extends Specification {
     def user = sampleUser().build()
 
     when:
-    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, aNewGiftPayment(), NudgeDecision.of(NudgeKey.NONE), Locale.ENGLISH)
+    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, aNewGiftPayment(), Locale.ENGLISH)
 
     then:
     0 * emailPersistenceService.cancel(_, _)
     1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", _, _, []) >> new MandrillMessage()
     1 * emailService.send(_, "third_pillar_payment_success_mandate_en") >> Optional.empty()
-  }
-
-  def "a third pillar payment email with no nudge carries no nudge tag"() {
-    given:
-    def user = sampleUser().build()
-    def message = new MandrillMessage()
-    def mandrillResponse = new MandrillMessageStatus().tap {
-      _id = "123"
-      status = "sent"
-    }
-    emailPersistenceService.cancel(user, THIRD_PILLAR_PAYMENT_REMINDER_MANDATE) >> []
-
-    when:
-    paymentEmailService.sendThirdPillarPaymentSuccessEmail(user, aNewSinglePayment(), NudgeDecision.of(NudgeKey.NONE), Locale.ENGLISH)
-
-    then:
-    1 * emailService.newMandrillMessage(user.email, "third_pillar_payment_success_mandate_en", _, ["pillar_3.1", "mandate", "payment"], []) >> message
-    1 * emailService.send(message, "third_pillar_payment_success_mandate_en") >> Optional.of(mandrillResponse)
-    1 * emailPersistenceService.save(user, mandrillResponse.id, THIRD_PILLAR_PAYMENT_SUCCESS_MANDATE, mandrillResponse.status, null)
   }
 
   def "a savings fund payment email with no nudge carries no nudge tag"() {

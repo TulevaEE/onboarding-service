@@ -289,7 +289,7 @@ class MandateEmailServiceSpec extends Specification {
     mandateEmailService.sendMandate(user, mandate, decision, locale)
 
     then:
-    callCount * secondPillarLetter.schedule(user, locale, SecondPillarLetterScheduler.Trigger.MANDATE)
+    callCount * secondPillarLetter.schedule(user, locale)
 
     where:
     suggestPillar | callCount
@@ -315,7 +315,7 @@ class MandateEmailServiceSpec extends Specification {
 
     then:
     1 * emailService.send(*_) >> Optional.of(mandrillResponse)
-    1 * secondPillarLetter.schedule(user, Locale.ENGLISH, SecondPillarLetterScheduler.Trigger.MANDATE)
+    1 * secondPillarLetter.schedule(user, Locale.ENGLISH)
   }
 
   def "Send second pillar payment rate mandate email"() {

@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.user.SecondPillarContributions;
@@ -115,33 +114,22 @@ class OfflineNudgeInputsTest {
   }
 
   @Test
-  void aRegistryOnlyPersonIsNeverAMemberAndIsAgedFromThePersonalCode() {
+  void aSaverIsAgedFromThePersonalCode() {
     given(pensionRegistry.snapshotFor(any()))
         .willReturn(
             Optional.of(
                 new PensionRegistrySnapshot(true, false, false, true, true, null, 2, 2, null)));
     given(recurringStatus.thirdPillar(any())).willReturn(true);
 
-    NudgeInputs adult =
-        offlineInputs.assemble(
-            OfflineSaver.registryOnly(registryPerson("38801010004")), MEMBERSHIP);
+    NudgeInputs adult = offlineInputs.assemble(new OfflineSaver("38801010004", false), MEMBERSHIP);
     NudgeInputs pensioner =
-        offlineInputs.assemble(
-            OfflineSaver.registryOnly(registryPerson("35501010000")), MEMBERSHIP);
+        offlineInputs.assemble(new OfflineSaver("35501010000", false), MEMBERSHIP);
 
     assertThat(adult.member()).isFalse();
     assertThat(adult.adult()).isTrue();
     assertThat(adult.reachedRetirementAge()).isFalse();
     assertThat(adult.secondPillarActive()).isTrue();
     assertThat(pensioner.reachedRetirementAge()).isTrue();
-  }
-
-  private static PersonImpl registryPerson(String personalCode) {
-    return PersonImpl.builder()
-        .personalCode(personalCode)
-        .firstName("Registry")
-        .lastName("Person")
-        .build();
   }
 
   @Test

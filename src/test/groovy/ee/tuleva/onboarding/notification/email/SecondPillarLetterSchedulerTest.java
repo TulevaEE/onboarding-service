@@ -2,8 +2,6 @@ package ee.tuleva.onboarding.notification.email;
 
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.notification.email.EmailType.THIRD_PILLAR_SUGGEST_SECOND;
-import static ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler.Trigger.MANDATE;
-import static ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler.Trigger.PAYMENT_ARRIVED;
 import static java.time.temporal.ChronoUnit.DAYS;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -43,8 +41,8 @@ class SecondPillarLetterSchedulerTest {
             emailService.newMandrillMessage(
                 recipient.getEmail(),
                 "third_pillar_suggest_second_et",
-                Map.of("fname", "Mari", "lname", "Maasikas", "followsPaymentArrived", true),
-                List.of("pillar_3.1", "suggest_2", "payment_arrived")))
+                Map.of("fname", "Mari", "lname", "Maasikas"),
+                List.of("pillar_3.1", "suggest_2", "mandate")))
         .willReturn(letter);
   }
 
@@ -56,7 +54,7 @@ class SecondPillarLetterSchedulerTest {
     given(emailService.send(letter, "third_pillar_suggest_second_et", now.plus(3, DAYS)))
         .willReturn(Optional.of(scheduled));
 
-    scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
+    scheduler.schedule(recipient, Locale.of("et"));
 
     verify(emailPersistenceService)
         .save(
@@ -68,25 +66,18 @@ class SecondPillarLetterSchedulerTest {
   }
 
   @Test
-  void tagsTheLetterWithWhatTriggeredItAndWritesItAsAFirstAskAfterAMandate() {
+  void writesTheLetterInTheLanguageOfTheRecipient() {
     given(
             emailService.newMandrillMessage(
                 recipient.getEmail(),
                 "third_pillar_suggest_second_en",
-                Map.of("fname", "Mari", "lname", "Maasikas", "followsPaymentArrived", false),
+                Map.of("fname", "Mari", "lname", "Maasikas"),
                 List.of("pillar_3.1", "suggest_2", "mandate")))
         .willReturn(letter);
 
-    scheduler.schedule(recipient, Locale.ENGLISH, MANDATE);
+    scheduler.schedule(recipient, Locale.ENGLISH);
 
     verify(emailService).send(letter, "third_pillar_suggest_second_en", now.plus(3, DAYS));
-  }
-
-  @Test
-  void writesTheLetterAsAReminderAfterThePaymentArrivedEmail() {
-    scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
-
-    verify(emailService).send(letter, "third_pillar_suggest_second_et", now.plus(3, DAYS));
   }
 
   @Test
@@ -94,7 +85,7 @@ class SecondPillarLetterSchedulerTest {
     given(emailPersistenceService.hasPendingOrSentEmail(recipient, THIRD_PILLAR_SUGGEST_SECOND))
         .willReturn(true);
 
-    scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
+    scheduler.schedule(recipient, Locale.of("et"));
 
     verify(emailService, never()).send(any(), any(), any());
     verify(emailPersistenceService, never()).save(any(), any(), any(), any(), any());
@@ -104,7 +95,7 @@ class SecondPillarLetterSchedulerTest {
   void recordsNothingWhenMandrillDoesNotAcceptTheLetter() {
     given(emailService.send(any(), any(), any())).willReturn(Optional.empty());
 
-    scheduler.schedule(recipient, Locale.of("et"), PAYMENT_ARRIVED);
+    scheduler.schedule(recipient, Locale.of("et"));
 
     verify(emailPersistenceService, never()).save(any(), any(), any(), any(), any());
   }

@@ -1,12 +1,7 @@
 {
   "variants": {
-    "pärast mandaati": {
-      "FNAME": "Mari",
-      "followsPaymentArrived": false
-    },
-    "makse jõudis pärale järel (meeldetuletus)": {
-      "FNAME": "Mari",
-      "followsPaymentArrived": true
+    "vaikimisi": {
+      "FNAME": "Mari"
     }
   }
 }

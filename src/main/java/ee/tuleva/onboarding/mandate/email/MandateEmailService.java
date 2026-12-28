@@ -61,7 +61,7 @@ public class MandateEmailService {
       case 3 -> {
         scheduleThirdPillarPaymentReminderEmail(user, mandate, locale);
         if (decision.key() == NudgeKey.SECOND_PILLAR_TRANSFER) {
-          secondPillarLetter.schedule(user, locale, SecondPillarLetterScheduler.Trigger.MANDATE);
+          secondPillarLetter.schedule(user, locale);
         }
       }
       default -> throw new IllegalArgumentException("Unknown pillar: " + mandate.getPillar());

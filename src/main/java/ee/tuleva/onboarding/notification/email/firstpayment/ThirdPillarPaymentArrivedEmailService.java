@@ -1,13 +1,10 @@
 package ee.tuleva.onboarding.notification.email.firstpayment;
 
 import static ee.tuleva.onboarding.notification.email.EmailType.THIRD_PILLAR_PAYMENT_ARRIVED;
-import static ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler.Trigger.PAYMENT_ARRIVED;
-import static ee.tuleva.onboarding.nudge.NudgeKey.SECOND_PILLAR_TRANSFER;
 
 import ee.tuleva.onboarding.auth.principal.Names;
 import ee.tuleva.onboarding.notification.email.EmailPersistenceService;
 import ee.tuleva.onboarding.notification.email.EmailService;
-import ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler;
 import ee.tuleva.onboarding.nudge.NudgeContext;
 import ee.tuleva.onboarding.nudge.NudgeDecision;
 import ee.tuleva.onboarding.nudge.NudgeDecisionService;
@@ -36,19 +33,15 @@ public class ThirdPillarPaymentArrivedEmailService {
   private final EmailPersistenceService emailPersistenceService;
   private final UserService userService;
   private final NudgeDecisionService nudgeDecisionService;
-  private final SecondPillarLetterScheduler secondPillarLetter;
 
   public boolean send(FirstThirdPillarPayment payment) {
     if (!claims.claim(payment.personalCode())) {
       return false;
     }
 
-    Optional<NudgeDecision> decision =
-        payment.hasTulevaUser() ? decisionFor(payment) : secondPillarTransferFor(payment);
+    Optional<NudgeDecision> decision = decisionFor(payment);
     String nudge =
-        payment.hasTulevaUser()
-            ? decision.map(NudgeDecision::emailTag).orElse(null)
-            : decision.map(NudgeDecision::emailTag).orElse(LOG_IN_NUDGE);
+        payment.hasTulevaUser() ? decision.map(NudgeDecision::emailTag).orElse(null) : LOG_IN_NUDGE;
     String templateName = THIRD_PILLAR_PAYMENT_ARRIVED.getTemplateName(payment.emailLanguage());
     var message =
         emailService.newMandrillMessage(
@@ -68,9 +61,6 @@ public class ThirdPillarPaymentArrivedEmailService {
                   THIRD_PILLAR_PAYMENT_ARRIVED,
                   response.getStatus(),
                   nudge);
-              if (!payment.hasTulevaUser() && suggestsSecondPillarTransfer(decision)) {
-                scheduleSecondPillarLetter(payment, response.getId());
-              }
               return true;
             })
         .orElseGet(
@@ -83,6 +73,9 @@ public class ThirdPillarPaymentArrivedEmailService {
   }
 
   private Optional<NudgeDecision> decisionFor(FirstThirdPillarPayment payment) {
+    if (!payment.hasTulevaUser()) {
+      return Optional.empty();
+    }
     try {
       return userService
           .findByPersonalCode(payment.personalCode())
@@ -93,38 +86,6 @@ public class ThirdPillarPaymentArrivedEmailService {
     } catch (RuntimeException e) {
       log.warn("Sending the payment arrived email without a nudge, the decision failed", e);
       return Optional.empty();
-    }
-  }
-
-  private Optional<NudgeDecision> secondPillarTransferFor(FirstThirdPillarPayment payment) {
-    try {
-      return Optional.of(
-              nudgeDecisionService.decideForRegistryOnly(
-                  payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-          .filter(decision -> decision.key() == SECOND_PILLAR_TRANSFER);
-    } catch (RuntimeException e) {
-      log.error(
-          "Sending the payment arrived email without the second pillar suggestion or letter, the"
-              + " registry decision failed",
-          e);
-      return Optional.empty();
-    }
-  }
-
-  private static boolean suggestsSecondPillarTransfer(Optional<NudgeDecision> decision) {
-    return decision.map(NudgeDecision::key).filter(SECOND_PILLAR_TRANSFER::equals).isPresent();
-  }
-
-  private void scheduleSecondPillarLetter(
-      FirstThirdPillarPayment payment, String arrivedMessageId) {
-    try {
-      secondPillarLetter.schedule(
-          payment, Locale.forLanguageTag(payment.emailLanguage()), PAYMENT_ARRIVED);
-    } catch (RuntimeException e) {
-      log.error(
-          "Second pillar letter skipped, scheduling failed: arrivedMessageId={}",
-          arrivedMessageId,
-          e);
     }
   }
 

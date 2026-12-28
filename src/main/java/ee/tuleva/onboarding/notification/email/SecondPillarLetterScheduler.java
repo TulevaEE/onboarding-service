@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,22 +22,13 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class SecondPillarLetterScheduler {
 
-  @Getter
-  @RequiredArgsConstructor
-  public enum Trigger {
-    MANDATE("mandate"),
-    PAYMENT_ARRIVED("payment_arrived");
-
-    private final String tag;
-  }
-
   private final EmailService emailService;
   private final EmailPersistenceService emailPersistenceService;
   private final Clock clock;
 
-  public <T extends Person & Emailable> void schedule(T recipient, Locale locale, Trigger trigger) {
+  public <T extends Person & Emailable> void schedule(T recipient, Locale locale) {
     if (emailPersistenceService.hasPendingOrSentEmail(recipient, THIRD_PILLAR_SUGGEST_SECOND)) {
-      log.info("Already has the second pillar letter, not scheduling another: trigger={}", trigger);
+      log.info("Already has the second pillar letter, not scheduling another");
       return;
     }
     String templateName = THIRD_PILLAR_SUGGEST_SECOND.getTemplateName(locale);
@@ -46,8 +36,8 @@ public class SecondPillarLetterScheduler {
         emailService.newMandrillMessage(
             recipient.getEmail(),
             templateName,
-            mergeVars(recipient, trigger),
-            List.of("pillar_3.1", "suggest_2", trigger.getTag()));
+            mergeVars(recipient),
+            List.of("pillar_3.1", "suggest_2", "mandate"));
     emailService
         .send(message, templateName, Instant.now(clock).plus(3, DAYS))
         .ifPresentOrElse(
@@ -58,13 +48,12 @@ public class SecondPillarLetterScheduler {
                     THIRD_PILLAR_SUGGEST_SECOND,
                     response.getStatus(),
                     SECOND_PILLAR_TRANSFER.getTag()),
-            () -> log.error("Second pillar letter failed to schedule: trigger={}", trigger));
+            () -> log.error("Second pillar letter failed to schedule"));
   }
 
-  private static Map<String, Object> mergeVars(Person recipient, Trigger trigger) {
+  private static Map<String, Object> mergeVars(Person recipient) {
     return Map.of(
         "fname", Names.formatted(recipient.getFirstName()),
-        "lname", Names.formatted(recipient.getLastName()),
-        "followsPaymentArrived", trigger == Trigger.PAYMENT_ARRIVED);
+        "lname", Names.formatted(recipient.getLastName()));
   }
 }

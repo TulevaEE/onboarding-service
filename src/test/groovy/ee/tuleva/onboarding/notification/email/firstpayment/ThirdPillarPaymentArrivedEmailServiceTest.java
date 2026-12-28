@@ -2,14 +2,10 @@ package ee.tuleva.onboarding.notification.email.firstpayment;
 
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.notification.email.EmailType.THIRD_PILLAR_PAYMENT_ARRIVED;
-import static ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler.Trigger.PAYMENT_ARRIVED;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -17,7 +13,6 @@ import com.microtripit.mandrillapp.lutung.view.MandrillMessage;
 import com.microtripit.mandrillapp.lutung.view.MandrillMessageStatus;
 import ee.tuleva.onboarding.notification.email.EmailPersistenceService;
 import ee.tuleva.onboarding.notification.email.EmailService;
-import ee.tuleva.onboarding.notification.email.SecondPillarLetterScheduler;
 import ee.tuleva.onboarding.nudge.NudgeContext;
 import ee.tuleva.onboarding.nudge.NudgeDecision;
 import ee.tuleva.onboarding.nudge.NudgeDecisionService;
@@ -33,8 +28,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 class ThirdPillarPaymentArrivedEmailServiceTest {
 
@@ -48,18 +41,11 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
       mock(EmailPersistenceService.class);
   private final UserService userService = mock(UserService.class);
   private final NudgeDecisionService nudgeDecisionService = mock(NudgeDecisionService.class);
-  private final SecondPillarLetterScheduler secondPillarLetter =
-      mock(SecondPillarLetterScheduler.class);
   private final User user = sampleUser().personalCode(PERSONAL_CODE).build();
 
   private final ThirdPillarPaymentArrivedEmailService service =
       new ThirdPillarPaymentArrivedEmailService(
-          claims,
-          emailService,
-          emailPersistenceService,
-          userService,
-          nudgeDecisionService,
-          secondPillarLetter);
+          claims, emailService, emailPersistenceService, userService, nudgeDecisionService);
 
   @BeforeEach
   void setUp() {
@@ -188,104 +174,12 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
   }
 
   @Test
-  void asksAPayerWithoutAnAccountWhoseSecondPillarIsElsewhereToCheckTheirFees() {
+  void asksAPayerWithoutAnAccountOnlyToLogIn() {
     acceptedByMandrill();
     var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    Map<String, Object> expected = registryOnlyMergeVars();
-    expected.putAll(NudgeDecision.secondPillarTransfer(null).mergeVars(Locale.of("et")));
-
-    service.send(payment);
-
-    verify(emailService)
-        .newMandrillMessage(
-            "first.last@example.com",
-            "third_pillar_payment_arrived_et",
-            expected,
-            List.of("third_pillar_payment_arrived", "nudge_second_pillar"));
-    verify(emailPersistenceService)
-        .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_second_pillar");
-  }
-
-  @ParameterizedTest
-  @EnumSource(value = NudgeKey.class, mode = EXCLUDE, names = "SECOND_PILLAR_TRANSFER")
-  void asksAPayerWithoutAnAccountOnlyToLogInWhenTheirSecondPillarIsNotElsewhere(NudgeKey key) {
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.of(key));
-
-    service.send(payment);
-
-    verify(emailService)
-        .newMandrillMessage(
-            "first.last@example.com",
-            "third_pillar_payment_arrived_et",
-            registryOnlyMergeVars(),
-            List.of("third_pillar_payment_arrived", "nudge_log_in"));
-  }
-
-  private void acceptedByMandrill() {
-    var response = mock(MandrillMessageStatus.class);
-    given(response.getId()).willReturn("mandrill-id");
-    given(response.getStatus()).willReturn("sent");
-    given(emailService.sendFromBackgroundJob(any(), any())).willReturn(Optional.of(response));
-  }
-
-  @Test
-  void handsARegistryOnlyPayerWhoseSecondPillarIsElsewhereToTheLetterScheduler() {
-    acceptedByMandrill();
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
 
     assertThat(service.send(payment)).isTrue();
 
-    verify(secondPillarLetter).schedule(payment, Locale.of("et"), PAYMENT_ARRIVED);
-  }
-
-  @Test
-  void doesNotScheduleTheSecondPillarLetterForARegistryOnlyPayerWhoHasNoSecondPillar() {
-    acceptedByMandrill();
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.of(NudgeKey.SECOND_PILLAR_START));
-
-    service.send(payment);
-
-    verifyNoInteractions(secondPillarLetter);
-  }
-
-  @Test
-  void leavesTheSecondPillarLetterToTheMandateFlowForAnAccountHolder() {
-    acceptedByMandrill();
-    given(nudgeDecisionService.decideOffline(user, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.of(NudgeKey.NONE));
-
-    service.send(accountHolderPayment());
-
-    verify(nudgeDecisionService, never()).decideForRegistryOnly(any(), any());
-    verifyNoInteractions(secondPillarLetter);
-  }
-
-  @Test
-  void sendsTheLogInVersionWithoutTheLetterWhenTheRegistryDecisionFails() {
-    acceptedByMandrill();
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willThrow(new IllegalStateException("registry unavailable"));
-
-    assertThat(service.send(payment)).isTrue();
     verify(emailService)
         .newMandrillMessage(
             "first.last@example.com",
@@ -294,36 +188,14 @@ class ThirdPillarPaymentArrivedEmailServiceTest {
             List.of("third_pillar_payment_arrived", "nudge_log_in"));
     verify(emailPersistenceService)
         .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_log_in");
-    verifyNoInteractions(secondPillarLetter);
+    verifyNoInteractions(nudgeDecisionService);
   }
 
-  @Test
-  void stillReportsTheArrivedEmailAsSentWhenTheLetterFailsToSchedule() {
-    acceptedByMandrill();
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    willThrow(new IllegalStateException("Mandrill unavailable"))
-        .given(secondPillarLetter)
-        .schedule(payment, Locale.of("et"), PAYMENT_ARRIVED);
-
-    assertThat(service.send(payment)).isTrue();
-    verify(emailPersistenceService)
-        .save(payment, "mandrill-id", THIRD_PILLAR_PAYMENT_ARRIVED, "sent", "nudge_second_pillar");
-  }
-
-  @Test
-  void doesNotScheduleTheLetterWhenTheArrivedEmailFailsToSend() {
-    var payment = registryOnlyPayment();
-    given(
-            nudgeDecisionService.decideForRegistryOnly(
-                payment, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-
-    assertThat(service.send(payment)).isFalse();
-    verifyNoInteractions(secondPillarLetter);
+  private void acceptedByMandrill() {
+    var response = mock(MandrillMessageStatus.class);
+    given(response.getId()).willReturn("mandrill-id");
+    given(response.getStatus()).willReturn("sent");
+    given(emailService.sendFromBackgroundJob(any(), any())).willReturn(Optional.of(response));
   }
 
   @Test

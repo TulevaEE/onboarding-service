@@ -21,7 +21,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ee.tuleva.onboarding.auth.SecurityContextRunner;
-import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.conversion.PendingMandateApplications;
 import ee.tuleva.onboarding.conversion.UserConversionService;
 import ee.tuleva.onboarding.deadline.MandateDeadlinesService;
@@ -325,28 +324,6 @@ class NudgeDecisionServiceTest {
         .isEqualTo(NudgeDecision.of(NudgeKey.SAVINGS_FUND_RECURRING));
     assertThat(service.decide(member, self, SAVINGS_FUND_PAYMENT))
         .isEqualTo(NudgeDecision.of(NudgeKey.NONE));
-  }
-
-  @Test
-  void decidesForARegistryOnlyPersonWithoutAnAccountFromTheRegistryAlone() {
-    PersonImpl person =
-        PersonImpl.builder()
-            .personalCode("38801010004")
-            .firstName("Registry")
-            .lastName("Person")
-            .build();
-    given(
-            offlineInputs.assemble(
-                OfflineSaver.registryOnly(person), NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .willReturn(
-            NudgeInputsFixture.everythingSorted()
-                .secondPillarPartiallyConverted(false)
-                .secondPillarFullyConverted(false)
-                .secondPillarFee(null)
-                .build());
-
-    assertThat(service.decideForRegistryOnly(person, NudgeContext.THIRD_PILLAR_PAYMENT_ARRIVED))
-        .isEqualTo(NudgeDecision.secondPillarTransfer(null));
   }
 
   @Test

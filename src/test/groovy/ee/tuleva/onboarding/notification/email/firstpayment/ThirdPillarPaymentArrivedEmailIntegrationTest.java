@@ -87,8 +87,6 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   void stubMandrill() {
     given(nudgeDecisionService.decideOffline(any(User.class), any(NudgeContext.class)))
         .willReturn(NudgeDecision.of(NudgeKey.SECOND_PILLAR_TRANSFER));
-    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.of(NudgeKey.SECOND_PILLAR_START));
     given(emailService.newMandrillMessage(any(), any(), any(), any()))
         .willReturn(new MandrillMessage());
     var response = org.mockito.Mockito.mock(MandrillMessageStatus.class);
@@ -214,33 +212,13 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   }
 
   @Test
-  void schedulesTheSecondPillarLetterForARegistryOnlyPayerWhoseSecondPillarIsElsewhere() {
-    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
+  void asksARegistryOnlyPayerWhoseSecondPillarIsElsewhereOnlyToLogInAndSendsNoSecondLetter() {
+    saveUnitOwner(
+        REGISTRY_ONLY,
+        builder -> builder.email("registry.only@example.com").p2choice("LXK75").p2rate(2));
     saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
 
     job.run();
-    job.run();
-
-    verify(emailService, times(1))
-        .newMandrillMessage(
-            eq("registry.only@example.com"),
-            eq("third_pillar_suggest_second_et"),
-            argThat(mergeVars -> Boolean.TRUE.equals(mergeVars.get("followsPaymentArrived"))),
-            any());
-    verify(emailService, times(1))
-        .send(any(), eq("third_pillar_suggest_second_et"), any(Instant.class));
-    assertThat(letterNudges()).containsExactly("nudge_second_pillar");
-  }
-
-  @Test
-  void asksARegistryOnlyPayerWhoseSecondPillarIsElsewhereToCheckTheirFeesInTheArrivedEmail() {
-    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
-    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
-
     job.run();
 
     verify(emailService, times(1))
@@ -249,11 +227,12 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
             eq("third_pillar_payment_arrived_et"),
             argThat(
                 mergeVars ->
-                    Boolean.TRUE.equals(mergeVars.get("suggestSecondPillar"))
+                    !mergeVars.containsKey("suggestSecondPillar")
                         && Boolean.FALSE.equals(mergeVars.get("hasTulevaUser"))),
-            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_second_pillar")));
-    assertThat(arrivedNudges()).containsExactly("nudge_second_pillar");
-    assertThat(letterNudges()).containsExactly("nudge_second_pillar");
+            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_log_in")));
+    verify(emailService, never()).send(any(), any(), any(Instant.class));
+    assertThat(arrivedNudges()).containsExactly("nudge_log_in");
+    assertThat(letterStatuses()).isEmpty();
   }
 
   @Test
@@ -282,17 +261,13 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   }
 
   private void scheduleTheSecondPillarLetterForARegistryOnlyPayer() {
-    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    var scheduled = org.mockito.Mockito.mock(MandrillMessageStatus.class);
-    given(scheduled.getId()).willReturn("letter-id");
-    given(scheduled.getStatus()).willReturn("scheduled");
-    given(emailService.send(any(), any(), any(Instant.class))).willReturn(Optional.of(scheduled));
     given(emailService.cancelScheduledEmail("letter-id"))
         .willReturn(Optional.of(new MandrillScheduledMessageInfo()));
-    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
-    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
-    job.run();
+    emailPersistenceService.save(
+        registryPerson(REGISTRY_ONLY),
+        "letter-id",
+        THIRD_PILLAR_SUGGEST_SECOND,
+        EmailStatus.SCHEDULED.name());
   }
 
   private static User registryOnlyAccount() {
@@ -305,63 +280,12 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
   }
 
   @Test
-  void asksARegistryOnlyPayerWithNoSecondPillarOnlyToLogInInTheArrivedEmail() {
-    saveUnitOwner(REGISTRY_ONLY, builder -> builder.email("no.second.pillar@example.com"));
-    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
-
-    job.run();
-
-    verify(emailService, times(1))
-        .newMandrillMessage(
-            eq("no.second.pillar@example.com"),
-            eq("third_pillar_payment_arrived_et"),
-            argThat(
-                mergeVars ->
-                    !mergeVars.containsKey("suggestSecondPillar")
-                        && !mergeVars.containsKey("suggestSecondPillarStart")),
-            eq(java.util.List.of("third_pillar_payment_arrived", "nudge_log_in")));
-    assertThat(arrivedNudges()).containsExactly("nudge_log_in");
-  }
-
-  @Test
-  void doesNotScheduleTheSecondPillarLetterForARegistryOnlyPayerWithNoSecondPillar() {
-    saveUnitOwner(REGISTRY_ONLY, builder -> builder.email("no.second.pillar@example.com"));
-    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
-
-    job.run();
-
-    verify(emailService, times(1))
-        .newMandrillMessage(
-            eq("no.second.pillar@example.com"),
-            eq("third_pillar_payment_arrived_et"),
-            any(),
-            any());
-    verify(emailService, never()).send(any(), any(), any(Instant.class));
-    assertThat(letterNudges()).isEmpty();
-  }
-
-  @Test
-  void doesNotScheduleTheSecondPillarLetterAgainForSomeoneWhoAlreadyHasOne() {
-    given(nudgeDecisionService.decideForRegistryOnly(any(Person.class), any(NudgeContext.class)))
-        .willReturn(NudgeDecision.secondPillarTransfer(null));
-    emailPersistenceService.save(
-        registryPerson(REGISTRY_ONLY), THIRD_PILLAR_SUGGEST_SECOND, EmailStatus.SCHEDULED);
-    saveUnitOwner(REGISTRY_ONLY, "registry.only@example.com", "EST", "LXK75");
-    saveOwnPayment(REGISTRY_ONLY, LocalDate.now().minusDays(1), new BigDecimal("100.00"));
-
-    job.run();
-
-    verify(emailService, never()).send(any(), any(), any(Instant.class));
-  }
-
-  @Test
   void leavesTheSecondPillarLetterToTheMandateFlowForAnAccountHolder() {
     saveUser(ACCOUNT_HOLDER, "account.holder@example.com");
     saveOwnPayment(ACCOUNT_HOLDER, LocalDate.now().minusDays(1), new BigDecimal("300.00"));
 
     job.run();
 
-    verify(nudgeDecisionService, never()).decideForRegistryOnly(any(), any());
     verify(emailService, never()).send(any(), any(), any(Instant.class));
   }
 
@@ -540,14 +464,6 @@ class ThirdPillarPaymentArrivedEmailIntegrationTest {
         .firstName("Registry")
         .lastName("Person")
         .build();
-  }
-
-  private java.util.List<String> letterNudges() {
-    return jdbcClient
-        .sql("SELECT nudge FROM email WHERE type = :type")
-        .param("type", THIRD_PILLAR_SUGGEST_SECOND.name())
-        .query(String.class)
-        .list();
   }
 
   private java.util.List<String> letterStatuses() {

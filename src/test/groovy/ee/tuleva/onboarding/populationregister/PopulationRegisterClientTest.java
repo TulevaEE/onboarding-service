@@ -229,10 +229,10 @@ class PopulationRegisterClientTest {
         .andExpect(jsonPath("$.isikukoodid[0]").value(PERSONAL_CODE))
         .andRespond(withSuccess(personResponse(), APPLICATION_JSON));
 
-    PopulationRegisterResult<PopulationRegisterPerson> result =
+    PopulationRegisterResult<PersonWithFullCitizenships> result =
         client.fetchSelf(PERSONAL_CODE, MAX_AGE);
 
-    assertThat(result.data().citizenship()).isEqualTo("EE");
+    assertThat(result.data().person().citizenship()).isEqualTo("EE");
     verify(store)
         .save(eq(PERSONAL_CODE), eq(IDENTITY), eq(result.messageId()), eq(rawPersonResponse()));
     server.verify();

@@ -54,6 +54,7 @@ import ee.tuleva.onboarding.kyc.TestKycCheckerConfiguration;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLink.ParentChildLinkBuilder;
 import ee.tuleva.onboarding.party.ParentChildLinkRepository;
+import ee.tuleva.onboarding.populationregister.PersonWithFullCitizenships;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterClient;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
@@ -512,6 +513,8 @@ class ChildRoleAwareKycIntegrationTest {
                           GUARDIAN_CODE,
                           "guardianCitizenship",
                           "EE",
+                          "guardianCitizenships",
+                          List.of("EE"),
                           "guardianLinkId",
                           guardianLink.getId().toString(),
                           "guardianLinkValidUntil",
@@ -629,13 +632,15 @@ class ChildRoleAwareKycIntegrationTest {
     given(populationRegisterClient.fetchSelf(eq(GUARDIAN_CODE), any()))
         .willReturn(
             new PopulationRegisterResult<>(
-                new PopulationRegisterPerson(
-                    GUARDIAN_CODE,
-                    "GUARDIAN",
-                    "PERSON",
-                    LocalDate.of(1988, 12, 12),
-                    ALIVE,
-                    "EE",
+                new PersonWithFullCitizenships(
+                    new PopulationRegisterPerson(
+                        GUARDIAN_CODE,
+                        "GUARDIAN",
+                        "PERSON",
+                        LocalDate.of(1988, 12, 12),
+                        ALIVE,
+                        "EE",
+                        List.of("EE")),
                     List.of("EE")),
                 UUID.randomUUID()));
     given(populationRegisterClient.fetchPerson(eq(GUARDIAN_CODE), eq(ADULT_WARD_CODE), any()))

@@ -70,7 +70,7 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
   }
 
   @Override
-  public PopulationRegisterResult<PopulationRegisterPerson> fetchSelf(
+  public PopulationRegisterResult<PersonWithFullCitizenships> fetchSelf(
       String personalCode, Duration maxAge) {
     return query(
         PersonQueryRequest.forIdentity(personalCode),
@@ -78,7 +78,7 @@ class RestPopulationRegisterClient implements PopulationRegisterClient {
         personalCode,
         IDENTITY,
         maxAge,
-        PersonMapper::toPerson);
+        PersonMapper::toPersonWithFullCitizenships);
   }
 
   @Override

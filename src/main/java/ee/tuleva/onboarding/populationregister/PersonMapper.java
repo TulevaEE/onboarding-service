@@ -10,20 +10,14 @@ import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.S
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.INACTIVE;
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.UNKNOWN;
 
-import ee.tuleva.onboarding.country.CountryCodes;
-import ee.tuleva.onboarding.populationregister.PersonResponse.Citizenship;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Custody;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
-import java.util.Objects;
-import java.util.stream.Stream;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
-@Slf4j
 class PersonMapper {
 
   private static final String ALIVE_CODE = "E";
@@ -38,8 +32,13 @@ class PersonMapper {
         formatted(require(response.lastName(), "perekonnanimi")),
         parseDate(response.dateOfBirth()),
         toStatus(response.status()),
-        toCitizenship(response.citizenship()),
-        toCitizenships(response));
+        CitizenshipMapper.toCitizenship(response.citizenship()),
+        CitizenshipMapper.toCitizenships(response));
+  }
+
+  static PersonWithFullCitizenships toPersonWithFullCitizenships(PersonResponse response) {
+    return new PersonWithFullCitizenships(
+        toPerson(response), CitizenshipMapper.toFullCitizenships(response).orElse(null));
   }
 
   static List<CustodyRight> toCustodyRights(PersonResponse response) {
@@ -104,34 +103,6 @@ class PersonMapper {
       case null -> UNKNOWN;
       default -> INACTIVE;
     };
-  }
-
-  private static List<String> toCitizenships(PersonResponse response) {
-    var all =
-        Stream.concat(
-            Stream.of(response.citizenship()),
-            response.citizenships() == null ? Stream.of() : response.citizenships().stream());
-    return all.map(PersonMapper::toCitizenship).filter(Objects::nonNull).distinct().toList();
-  }
-
-  private static @Nullable String toCitizenship(@Nullable Citizenship citizenship) {
-    Code country = citizenship == null ? null : citizenship.country();
-    if (country == null) {
-      return null;
-    }
-    String alpha2 = CountryCodes.numericToAlpha2(country.code());
-    if (alpha2 == null) {
-      return null;
-    }
-    if (isUnmappedNumericCode(alpha2)) {
-      log.warn("Dropping unmapped population register citizenship: code={}", country.code());
-      return null;
-    }
-    return alpha2;
-  }
-
-  private static boolean isUnmappedNumericCode(String code) {
-    return code.chars().allMatch(Character::isDigit);
   }
 
   private static boolean hasCode(@Nullable Code value, String expected) {

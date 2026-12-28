@@ -48,6 +48,8 @@ public final class CountryCodes {
           850=VI,854=BF,858=UY,860=UZ,862=VE,876=WF,882=WS,887=YE,894=ZM
           """);
 
+  private static final Set<String> ALPHA2_CODES = Set.copyOf(ISO_3166_1_NUMERIC_TO_ALPHA2.values());
+
   private CountryCodes() {}
 
   public static @Nullable String toAlpha2(@Nullable String code) {
@@ -69,8 +71,13 @@ public final class CountryCodes {
     return ISO_3166_1_NUMERIC_TO_ALPHA2.getOrDefault(Integer.valueOf(trimmed), trimmed);
   }
 
+  public static @Nullable String toKnownAlpha2(@Nullable String code) {
+    var alpha2 = toAlpha2(numericToAlpha2(code));
+    return alpha2 != null && ALPHA2_CODES.contains(alpha2) ? alpha2 : null;
+  }
+
   static Set<String> mappedAlpha2Codes() {
-    return Set.copyOf(ISO_3166_1_NUMERIC_TO_ALPHA2.values());
+    return ALPHA2_CODES;
   }
 
   private static Map<Integer, String> parseNumericToAlpha2Pairs(String pairs) {

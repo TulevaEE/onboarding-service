@@ -87,4 +87,20 @@ class CountryCodesSpec extends Specification {
         expect:
         CountryCodes.mappedAlpha2Codes() == Locale.getISOCountries() as Set
     }
+
+    @Unroll
+    def "a country code #input is known as #expected"() {
+        expect:
+        CountryCodes.toKnownAlpha2(input) == expected
+        where:
+        input | expected
+        "643" | "RU"
+        "RUS" | "RU"
+        "RU"  | "RU"
+        "898" | null
+        "XXX" | null
+        "XX"  | null
+        ""    | null
+        null  | null
+    }
 }

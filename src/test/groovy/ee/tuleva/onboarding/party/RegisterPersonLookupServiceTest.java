@@ -59,7 +59,7 @@ class RegisterPersonLookupServiceTest {
     given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE", "FI")));
 
     assertThat(service.lookUp(REQUESTER, PERSON))
-        .isEqualTo(new RegisterPersonLookup(List.of("EE", "FI"), MESSAGE_ID));
+        .isEqualTo(new RegisterPersonLookup(List.of("EE", "FI"), List.of(), MESSAGE_ID));
   }
 
   @Test
@@ -67,7 +67,7 @@ class RegisterPersonLookupServiceTest {
     given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of()));
 
     assertThat(service.lookUp(REQUESTER, PERSON))
-        .isEqualTo(new RegisterPersonLookup(List.of(), MESSAGE_ID));
+        .isEqualTo(new RegisterPersonLookup(List.of(), List.of(), MESSAGE_ID));
   }
 
   @Test
@@ -78,7 +78,23 @@ class RegisterPersonLookupServiceTest {
                 new ResidentPerson(personOf(List.of("EE", "FI")).data(), "LV"), MESSAGE_ID));
 
     assertThat(service.lookUpWithResidence(REQUESTER, PERSON))
-        .isEqualTo(new RegisterResidentLookup(List.of("EE", "FI"), "LV", MESSAGE_ID));
+        .isEqualTo(new RegisterResidentLookup(List.of("EE", "FI"), List.of(), "LV", MESSAGE_ID));
+  }
+
+  @Test
+  void bothLookupsAnswerTheUnmappedCodesBesideTheCitizenships() {
+    var person =
+        new PopulationRegisterPerson(
+            PERSON, "Mari", "Maasikas", null, ALIVE, "EE", List.of("EE"), List.of("999"));
+    given(register.fetchPersonFresh(REQUESTER, PERSON))
+        .willReturn(new PopulationRegisterResult<>(person, MESSAGE_ID));
+    given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
+        .willReturn(new PopulationRegisterResult<>(new ResidentPerson(person, null), MESSAGE_ID));
+
+    assertThat(service.lookUp(REQUESTER, PERSON))
+        .isEqualTo(new RegisterPersonLookup(List.of("EE"), List.of("999"), MESSAGE_ID));
+    assertThat(service.lookUpWithResidence(REQUESTER, PERSON))
+        .isEqualTo(new RegisterResidentLookup(List.of("EE"), List.of("999"), null, MESSAGE_ID));
   }
 
   @Test
@@ -113,7 +129,7 @@ class RegisterPersonLookupServiceTest {
         .willThrow(new IllegalStateException("Cannot record the name of " + PERSON));
 
     assertThat(service.lookUp(REQUESTER, PERSON))
-        .isEqualTo(new RegisterPersonLookup(List.of("EE"), MESSAGE_ID));
+        .isEqualTo(new RegisterPersonLookup(List.of("EE"), List.of(), MESSAGE_ID));
     assertThat(logged.list)
         .singleElement()
         .satisfies(event -> assertThat(event.getFormattedMessage()).doesNotContain(PERSON));
@@ -164,7 +180,8 @@ class RegisterPersonLookupServiceTest {
   private static PopulationRegisterResult<PopulationRegisterPerson> personOf(
       String firstName, String lastName, List<String> citizenships) {
     return new PopulationRegisterResult<>(
-        new PopulationRegisterPerson(PERSON, firstName, lastName, null, ALIVE, null, citizenships),
+        new PopulationRegisterPerson(
+            PERSON, firstName, lastName, null, ALIVE, null, citizenships, List.of()),
         MESSAGE_ID);
   }
 

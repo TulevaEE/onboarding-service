@@ -81,7 +81,14 @@ class ChildOnboardingServiceTest {
 
   private final PopulationRegisterPerson child =
       new PopulationRegisterPerson(
-          CHILD, "MARI", "MAASIKAS", LocalDate.of(2015, 6, 15), ALIVE, "EE", List.of("EE"));
+          CHILD,
+          "MARI",
+          "MAASIKAS",
+          LocalDate.of(2015, 6, 15),
+          ALIVE,
+          "EE",
+          List.of("EE"),
+          List.of());
 
   private static final String CUSTODY_MESSAGE_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -272,6 +279,7 @@ class ChildOnboardingServiceTest {
                     LocalDate.of(1988, 12, 12),
                     ALIVE,
                     null,
+                    List.of(),
                     List.of()),
                 null));
 
@@ -303,7 +311,14 @@ class ChildOnboardingServiceTest {
   void verifiedCustody_screensTheChildEvenWhenTheRegisterReportsNoCitizenship() {
     var childWithoutCitizenship =
         new PopulationRegisterPerson(
-            CHILD, "MARI", "MAASIKAS", LocalDate.of(2015, 6, 15), ALIVE, null, List.of());
+            CHILD,
+            "MARI",
+            "MAASIKAS",
+            LocalDate.of(2015, 6, 15),
+            ALIVE,
+            null,
+            List.of(),
+            List.of());
     var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, childWithoutCitizenship, evidence));
@@ -374,7 +389,14 @@ class ChildOnboardingServiceTest {
   void verifiedCustody_screensTheChildAgainstEveryCitizenshipNotOnlyTheMainOne() {
     var dualCitizenChild =
         new PopulationRegisterPerson(
-            CHILD, "MARI", "MAASIKAS", LocalDate.of(2015, 6, 15), ALIVE, "EE", List.of("EE", "RU"));
+            CHILD,
+            "MARI",
+            "MAASIKAS",
+            LocalDate.of(2015, 6, 15),
+            ALIVE,
+            "EE",
+            List.of("EE", "RU"),
+            List.of());
     var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, dualCitizenChild, evidence));
@@ -390,7 +412,14 @@ class ChildOnboardingServiceTest {
   void verifiedCustody_recordsEveryCitizenshipInTheCustodyEvidence() {
     var dualCitizenChild =
         new PopulationRegisterPerson(
-            CHILD, "MARI", "MAASIKAS", LocalDate.of(2015, 6, 15), ALIVE, "EE", List.of("EE", "RU"));
+            CHILD,
+            "MARI",
+            "MAASIKAS",
+            LocalDate.of(2015, 6, 15),
+            ALIVE,
+            "EE",
+            List.of("EE", "RU"),
+            List.of());
     var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, dualCitizenChild, evidence));
@@ -420,11 +449,25 @@ class ChildOnboardingServiceTest {
 
   private final PopulationRegisterPerson ward =
       new PopulationRegisterPerson(
-          ADULT, "WARD", "PERSON", LocalDate.of(1999, 12, 31), ALIVE, "EE", List.of("EE", "FI"));
+          ADULT,
+          "WARD",
+          "PERSON",
+          LocalDate.of(1999, 12, 31),
+          ALIVE,
+          "EE",
+          List.of("EE", "FI"),
+          List.of());
 
   private final PopulationRegisterPerson deceasedWard =
       new PopulationRegisterPerson(
-          ADULT, "WARD", "PERSON", LocalDate.of(1999, 12, 31), INACTIVE, "EE", List.of("EE"));
+          ADULT,
+          "WARD",
+          "PERSON",
+          LocalDate.of(1999, 12, 31),
+          INACTIVE,
+          "EE",
+          List.of("EE"),
+          List.of());
 
   private static PersonWithFullCitizenships guardianWith(String... citizenships) {
     return new PersonWithFullCitizenships(registeredGuardian(citizenships), List.of(citizenships));
@@ -442,7 +485,8 @@ class ChildOnboardingServiceTest {
         LocalDate.of(1988, 12, 12),
         ALIVE,
         citizenships[0],
-        List.of(citizenships));
+        List.of(citizenships),
+        List.of());
   }
 
   private void givenAnActiveGuardianshipOf(PopulationRegisterPerson registeredWard) {

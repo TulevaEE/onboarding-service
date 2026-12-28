@@ -8,6 +8,7 @@ import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.S
 import static ee.tuleva.onboarding.populationregister.PopulationRegisterPerson.Status.INACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CustodyPredicatesTest {
@@ -56,6 +57,6 @@ class CustodyPredicatesTest {
 
   private static PopulationRegisterPerson person(PopulationRegisterPerson.Status status) {
     return new PopulationRegisterPerson(
-        "38888888888", "Jaan", "Tamm", null, status, null, java.util.List.of());
+        "38888888888", "Jaan", "Tamm", null, status, null, List.of(), List.of());
   }
 }

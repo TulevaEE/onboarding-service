@@ -58,7 +58,9 @@ class RegisterPersonLookupControllerTest {
     given(registerPersonLookupService.lookUp(REQUESTER, PERSON))
         .willReturn(
             new RegisterPersonLookup(
-                List.of("EE", "FI"), UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11")));
+                List.of("EE", "FI"),
+                List.of("999"),
+                UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11")));
 
     lookUp("aml-service-token", REQUEST)
         .andExpect(status().isOk())
@@ -66,7 +68,7 @@ class RegisterPersonLookupControllerTest {
             content()
                 .json(
                     """
-                    {"citizenships": ["EE", "FI"],
+                    {"citizenships": ["EE", "FI"], "unmappedCitizenshipCodes": ["999"],
                      "messageId": "5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11"}
                     """));
   }
@@ -75,8 +77,8 @@ class RegisterPersonLookupControllerTest {
   void answersAResidentsCitizenshipsAndResidenceCountryNullWhereUnknown() throws Exception {
     var messageId = UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11");
     given(registerPersonLookupService.lookUpWithResidence(REQUESTER, PERSON))
-        .willReturn(new RegisterResidentLookup(List.of("EE"), "LV", messageId))
-        .willReturn(new RegisterResidentLookup(List.of("EE"), null, messageId));
+        .willReturn(new RegisterResidentLookup(List.of("EE"), List.of("999"), "LV", messageId))
+        .willReturn(new RegisterResidentLookup(List.of("EE"), List.of("999"), null, messageId));
 
     lookUpWithResidence("aml-service-token", REQUEST)
         .andExpect(status().isOk())
@@ -84,7 +86,8 @@ class RegisterPersonLookupControllerTest {
             content()
                 .json(
                     """
-                    {"citizenships": ["EE"], "residenceCountry": "LV",
+                    {"citizenships": ["EE"], "unmappedCitizenshipCodes": ["999"],
+                     "residenceCountry": "LV",
                      "messageId": "5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11"}
                     """));
     lookUpWithResidence("aml-service-token", REQUEST)
@@ -116,6 +119,31 @@ class RegisterPersonLookupControllerTest {
     lookUp("someone-else", REQUEST).andExpect(status().isUnauthorized());
 
     verifyNoInteractions(registerPersonLookupService);
+  }
+
+  @Test
+  void answersTheCountriesOfTheCodesThatAreKnown() throws Exception {
+    postTo(
+            "/admin/aml-service/country-codes",
+            "aml-service-token",
+            """
+            {"codes": ["643", "999", "EST"]}
+            """)
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"643": "RU", "EST": "EE"}
+                    """,
+                    STRICT));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{\"codes\": []}", "{}", "{\"codes\": [null]}"})
+  void refusesCountryCodesWithoutACode(String request) throws Exception {
+    postTo("/admin/aml-service/country-codes", "aml-service-token", request)
+        .andExpect(status().isBadRequest());
   }
 
   @ParameterizedTest

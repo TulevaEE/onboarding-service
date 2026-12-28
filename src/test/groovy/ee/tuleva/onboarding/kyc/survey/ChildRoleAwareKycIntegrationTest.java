@@ -640,7 +640,8 @@ class ChildRoleAwareKycIntegrationTest {
                         LocalDate.of(1988, 12, 12),
                         ALIVE,
                         "EE",
-                        List.of("EE")),
+                        List.of("EE"),
+                        List.of()),
                     List.of("EE")),
                 UUID.randomUUID()));
     given(populationRegisterClient.fetchPerson(eq(GUARDIAN_CODE), eq(ADULT_WARD_CODE), any()))
@@ -653,7 +654,8 @@ class ChildRoleAwareKycIntegrationTest {
                     LocalDate.of(1988, 6, 4),
                     ALIVE,
                     "EE",
-                    List.of("EE", "FI")),
+                    List.of("EE", "FI"),
+                    List.of()),
                 WARD_RESPONSE_MESSAGE_ID));
   }
 

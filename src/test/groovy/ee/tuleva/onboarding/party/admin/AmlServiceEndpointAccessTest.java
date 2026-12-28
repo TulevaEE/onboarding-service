@@ -70,6 +70,7 @@ class AmlServiceEndpointAccessTest {
           "/admin/aml-service/person-lookups",
           "/admin/aml-service/person-lookups/with-residence",
           "/admin/aml-service/person-lookups/stored",
+          "/admin/aml-service/country-codes",
           "/admin/aml-service/minor-guardian-lookups",
           "/admin/aml-service/minor-guardian-lookups/child",
           "/admin/aml-service/minor-guardian-lookups/backfill");
@@ -77,7 +78,7 @@ class AmlServiceEndpointAccessTest {
   private static final String A_BODY_EVERY_ENDPOINT_ACCEPTS =
       """
       {"requesterPersonalCode": "38812121215", "personalCode": "60001019906",
-       "personalCodes": ["60001019906"], "childPersonalCode": "61506150006", "batchSize": 25}
+       "personalCodes": ["60001019906"], "codes": ["233"], "childPersonalCode": "61506150006", "batchSize": 25}
       """;
 
   enum Caller {

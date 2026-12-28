@@ -6,10 +6,12 @@ import static java.util.stream.Collectors.toUnmodifiableMap;
 
 import jakarta.annotation.Nullable;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.MissingResourceException;
 import java.util.Set;
+import java.util.TreeMap;
 
 public final class CountryCodes {
 
@@ -65,7 +67,7 @@ public final class CountryCodes {
       return null;
     }
     var trimmed = code.strip();
-    if (!trimmed.chars().allMatch(Character::isDigit)) {
+    if (!trimmed.matches("\\d{1,9}")) {
       return trimmed;
     }
     return ISO_3166_1_NUMERIC_TO_ALPHA2.getOrDefault(Integer.valueOf(trimmed), trimmed);
@@ -74,6 +76,17 @@ public final class CountryCodes {
   public static @Nullable String toKnownAlpha2(@Nullable String code) {
     var alpha2 = toAlpha2(numericToAlpha2(code));
     return alpha2 != null && ALPHA2_CODES.contains(alpha2) ? alpha2 : null;
+  }
+
+  public static Map<String, String> known(Collection<String> codes) {
+    var known = new TreeMap<String, String>();
+    for (String code : codes) {
+      var alpha2 = toKnownAlpha2(code);
+      if (alpha2 != null) {
+        known.put(code, alpha2);
+      }
+    }
+    return known;
   }
 
   static Set<String> mappedAlpha2Codes() {

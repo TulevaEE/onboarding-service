@@ -104,7 +104,14 @@ class ParentNameFillIntegrationTest {
             new PopulationRegisterResult<>(
                 new ResidentPerson(
                     new PopulationRegisterPerson(
-                        NOT_IN_THE_REGISTRY, "Mati", "Maasikas", null, ALIVE, "EE", List.of("EE")),
+                        NOT_IN_THE_REGISTRY,
+                        "Mati",
+                        "Maasikas",
+                        null,
+                        ALIVE,
+                        "EE",
+                        List.of("EE"),
+                        List.of()),
                     "EE"),
                 UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11")));
     fill();

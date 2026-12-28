@@ -33,7 +33,8 @@ class PersonMapper {
         parseDate(response.dateOfBirth()),
         toStatus(response.status()),
         CitizenshipMapper.toCitizenship(response.citizenship()),
-        CitizenshipMapper.toCitizenships(response));
+        CitizenshipMapper.toCitizenships(response),
+        CitizenshipMapper.toUnmappedCodes(response));
   }
 
   static PersonWithFullCitizenships toPersonWithFullCitizenships(PersonResponse response) {

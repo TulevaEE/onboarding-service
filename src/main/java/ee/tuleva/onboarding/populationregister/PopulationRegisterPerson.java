@@ -13,7 +13,8 @@ public record PopulationRegisterPerson(
     @Nullable LocalDate dateOfBirth,
     Status status,
     @Nullable String citizenship,
-    List<String> citizenships) {
+    List<String> citizenships,
+    List<String> unmappedCitizenshipCodes) {
 
   public enum Status {
     ALIVE,

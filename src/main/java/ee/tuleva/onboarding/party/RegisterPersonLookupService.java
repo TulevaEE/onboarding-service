@@ -42,6 +42,9 @@ public class RegisterPersonLookupService {
   }
 
   private void recordMissingParentName(PopulationRegisterPerson person) {
+    if (person.firstName().isBlank() || person.lastName().isBlank()) {
+      return;
+    }
     try {
       parentChildLinkRepository.recordMissingParentName(
           person.personalCode(), person.firstName(), person.lastName());

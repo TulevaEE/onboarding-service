@@ -425,16 +425,16 @@ class ParentChildLinkRepositoryTest {
   }
 
   @Test
-  void recordsAMissingParentNameOnThatParentsPendingLinksOnly() {
+  void recordsAMissingParentNameOnEveryLinkOfThatParentOnly() {
     var pending = savedPendingLink(PARENT);
     var active = savedGuardianLink(PARENT, ACTIVE);
     var other = savedPendingLink(OTHER_PARENT);
 
-    assertThat(repository.recordMissingParentName(PARENT, "Mari", "Maasikas")).isEqualTo(1);
+    assertThat(repository.recordMissingParentName(PARENT, "Mari", "Maasikas")).isEqualTo(2);
     entityManager.clear();
 
     assertThat(repository.findById(pending.getId()).orElseThrow().hasRecordedParentName()).isTrue();
-    assertThat(repository.findById(active.getId()).orElseThrow().hasRecordedParentName()).isFalse();
+    assertThat(repository.findById(active.getId()).orElseThrow().hasRecordedParentName()).isTrue();
     assertThat(repository.findById(other.getId()).orElseThrow().hasRecordedParentName()).isFalse();
   }
 

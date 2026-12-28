@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.party;
 
 import static ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerFixture.entityBuilder;
+import static ee.tuleva.onboarding.party.ParentChildLinkStatus.ACTIVE;
 import static ee.tuleva.onboarding.party.ParentChildLinkStatus.PENDING_KYC;
 import static ee.tuleva.onboarding.party.RepresentationType.LEGAL_REPRESENTATIVE;
 import static java.time.ZoneOffset.UTC;
@@ -62,6 +63,18 @@ class ParentNameFillServiceTest {
   }
 
   @Test
+  void namesAGuardianOnAnActiveLink() {
+    link(CHILD, null, ACTIVE);
+    inTheRegistry(TODAY, "Mari", "Maasikas");
+
+    assertThat(fill()).isEqualTo(new ParentNameFill(1, 1, 0));
+
+    assertThat(links.findAll())
+        .singleElement()
+        .satisfies(link -> assertThat(link.hasRecordedParentName()).isTrue());
+  }
+
+  @Test
   void leavesOutAParentWithAUserAccount() {
     link(CHILD, null);
     inTheRegistry(TODAY, "Mari", "Maasikas");
@@ -108,13 +121,18 @@ class ParentNameFillServiceTest {
   }
 
   private void link(String childPersonalCode, @Nullable String parentFirstName) {
+    link(childPersonalCode, parentFirstName, PENDING_KYC);
+  }
+
+  private void link(
+      String childPersonalCode, @Nullable String parentFirstName, ParentChildLinkStatus status) {
     links.save(
         ParentChildLink.builder()
             .parentPersonalCode(PARENT)
             .childPersonalCode(childPersonalCode)
             .relationshipType(LEGAL_REPRESENTATIVE)
             .validUntil(LocalDate.of(2033, 6, 15))
-            .status(PENDING_KYC)
+            .status(status)
             .parentFirstName(parentFirstName)
             .parentLastName(parentFirstName == null ? null : "Maasikas")
             .build());

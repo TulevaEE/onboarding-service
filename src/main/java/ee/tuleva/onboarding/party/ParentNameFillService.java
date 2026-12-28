@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.party;
 
 import static ee.tuleva.onboarding.auth.principal.Names.formatted;
-import static ee.tuleva.onboarding.party.ParentChildLinkStatus.PENDING_KYC;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.analytics.RegistryName;
@@ -42,8 +41,7 @@ public class ParentNameFillService {
 
   private Set<String> parentsWithoutUserAccountOrName() {
     List<ParentChildLink> links =
-        parentChildLinkRepository.findByStatusAndSuspendedAtIsNullAndValidUntilAfter(
-            PENDING_KYC, LocalDate.now(clock));
+        parentChildLinkRepository.findBySuspendedAtIsNullAndValidUntilAfter(LocalDate.now(clock));
     Set<String> withoutName = parentsOf(links, link -> !link.hasRecordedParentName());
     withoutName.removeAll(parentsOf(links, ParentChildLink::hasRecordedParentName));
     withoutName.removeAll(parentsWithUserAccount(withoutName));

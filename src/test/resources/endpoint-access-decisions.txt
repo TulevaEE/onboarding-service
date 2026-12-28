@@ -139,6 +139,7 @@ ADMIN_TOKEN_HOLDER POST /admin/ocf-publications/review
 MACHINE_STATEMENT_SIGNER POST /admin/official-values/check
 ADMIN_TOKEN_HOLDER POST /admin/override-kyb-check
 ADMIN_TOKEN_HOLDER POST /admin/parent-child-link
+ADMIN_TOKEN_HOLDER POST /admin/parent-names
 ADMIN_TOKEN_HOLDER POST /admin/reclassifications
 ADMIN_TOKEN_HOLDER POST /admin/reclassify-suspense
 ADMIN_TOKEN_HOLDER POST /admin/redemptions/{id}/hold

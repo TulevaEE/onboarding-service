@@ -46,7 +46,6 @@ public interface ParentChildLinkRepository extends JpaRepository<ParentChildLink
       UPDATE ParentChildLink link
       SET link.parentFirstName = :firstName, link.parentLastName = :lastName
       WHERE link.parentPersonalCode = :parentPersonalCode
-        AND link.status = PENDING_KYC
         AND (link.parentFirstName IS NULL OR link.parentLastName IS NULL)
       """)
   int recordMissingParentName(String parentPersonalCode, String firstName, String lastName);

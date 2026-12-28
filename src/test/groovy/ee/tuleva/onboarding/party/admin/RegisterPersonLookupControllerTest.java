@@ -1,10 +1,12 @@
 package ee.tuleva.onboarding.party.admin;
 
+import static java.util.stream.Collectors.joining;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.json.JsonCompareMode.STRICT;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,6 +17,10 @@ import ee.tuleva.onboarding.party.RegisterPersonLookup;
 import ee.tuleva.onboarding.party.RegisterPersonLookupFailed;
 import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.party.RegisterResidentLookup;
+import ee.tuleva.onboarding.populationregister.StoredCitizenships;
+import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
+import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -45,6 +51,7 @@ class RegisterPersonLookupControllerTest {
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private RegisterPersonLookupService registerPersonLookupService;
+  @MockitoBean private StoredCitizenshipsReader storedCitizenshipsReader;
 
   @Test
   void answersThePersonsCitizenshipsAndTheRegisterMessageTheyCameIn() throws Exception {
@@ -136,6 +143,76 @@ class RegisterPersonLookupControllerTest {
         .willThrow(new RegisterPersonLookupFailed());
 
     lookUp("aml-service-token", REQUEST).andExpect(status().isBadGateway());
+  }
+
+  @Test
+  void answersStoredCitizenshipsWithTheTimeTheyWereAnswered() throws Exception {
+    given(storedCitizenshipsReader.latestFullListsOf(List.of(PERSON, REQUESTER)))
+        .willReturn(
+            List.of(
+                new StoredCitizenships(
+                    PERSON,
+                    List.of("EE", "FI"),
+                    UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11"),
+                    Instant.parse("2026-09-01T08:15:30Z"))));
+
+    stored(
+            "aml-service-token",
+            """
+            {"personalCodes": ["60001019906", "38812121215"]}
+            """)
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    [{"personalCode": "60001019906", "citizenships": ["EE", "FI"],
+                      "messageId": "5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11",
+                      "answeredAt": "2026-09-01T08:15:30Z"}]
+                    """,
+                    STRICT));
+    verifyNoInteractions(registerPersonLookupService);
+  }
+
+  @Test
+  void refusesStoredCitizenshipsWithoutTheAmlServicesToken() throws Exception {
+    stored(
+            "someone-else",
+            """
+            {"personalCodes": ["60001019906"]}
+            """)
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(storedCitizenshipsReader);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        """
+        {"personalCodes": []}
+        """,
+        "{}"
+      })
+  void refusesStoredCitizenshipsOfNoOne(String request) throws Exception {
+    stored("aml-service-token", request).andExpect(status().isBadRequest());
+
+    verifyNoInteractions(storedCitizenshipsReader);
+  }
+
+  @Test
+  void refusesStoredCitizenshipsOfMoreThanAThousandPeopleAtOnce() throws Exception {
+    stored("aml-service-token", requestOf(1000)).andExpect(status().isOk());
+    stored("aml-service-token", requestOf(1001)).andExpect(status().isBadRequest());
+  }
+
+  private static String requestOf(int count) {
+    return Collections.nCopies(count, "\"60001019906\"").stream()
+        .collect(joining(",", "{\"personalCodes\": [", "]}"));
+  }
+
+  private ResultActions stored(String token, String request) throws Exception {
+    return postTo("/admin/aml-service/person-lookups/stored", token, request);
   }
 
   private ResultActions lookUp(String token, String request) throws Exception {

@@ -12,8 +12,7 @@ public record FirstThirdPillarPayment(
     String email,
     String languagePreference,
     BigDecimal amount,
-    LocalDate firstPaymentDate,
-    boolean hasTulevaUser)
+    LocalDate firstPaymentDate)
     implements Person, Emailable {
 
   @Override

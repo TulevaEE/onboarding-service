@@ -1,7 +1,6 @@
 package ee.tuleva.onboarding.payment.email;
 
 import static ee.tuleva.onboarding.nudge.NudgeContext.SAVINGS_FUND_PAYMENT;
-import static ee.tuleva.onboarding.nudge.NudgeContext.THIRD_PILLAR_PAYMENT;
 import static ee.tuleva.onboarding.payment.PaymentData.PaymentType.MEMBER_FEE;
 import static org.springframework.transaction.annotation.Propagation.REQUIRES_NEW;
 import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT;
@@ -40,10 +39,7 @@ public class PaymentEmailSender {
         event.getUser(),
         () ->
             emailService.sendThirdPillarPaymentSuccessEmail(
-                event.getUser(),
-                event.getPayment(),
-                nudgeDecisionService.decide(event.getUser(), THIRD_PILLAR_PAYMENT),
-                event.getLocale()));
+                event.getUser(), event.getPayment(), event.getLocale()));
   }
 
   @EventListener

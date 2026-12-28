@@ -45,7 +45,7 @@ const chainTemplates = readdirSync(distDir)
   .filter((name) => readFileSync(join(distDir, `${name}.html`), 'utf8').includes('*|IF:suggestSecondPillarRejoin|*'));
 
 test('the rejoin nudge is in every template that carries the nudge chain', () => {
-  assert.equal(chainTemplates.length, 12);
+  assert.equal(chainTemplates.length, 8);
 });
 
 for (const name of chainTemplates) {

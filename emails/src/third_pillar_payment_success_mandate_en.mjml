@@ -26,10 +26,6 @@
           deliberately putting money aside for your future.
         </mj-text>
         <mj-raw>*|END:IF|*</mj-raw>
-
-        <mj-include path="./partials/suggest_chain_open_en.mjml" />
-
-        <mj-raw>*|END:IF|*</mj-raw>
       </mj-column>
     </mj-section>
 
@@ -43,7 +39,6 @@
       </mj-column>
     </mj-section>
     <mj-include path="./partials/disclaimer_pension_en.mjml" />
-    <mj-include path="./partials/disclaimer_social_tax_en.mjml" />
     <mj-include path="./partials/footer_bottom_fund.mjml" />
   </mj-body>
 </mjml>

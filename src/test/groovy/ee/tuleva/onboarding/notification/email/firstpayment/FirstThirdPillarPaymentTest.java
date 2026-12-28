@@ -18,8 +18,7 @@ class FirstThirdPillarPaymentTest {
         "first.last@example.com",
         "EST",
         new BigDecimal("100.00"),
-        LocalDate.parse("2026-08-16"),
-        true);
+        LocalDate.parse("2026-08-16"));
   }
 
   @Test

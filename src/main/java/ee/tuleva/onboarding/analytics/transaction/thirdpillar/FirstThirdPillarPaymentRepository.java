@@ -60,8 +60,7 @@ public class FirstThirdPillarPaymentRepository {
                COALESCE(NULLIF(u.email, ''), NULLIF(uo.email, '')) AS email,
                COALESCE(uo.language_preference, 'EST') AS language_preference,
                fa.amount,
-               fa.first_payment_date,
-               (u.id IS NOT NULL) AS has_tuleva_user
+               fa.first_payment_date
         FROM first_amounts fa
         LEFT JOIN users u ON u.personal_code = fa.personal_id
         LEFT JOIN latest_unit_owner uo ON uo.personal_id = fa.personal_id
@@ -102,8 +101,7 @@ public class FirstThirdPillarPaymentRepository {
                     rs.getString("email"),
                     rs.getString("language_preference"),
                     rs.getBigDecimal("amount"),
-                    rs.getObject("first_payment_date", LocalDate.class),
-                    rs.getBoolean("has_tuleva_user")))
+                    rs.getObject("first_payment_date", LocalDate.class)))
         .list();
   }
 }

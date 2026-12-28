@@ -127,7 +127,7 @@ dependencies {
     developmentOnly("org.springframework.boot:spring-boot-devtools")
     implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
 
-    implementation("com.nimbusds:nimbus-jose-jwt:10.11")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
 
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
     implementation("org.springdoc:springdoc-openapi-starter-common:3.2.1")

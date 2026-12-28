@@ -79,7 +79,10 @@ class RuntimeTypeJacksonJsonFormatMapperTest {
     var units = List.of(new FundWithdrawalAmount("EE3600109435", 100, new BigDecimal("100.000")));
     var details =
         new PartialWithdrawalMandateDetails(
-            THIRD, aThirdPillarPartialWithdrawalMandateDetails.getBankAccountDetails(), units, "EST");
+            THIRD,
+            aThirdPillarPartialWithdrawalMandateDetails.getBankAccountDetails(),
+            units,
+            "EST");
 
     PartialWithdrawalMandateDetails readBack =
         mapper.fromString(mapper.toString(details, MandateDetails.class), MandateDetails.class);

@@ -5,6 +5,9 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.persistence.JdbcFundValueRepository;
+import ee.tuleva.onboarding.ledger.DailyUnitMovementRepository;
+import ee.tuleva.onboarding.time.ClockConfig;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -20,7 +23,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 @JdbcTest
-@Import(TrusteeReportRepository.class)
+@Import({
+  TrusteeReportRepository.class,
+  DailyUnitMovementRepository.class,
+  JdbcFundValueRepository.class,
+  ClockConfig.class
+})
 @Transactional
 class TrusteeReportRepositoryTest {
 
@@ -105,6 +113,45 @@ class TrusteeReportRepositoryTest {
                     .redeemedUnits(ZERO)
                     .redeemedAmount(ZERO)
                     .totalOutstandingUnits(new BigDecimal("500"))
+                    .build()));
+  }
+
+  @Test
+  void usesTheLastNavFromBeforeTheReportDate() {
+    createFundUnitEntry(Instant.parse("2026-02-09T10:00:00Z"), new BigDecimal("100.00000"));
+    insertNav("EE0000003283", LocalDate.of(2026, 2, 5), new BigDecimal("1.0010"));
+    insertNav("EE0000003283", LocalDate.of(2026, 2, 6), new BigDecimal("1.0020"));
+    insertNav("EE0000003283", LocalDate.of(2026, 2, 9), new BigDecimal("1.0030"));
+    insertNav("AUM_EE0000003283", LocalDate.of(2026, 2, 8), new BigDecimal("5000.0000"));
+
+    assertThat(repository.findAll())
+        .extracting(TrusteeReportRow::nav)
+        .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .containsExactly(new BigDecimal("1.002"));
+  }
+
+  @Test
+  void showsIssuesAndRedemptionsOfTheSameDaySeparately() {
+    var day = Instant.parse("2026-02-03T10:00:00Z");
+    createFundUnitEntry(day, new BigDecimal("500.00000"));
+    createEurEntry(day, subscriptionsAccountId, new BigDecimal("-500.00"));
+    createFundUnitEntry(day, new BigDecimal("-50.00000"));
+    createEurEntry(day, redemptionsAccountId, new BigDecimal("49.75"));
+    insertNav("EE0000003283", LocalDate.of(2026, 2, 2), new BigDecimal("1.0000"));
+
+    assertThat(repository.findAll())
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            List.of(
+                TrusteeReportRow.builder()
+                    .reportDate(LocalDate.of(2026, 2, 3))
+                    .nav(new BigDecimal("1.0"))
+                    .issuedUnits(new BigDecimal("500"))
+                    .issuedAmount(new BigDecimal("500"))
+                    .redeemedUnits(new BigDecimal("50"))
+                    .redeemedAmount(new BigDecimal("49.75"))
+                    .totalOutstandingUnits(new BigDecimal("450"))
                     .build()));
   }
 

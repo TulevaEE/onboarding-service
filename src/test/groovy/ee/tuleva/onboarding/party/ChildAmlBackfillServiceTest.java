@@ -93,7 +93,14 @@ class ChildAmlBackfillServiceTest {
 
   private final PopulationRegisterPerson child =
       new PopulationRegisterPerson(
-          CHILD, "MARI", "MAASIKAS", LocalDate.of(2015, 6, 15), ALIVE, "EE", List.of("EE"));
+          CHILD,
+          "MARI",
+          "MAASIKAS",
+          LocalDate.of(2015, 6, 15),
+          ALIVE,
+          "EE",
+          List.of("EE"),
+          List.of());
 
   private static ParentChildLink link(String parent, String child, RepresentationType type) {
     return ParentChildLink.builder()

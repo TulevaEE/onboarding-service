@@ -42,6 +42,13 @@ class CustodyVerificationTest {
 
   private PopulationRegisterPerson child(String citizenship, List<String> citizenships) {
     return new PopulationRegisterPerson(
-        CHILD, "Mari", "Maasikas", LocalDate.of(2015, 6, 15), ALIVE, citizenship, citizenships);
+        CHILD,
+        "Mari",
+        "Maasikas",
+        LocalDate.of(2015, 6, 15),
+        ALIVE,
+        citizenship,
+        citizenships,
+        List.of());
   }
 }

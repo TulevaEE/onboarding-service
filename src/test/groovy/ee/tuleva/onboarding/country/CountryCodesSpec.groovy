@@ -41,6 +41,7 @@ class CountryCodesSpec extends Specification {
         ""      | null
         "   "   | null
         "999"   | "999"
+        "99999999999" | "99999999999"
         "EE"    | "EE"
     }
 

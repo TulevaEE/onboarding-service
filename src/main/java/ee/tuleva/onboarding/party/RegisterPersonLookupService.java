@@ -22,7 +22,10 @@ public class RegisterPersonLookupService {
           var answer =
               populationRegisterClient.fetchPersonFresh(requesterPersonalCode, personalCode);
           recordMissingParentName(answer.data());
-          return new RegisterPersonLookup(answer.data().citizenships(), answer.messageId());
+          return new RegisterPersonLookup(
+              answer.data().citizenships(),
+              answer.data().unmappedCitizenshipCodes(),
+              answer.messageId());
         });
   }
 
@@ -36,6 +39,7 @@ public class RegisterPersonLookupService {
           recordMissingParentName(answer.data().person());
           return new RegisterResidentLookup(
               answer.data().person().citizenships(),
+              answer.data().person().unmappedCitizenshipCodes(),
               answer.data().residenceCountry(),
               answer.messageId());
         });

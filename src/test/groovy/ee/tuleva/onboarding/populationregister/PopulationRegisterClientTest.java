@@ -113,7 +113,8 @@ class PopulationRegisterClientTest {
                 LocalDate.of(1985, 3, 15),
                 ALIVE,
                 "EE",
-                List.of("EE")));
+                List.of("EE"),
+                List.of()));
     assertThat(person.isAlive()).isTrue();
     server.verify();
   }

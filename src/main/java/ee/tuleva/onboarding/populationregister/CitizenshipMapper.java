@@ -1,8 +1,9 @@
 package ee.tuleva.onboarding.populationregister;
 
+import static java.util.function.Predicate.not;
+
 import ee.tuleva.onboarding.country.CountryCodes;
 import ee.tuleva.onboarding.populationregister.PersonResponse.Citizenship;
-import ee.tuleva.onboarding.populationregister.PersonResponse.Code;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,11 +15,24 @@ import org.jspecify.annotations.Nullable;
 class CitizenshipMapper {
 
   static List<String> toCitizenships(PersonResponse response) {
-    var all =
-        Stream.concat(
-            Stream.of(response.citizenship()),
-            response.citizenships() == null ? Stream.of() : response.citizenships().stream());
-    return all.map(CitizenshipMapper::toCitizenship).filter(Objects::nonNull).distinct().toList();
+    return citizenshipsIn(response)
+        .map(CitizenshipMapper::toCitizenship)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
+  static List<String> toUnmappedCodes(PersonResponse response) {
+    List<String> unmapped =
+        citizenshipsIn(response)
+            .filter(citizenship -> toCitizenship(citizenship) == null)
+            .flatMap(citizenship -> codeOf(citizenship).stream())
+            .distinct()
+            .toList();
+    if (!unmapped.isEmpty()) {
+      log.warn("Unmapped population register citizenships: codes={}", unmapped);
+    }
+    return unmapped;
   }
 
   static Optional<List<String>> toFullCitizenships(PersonResponse response) {
@@ -26,21 +40,28 @@ class CitizenshipMapper {
     if (listed == null || listed.isEmpty()) {
       return Optional.empty();
     }
-    boolean oneIsUnmapped =
+    boolean everyOneIsMapped =
         Stream.concat(Stream.ofNullable(response.citizenship()), listed.stream())
-            .anyMatch(citizenship -> toCitizenship(citizenship) == null);
-    return oneIsUnmapped ? Optional.empty() : Optional.of(toCitizenships(response));
+            .allMatch(citizenship -> toCitizenship(citizenship) != null);
+    return everyOneIsMapped ? Optional.of(toCitizenships(response)) : Optional.empty();
   }
 
   static @Nullable String toCitizenship(@Nullable Citizenship citizenship) {
-    Code country = citizenship == null ? null : citizenship.country();
-    if (country == null || country.code() == null || country.code().isBlank()) {
-      return null;
-    }
-    String alpha2 = CountryCodes.toKnownAlpha2(country.code());
-    if (alpha2 == null) {
-      log.warn("Dropping unmapped population register citizenship: code={}", country.code());
-    }
-    return alpha2;
+    return citizenship == null
+        ? null
+        : CountryCodes.toKnownAlpha2(codeOf(citizenship).orElse(null));
+  }
+
+  private static Stream<Citizenship> citizenshipsIn(PersonResponse response) {
+    return Stream.concat(
+        Stream.ofNullable(response.citizenship()),
+        Stream.ofNullable(response.citizenships()).flatMap(List::stream).filter(Objects::nonNull));
+  }
+
+  private static Optional<String> codeOf(Citizenship citizenship) {
+    return Optional.ofNullable(citizenship.country())
+        .map(PersonResponse.Code::code)
+        .map(String::strip)
+        .filter(not(String::isEmpty));
   }
 }

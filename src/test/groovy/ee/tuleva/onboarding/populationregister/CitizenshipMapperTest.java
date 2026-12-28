@@ -47,6 +47,14 @@ class CitizenshipMapperTest {
   }
 
   @Test
+  void eachUnmappedCodeIsKeptOnceBesideTheMappedCountries() {
+    var person = person("898", citizenships("898", "643", " XXX ", ""));
+
+    assertThat(person.person().citizenships()).containsExactly("RU");
+    assertThat(person.person().unmappedCitizenshipCodes()).containsExactly("898", "XXX");
+  }
+
+  @Test
   void aThreeLetterCountryCodeIsMapped() {
     var person = person("EST", citizenships("EST", "RUS"));
 
@@ -67,11 +75,17 @@ class CitizenshipMapperTest {
   }
 
   @Test
+  void aListWithAnEmptyEntryIsNoFullList() {
+    assertThat(person("233", Arrays.asList(citizenship("233"), null)).fullCitizenships()).isNull();
+  }
+
+  @Test
   void aListWithEveryEntryMappedIsTheFullList() {
     var person = person("233", citizenships("233", "643"));
 
     assertThat(person.fullCitizenships()).containsExactly("EE", "RU");
     assertThat(person.person().citizenships()).containsExactly("EE", "RU");
+    assertThat(person.person().unmappedCitizenshipCodes()).isEmpty();
   }
 
   private static PersonWithFullCitizenships person(

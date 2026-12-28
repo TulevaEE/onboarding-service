@@ -5,4 +5,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 public record RegisterResidentLookup(
-    List<String> citizenships, @Nullable String residenceCountry, UUID messageId) {}
+    List<String> citizenships,
+    List<String> unmappedCitizenshipCodes,
+    @Nullable String residenceCountry,
+    UUID messageId) {}

@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.party.admin;
 
 import ee.tuleva.onboarding.admin.AmlServiceTokenValidator;
+import ee.tuleva.onboarding.country.CountryCodes;
 import ee.tuleva.onboarding.party.RegisterPersonLookup;
 import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.party.RegisterResidentLookup;
@@ -8,6 +9,7 @@ import ee.tuleva.onboarding.populationregister.StoredCitizenships;
 import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,5 +48,13 @@ class RegisterPersonLookupController {
       @Valid @RequestBody StoredCitizenshipsRequest request) {
     amlServiceTokenValidator.validate(authorization);
     return storedCitizenshipsReader.latestFullListsOf(request.personalCodes());
+  }
+
+  @PostMapping("/admin/aml-service/country-codes")
+  Map<String, String> knownCountryCodes(
+      @RequestHeader("Authorization") String authorization,
+      @Valid @RequestBody CountryCodesRequest request) {
+    amlServiceTokenValidator.validate(authorization);
+    return CountryCodes.known(request.codes());
   }
 }

@@ -62,7 +62,8 @@ class CustodyVerificationServiceTest {
           LocalDate.of(2015, 6, 15),
           ALIVE,
           "EESTI VABARIIK",
-          List.of("EESTI VABARIIK"));
+          List.of("EESTI VABARIIK"),
+          List.of());
 
   private final PopulationRegisterPerson inactiveChild =
       new PopulationRegisterPerson(
@@ -72,7 +73,8 @@ class CustodyVerificationServiceTest {
           LocalDate.of(2015, 6, 15),
           INACTIVE,
           "EESTI VABARIIK",
-          List.of("EESTI VABARIIK"));
+          List.of("EESTI VABARIIK"),
+          List.of());
 
   @Test
   void verifiesWhenParentHasAssetManagementCustodyOfAliveChild() {
@@ -312,7 +314,14 @@ class CustodyVerificationServiceTest {
     var guardian =
         new PersonWithFullCitizenships(
             new PopulationRegisterPerson(
-                PARENT, "JAAN", "TAMM", LocalDate.of(1988, 12, 12), ALIVE, "EE", List.of("EE")),
+                PARENT,
+                "JAAN",
+                "TAMM",
+                LocalDate.of(1988, 12, 12),
+                ALIVE,
+                "EE",
+                List.of("EE"),
+                List.of()),
             null);
     given(populationRegisterClient.fetchSelf(PARENT, MAX_AGE))
         .willReturn(new PopulationRegisterResult<>(guardian, CUSTODY_MESSAGE_ID));

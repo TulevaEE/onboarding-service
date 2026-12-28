@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.party.CustodyVerification.Outcome.OK;
 
 import ee.tuleva.onboarding.populationregister.CustodyRight;
 import ee.tuleva.onboarding.populationregister.Guardian;
+import ee.tuleva.onboarding.populationregister.PersonWithFullCitizenships;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterClient;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
@@ -29,13 +30,12 @@ public class CustodyVerificationService {
 
   private final PopulationRegisterClient populationRegisterClient;
 
-  // Best-effort AML data capture — a register failure must never block child onboarding,
-  // the risk assessment treats a missing citizenship as unknown.
-  public @Nullable String fetchGuardianCitizenship(String guardianPersonalCode, Duration maxAge) {
+  public @Nullable PersonWithFullCitizenships fetchGuardianIfAvailable(
+      String guardianPersonalCode, Duration maxAge) {
     try {
-      return populationRegisterClient.fetchSelf(guardianPersonalCode, maxAge).data().citizenship();
+      return populationRegisterClient.fetchSelf(guardianPersonalCode, maxAge).data();
     } catch (RuntimeException e) {
-      log.warn("Guardian citizenship lookup failed: guardianCode={}", guardianPersonalCode, e);
+      log.warn("Guardian lookup failed: guardianCode={}", guardianPersonalCode, e);
       return null;
     }
   }

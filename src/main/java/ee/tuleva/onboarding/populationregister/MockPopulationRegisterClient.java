@@ -39,9 +39,12 @@ class MockPopulationRegisterClient implements PopulationRegisterClient {
   }
 
   @Override
-  public PopulationRegisterResult<PopulationRegisterPerson> fetchSelf(
+  public PopulationRegisterResult<PersonWithFullCitizenships> fetchSelf(
       String personalCode, Duration maxAge) {
-    return fetchPerson(personalCode, personalCode, maxAge);
+    log.info("Mock population register own lookup");
+    return new PopulationRegisterResult<>(
+        PersonMapper.toPersonWithFullCitizenships(load("mock-person-response.json")),
+        UUID.randomUUID());
   }
 
   @Override

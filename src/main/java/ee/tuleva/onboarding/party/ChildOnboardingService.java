@@ -2,9 +2,6 @@ package ee.tuleva.onboarding.party;
 
 import static ee.tuleva.onboarding.event.TrackableEventType.MINOR_CUSTODY_VERIFICATION;
 import static ee.tuleva.onboarding.party.CustodyVerification.Outcome.CHILD_NOT_ALIVE;
-import static ee.tuleva.onboarding.party.RecordedGuardianCitizenship.GUARDIAN_CITIZENSHIP;
-import static ee.tuleva.onboarding.party.RecordedGuardianCitizenship.GUARDIAN_PERSONAL_CODE;
-import static java.util.Collections.unmodifiableMap;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.aml.AmlService;
@@ -14,6 +11,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.personalcode.PersonalCode;
+import ee.tuleva.onboarding.populationregister.PersonWithFullCitizenships;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
 import ee.tuleva.onboarding.user.NameChangeBasis;
@@ -21,11 +19,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class ChildOnboardingService {
 
   static final Duration CUSTODY_MAX_AGE = Duration.ofHours(24);
-  private static final String CUSTODY_VOUCHED_FOR_BY_GUARDIAN_LINK = "GUARDIAN_LINK";
 
   private final CustodyVerificationService custodyVerificationService;
   private final ParentChildLinkRegistrationService parentChildLinkRegistrationService;
@@ -66,30 +60,17 @@ public class ChildOnboardingService {
         .toList();
   }
 
-  private Map<String, Object> custodyEvidence(
-      CustodyVerification verification,
-      String guardianPersonalCode,
-      @Nullable String guardianCitizenship) {
-    var evidence = new LinkedHashMap<String, Object>(verification.evidenceWithCitizenships());
-    if (verification.isVerified()) {
-      evidence.put(GUARDIAN_PERSONAL_CODE, guardianPersonalCode);
-      if (guardianCitizenship != null) {
-        evidence.put(GUARDIAN_CITIZENSHIP, guardianCitizenship);
-      }
-    }
-    return unmodifiableMap(evidence);
-  }
-
   private void screenForSanctionsAndPep(PopulationRegisterPerson child) {
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(
         new PersonImpl(child.personalCode(), child.firstName(), child.lastName()),
         Countries.of(child.citizenships()));
   }
 
-  private void screenGuardian(AuthenticatedPerson parent, @Nullable String citizenship) {
+  private void screenGuardian(
+      AuthenticatedPerson parent, @Nullable PersonWithFullCitizenships guardian) {
     sanctionAndPepScreener.addSanctionAndPepCheckIfMissing(
         new PersonImpl(parent.getPersonalCode(), parent.getFirstName(), parent.getLastName()),
-        Countries.of(citizenship));
+        Countries.of(guardian == null ? List.of() : guardian.person().citizenships()));
   }
 
   private boolean hasBeenOnboarded(String childPersonalCode) {
@@ -124,7 +105,8 @@ public class ChildOnboardingService {
       amlService.addCustodyRightCheck(
           wardPersonalCode,
           false,
-          guardianLinkEvidence(CHILD_NOT_ALIVE.name(), guardianship, wardResult.messageId()));
+          CustodyEvidence.ofGuardianLink(
+              CHILD_NOT_ALIVE.name(), guardianship, wardResult.messageId()));
       log.info(
           "Ward not alive in the population register, routing to ops review:"
               + " guardianCode={}, wardCode={}, linkId={}",
@@ -134,15 +116,15 @@ public class ChildOnboardingService {
       return ChildOnboardingResult.underReview();
     }
 
-    String guardianCitizenship =
-        custodyVerificationService.fetchGuardianCitizenship(guardianPersonalCode, CUSTODY_MAX_AGE);
+    PersonWithFullCitizenships guardianInRegister =
+        custodyVerificationService.fetchGuardianIfAvailable(guardianPersonalCode, CUSTODY_MAX_AGE);
     amlService.addCustodyRightCheck(
         wardPersonalCode,
         true,
-        verifiedGuardianLinkEvidence(guardianship, wardResult, guardianCitizenship));
+        CustodyEvidence.ofVerifiedGuardianLink(guardianship, wardResult, guardianInRegister));
     childSavingsOnboarding.seedIfAbsent(wardPersonalCode);
     screenForSanctionsAndPep(ward);
-    screenGuardian(guardian, guardianCitizenship);
+    screenGuardian(guardian, guardianInRegister);
 
     log.info(
         "Ward custody vouched for by guardian link: guardianCode={}, wardCode={}, linkId={}",
@@ -150,32 +132,6 @@ public class ChildOnboardingService {
         wardPersonalCode,
         guardianship.getId());
     return ChildOnboardingResult.verified(ward);
-  }
-
-  private Map<String, Object> verifiedGuardianLinkEvidence(
-      ParentChildLink guardianship,
-      PopulationRegisterResult<PopulationRegisterPerson> wardResult,
-      @Nullable String guardianCitizenship) {
-    var evidence =
-        new LinkedHashMap<String, Object>(
-            guardianLinkEvidence(
-                CUSTODY_VOUCHED_FOR_BY_GUARDIAN_LINK, guardianship, wardResult.messageId()));
-    evidence.put(GUARDIAN_PERSONAL_CODE, guardianship.getParentPersonalCode());
-    if (guardianCitizenship != null) {
-      evidence.put(GUARDIAN_CITIZENSHIP, guardianCitizenship);
-    }
-    return CustodyVerification.withCitizenships(evidence, wardResult.data());
-  }
-
-  private Map<String, Object> guardianLinkEvidence(
-      String outcome, ParentChildLink guardianship, UUID wardResponseMessageId) {
-    var evidence = new LinkedHashMap<String, Object>();
-    evidence.put("outcome", outcome);
-    evidence.put("childPersonalCode", guardianship.getChildPersonalCode());
-    evidence.put("guardianLinkId", guardianship.getId().toString());
-    evidence.put("guardianLinkValidUntil", guardianship.getValidUntil().toString());
-    evidence.put("childResponseMessageId", wardResponseMessageId.toString());
-    return unmodifiableMap(evidence);
   }
 
   private ChildOnboardingResult onboardChildWithRegisterCustody(
@@ -187,15 +143,15 @@ public class ChildOnboardingService {
     applicationEventPublisher.publishEvent(
         new TrackableEvent(
             parent, MINOR_CUSTODY_VERIFICATION, new HashMap<>(verification.evidence())));
-    String guardianCitizenship =
+    PersonWithFullCitizenships guardian =
         verification.isVerified()
-            ? custodyVerificationService.fetchGuardianCitizenship(
+            ? custodyVerificationService.fetchGuardianIfAvailable(
                 parentPersonalCode, CUSTODY_MAX_AGE)
             : null;
     amlService.addCustodyRightCheck(
         childPersonalCode,
         verification.isVerified(),
-        custodyEvidence(verification, parentPersonalCode, guardianCitizenship));
+        CustodyEvidence.of(verification, parentPersonalCode, guardian));
 
     if (!verification.isVerified()) {
       log.info(
@@ -216,7 +172,7 @@ public class ChildOnboardingService {
         NameChangeBasis.populationRegister());
     childSavingsOnboarding.seedIfAbsent(childPersonalCode);
     screenForSanctionsAndPep(child);
-    screenGuardian(parent, guardianCitizenship);
+    screenGuardian(parent, guardian);
 
     applicationEventPublisher.publishEvent(
         new ChildOnboardedEvent(

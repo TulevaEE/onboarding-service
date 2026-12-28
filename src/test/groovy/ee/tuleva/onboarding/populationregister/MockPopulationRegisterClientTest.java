@@ -38,7 +38,7 @@ class MockPopulationRegisterClientTest {
 
   @Test
   void ownLookupServesTheSameFixture() {
-    assertThat(client.fetchSelf("38888888888", Duration.ZERO).data().personalCode())
+    assertThat(client.fetchSelf("38888888888", Duration.ZERO).data().person().personalCode())
         .isEqualTo(
             client.fetchPerson("38888888888", "38888888888", Duration.ZERO).data().personalCode());
   }

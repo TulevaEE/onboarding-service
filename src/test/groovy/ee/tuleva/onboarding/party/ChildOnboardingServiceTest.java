@@ -24,6 +24,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.populationregister.CustodyRight;
+import ee.tuleva.onboarding.populationregister.PersonWithFullCitizenships;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterPerson;
 import ee.tuleva.onboarding.populationregister.PopulationRegisterResult;
 import ee.tuleva.onboarding.user.NameChangeBasis;
@@ -155,8 +156,8 @@ class ChildOnboardingServiceTest {
             CUSTODY_MESSAGE_ID);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, child, evidence));
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
-        .willReturn("EE");
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWith("EE"));
 
     ChildOnboardingResult result = service.onboardChild(parent, CHILD);
 
@@ -172,6 +173,7 @@ class ChildOnboardingServiceTest {
     expectedEvidence.put("citizenships", List.of("EE"));
     expectedEvidence.put("guardianPersonalCode", PARENT);
     expectedEvidence.put("guardianCitizenship", "EE");
+    expectedEvidence.put("guardianCitizenships", List.of("EE"));
     verify(amlService).addCustodyRightCheck(CHILD, true, expectedEvidence);
     verify(applicationEventPublisher)
         .publishEvent(new TrackableEvent(parent, MINOR_CUSTODY_VERIFICATION, evidence));
@@ -195,8 +197,8 @@ class ChildOnboardingServiceTest {
     var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, child, evidence));
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
-        .willReturn("RU");
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWith("RU"));
 
     service.onboardChild(parent, CHILD);
 
@@ -208,6 +210,77 @@ class ChildOnboardingServiceTest {
     expectedEvidence.put("citizenships", List.of("EE"));
     expectedEvidence.put("guardianPersonalCode", PARENT);
     expectedEvidence.put("guardianCitizenship", "RU");
+    expectedEvidence.put("guardianCitizenships", List.of("RU"));
+    verify(amlService).addCustodyRightCheck(CHILD, true, expectedEvidence);
+  }
+
+  @Test
+  void verifiedCustody_recordsAndScreensByEveryCitizenshipOfTheGuardian() {
+    var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
+    given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
+        .willReturn(new CustodyVerification(OK, child, evidence));
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWith("EE", "FI"));
+
+    service.onboardChild(parent, CHILD);
+
+    var expectedEvidence = new LinkedHashMap<String, Object>(evidence);
+    expectedEvidence.put("citizenship", "EE");
+    expectedEvidence.put("citizenships", List.of("EE"));
+    expectedEvidence.put("guardianPersonalCode", PARENT);
+    expectedEvidence.put("guardianCitizenship", "EE");
+    expectedEvidence.put("guardianCitizenships", List.of("EE", "FI"));
+    verify(amlService).addCustodyRightCheck(CHILD, true, expectedEvidence);
+    verify(sanctionAndPepScreener)
+        .addSanctionAndPepCheckIfMissing(
+            new PersonImpl(PARENT, "Jordan", "Valdma"), Countries.of("EE", "FI"));
+  }
+
+  @Test
+  void verifiedCustody_recordsOnlyTheMainCitizenshipWithoutAFullListAndScreensByEveryKnownOne() {
+    var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
+    given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
+        .willReturn(new CustodyVerification(OK, child, evidence));
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWithoutAFullList("EE", "FI"));
+
+    service.onboardChild(parent, CHILD);
+
+    var expectedEvidence = new LinkedHashMap<String, Object>(evidence);
+    expectedEvidence.put("citizenship", "EE");
+    expectedEvidence.put("citizenships", List.of("EE"));
+    expectedEvidence.put("guardianPersonalCode", PARENT);
+    expectedEvidence.put("guardianCitizenship", "EE");
+    verify(amlService).addCustodyRightCheck(CHILD, true, expectedEvidence);
+    verify(sanctionAndPepScreener)
+        .addSanctionAndPepCheckIfMissing(
+            new PersonImpl(PARENT, "Jordan", "Valdma"), Countries.of("EE", "FI"));
+  }
+
+  @Test
+  void verifiedCustody_recordsNoMainCitizenshipWhenTheRegisterNamesNone() {
+    var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
+    given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
+        .willReturn(new CustodyVerification(OK, child, evidence));
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(
+            new PersonWithFullCitizenships(
+                new PopulationRegisterPerson(
+                    PARENT,
+                    "GUARDIAN",
+                    "PERSON",
+                    LocalDate.of(1988, 12, 12),
+                    ALIVE,
+                    null,
+                    List.of()),
+                null));
+
+    service.onboardChild(parent, CHILD);
+
+    var expectedEvidence = new LinkedHashMap<String, Object>(evidence);
+    expectedEvidence.put("citizenship", "EE");
+    expectedEvidence.put("citizenships", List.of("EE"));
+    expectedEvidence.put("guardianPersonalCode", PARENT);
     verify(amlService).addCustodyRightCheck(CHILD, true, expectedEvidence);
   }
 
@@ -216,7 +289,7 @@ class ChildOnboardingServiceTest {
     var evidence = Map.<String, Object>of("outcome", "OK", "childPersonalCode", CHILD);
     given(custodyVerificationService.verify(PARENT, CHILD, CUSTODY_MAX_AGE))
         .willReturn(new CustodyVerification(OK, child, evidence));
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
         .willReturn(null);
 
     service.onboardChild(parent, CHILD);
@@ -353,6 +426,25 @@ class ChildOnboardingServiceTest {
       new PopulationRegisterPerson(
           ADULT, "WARD", "PERSON", LocalDate.of(1999, 12, 31), INACTIVE, "EE", List.of("EE"));
 
+  private static PersonWithFullCitizenships guardianWith(String... citizenships) {
+    return new PersonWithFullCitizenships(registeredGuardian(citizenships), List.of(citizenships));
+  }
+
+  private static PersonWithFullCitizenships guardianWithoutAFullList(String... citizenships) {
+    return new PersonWithFullCitizenships(registeredGuardian(citizenships), null);
+  }
+
+  private static PopulationRegisterPerson registeredGuardian(String... citizenships) {
+    return new PopulationRegisterPerson(
+        PARENT,
+        "GUARDIAN",
+        "PERSON",
+        LocalDate.of(1988, 12, 12),
+        ALIVE,
+        citizenships[0],
+        List.of(citizenships));
+  }
+
   private void givenAnActiveGuardianshipOf(PopulationRegisterPerson registeredWard) {
     given(parentChildLinkService.findActiveGuardianship(PARENT, ADULT))
         .willReturn(Optional.of(guardianship));
@@ -375,8 +467,8 @@ class ChildOnboardingServiceTest {
   @Test
   void activeGuardianship_recordsASuccessfulCustodyCheckWithTheWardsRegisterCitizenships() {
     givenAnActiveGuardianshipOf(ward);
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
-        .willReturn("EE");
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWith("EE"));
 
     service.onboardChild(parent, ADULT);
 
@@ -393,6 +485,8 @@ class ChildOnboardingServiceTest {
                 PARENT,
                 "guardianCitizenship",
                 "EE",
+                "guardianCitizenships",
+                List.of("EE"),
                 "guardianLinkId",
                 GUARDIAN_LINK_ID.toString(),
                 "guardianLinkValidUntil",
@@ -408,7 +502,7 @@ class ChildOnboardingServiceTest {
   @Test
   void activeGuardianship_recordsTheCustodyCheckWithoutGuardianCitizenshipWhenItIsUnknown() {
     givenAnActiveGuardianshipOf(ward);
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
         .willReturn(null);
 
     service.onboardChild(parent, ADULT);
@@ -439,8 +533,8 @@ class ChildOnboardingServiceTest {
   @Test
   void activeGuardianship_seedsTheWardsOnboardingAndScreensBothWithTheirRegisterCitizenships() {
     givenAnActiveGuardianshipOf(ward);
-    given(custodyVerificationService.fetchGuardianCitizenship(PARENT, CUSTODY_MAX_AGE))
-        .willReturn("RU");
+    given(custodyVerificationService.fetchGuardianIfAvailable(PARENT, CUSTODY_MAX_AGE))
+        .willReturn(guardianWith("RU"));
 
     service.onboardChild(parent, ADULT);
 
@@ -494,7 +588,7 @@ class ChildOnboardingServiceTest {
     service.onboardChild(parent, ADULT);
 
     verifyNoInteractions(childSavingsOnboarding, sanctionAndPepScreener, applicationEventPublisher);
-    verify(custodyVerificationService, never()).fetchGuardianCitizenship(any(), any());
+    verify(custodyVerificationService, never()).fetchGuardianIfAvailable(any(), any());
   }
 
   @Test

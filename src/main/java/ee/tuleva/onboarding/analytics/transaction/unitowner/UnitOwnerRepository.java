@@ -1,7 +1,9 @@
 package ee.tuleva.onboarding.analytics.transaction.unitowner;
 
+import ee.tuleva.onboarding.analytics.RegistryName;
 import ee.tuleva.onboarding.analytics.ThirdPillarHolder;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -57,6 +59,17 @@ public interface UnitOwnerRepository extends JpaRepository<UnitOwner, Long> {
         AND uo.snapshotDate = (SELECT MAX(latest.snapshotDate) FROM UnitOwner latest)
       """)
   List<ThirdPillarHolder> findThirdPillarHoldersInLatestSnapshot();
+
+  @Query(
+      """
+      SELECT new ee.tuleva.onboarding.analytics.RegistryName(
+          uo.personalId, uo.firstName, uo.lastName)
+      FROM UnitOwner uo
+      WHERE uo.personalId IN :personalCodes
+        AND TRIM(uo.firstName) <> '' AND TRIM(uo.lastName) <> ''
+        AND uo.snapshotDate = (SELECT MAX(latest.snapshotDate) FROM UnitOwner latest)
+      """)
+  List<RegistryName> findNamesInLatestSnapshot(Collection<String> personalCodes);
 
   @Query("SELECT DISTINCT uo.snapshotDate FROM UnitOwner uo")
   List<LocalDate> findDistinctSnapshotDates();

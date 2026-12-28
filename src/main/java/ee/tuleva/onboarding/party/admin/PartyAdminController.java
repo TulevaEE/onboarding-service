@@ -12,6 +12,8 @@ import ee.tuleva.onboarding.party.GuardianLinkRegistration.EndDateChanged;
 import ee.tuleva.onboarding.party.GuardianLinkRegistration.Unchanged;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkRegistrationService;
+import ee.tuleva.onboarding.party.ParentNameFill;
+import ee.tuleva.onboarding.party.ParentNameFillService;
 import ee.tuleva.onboarding.user.NameChangeBasis;
 import jakarta.validation.Valid;
 import java.time.Clock;
@@ -37,6 +39,7 @@ public class PartyAdminController {
   private final ParentChildLinkRegistrationService parentChildLinkRegistrationService;
   private final ChildAmlBackfillService childAmlBackfillService;
   private final ChildSavingsOnboarding childSavingsOnboarding;
+  private final ParentNameFillService parentNameFillService;
   private final Clock clock;
 
   @PostMapping("/parent-child-link")
@@ -120,5 +123,11 @@ public class PartyAdminController {
     tokenValidator.validateWithOpsAccess(token);
     log.info("Admin triggered child AML backfill: dryRun={}", request.dryRun());
     return childAmlBackfillService.backfill(request.requesterPersonalCode(), request.dryRun());
+  }
+
+  @PostMapping("/parent-names")
+  public ParentNameFill fillParentNames(@RequestHeader("X-Admin-Token") String token) {
+    tokenValidator.validateWithOpsAccess(token);
+    return parentNameFillService.fillFromRegistrySnapshot();
   }
 }

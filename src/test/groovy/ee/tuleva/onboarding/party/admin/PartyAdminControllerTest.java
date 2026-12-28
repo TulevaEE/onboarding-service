@@ -26,6 +26,8 @@ import ee.tuleva.onboarding.party.GuardianLinkRegistration.EndDateChanged;
 import ee.tuleva.onboarding.party.GuardianLinkRegistration.Unchanged;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkRegistrationService;
+import ee.tuleva.onboarding.party.ParentNameFill;
+import ee.tuleva.onboarding.party.ParentNameFillService;
 import ee.tuleva.onboarding.user.NameChangeBasis;
 import java.time.Clock;
 import java.time.Instant;
@@ -74,6 +76,7 @@ class PartyAdminControllerTest {
   @MockitoBean private ParentChildLinkRegistrationService parentChildLinkRegistrationService;
   @MockitoBean private ChildAmlBackfillService childAmlBackfillService;
   @MockitoBean private ChildSavingsOnboarding childSavingsOnboarding;
+  @MockitoBean private ParentNameFillService parentNameFillService;
   @MockitoBean private Clock clock;
 
   @Test
@@ -443,5 +446,26 @@ class PartyAdminControllerTest {
         .andExpect(status().isBadRequest());
 
     verify(parentChildLinkRegistrationService, never()).register(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void parentNames_withOpsToken_fillsAndReturnsTheCounts() throws Exception {
+    given(parentNameFillService.fillFromRegistrySnapshot()).willReturn(new ParentNameFill(3, 1, 2));
+
+    mockMvc
+        .perform(post("/admin/parent-names").with(csrf()).header("X-Admin-Token", "ops-token"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.withoutName").value(3))
+        .andExpect(jsonPath("$.filled").value(1))
+        .andExpect(jsonPath("$.remaining").value(2));
+  }
+
+  @Test
+  void parentNames_withInvalidToken_fillsNothing() throws Exception {
+    mockMvc
+        .perform(post("/admin/parent-names").with(csrf()).header("X-Admin-Token", "wrong-token"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(parentNameFillService);
   }
 }

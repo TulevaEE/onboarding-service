@@ -12,11 +12,13 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 
 @DataJpaTest
 class ParentChildLinkRepositoryTest {
 
   @Autowired ParentChildLinkRepository repository;
+  @Autowired TestEntityManager entityManager;
 
   private static final String PARENT = "38001010000";
   private static final String OTHER_PARENT = "38002020008";
@@ -420,5 +422,27 @@ class ParentChildLinkRepositoryTest {
               assertThat(found.getParentFirstName()).isEqualTo("Mari");
               assertThat(found.getParentLastName()).isEqualTo("Maasikas");
             });
+  }
+
+  @Test
+  void recordsAMissingParentNameOnEveryLinkOfThatParentOnly() {
+    var pending = savedPendingLink(PARENT);
+    var active = savedGuardianLink(PARENT, ACTIVE);
+    var other = savedPendingLink(OTHER_PARENT);
+
+    assertThat(repository.recordMissingParentName(PARENT, "Mari", "Maasikas")).isEqualTo(2);
+    entityManager.clear();
+
+    assertThat(repository.findById(pending.getId()).orElseThrow().hasRecordedParentName()).isTrue();
+    assertThat(repository.findById(active.getId()).orElseThrow().hasRecordedParentName()).isTrue();
+    assertThat(repository.findById(other.getId()).orElseThrow().hasRecordedParentName()).isFalse();
+  }
+
+  @Test
+  void leavesAParentsRecordedNameAsItIs() {
+    savedPendingLink(PARENT);
+    repository.recordMissingParentName(PARENT, "Mari", "Maasikas");
+
+    assertThat(repository.recordMissingParentName(PARENT, "Mati", "Tamm")).isZero();
   }
 }

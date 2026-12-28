@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 import ch.qos.logback.classic.Logger;
@@ -22,6 +25,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.HttpClientErrorException;
@@ -33,7 +38,9 @@ class RegisterPersonLookupServiceTest {
   private static final UUID MESSAGE_ID = UUID.fromString("5f0c7a52-6a0e-4c39-9d0c-0d4d0b6f1a11");
 
   private final PopulationRegisterClient register = mock(PopulationRegisterClient.class);
-  private final RegisterPersonLookupService service = new RegisterPersonLookupService(register);
+  private final ParentChildLinkRepository links = mock(ParentChildLinkRepository.class);
+  private final RegisterPersonLookupService service =
+      new RegisterPersonLookupService(register, links);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
 
   @BeforeEach
@@ -75,6 +82,44 @@ class RegisterPersonLookupServiceTest {
   }
 
   @Test
+  void bothLookupsRecordTheNameWhereAParentsLinkHasNone() {
+    given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE")));
+    given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                new ResidentPerson(personOf(List.of("EE")).data(), "EE"), MESSAGE_ID));
+
+    service.lookUp(REQUESTER, PERSON);
+    service.lookUpWithResidence(REQUESTER, PERSON);
+
+    verify(links, times(2)).recordMissingParentName(PERSON, "Mari", "Maasikas");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"' ', Maasikas", "Mari, ''"})
+  void recordsNoNameWithABlankPart(String firstName, String lastName) {
+    given(register.fetchPersonFresh(REQUESTER, PERSON))
+        .willReturn(personOf(firstName, lastName, List.of("EE")));
+
+    service.lookUp(REQUESTER, PERSON);
+
+    verifyNoInteractions(links);
+  }
+
+  @Test
+  void answersEvenWhenTheNameCannotBeRecorded() {
+    given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE")));
+    given(links.recordMissingParentName(PERSON, "Mari", "Maasikas"))
+        .willThrow(new IllegalStateException("Cannot record the name of " + PERSON));
+
+    assertThat(service.lookUp(REQUESTER, PERSON))
+        .isEqualTo(new RegisterPersonLookup(List.of("EE"), MESSAGE_ID));
+    assertThat(logged.list)
+        .singleElement()
+        .satisfies(event -> assertThat(event.getFormattedMessage()).doesNotContain(PERSON));
+  }
+
+  @Test
   void failsAResidenceLookupTheRegisterRefuses() {
     given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
         .willThrow(new PopulationRegisterException("Rejected"));
@@ -113,8 +158,13 @@ class RegisterPersonLookupServiceTest {
 
   private static PopulationRegisterResult<PopulationRegisterPerson> personOf(
       List<String> citizenships) {
+    return personOf("Mari", "Maasikas", citizenships);
+  }
+
+  private static PopulationRegisterResult<PopulationRegisterPerson> personOf(
+      String firstName, String lastName, List<String> citizenships) {
     return new PopulationRegisterResult<>(
-        new PopulationRegisterPerson(PERSON, "Mari", "Maasikas", null, ALIVE, null, citizenships),
+        new PopulationRegisterPerson(PERSON, firstName, lastName, null, ALIVE, null, citizenships),
         MESSAGE_ID);
   }
 

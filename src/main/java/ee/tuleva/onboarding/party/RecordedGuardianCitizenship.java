@@ -15,6 +15,7 @@ public class RecordedGuardianCitizenship {
 
   static final String GUARDIAN_PERSONAL_CODE = "guardianPersonalCode";
   static final String GUARDIAN_CITIZENSHIP = "guardianCitizenship";
+  static final String GUARDIAN_CITIZENSHIPS = "guardianCitizenships";
 
   private final AmlCheckRepository amlCheckRepository;
 

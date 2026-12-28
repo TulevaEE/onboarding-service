@@ -512,6 +512,8 @@ class ChildRoleAwareKycIntegrationTest {
                           GUARDIAN_CODE,
                           "guardianCitizenship",
                           "EE",
+                          "guardianCitizenships",
+                          List.of("EE"),
                           "guardianLinkId",
                           guardianLink.getId().toString(),
                           "guardianLinkValidUntil",

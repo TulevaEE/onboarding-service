@@ -28,6 +28,7 @@ import ee.tuleva.onboarding.party.AutomaticGuardianLookups;
 import ee.tuleva.onboarding.party.MinorGuardianLookupService;
 import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
+import ee.tuleva.onboarding.populationregister.StoredNamesReader;
 import ee.tuleva.onboarding.time.ClockConfig;
 import java.net.URI;
 import java.util.List;
@@ -70,6 +71,7 @@ class AmlServiceEndpointAccessTest {
           "/admin/aml-service/person-lookups",
           "/admin/aml-service/person-lookups/with-residence",
           "/admin/aml-service/person-lookups/stored",
+          "/admin/aml-service/person-lookups/stored-names",
           "/admin/aml-service/country-codes",
           "/admin/aml-service/minor-guardian-lookups",
           "/admin/aml-service/minor-guardian-lookups/child",
@@ -118,6 +120,7 @@ class AmlServiceEndpointAccessTest {
   @MockitoBean private PrincipalService principalService;
   @MockitoBean private RegisterPersonLookupService registerPersonLookupService;
   @MockitoBean private StoredCitizenshipsReader storedCitizenshipsReader;
+  @MockitoBean private StoredNamesReader storedNamesReader;
   @MockitoBean private MinorGuardianLookupService minorGuardianLookupService;
   @MockitoBean private AutomaticGuardianLookups automaticGuardianLookups;
 
@@ -154,6 +157,7 @@ class AmlServiceEndpointAccessTest {
     verifyNoInteractions(
         registerPersonLookupService,
         storedCitizenshipsReader,
+        storedNamesReader,
         minorGuardianLookupService,
         automaticGuardianLookups);
   }
@@ -168,6 +172,7 @@ class AmlServiceEndpointAccessTest {
     verifyNoInteractions(
         registerPersonLookupService,
         storedCitizenshipsReader,
+        storedNamesReader,
         minorGuardianLookupService,
         automaticGuardianLookups);
     if (loginToken == READ) {

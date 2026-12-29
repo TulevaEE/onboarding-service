@@ -23,7 +23,11 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({StoredCitizenshipsReader.class, JacksonAutoConfiguration.class})
+@Import({
+  StoredCitizenshipsReader.class,
+  StoredPersonResponseParser.class,
+  JacksonAutoConfiguration.class
+})
 class StoredCitizenshipsReaderTest {
 
   private static final String PERSON = "60001019906";

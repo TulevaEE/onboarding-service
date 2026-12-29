@@ -7,6 +7,8 @@ import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.party.RegisterResidentLookup;
 import ee.tuleva.onboarding.populationregister.StoredCitizenships;
 import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
+import ee.tuleva.onboarding.populationregister.StoredName;
+import ee.tuleva.onboarding.populationregister.StoredNamesReader;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ class RegisterPersonLookupController {
   private final AmlServiceTokenValidator amlServiceTokenValidator;
   private final RegisterPersonLookupService registerPersonLookupService;
   private final StoredCitizenshipsReader storedCitizenshipsReader;
+  private final StoredNamesReader storedNamesReader;
 
   @PostMapping("/admin/aml-service/person-lookups")
   RegisterPersonLookup lookUpPerson(
@@ -45,9 +48,17 @@ class RegisterPersonLookupController {
   @PostMapping("/admin/aml-service/person-lookups/stored")
   List<StoredCitizenships> storedCitizenships(
       @RequestHeader("Authorization") String authorization,
-      @Valid @RequestBody StoredCitizenshipsRequest request) {
+      @Valid @RequestBody StoredPeopleRequest request) {
     amlServiceTokenValidator.validate(authorization);
     return storedCitizenshipsReader.latestFullListsOf(request.personalCodes());
+  }
+
+  @PostMapping("/admin/aml-service/person-lookups/stored-names")
+  List<StoredName> storedNames(
+      @RequestHeader("Authorization") String authorization,
+      @Valid @RequestBody StoredPeopleRequest request) {
+    amlServiceTokenValidator.validate(authorization);
+    return storedNamesReader.latestOf(request.personalCodes());
   }
 
   @PostMapping("/admin/aml-service/country-codes")

@@ -19,6 +19,8 @@ import ee.tuleva.onboarding.party.RegisterPersonLookupService;
 import ee.tuleva.onboarding.party.RegisterResidentLookup;
 import ee.tuleva.onboarding.populationregister.StoredCitizenships;
 import ee.tuleva.onboarding.populationregister.StoredCitizenshipsReader;
+import ee.tuleva.onboarding.populationregister.StoredName;
+import ee.tuleva.onboarding.populationregister.StoredNamesReader;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -52,6 +54,7 @@ class RegisterPersonLookupControllerTest {
 
   @MockitoBean private RegisterPersonLookupService registerPersonLookupService;
   @MockitoBean private StoredCitizenshipsReader storedCitizenshipsReader;
+  @MockitoBean private StoredNamesReader storedNamesReader;
 
   @Test
   void answersThePersonsCitizenshipsAndTheRegisterMessageTheyCameIn() throws Exception {
@@ -234,6 +237,42 @@ class RegisterPersonLookupControllerTest {
     stored("aml-service-token", requestOf(1001)).andExpect(status().isBadRequest());
   }
 
+  @Test
+  void answersStoredNames() throws Exception {
+    given(storedNamesReader.latestOf(List.of(PERSON, REQUESTER)))
+        .willReturn(List.of(new StoredName(PERSON, "Mari", "Tamm")));
+
+    storedNames(
+            "aml-service-token",
+            """
+            {"personalCodes": ["60001019906", "38812121215"]}
+            """)
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    [{"personalCode": "60001019906", "firstName": "Mari", "lastName": "Tamm"}]
+                    """,
+                    STRICT));
+    verifyNoInteractions(registerPersonLookupService);
+  }
+
+  @Test
+  void refusesStoredNamesWithoutTheAmlServicesToken() throws Exception {
+    storedNames("someone-else", requestOf(1)).andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(storedNamesReader);
+  }
+
+  @Test
+  void refusesStoredNamesOfNoOneAndOfMoreThanAThousandPeopleAtOnce() throws Exception {
+    storedNames("aml-service-token", requestOf(0)).andExpect(status().isBadRequest());
+    storedNames("aml-service-token", requestOf(1001)).andExpect(status().isBadRequest());
+
+    verifyNoInteractions(storedNamesReader);
+  }
+
   private static String requestOf(int count) {
     return Collections.nCopies(count, "\"60001019906\"").stream()
         .collect(joining(",", "{\"personalCodes\": [", "]}"));
@@ -241,6 +280,10 @@ class RegisterPersonLookupControllerTest {
 
   private ResultActions stored(String token, String request) throws Exception {
     return postTo("/admin/aml-service/person-lookups/stored", token, request);
+  }
+
+  private ResultActions storedNames(String token, String request) throws Exception {
+    return postTo("/admin/aml-service/person-lookups/stored-names", token, request);
   }
 
   private ResultActions lookUp(String token, String request) throws Exception {

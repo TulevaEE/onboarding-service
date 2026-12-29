@@ -80,6 +80,7 @@ class TrackingDifferenceServiceTest {
   @Mock FundValueProvider fundValueProvider;
   @Mock PriorityPriceProvider priorityPriceProvider;
   @Mock PositionPriceResolver positionPriceResolver;
+  @Mock NavReportHoldings navReportHoldings;
   final PublicHolidays publicHolidays = new PublicHolidays();
   @Mock FeeAccrualRepository feeAccrualRepository;
   @Mock FeeChargedToFundPolicy feeChargedToFundPolicy;
@@ -136,6 +137,7 @@ class TrackingDifferenceServiceTest {
             parameterRepository.findLatestValue(
                 eq(InvestmentParameter.ESCALATION_NET_TD_THRESHOLD), any(LocalDate.class)))
         .thenReturn(new BigDecimal("0.005"));
+    lenient().when(navReportHoldings.find(any(), any())).thenReturn(new HoldingsAtNav(List.of()));
     chargeEveryFeeToTheFund();
     var calculator = new TrackingDifferenceCalculator(parameterRepository);
     var consecutiveBreachTracker =
@@ -151,7 +153,8 @@ class TrackingDifferenceServiceTest {
             eventRepository,
             calculator,
             fundNavQueryService,
-            new SecurityDataBuilder(positionPriceResolver, publicHolidays),
+            new SecurityDataBuilder(
+                new HoldingPrices(navReportHoldings, positionPriceResolver, publicHolidays)),
             consecutiveBreachTracker,
             new BenchmarkCheckBuilder(
                 calculator,

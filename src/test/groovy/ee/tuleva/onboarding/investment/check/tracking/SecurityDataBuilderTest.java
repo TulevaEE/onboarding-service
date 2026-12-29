@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
@@ -35,13 +36,17 @@ class SecurityDataBuilderTest {
   private static final LocalDate PREVIOUS_DATE = LocalDate.of(2026, 4, 9);
 
   @Mock PositionPriceResolver positionPriceResolver;
+  @Mock NavReportHoldings navReportHoldings;
   private final PublicHolidays publicHolidays = new PublicHolidays();
 
   private SecurityDataBuilder builder;
 
   @BeforeEach
   void setUp() {
-    builder = new SecurityDataBuilder(positionPriceResolver, publicHolidays);
+    lenient().when(navReportHoldings.find(any(), any())).thenReturn(new HoldingsAtNav(List.of()));
+    builder =
+        new SecurityDataBuilder(
+            new HoldingPrices(navReportHoldings, positionPriceResolver, publicHolidays));
   }
 
   private void givenPrice(String isin, LocalDate date, String price) {
@@ -497,32 +502,5 @@ class SecurityDataBuilderTest {
   void isStaleDateIsTrueWhenSnapshotDateDiffersFromExpected() {
     var snapshot = new PriceSnapshot(BigDecimal.TEN, PREVIOUS_DATE);
     assertThat(SecurityDataBuilder.isStaleDate(snapshot, CHECK_DATE)).isTrue();
-  }
-
-  @Test
-  void resolvePriceSnapshotDropsPriceWhenValidationStatusIsNotOk() {
-    given(positionPriceResolver.resolve(eq("ISIN_A"), eq(CHECK_DATE), any(Instant.class)))
-        .willReturn(
-            Optional.of(
-                ResolvedPrice.builder()
-                    .usedPrice(new BigDecimal("100.00"))
-                    .validationStatus(ValidationStatus.PRICE_DISCREPANCY)
-                    .priceDate(CHECK_DATE)
-                    .build()));
-
-    var result = builder.resolvePriceSnapshot("ISIN_A", CHECK_DATE, Instant.now());
-
-    assertThat(result.price()).isNull();
-    assertThat(result.date()).isNull();
-  }
-
-  @Test
-  void resolvePriceSnapshotKeepsPriceWhenValidationStatusIsOk() {
-    givenPrice("ISIN_A", CHECK_DATE, "105.00");
-
-    var result = builder.resolvePriceSnapshot("ISIN_A", CHECK_DATE, Instant.now());
-
-    assertThat(result.price()).isEqualByComparingTo("105.00");
-    assertThat(result.date()).isEqualTo(CHECK_DATE);
   }
 }

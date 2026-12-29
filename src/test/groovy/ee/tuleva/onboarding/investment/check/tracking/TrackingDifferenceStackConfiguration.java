@@ -13,6 +13,8 @@ import org.springframework.test.context.bean.override.mockito.MockReset;
   TrackingDifferenceCalculator.class,
   ConsecutiveBreachTracker.class,
   SecurityDataBuilder.class,
+  HoldingPrices.class,
+  NavReportHoldings.class,
   BenchmarkCheckBuilder.class,
   BenchmarkPrices.class,
   BenchmarkLegResolver.class,

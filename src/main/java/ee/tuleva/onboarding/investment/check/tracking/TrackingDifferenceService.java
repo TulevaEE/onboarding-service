@@ -307,26 +307,7 @@ class TrackingDifferenceService {
           List.of());
     }
 
-    var misalignedSecurities =
-        blendedSecurities.stream()
-            .filter(s -> s.modelWeight().signum() > 0)
-            .filter(
-                s ->
-                    SecurityDataBuilder.isStaleDate(s.today(), checkDate)
-                        || SecurityDataBuilder.isStaleDate(s.previous(), previousDate))
-            .map(
-                s ->
-                    "%s[today=%s, prev=%s]"
-                        .formatted(s.isin(), s.today().date(), s.previous().date()))
-            .toList();
-    if (!misalignedSecurities.isEmpty()) {
-      log.warn(
-          "Benchmark price dates misaligned (may inflate MODEL_PORTFOLIO TD, no behavior change): fund={}, checkDate={}, previousDate={}, securities={}",
-          fund,
-          checkDate,
-          previousDate,
-          misalignedSecurities);
-    }
+    HoldingPrices.warnOnMisalignedPriceDates(fund, checkDate, previousDate, blendedSecurities);
 
     var bodPositions =
         fundPositionRepository.findByNavDateAndFundAndAccountType(previousDate, fund, SECURITY);

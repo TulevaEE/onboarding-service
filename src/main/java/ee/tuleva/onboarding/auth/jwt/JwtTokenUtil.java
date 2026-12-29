@@ -10,6 +10,7 @@ import static java.time.temporal.ChronoUnit.MINUTES;
 import static java.util.Comparator.comparing;
 
 import ee.tuleva.onboarding.auth.ServiceTokenProvider;
+import ee.tuleva.onboarding.auth.TokenExpiryCheck;
 import ee.tuleva.onboarding.auth.partner.CompositeJwtParser;
 import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson;
 import ee.tuleva.onboarding.auth.principal.Person;
@@ -39,7 +40,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-public class JwtTokenUtil implements ServiceTokenProvider {
+public class JwtTokenUtil implements ServiceTokenProvider, TokenExpiryCheck {
 
   private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
@@ -169,6 +170,11 @@ public class JwtTokenUtil implements ServiceTokenProvider {
         .expiration(Date.from(clock.instant().plus(ACCESS_TOKEN_VALIDITY)))
         .signWith(signingKey)
         .compact();
+  }
+
+  @Override
+  public void rejectExpired(String jwtToken) {
+    getAllClaimsFromToken(jwtToken);
   }
 
   public Role getRoleFromToken(String jwtToken) {

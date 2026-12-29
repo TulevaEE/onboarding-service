@@ -55,6 +55,8 @@ class DeutscheBoerseValueRetrieverTest {
 
   private static final List<String> XETRA_ISINS = List.of("IE00B4L5Y983", "IE00BFNM3G45");
   private static final ZoneId XETRA_TIMEZONE = ZoneId.of("Europe/Berlin");
+  private static final Instant A_WEEKDAY_AFTER_THE_REQUESTED_DAYS =
+      Instant.parse("2026-12-29T10:00:00Z");
   private static final String NO_BARS =
       """
       {"s": "no_data"}
@@ -85,6 +87,7 @@ class DeutscheBoerseValueRetrieverTest {
 
   @Test
   void retrievesFundValuesFromDeutscheBoerseApi() {
+    ClockHolder.setClock(Clock.fixed(A_WEEKDAY_AFTER_THE_REQUESTED_DAYS, UTC));
     XETRA_ISINS.forEach(
         isin -> {
           server
@@ -151,6 +154,7 @@ class DeutscheBoerseValueRetrieverTest {
 
   @Test
   void filtersOutZeroValues() {
+    ClockHolder.setClock(Clock.fixed(A_WEEKDAY_AFTER_THE_REQUESTED_DAYS, UTC));
     XETRA_ISINS.forEach(
         isin -> {
           server
@@ -171,6 +175,7 @@ class DeutscheBoerseValueRetrieverTest {
 
   @Test
   void returnsEmptyListOnApiError() {
+    ClockHolder.setClock(Clock.fixed(A_WEEKDAY_AFTER_THE_REQUESTED_DAYS, UTC));
     XETRA_ISINS.forEach(
         isin ->
             server
@@ -181,10 +186,12 @@ class DeutscheBoerseValueRetrieverTest {
         retriever.retrieveValuesForRange(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 4));
 
     assertThat(result).isEmpty();
+    server.verify();
   }
 
   @Test
   void handlesEmptyDataResponse() {
+    ClockHolder.setClock(Clock.fixed(A_WEEKDAY_AFTER_THE_REQUESTED_DAYS, UTC));
     XETRA_ISINS.forEach(
         isin -> {
           server
@@ -199,6 +206,7 @@ class DeutscheBoerseValueRetrieverTest {
         retriever.retrieveValuesForRange(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 2));
 
     assertThat(result).isEmpty();
+    server.verify();
   }
 
   @Test

@@ -191,6 +191,12 @@ class TransactionAuditPayloads {
     return position.marketValue().divide(netAssets, 6, RoundingMode.HALF_UP);
   }
 
+  static void putInputWarnings(Map<String, Object> payload, FundTransactionInput input) {
+    if (!input.inputWarnings().isEmpty()) {
+      payload.put("calculationWarnings", serializeCalculationWarnings(input.inputWarnings()));
+    }
+  }
+
   static void putIfPresent(Map<String, Object> map, String key, @Nullable Object value) {
     if (value != null) {
       map.put(key, value);

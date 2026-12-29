@@ -57,6 +57,7 @@ class ModeSuggester {
       payload.put(
           "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
       putIfPresent(payload, "cashComment", command.getCashComment());
+      TransactionAuditPayloads.putInputWarnings(payload, input);
       payload.put(ModeSuggestion.PAYLOAD_KEY, noTrades.payload());
       payload.put(
           "summary",

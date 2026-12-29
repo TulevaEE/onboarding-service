@@ -2545,6 +2545,50 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
+  void processCommand_withoutAChosenMode_keepsTheInputWarningsWhenNoTradesAreSuggested() {
+    var command = commandWithoutAMode(54L);
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("1000"))
+            .minTransactionThreshold(new BigDecimal("50000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .inputWarnings(
+                List.of(
+                    new CalculationWarning(
+                        CalculationWarningType.UNCERTAIN_FUND_FILL,
+                        "Cash after the trades may be understated")))
+            .build();
+    var suggestion =
+        new ModeSuggestion(
+            SuggestedMode.NO_TRADES, "Free cash EUR 1,000.00 is below the minimum transaction");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, null));
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "NO_TRADES_SUGGESTED".equals(event.getEventType())
+                        && List.of(
+                                Map.of(
+                                    "type",
+                                    "UNCERTAIN_FUND_FILL",
+                                    "message",
+                                    "Cash after the trades may be understated"))
+                            .equals(event.getPayload().get("calculationWarnings"))));
+  }
+
+  @Test
   void processCommand_withAChosenMode_calculatesTheChosenModeAndRecordsItAsRequested() {
     var command = commandWithoutAMode(53L);
     command.setMode(SELL);

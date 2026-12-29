@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 @Entity
 @Table(name = "investment_fund_position")
 @AllArgsConstructor

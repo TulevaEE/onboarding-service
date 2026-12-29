@@ -158,17 +158,13 @@ class LimitCheckService {
   }
 
   LimitCheckResult checkFund(TulevaFund fund, LocalDate checkDate) {
-    var positions =
+    var custodianPositions =
         fundPositionRepository.findByNavDateAndFundAndAccountType(checkDate, fund, SECURITY);
-
     var navMarketValues = navReportPositionProvider.getSecurityMarketValues(fund, checkDate);
-    positions.forEach(
-        p -> {
-          var navValue = navMarketValues.get(p.getAccountId());
-          if (navValue != null) {
-            p.setMarketValue(navValue);
-          }
-        });
+    var positions =
+        custodianPositions.stream()
+            .map(position -> copyValuedAsInTheNavReport(position, navMarketValues))
+            .toList();
 
     var grossAssetValue = grossAssetValue(fund, checkDate);
     var cashTotal =
@@ -202,6 +198,12 @@ class LimitCheckService {
             event(fund, checkDate, FREE_CASH, freeCashBreach)));
 
     return new LimitCheckResult(fund, checkDate, positionBreaches, reserveBreach, freeCashBreach);
+  }
+
+  private FundPosition copyValuedAsInTheNavReport(
+      FundPosition position, Map<String, BigDecimal> navMarketValues) {
+    var navValue = navMarketValues.get(position.getAccountId());
+    return navValue == null ? position : position.toBuilder().marketValue(navValue).build();
   }
 
   private BigDecimal grossAssetValue(TulevaFund fund, LocalDate checkDate) {

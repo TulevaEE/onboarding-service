@@ -1,12 +1,10 @@
 package ee.tuleva.onboarding.auth.ocsp;
 
 import static ee.tuleva.onboarding.auth.ocsp.AuthenticationException.Code.INVALID_INPUT;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.net.URI;
-import java.security.cert.*;
+import java.security.cert.X509Certificate;
+import java.security.cert.X509Extension;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -18,25 +16,12 @@ import org.bouncycastle.asn1.x509.AccessDescription;
 import org.bouncycastle.asn1.x509.AuthorityInformationAccess;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
-import org.bouncycastle.cert.ocsp.CertificateID;
-import org.bouncycastle.cert.ocsp.OCSPException;
-import org.bouncycastle.cert.ocsp.OCSPReq;
-import org.bouncycastle.cert.ocsp.OCSPReqBuilder;
-import org.bouncycastle.operator.DigestCalculator;
-import org.bouncycastle.operator.DigestCalculatorProvider;
-import org.bouncycastle.operator.OperatorCreationException;
-import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
 public class OCSPUtils {
   private static final String AUTH_INFO_ACCESS = Extension.authorityInfoAccess.getId();
-
-  public URI getIssuerCertificateURI(X509Certificate certificate) {
-    return getURIFromCertificate(certificate, AccessDescription.id_ad_caIssuers);
-  }
 
   public URI getResponderURI(X509Certificate certificate) {
     return getURIFromCertificate(certificate, AccessDescription.id_ad_ocsp);
@@ -93,58 +78,5 @@ public class OCSPUtils {
     }
 
     return urls;
-  }
-
-  public X509Certificate getX509Certificate(String certificate) {
-    byte[] certificateBytes = certificate.getBytes(UTF_8);
-    return generateX09Certificate(certificateBytes);
-  }
-
-  private X509Certificate generateX09Certificate(byte[] certificate) {
-    try {
-      CertificateFactory certificateFactory = CertificateFactory.getInstance("X.509");
-      return (X509Certificate)
-          certificateFactory.generateCertificate(new ByteArrayInputStream(certificate));
-    } catch (CertificateException e) {
-      throw new AuthenticationException(INVALID_INPUT, "Unable to generate certificate", e);
-    }
-  }
-
-  public OCSPRequest generateOCSPRequest(
-      X509Certificate certificate, String certificationAuthority, String responderUrl) {
-
-    try {
-      CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-      InputStream in = new ByteArrayInputStream(certificationAuthority.getBytes(UTF_8));
-      X509Certificate issuerCert = (X509Certificate) certFactory.generateCertificate(in);
-
-      OCSPReq ocspReq = getCreateOCSPReq(issuerCert, certificate);
-      return new OCSPRequest(responderUrl, certificate, ocspReq);
-    } catch (CertificateException e) {
-      throw new AuthenticationException(
-          AuthenticationException.Code.UNABLE_TO_TEST_USER_CERTIFICATE, "Uncaught error", e);
-    }
-  }
-
-  public OCSPReq getCreateOCSPReq(X509Certificate issuerCert, X509Certificate certificate) {
-    try {
-      JcaDigestCalculatorProviderBuilder digestCalculatorProviderBuilder =
-          new JcaDigestCalculatorProviderBuilder();
-      DigestCalculatorProvider digestCalculatorProvider = digestCalculatorProviderBuilder.build();
-      DigestCalculator digestCalculator = digestCalculatorProvider.get(CertificateID.HASH_SHA1);
-
-      CertificateID id =
-          new CertificateID(
-              digestCalculator,
-              new JcaX509CertificateHolder(issuerCert),
-              certificate.getSerialNumber());
-
-      OCSPReqBuilder ocspGen = new OCSPReqBuilder();
-      ocspGen.addRequest(id);
-      return ocspGen.build();
-    } catch (OperatorCreationException | CertificateEncodingException | OCSPException e) {
-      throw new AuthenticationException(
-          AuthenticationException.Code.UNABLE_TO_TEST_USER_CERTIFICATE, "Uncaught error", e);
-    }
   }
 }

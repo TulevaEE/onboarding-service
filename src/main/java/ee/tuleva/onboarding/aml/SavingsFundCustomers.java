@@ -6,5 +6,5 @@ public interface SavingsFundCustomers {
 
   List<String> personalCodes();
 
-  List<SavingsFundGuardian> guardians();
+  List<PersonRecord> guardians();
 }

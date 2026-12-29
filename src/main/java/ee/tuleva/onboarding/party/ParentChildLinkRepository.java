@@ -21,6 +21,8 @@ public interface ParentChildLinkRepository extends JpaRepository<ParentChildLink
   List<ParentChildLink> findByChildPersonalCodeAndValidUntilAfter(
       String childPersonalCode, LocalDate date);
 
+  List<ParentChildLink> findByParentPersonalCodeIn(Collection<String> parentPersonalCodes);
+
   List<ParentChildLink> findBySuspendedAtIsNullAndValidUntilAfter(LocalDate date);
 
   List<ParentChildLink> findByStatusAndSuspendedAtIsNullAndValidUntilAfter(

@@ -91,7 +91,8 @@ class PevaRavaDayFixture {
               pattern = {
                 "ee\\.tuleva\\.onboarding\\.investment\\.transaction\\.(TransactionPreparationService"
                     + "|TransactionInputService|PevaRavaForecastReader|R16OutflowReader"
-                    + "|PendingOrderImpactService|PositionAssembler|UnsettledTradeReader"
+                    + "|PendingOrderImpactService|FundFillBookingReader|PositionAssembler"
+                    + "|UnsettledTradeReader"
                     + "|UnitReceivableReader|TransactionParameterLoader|SameDayCashReader"
                     + "|TradeSettlementsInTheBalanceReader|GatewayNetting|UnitRegisterCashFlows"
                     + "|InstrumentTradingSettings|ModeSuggester|PreTradeChecks|Draft\\w+"
@@ -142,6 +143,11 @@ class PevaRavaDayFixture {
     @Bean
     FundValueQueries fundValueQueries() {
       return mock(FundValueQueries.class);
+    }
+
+    @Bean
+    OpenTradeSource noSebTradeList() {
+      return mock(OpenTradeSource.class);
     }
 
     @Bean

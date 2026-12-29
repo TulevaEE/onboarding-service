@@ -85,7 +85,7 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window())
+            .read(window(), FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("200000.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("180000.00");
@@ -105,7 +105,7 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window())
+            .read(window(), FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("0.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("300000.00");
@@ -120,17 +120,152 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window())
+            .read(window(), FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("0.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("300000.00");
   }
 
   @Test
+  void aFundBuyWhosePayableTheReportCarriesIsNettedAgainstThoseRowsOnceTheBankSettlesIt() {
+    var order = filled(BUY, "FUND-BUY", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    orderRepository.save(order);
+    bankBooks(TUK75, "FUND-BUY", "-60000.00", TODAY);
+    var bookings = cashOf(order, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    var settlements = settlementsReader.read(window(), bookings);
+    var pendingOrders =
+        pendingOrderImpactService.calculate(
+            TUK75,
+            TODAY,
+            REPORT_DATE,
+            TradePrepPricingFixture.noResolvedPrices(),
+            settlements.carriedByPendingFills(),
+            bookings);
+
+    assertThat(
+            settlements
+                .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("0.00")))
+                .after()
+                .payables())
+        .isEqualByComparingTo("240000.00");
+    assertThat(pendingOrders.pendingBuys()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void aFundBuyWhosePayableTheReportLacksLeavesTheRowsAloneWhenTheBankSettlesIt() {
+    var order = filled(BUY, "FUND-BUY", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    orderRepository.save(order);
+    bankBooks(TUK75, "FUND-BUY", "-60000.00", TODAY);
+    var bookings = cashOf(order, InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH);
+
+    var settlements = settlementsReader.read(window(), bookings);
+    var pendingOrders =
+        pendingOrderImpactService.calculate(
+            TUK75,
+            TODAY,
+            REPORT_DATE,
+            TradePrepPricingFixture.noResolvedPrices(),
+            settlements.carriedByPendingFills(),
+            bookings);
+
+    assertThat(
+            settlements
+                .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("0.00")))
+                .after()
+                .payables())
+        .isEqualByComparingTo("300000.00");
+    assertThat(pendingOrders.pendingBuys()).isEqualByComparingTo("0");
+    assertThat(pendingOrders.buysInTheBalance()).isEqualByComparingTo("50000");
+  }
+
+  @Test
+  void aFundSaleWhoseReceivableTheReportLacksLeavesTheRowsAloneWhenTheBankSettlesIt() {
+    var order = filled(SELL, "FUND-SELL", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    orderRepository.save(order);
+    bankBooks(TUK75, "FUND-SELL", "100000.00", TODAY);
+
+    var netted =
+        settlementsReader
+            .read(
+                window(),
+                cashOf(order, InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH))
+            .net(new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("200000.00")));
+
+    assertThat(netted.after().receivables()).isEqualByComparingTo("200000.00");
+  }
+
+  @Test
+  void aFundSaleWhoseUnitsTheReportMayStillHoldKeepsItsBankCreditOutOfTheBalance() {
+    var order = filled(SELL, "FUND-SELL", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    orderRepository.save(order);
+    bankBooks(TUK75, "FUND-SELL", "100000.00", TODAY);
+    Long executionId =
+        executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst().getId();
+
+    var settlements =
+        settlementsReader.read(
+            window(),
+            new FundFillBookings(
+                Map.of(executionId, InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH),
+                Map.of(
+                    executionId,
+                    InPositionReport
+                        .MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED)));
+
+    assertThat(settlements.carriedByPendingFills()).isEmpty();
+    assertThat(settlements.unmatchedInflows()).isEqualByComparingTo("100000.00");
+    assertThat(settlements.unmatched())
+        .singleElement()
+        .satisfies(
+            withheld -> {
+              assertThat(withheld.warning().type())
+                  .isEqualTo(CalculationWarningType.UNMATCHED_TRADE_SETTLEMENT);
+              assertThat(withheld.payload())
+                  .containsEntry("reason", "SOLD_UNITS_MAY_STILL_BE_HELD")
+                  .containsEntry("treatment", "EXCLUDED_FROM_THE_BALANCE");
+            });
+  }
+
+  @Test
+  void aFundSaleWhoseCashAndUnitsAreBothUncertainKeepsItsBankCreditOutOfTheBalance() {
+    var order = filled(SELL, "FUND-SELL", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    orderRepository.save(order);
+    bankBooks(TUK75, "FUND-SELL", "100000.00", TODAY);
+    Long executionId =
+        executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst().getId();
+    var uncertain = InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED;
+
+    var settlements =
+        settlementsReader.read(
+            window(),
+            new FundFillBookings(Map.of(executionId, uncertain), Map.of(executionId, uncertain)));
+
+    assertThat(settlements.unmatchedInflows()).isEqualByComparingTo("100000.00");
+    assertThat(
+            settlements
+                .net(new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("200000.00")))
+                .after()
+                .receivables())
+        .isEqualByComparingTo("200000.00");
+  }
+
+  private FundFillBookings cashOf(TransactionOrder order, InPositionReport cash) {
+    Long executionId =
+        executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst().getId();
+    return new FundFillBookings(Map.of(executionId, cash), Map.of());
+  }
+
+  @Test
   void anOrderExecutedTodayWhoseSettlementTheBankBookedBeforeTheRegisterMarkedItIsCountedOnce() {
     filled(BUY, "B-TODAY", TODAY);
     bankBooks(TUK75, "B-TODAY", "-50000.00", TODAY);
-    var settlements = settlementsReader.read(window());
+    var settlements = settlementsReader.read(window(), FundFillBookings.none());
 
     var pendingOrders =
         pendingOrderImpactService.calculate(
@@ -138,7 +273,8 @@ class GatewayNettingIT {
             TODAY,
             REPORT_DATE,
             TradePrepPricingFixture.noResolvedPrices(),
-            settlements.carriedByPendingFills());
+            settlements.carriedByPendingFills(),
+            FundFillBookings.none());
 
     assertThat(pendingOrders.pendingBuys()).isEqualByComparingTo("0");
     assertThat(pendingOrders.buysInTheBalance()).isEqualByComparingTo("50000");
@@ -157,7 +293,7 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window())
+            .read(window(), FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("0.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("300000.00");
@@ -192,7 +328,8 @@ class GatewayNettingIT {
                             ISIN,
                             new TradePrepPrice.ManualPrice(
                                 new PriceOverride(ISIN, new BigDecimal("50"), "Issuer's NAV")))),
-                    Set.of())
+                    Set.of(),
+                    FundFillBookings.none())
                 .unreportedSellValues()
                 .get(ISIN))
         .isEqualByComparingTo("30000");
@@ -268,7 +405,13 @@ class GatewayNettingIT {
 
   private BigDecimal unitsReservedForSales() {
     return pendingOrderImpactService
-        .calculate(TUK75, TODAY, REPORT_DATE, TradePrepPricingFixture.noResolvedPrices(), Set.of())
+        .calculate(
+            TUK75,
+            TODAY,
+            REPORT_DATE,
+            TradePrepPricingFixture.noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none())
         .unreportedSellQuantities()
         .getOrDefault(ISIN, BigDecimal.ZERO);
   }
@@ -302,7 +445,7 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window)
+            .read(window, FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("100000.00"), new BigDecimal("0.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("100000.00");
@@ -314,7 +457,7 @@ class GatewayNettingIT {
     filled(SELL, "WRONG-SIDE", REPORT_DATE);
     bankBooks(TUK75, "WRONG-SIDE", "-20000.00", TODAY);
 
-    var settlements = settlementsReader.read(window());
+    var settlements = settlementsReader.read(window(), FundFillBookings.none());
 
     assertThat(
             settlements
@@ -337,7 +480,7 @@ class GatewayNettingIT {
         new NettingWindow(
             TUK75, REPORT_DATE, TODAY, Set.of(stillPending), Set.copyOf(inTodaysReports));
 
-    var settlements = settlementsReader.read(window);
+    var settlements = settlementsReader.read(window, FundFillBookings.none());
 
     assertThat(settlements.unmatchedInflows()).isEqualByComparingTo("200000.00");
     assertThat(settlements.unmatched())
@@ -372,7 +515,7 @@ class GatewayNettingIT {
     bankBooks(TUK75, "A", "-50000.00", TODAY);
     bankBooks(TUK75, "A", "-50000.00", TODAY);
 
-    var settlements = settlementsReader.read(window());
+    var settlements = settlementsReader.read(window(), FundFillBookings.none());
 
     assertThat(
             settlements
@@ -392,7 +535,7 @@ class GatewayNettingIT {
 
     var netted =
         settlementsReader
-            .read(window())
+            .read(window(), FundFillBookings.none())
             .net(new UnsettledTrades(new BigDecimal("300000.00"), new BigDecimal("50000.00")));
 
     assertThat(netted.after().payables()).isEqualByComparingTo("0");

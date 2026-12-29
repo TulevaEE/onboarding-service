@@ -3,9 +3,11 @@ package ee.tuleva.onboarding.investment.transaction;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -26,6 +28,18 @@ public interface TransactionExecutionRepository extends JpaRepository<Transactio
   List<TransactionExecution> findAllByBrokerTransactionId(String brokerTransactionId);
 
   List<TransactionExecution> findByOrderIdIn(Collection<Long> orderIds);
+
+  @Query(
+      """
+      SELECT DISTINCT o.instrumentIsin FROM TransactionOrder o, TransactionExecution e
+      WHERE e.orderId = o.id
+        AND o.fund = :fund
+        AND e.reportedDate >= :from
+        AND e.reportedDate <= :until
+        AND e.id NOT IN (:executionIds)
+      """)
+  Set<String> findIsinsOfOtherFillsReportedFromUntil(
+      TulevaFund fund, LocalDate from, LocalDate until, Collection<Long> executionIds);
 
   List<TransactionExecution> findAllByBrokerTransactionIdIn(
       Collection<String> brokerTransactionIds);

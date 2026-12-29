@@ -34,10 +34,17 @@ enum InPositionReport {
     if (reportedDate.isAfter(positionDate)) {
       return NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
     }
-    if (reportedDate.isEqual(positionDate) && order.getInstrumentType() != ETF) {
+    if (isAFundFillTheReportMayBookOnlyTheNextDay(order, execution, positionDate)) {
       return fundFillTheReportMayBookOnlyTheNextDay();
     }
     return SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH;
+  }
+
+  static boolean isAFundFillTheReportMayBookOnlyTheNextDay(
+      TransactionOrder order, TransactionExecution execution, LocalDate positionDate) {
+    return order.getInstrumentType() != ETF
+        && !HISTORICAL_IMPORT_SOURCE.equals(execution.getSource())
+        && positionDate.equals(execution.getReportedDate());
   }
 
   static InPositionReport ofUnfilledRemainder(TransactionOrder order, LocalDate positionDate) {

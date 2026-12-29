@@ -14,7 +14,6 @@ import ee.tuleva.onboarding.savings.fund.nav.components.*;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -50,7 +49,8 @@ public class NavCalculationService implements NavFeeBackfill {
   private final Clock clock;
 
   @Transactional
-  public NavCalculationResult calculate(TulevaFund fund, LocalDate calculationDate) {
+  public NavCalculationResult calculate(
+      TulevaFund fund, LocalDate calculationDate, NavPriceMoment priceMoment) {
     log.info("Starting NAV calculation: fund={}, date={}", fund, calculationDate);
 
     LocalDate positionReportDate = getPositionReportDate(fund, calculationDate);
@@ -61,7 +61,7 @@ public class NavCalculationService implements NavFeeBackfill {
 
     Instant cutoff =
         calculationDate.atTime(fund.getNavCutoffTime()).atZone(ESTONIAN_ZONE).toInstant();
-    Instant priceCutoff = cutoff.plus(Duration.ofMinutes(5));
+    Instant priceCutoff = priceMoment.priceCutoff(cutoff);
 
     NavComponentContext context =
         NavComponentContext.builder()
@@ -307,7 +307,7 @@ public class NavCalculationService implements NavFeeBackfill {
             .atTime(fund.getNavCutoffTime())
             .atZone(ESTONIAN_ZONE)
             .toInstant();
-    Instant priceCutoff = cutoff.plus(Duration.ofMinutes(5));
+    Instant priceCutoff = NavPriceMoment.USUAL_CUTOFF.priceCutoff(cutoff);
     NavComponentContext context =
         NavComponentContext.builder()
             .fund(fund)

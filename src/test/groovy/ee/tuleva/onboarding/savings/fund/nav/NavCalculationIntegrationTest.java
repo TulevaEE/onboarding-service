@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.ledger.LedgerParty.PartyType.PERSON;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.ADJUSTMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ONE;
@@ -78,7 +79,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TKF100, calculationDate);
+    var result = navCalculationService.calculate(TKF100, calculationDate, USUAL_CUTOFF);
 
     assertThat(result.cashPosition()).isEqualByComparingTo(csvData.cashPosition);
     assertThat(result.receivables()).isEqualByComparingTo(csvData.tradeReceivables);
@@ -113,7 +114,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TKF100, calculationDate);
+    var result = navCalculationService.calculate(TKF100, calculationDate, USUAL_CUTOFF);
 
     assertThat(result.cashPosition()).isEqualByComparingTo(csvData.cashPosition);
     assertThat(result.positionReportDate()).isEqualTo(csvData.navDate);
@@ -155,7 +156,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TUK75, calculationDate);
+    var result = navCalculationService.calculate(TUK75, calculationDate, USUAL_CUTOFF);
 
     // Should use EUFUND price (15.529), not BLACKROCK (15.415)
     assertThat(result.securitiesValue()).isEqualByComparingTo("1552900.00");
@@ -194,7 +195,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TUK75, calculationDate);
+    var result = navCalculationService.calculate(TUK75, calculationDate, USUAL_CUTOFF);
 
     // Units outstanding should be 100,000 (not 105,000)
     assertThat(result.unitsOutstanding()).isEqualByComparingTo("100000.00000");
@@ -228,7 +229,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TUK75, calculationDate);
+    var result = navCalculationService.calculate(TUK75, calculationDate, USUAL_CUTOFF);
 
     // Price fetched at cutoff+1s should be included (within 5-min buffer)
     assertThat(result.securitiesValue()).isEqualByComparingTo("1552900.00");
@@ -260,7 +261,7 @@ class NavCalculationIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TUK75, calculationDate);
+    var result = navCalculationService.calculate(TUK75, calculationDate, USUAL_CUTOFF);
 
     // Fees computed inline from base value (securitiesValue + cash)
     assertThat(result.managementFeeAccrual()).isPositive();

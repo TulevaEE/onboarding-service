@@ -93,14 +93,15 @@ public class NavSelfHealJob {
     }
 
     LocalTime now = nowTallinn.toLocalTime();
+    OnePriceRefresh prices = navCalculationJob.onePriceRefresh();
     pipelinesPensionikeskusRelayedFirst()
-        .forEach(pipeline -> healWithoutStoppingTheNextPipeline(pipeline, today, now));
+        .forEach(pipeline -> healWithoutStoppingTheNextPipeline(pipeline, today, now, prices));
   }
 
   private void healWithoutStoppingTheNextPipeline(
-      NavPipeline pipeline, LocalDate today, LocalTime now) {
+      NavPipeline pipeline, LocalDate today, LocalTime now, OnePriceRefresh prices) {
     try {
-      healPipelineIfNeeded(pipeline, today, now);
+      healPipelineIfNeeded(pipeline, today, now, prices);
     } catch (RuntimeException e) {
       log.error(
           "NavSelfHealJob: recovery failed, continuing with the next pipeline: trigger={},"
@@ -112,7 +113,8 @@ public class NavSelfHealJob {
     }
   }
 
-  private void healPipelineIfNeeded(NavPipeline pipeline, LocalDate today, LocalTime now) {
+  private void healPipelineIfNeeded(
+      NavPipeline pipeline, LocalDate today, LocalTime now, OnePriceRefresh prices) {
     if (now.isBefore(pipeline.trigger().getNavCutoffTime())) {
       log.debug(
           "NavSelfHealJob: skipping pipeline before cutoff: trigger={}, cutoff={}, now={}",
@@ -141,7 +143,7 @@ public class NavSelfHealJob {
         pipeline.funds(),
         today,
         now);
-    navCalculationJob.recoverPipeline(pipeline.trigger(), pipeline.funds());
+    navCalculationJob.recoverPipeline(pipeline.trigger(), pipeline.funds(), prices);
     log.info(
         "NavSelfHealJob: recovery pipeline invoked: trigger={}, date={}",
         pipeline.trigger(),

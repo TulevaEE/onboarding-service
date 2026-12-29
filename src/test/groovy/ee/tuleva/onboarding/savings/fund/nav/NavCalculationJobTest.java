@@ -2,6 +2,7 @@ package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.pipeline.PipelineStep.NAV_CALCULATION;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.pricesStoredBy;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPublication.NOT_SENT;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPublication.SENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.*;
@@ -25,6 +26,7 @@ import ee.tuleva.onboarding.pipeline.PipelineNotifier;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import ee.tuleva.onboarding.savings.NavCalculationCompleted;
 import ee.tuleva.onboarding.time.ClockHolder;
+import ee.tuleva.onboarding.time.MutableClock;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -71,13 +73,78 @@ class NavCalculationJobTest {
 
     LocalDate today = LocalDate.of(2025, 1, 15);
     NavCalculationResult result = buildTestResult(today);
-    when(navCalculationService.calculate(TKF100, today)).thenReturn(result);
+    when(navCalculationService.calculate(eq(TKF100), eq(today), any(NavPriceMoment.class)))
+        .thenReturn(result);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TKF100)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TKF100), job.onePriceRefresh()));
 
     InOrder inOrder = inOrder(fundValueIndexingJob, navCalculationService);
     inOrder.verify(fundValueIndexingJob).refreshForNavCalculation();
-    inOrder.verify(navCalculationService).calculate(TKF100, today);
+    inOrder
+        .verify(navCalculationService)
+        .calculate(eq(TKF100), eq(today), any(NavPriceMoment.class));
+  }
+
+  @Test
+  void anAfternoonSlotRefreshesPricesOnceAndValuesBothFundsWithPricesStoredByTheEndOfThatRefresh() {
+    var clock = new MutableClock(Instant.parse("2025-01-15T13:20:00Z"));
+    var job = jobRunningItsOwnPipelines(clock);
+    willAnswer(invocation -> tickTenSeconds(clock))
+        .given(fundValueIndexingJob)
+        .refreshForNavCalculation();
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    var pricesStoredByTheEndOfTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T13:20:10Z"));
+
+    job.calculateAfternoonNav();
+
+    then(fundValueIndexingJob).should(times(1)).refreshForNavCalculation();
+    then(navCalculationService).should().calculate(TUV100, today, pricesStoredByTheEndOfTheRefresh);
+    then(navCalculationService).should().calculate(TKF100, today, pricesStoredByTheEndOfTheRefresh);
+  }
+
+  @Test
+  void aPillar2SlotRefreshesPricesOnceForBothFunds() {
+    var clock = new MutableClock(Instant.parse("2025-01-15T09:00:00Z"));
+    var job = jobRunningItsOwnPipelines(clock);
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    var pricesStoredByTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T09:00:00Z"));
+
+    job.calculatePillar2Nav();
+
+    then(fundValueIndexingJob).should(times(1)).refreshForNavCalculation();
+    then(navCalculationService).should().calculate(TUK75, today, pricesStoredByTheRefresh);
+    then(navCalculationService).should().calculate(TUK00, today, pricesStoredByTheRefresh);
+  }
+
+  @Test
+  void aSlotWhoseFundsAreAllPublishedDoesNotRefreshPrices() {
+    var clock = new MutableClock(Instant.parse("2025-01-15T13:20:00Z"));
+    var job = jobRunningItsOwnPipelines(clock);
+    given(navReportRepository.existsPublishedByNavDateAndFundCode(any(), any())).willReturn(true);
+
+    job.calculateAfternoonNav();
+
+    then(fundValueIndexingJob).should(never()).refreshForNavCalculation();
+  }
+
+  @Test
+  void pipelinesRecoveredWithOnePriceRefreshShareItsPrices() {
+    var clock = new MutableClock(Instant.parse("2025-01-15T13:30:00Z"));
+    var job = jobRunningItsOwnPipelines(clock);
+    willAnswer(invocation -> tickTenSeconds(clock))
+        .given(fundValueIndexingJob)
+        .refreshForNavCalculation();
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    var prices = job.onePriceRefresh();
+
+    job.recoverPipeline(TUV100, List.of(TUV100), prices);
+    job.recoverPipeline(TKF100, List.of(TKF100), prices);
+
+    var pricesStoredByTheEndOfTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T13:30:10Z"));
+    then(fundValueIndexingJob).should(times(1)).refreshForNavCalculation();
+    then(navCalculationService).should().calculate(TUV100, today, pricesStoredByTheEndOfTheRefresh);
+    then(navCalculationService).should().calculate(TKF100, today, pricesStoredByTheEndOfTheRefresh);
   }
 
   @Test
@@ -86,12 +153,14 @@ class NavCalculationJobTest {
 
     LocalDate today = LocalDate.of(2025, 1, 15);
     NavCalculationResult result = buildTestResult(today);
-    when(navCalculationService.calculate(TKF100, today)).thenReturn(result);
+    when(navCalculationService.calculate(eq(TKF100), eq(today), any(NavPriceMoment.class)))
+        .thenReturn(result);
     given(navPublisher.publish(result)).willReturn(SENT);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TKF100)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TKF100), job.onePriceRefresh()));
 
-    verify(navCalculationService).calculate(TKF100, today);
+    verify(navCalculationService).calculate(eq(TKF100), eq(today), any(NavPriceMoment.class));
     verify(navPublisher).publish(result);
     verify(eventPublisher).publishEvent(new NavCalculationCompleted(List.of(TKF100)));
   }
@@ -102,12 +171,15 @@ class NavCalculationJobTest {
     LocalDate today = LocalDate.of(2025, 1, 15);
     var tuk75Result = buildTestResult(TUK75, today);
     var tuk00Result = buildTestResult(TUK00, today);
-    given(navCalculationService.calculate(TUK75, today)).willReturn(tuk75Result);
-    given(navCalculationService.calculate(TUK00, today)).willReturn(tuk00Result);
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk75Result);
+    given(navCalculationService.calculate(eq(TUK00), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk00Result);
     given(navPublisher.publish(tuk75Result)).willReturn(NOT_SENT);
     given(navPublisher.publish(tuk00Result)).willReturn(SENT);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TUK75, TUK00)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TUK75, TUK00), job.onePriceRefresh()));
 
     then(eventPublisher).should().publishEvent(new NavCalculationCompleted(List.of(TUK00)));
   }
@@ -117,10 +189,12 @@ class NavCalculationJobTest {
     var job = jobOn("2025-01-15T09:00:00Z");
     LocalDate today = LocalDate.of(2025, 1, 15);
     var result = buildTestResult(TUK75, today);
-    given(navCalculationService.calculate(TUK75, today)).willReturn(result);
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
+        .willReturn(result);
     given(navPublisher.publish(result)).willReturn(NOT_SENT);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TUK75)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TUK75), job.onePriceRefresh()));
 
     then(eventPublisher).should(never()).publishEvent(any(NavCalculationCompleted.class));
     then(pipelineTracker).should().stepCompleted(NAV_CALCULATION);
@@ -132,7 +206,8 @@ class NavCalculationJobTest {
 
     LocalDate today = LocalDate.of(2025, 1, 18);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TKF100)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TKF100), job.onePriceRefresh()));
 
     verifyNoInteractions(navCalculationService);
     verifyNoInteractions(navPublisher);
@@ -149,18 +224,22 @@ class NavCalculationJobTest {
         getPillar2Funds().stream().filter(TulevaFund::hasNavCalculation).toList();
 
     TulevaFund firstFund = pillar2Funds.getFirst();
-    when(navCalculationService.calculate(firstFund, today))
+    when(navCalculationService.calculate(eq(firstFund), eq(today), any(NavPriceMoment.class)))
         .thenThrow(new RuntimeException("Price missing"));
 
     for (int i = 1; i < pillar2Funds.size(); i++) {
       var result = buildTestResult(pillar2Funds.get(i), today);
-      when(navCalculationService.calculate(pillar2Funds.get(i), today)).thenReturn(result);
+      when(navCalculationService.calculate(
+              eq(pillar2Funds.get(i)), eq(today), any(NavPriceMoment.class)))
+          .thenReturn(result);
     }
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(pillar2Funds));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(pillar2Funds, job.onePriceRefresh()));
 
     for (int i = 1; i < pillar2Funds.size(); i++) {
-      verify(navCalculationService).calculate(pillar2Funds.get(i), today);
+      verify(navCalculationService)
+          .calculate(eq(pillar2Funds.get(i)), eq(today), any(NavPriceMoment.class));
     }
   }
 
@@ -175,14 +254,19 @@ class NavCalculationJobTest {
         .forEach(
             fund -> {
               var result = buildTestResult(fund, today);
-              when(navCalculationService.calculate(fund, today)).thenReturn(result);
+              when(navCalculationService.calculate(eq(fund), eq(today), any(NavPriceMoment.class)))
+                  .thenReturn(result);
             });
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(getPillar2Funds()));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(getPillar2Funds(), job.onePriceRefresh()));
 
     getPillar2Funds().stream()
         .filter(TulevaFund::hasNavCalculation)
-        .forEach(fund -> verify(navCalculationService).calculate(fund, today));
+        .forEach(
+            fund ->
+                verify(navCalculationService)
+                    .calculate(eq(fund), eq(today), any(NavPriceMoment.class)));
   }
 
   @Test
@@ -196,14 +280,19 @@ class NavCalculationJobTest {
         .forEach(
             fund -> {
               var result = buildTestResult(fund, today);
-              when(navCalculationService.calculate(fund, today)).thenReturn(result);
+              when(navCalculationService.calculate(eq(fund), eq(today), any(NavPriceMoment.class)))
+                  .thenReturn(result);
             });
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(getPillar3Funds()));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(getPillar3Funds(), job.onePriceRefresh()));
 
     getPillar3Funds().stream()
         .filter(TulevaFund::hasNavCalculation)
-        .forEach(fund -> verify(navCalculationService).calculate(fund, today));
+        .forEach(
+            fund ->
+                verify(navCalculationService)
+                    .calculate(eq(fund), eq(today), any(NavPriceMoment.class)));
   }
 
   @Test
@@ -221,13 +310,15 @@ class NavCalculationJobTest {
 
     List<TulevaFund> pillar2Funds =
         getPillar2Funds().stream().filter(TulevaFund::hasNavCalculation).toList();
-    job.onNavCalculationRequested(new RunNavCalculationRequested(pillar2Funds));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(pillar2Funds, job.onePriceRefresh()));
 
     verify(navReportRepository)
         .existsPublishedByNavDateAndFundCode(previousWorkingDay, TUK75.getCode());
     verify(navReportRepository)
         .existsPublishedByNavDateAndFundCode(previousWorkingDay, TUK00.getCode());
-    verify(navCalculationService, never()).calculate(any(TulevaFund.class), any(LocalDate.class));
+    verify(navCalculationService, never())
+        .calculate(any(TulevaFund.class), any(LocalDate.class), any(NavPriceMoment.class));
     verify(navPublisher, never()).publish(any());
     verify(fundValueIndexingJob, never()).refreshForNavCalculation();
   }
@@ -245,11 +336,13 @@ class NavCalculationJobTest {
 
     List<TulevaFund> pillar2Funds =
         getPillar2Funds().stream().filter(TulevaFund::hasNavCalculation).toList();
-    job.onNavCalculationRequested(new RunNavCalculationRequested(pillar2Funds));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(pillar2Funds, job.onePriceRefresh()));
 
     verify(navReportRepository).existsPublishedByNavDateAndFundCode(friday, TUK75.getCode());
     verify(navReportRepository).existsPublishedByNavDateAndFundCode(friday, TUK00.getCode());
-    verify(navCalculationService, never()).calculate(any(TulevaFund.class), any(LocalDate.class));
+    verify(navCalculationService, never())
+        .calculate(any(TulevaFund.class), any(LocalDate.class), any(NavPriceMoment.class));
   }
 
   @Test
@@ -266,12 +359,15 @@ class NavCalculationJobTest {
     when(navReportRepository.existsPublishedByNavDateAndFundCode(
             previousWorkingDay, TUK00.getCode()))
         .thenReturn(false);
-    when(navCalculationService.calculate(TUK00, today)).thenReturn(buildTestResult(TUK00, today));
+    when(navCalculationService.calculate(eq(TUK00), eq(today), any(NavPriceMoment.class)))
+        .thenReturn(buildTestResult(TUK00, today));
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(pillar2Funds));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(pillar2Funds, job.onePriceRefresh()));
 
-    verify(navCalculationService, never()).calculate(TUK75, today);
-    verify(navCalculationService).calculate(TUK00, today);
+    verify(navCalculationService, never())
+        .calculate(eq(TUK75), eq(today), any(NavPriceMoment.class));
+    verify(navCalculationService).calculate(eq(TUK00), eq(today), any(NavPriceMoment.class));
     verify(navPublisher, never()).publish(argThat(r -> r.fund() == TUK75));
   }
 
@@ -285,9 +381,11 @@ class NavCalculationJobTest {
             previousWorkingDay, TKF100.getCode()))
         .thenReturn(true);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TKF100)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TKF100), job.onePriceRefresh()));
 
-    verify(navCalculationService, never()).calculate(TKF100, today);
+    verify(navCalculationService, never())
+        .calculate(eq(TKF100), eq(today), any(NavPriceMoment.class));
     verify(navPublisher, never()).publish(any());
     verify(fundValueIndexingJob, never()).refreshForNavCalculation();
     verify(eventPublisher, never()).publishEvent(any(NavCalculationCompleted.class));
@@ -302,10 +400,12 @@ class NavCalculationJobTest {
             previousWorkingDay, TUK00.getCode()))
         .thenReturn(false, true); // unpublished at pipeline start, published during price refresh
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TUK00)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TUK00), job.onePriceRefresh()));
 
     verify(fundValueIndexingJob).refreshForNavCalculation();
-    verify(navCalculationService, never()).calculate(any(TulevaFund.class), any(LocalDate.class));
+    verify(navCalculationService, never())
+        .calculate(any(TulevaFund.class), any(LocalDate.class), any(NavPriceMoment.class));
     verify(navPublisher, never()).publish(any());
     verify(eventPublisher, never()).publishEvent(any(NavCalculationCompleted.class));
   }
@@ -316,13 +416,15 @@ class NavCalculationJobTest {
 
     LocalDate today = LocalDate.of(2025, 1, 15);
 
-    when(navCalculationService.calculate(TUK75, today))
+    when(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
         .thenThrow(new RuntimeException("Price missing"));
     var tuk00Result = buildTestResult(TUK00, today);
-    when(navCalculationService.calculate(TUK00, today)).thenReturn(tuk00Result);
+    when(navCalculationService.calculate(eq(TUK00), eq(today), any(NavPriceMoment.class)))
+        .thenReturn(tuk00Result);
     given(navPublisher.publish(tuk00Result)).willReturn(SENT);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TUK75, TUK00)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TUK75, TUK00), job.onePriceRefresh()));
 
     verify(eventPublisher).publishEvent(new NavCalculationCompleted(List.of(TUK00)));
   }
@@ -333,12 +435,13 @@ class NavCalculationJobTest {
     var job = jobReportingTo(notificationService, "2025-01-15T09:00:00Z");
     LocalDate today = LocalDate.of(2025, 1, 15);
     NavCalculationResult tuk00Result = buildTestResult(TUK00, today);
-    given(navCalculationService.calculate(TUK75, today))
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
         .willThrow(new RuntimeException("Price missing"));
-    given(navCalculationService.calculate(TUK00, today)).willReturn(tuk00Result);
+    given(navCalculationService.calculate(eq(TUK00), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk00Result);
     given(navPublisher.publish(tuk00Result)).willReturn(SENT);
 
-    job.recoverPipeline(TUK75, List.of(TUK75, TUK00));
+    job.recoverPipeline(TUK75, List.of(TUK75, TUK00), job.onePriceRefresh());
 
     then(navPublisher).should().publish(tuk00Result);
     then(eventPublisher).should().publishEvent(new NavCalculationCompleted(List.of(TUK00)));
@@ -356,10 +459,11 @@ class NavCalculationJobTest {
     var job = jobReportingTo(notificationService, "2025-01-15T09:30:00Z");
     LocalDate today = LocalDate.of(2025, 1, 15);
     var result = buildTestResult(TUK75, today);
-    given(navCalculationService.calculate(TUK75, today)).willReturn(result);
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
+        .willReturn(result);
     given(navPublisher.publish(result)).willReturn(NOT_SENT);
 
-    job.recoverPipeline(TUK75, List.of(TUK75));
+    job.recoverPipeline(TUK75, List.of(TUK75), job.onePriceRefresh());
 
     then(notificationService).shouldHaveNoInteractions();
   }
@@ -371,8 +475,10 @@ class NavCalculationJobTest {
     LocalDate today = LocalDate.of(2025, 1, 15);
     var tuv100Result = buildTestResult(TUV100, today);
     var tkf100Result = buildTestResult(TKF100, today);
-    given(navCalculationService.calculate(TUV100, today)).willReturn(tuv100Result);
-    given(navCalculationService.calculate(TKF100, today)).willReturn(tkf100Result);
+    given(navCalculationService.calculate(eq(TUV100), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuv100Result);
+    given(navCalculationService.calculate(eq(TKF100), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tkf100Result);
     given(navPublisher.publish(tuv100Result)).willReturn(SENT);
     given(navPublisher.publish(tkf100Result)).willReturn(NOT_SENT);
 
@@ -390,12 +496,14 @@ class NavCalculationJobTest {
     LocalDate today = LocalDate.of(2025, 1, 15);
     var tuk75Result = buildTestResult(TUK75, today);
     var tuk00Result = buildTestResult(TUK00, today);
-    given(navCalculationService.calculate(TUK75, today)).willReturn(tuk75Result);
-    given(navCalculationService.calculate(TUK00, today)).willReturn(tuk00Result);
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk75Result);
+    given(navCalculationService.calculate(eq(TUK00), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk00Result);
     given(navPublisher.publish(tuk75Result)).willReturn(NOT_SENT);
     given(navPublisher.publish(tuk00Result)).willReturn(SENT);
 
-    job.recoverPipeline(TUK75, List.of(TUK75, TUK00));
+    job.recoverPipeline(TUK75, List.of(TUK75, TUK00), job.onePriceRefresh());
 
     then(notificationService)
         .should()
@@ -413,10 +521,11 @@ class NavCalculationJobTest {
     given(navReportRepository.existsPublishedByNavDateAndFundCode(previousWorkingDay, "TUK00"))
         .willReturn(true);
     var tuk75Result = buildTestResult(TUK75, today);
-    given(navCalculationService.calculate(TUK75, today)).willReturn(tuk75Result);
+    given(navCalculationService.calculate(eq(TUK75), eq(today), any(NavPriceMoment.class)))
+        .willReturn(tuk75Result);
     given(navPublisher.publish(tuk75Result)).willReturn(NOT_SENT);
 
-    job.recoverPipeline(TUK75, List.of(TUK75, TUK00));
+    job.recoverPipeline(TUK75, List.of(TUK75, TUK00), job.onePriceRefresh());
 
     then(notificationService)
         .should()
@@ -430,7 +539,7 @@ class NavCalculationJobTest {
     given(navReportRepository.existsPublishedByNavDateAndFundCode(any(), any()))
         .willThrow(new IllegalStateException("connection lost"));
 
-    assertThatThrownBy(() -> job.recoverPipeline(TUK75, List.of(TUK75)))
+    assertThatThrownBy(() -> job.recoverPipeline(TUK75, List.of(TUK75), job.onePriceRefresh()))
         .isInstanceOf(IllegalStateException.class);
 
     then(notificationService)
@@ -475,11 +584,13 @@ class NavCalculationJobTest {
         .when(fundValueIndexingJob)
         .refreshForNavCalculation();
     NavCalculationResult result = buildTestResult(today);
-    when(navCalculationService.calculate(TKF100, today)).thenReturn(result);
+    when(navCalculationService.calculate(eq(TKF100), eq(today), any(NavPriceMoment.class)))
+        .thenReturn(result);
 
-    job.onNavCalculationRequested(new RunNavCalculationRequested(List.of(TKF100)));
+    job.onNavCalculationRequested(
+        new RunNavCalculationRequested(List.of(TKF100), job.onePriceRefresh()));
 
-    verify(navCalculationService).calculate(TKF100, today);
+    verify(navCalculationService).calculate(eq(TKF100), eq(today), any(NavPriceMoment.class));
     verify(navPublisher).publish(result);
   }
 
@@ -490,7 +601,7 @@ class NavCalculationJobTest {
     job.calculatePillar2Nav();
 
     for (TulevaFund fund : getPillar2Funds()) {
-      verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(fund)));
+      verify(eventPublisher).publishEvent(requestFor(List.of(fund)));
     }
     verify(pipelineNotifier, times(getPillar2Funds().size())).sendCompleted(any());
   }
@@ -502,8 +613,8 @@ class NavCalculationJobTest {
     job.calculateAfternoonNav();
 
     InOrder inOrder = inOrder(eventPublisher);
-    inOrder.verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(TUV100)));
-    inOrder.verify(eventPublisher).publishEvent(new RunNavCalculationRequested(List.of(TKF100)));
+    inOrder.verify(eventPublisher).publishEvent(requestFor(List.of(TUV100)));
+    inOrder.verify(eventPublisher).publishEvent(requestFor(List.of(TKF100)));
     inOrder.verifyNoMoreInteractions();
     verify(pipelineNotifier, times(2)).sendCompleted(any());
   }
@@ -511,14 +622,11 @@ class NavCalculationJobTest {
   @Test
   void calculateAfternoonNav_stillCalculatesTkf100_whenTuv100PipelineThrows() {
     List<Object> publishedEvents = new ArrayList<>();
-    var job =
-        jobOn(
-            "2025-01-15T13:20:00Z",
-            failingFor(new RunNavCalculationRequested(List.of(TUV100)), publishedEvents));
+    var job = jobOn("2025-01-15T13:20:00Z", failingFor(List.of(TUV100), publishedEvents));
 
     job.calculateAfternoonNav();
 
-    assertThat(publishedEvents).containsExactly(new RunNavCalculationRequested(List.of(TKF100)));
+    assertThat(fundsRequestedIn(publishedEvents)).containsExactly(List.of(TKF100));
     verify(pipelineNotifier, times(2)).sendCompleted(any());
     verify(pipelineTracker, times(2)).clear();
   }
@@ -526,14 +634,11 @@ class NavCalculationJobTest {
   @Test
   void calculatePillar2Nav_stillCalculatesTuk00_whenTuk75PipelineThrows() {
     List<Object> publishedEvents = new ArrayList<>();
-    var job =
-        jobOn(
-            "2025-01-15T09:00:00Z",
-            failingFor(new RunNavCalculationRequested(List.of(TUK75)), publishedEvents));
+    var job = jobOn("2025-01-15T09:00:00Z", failingFor(List.of(TUK75), publishedEvents));
 
     job.calculatePillar2Nav();
 
-    assertThat(publishedEvents).containsExactly(new RunNavCalculationRequested(List.of(TUK00)));
+    assertThat(fundsRequestedIn(publishedEvents)).containsExactly(List.of(TUK00));
     verify(pipelineNotifier, times(2)).sendCompleted(any());
     verify(pipelineTracker, times(2)).clear();
   }
@@ -589,14 +694,57 @@ class NavCalculationJobTest {
         .toList();
   }
 
+  private static Object requestFor(List<TulevaFund> funds) {
+    return argThat(
+        event ->
+            event instanceof RunNavCalculationRequested request && request.funds().equals(funds));
+  }
+
+  private static List<List<TulevaFund>> fundsRequestedIn(List<Object> publishedEvents) {
+    return publishedEvents.stream()
+        .map(RunNavCalculationRequested.class::cast)
+        .map(RunNavCalculationRequested::funds)
+        .toList();
+  }
+
   private static ApplicationEventPublisher failingFor(
-      RunNavCalculationRequested failingRequest, List<Object> publishedEvents) {
+      List<TulevaFund> failingFunds, List<Object> publishedEvents) {
     return event -> {
-      if (event.equals(failingRequest)) {
+      if (event instanceof RunNavCalculationRequested request
+          && request.funds().equals(failingFunds)) {
         throw new IllegalStateException("NAV pipeline failed: event=" + event);
       }
       publishedEvents.add(event);
     };
+  }
+
+  private NavCalculationJob jobRunningItsOwnPipelines(Clock clock) {
+    var job =
+        new NavCalculationJob(
+            navCalculationService,
+            navPublisher,
+            navReportRepository,
+            publicHolidays,
+            fundValueIndexingJob,
+            clock,
+            eventPublisher,
+            pipelineTracker,
+            pipelineNotifier);
+    willAnswer(
+            invocation -> {
+              if (invocation.getArgument(0) instanceof RunNavCalculationRequested request) {
+                job.onNavCalculationRequested(request);
+              }
+              return null;
+            })
+        .given(eventPublisher)
+        .publishEvent(any(Object.class));
+    return job;
+  }
+
+  private static Object tickTenSeconds(MutableClock clock) {
+    clock.tick(10);
+    return null;
   }
 
   private NavCalculationJob jobOn(String instant) {

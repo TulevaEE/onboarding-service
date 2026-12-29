@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund.admin;
 
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.PEP;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequest.Status.PAYOUT_HELD;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestFixture.redemptionRequestFixture;
@@ -27,6 +28,7 @@ import ee.tuleva.onboarding.savings.fund.IbanWhitelistService;
 import ee.tuleva.onboarding.savings.fund.UnattributedPaymentAttributionService;
 import ee.tuleva.onboarding.savings.fund.nav.NavCalculationResult;
 import ee.tuleva.onboarding.savings.fund.nav.NavCalculationService;
+import ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment;
 import ee.tuleva.onboarding.savings.fund.nav.NavPublisher;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionBatchJob;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldService;
@@ -128,7 +130,8 @@ class SavingsFundAdminControllerTest {
   @Test
   void calculateNav_withPublishTrue_calculatesAndPublishes() throws Exception {
     var result = sampleNavResult(LocalDate.of(2026, 2, 17));
-    when(navCalculationService.calculate(TulevaFund.TKF100, LocalDate.of(2026, 2, 17)))
+    when(navCalculationService.calculate(
+            TulevaFund.TKF100, LocalDate.of(2026, 2, 17), USUAL_CUTOFF))
         .thenReturn(result);
 
     mockMvc
@@ -149,7 +152,8 @@ class SavingsFundAdminControllerTest {
   @Test
   void calculateNav_defaultsToNotPublishing() throws Exception {
     var result = sampleNavResult(LocalDate.of(2026, 2, 17));
-    when(navCalculationService.calculate(TulevaFund.TKF100, LocalDate.of(2026, 2, 17)))
+    when(navCalculationService.calculate(
+            TulevaFund.TKF100, LocalDate.of(2026, 2, 17), USUAL_CUTOFF))
         .thenReturn(result);
 
     mockMvc
@@ -175,7 +179,8 @@ class SavingsFundAdminControllerTest {
                 .param("date", "2026-02-17"))
         .andExpect(status().isBadRequest());
 
-    verify(navCalculationService, never()).calculate(any(TulevaFund.class), any(LocalDate.class));
+    verify(navCalculationService, never())
+        .calculate(any(TulevaFund.class), any(LocalDate.class), any(NavPriceMoment.class));
   }
 
   @Test
@@ -189,7 +194,8 @@ class SavingsFundAdminControllerTest {
                 .param("date", "2026-02-17"))
         .andExpect(status().isBadRequest());
 
-    verify(navCalculationService, never()).calculate(any(TulevaFund.class), any(LocalDate.class));
+    verify(navCalculationService, never())
+        .calculate(any(TulevaFund.class), any(LocalDate.class), any(NavPriceMoment.class));
   }
 
   @Test
@@ -207,7 +213,8 @@ class SavingsFundAdminControllerTest {
   @Test
   void calculateNav_withOpsToken_returnsOk() throws Exception {
     var result = sampleNavResult(LocalDate.of(2026, 2, 17));
-    when(navCalculationService.calculate(TulevaFund.TKF100, LocalDate.of(2026, 2, 17)))
+    when(navCalculationService.calculate(
+            TulevaFund.TKF100, LocalDate.of(2026, 2, 17), USUAL_CUTOFF))
         .thenReturn(result);
 
     mockMvc

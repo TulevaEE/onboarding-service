@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.ledger.LedgerParty.PartyType.PERSON;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.ADJUSTMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
@@ -118,7 +119,7 @@ class NavPipelineIntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      var result = navCalculationService.calculate(TKF100, pair.calculationDate);
+      var result = navCalculationService.calculate(TKF100, pair.calculationDate, USUAL_CUTOFF);
       publishedNavDates.add(navData.navDate);
       navPublisher.publish(result);
 
@@ -195,7 +196,7 @@ class NavPipelineIntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      var published = navCalculationService.calculate(TKF100, pair.calculationDate);
+      var published = navCalculationService.calculate(TKF100, pair.calculationDate, USUAL_CUTOFF);
       publishedNavDates.add(navData.navDate);
       navPublisher.publish(published);
       jdbcClient
@@ -325,7 +326,7 @@ class NavPipelineIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result = navCalculationService.calculate(TKF100, calculationDate);
+    var result = navCalculationService.calculate(TKF100, calculationDate, USUAL_CUTOFF);
 
     assertThat(result.cashPosition()).isEqualByComparingTo(feb3Cash);
   }
@@ -513,13 +514,13 @@ class NavPipelineIntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    var result1 = navCalculationService.calculate(TKF100, calc1);
+    var result1 = navCalculationService.calculate(TKF100, calc1, USUAL_CUTOFF);
     assertThat(result1.cashPosition()).isEqualByComparingTo(cash1);
 
-    var result2 = navCalculationService.calculate(TKF100, calc2);
+    var result2 = navCalculationService.calculate(TKF100, calc2, USUAL_CUTOFF);
     assertThat(result2.cashPosition()).isEqualByComparingTo(cash2);
 
-    var result3 = navCalculationService.calculate(TKF100, calc3);
+    var result3 = navCalculationService.calculate(TKF100, calc3, USUAL_CUTOFF);
     assertThat(result3.cashPosition()).isEqualByComparingTo(cash3);
   }
 

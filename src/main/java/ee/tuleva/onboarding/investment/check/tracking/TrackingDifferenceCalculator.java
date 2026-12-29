@@ -234,26 +234,24 @@ class TrackingDifferenceCalculator {
 
   @Nullable
   private NavFlowReconciliation computeNavFlow(TrackingInput input, BigDecimal feeDrag) {
-    var openingNetAssets = input.openingNetAssets();
-    var closingNetAssets = input.closingNetAssets();
+    var netAssets = input.netAssets();
     var previousUnits = input.previousUnits();
     var todayUnits = input.todayUnits();
     var bodHoldings = input.bodHoldings();
-    var bodSecuritiesFraction = input.bodSecuritiesFraction();
     var tradeFlow = requireNonNullElse(input.tradeFlow(), TradeFlow.none());
-    if (openingNetAssets == null
-        || closingNetAssets == null
+    if (netAssets == null
         || previousUnits == null
         || todayUnits == null
         || bodHoldings == null
-        || bodSecuritiesFraction == null
-        || openingNetAssets.signum() <= 0) {
+        || netAssets.opening().signum() <= 0) {
       return null;
     }
 
+    var openingNetAssets = netAssets.opening();
+    var closingNetAssets = netAssets.closing();
     var marketPnl =
-        openingNetAssets
-            .multiply(bodSecuritiesFraction)
+        netAssets
+            .openingSecurities()
             .multiply(impliedSleeveReturn(bodHoldings))
             .setScale(EUR_SCALE, HALF_UP);
     var feeAccrual = feeDrag.negate().multiply(openingNetAssets).setScale(EUR_SCALE, HALF_UP);
@@ -308,8 +306,7 @@ class TrackingDifferenceCalculator {
       @Nullable List<BodHolding> bodHoldings,
       @Nullable Map<String, BigDecimal> bodWeights,
       @Nullable BigDecimal bodSecuritiesFraction,
-      @Nullable BigDecimal openingNetAssets,
-      @Nullable BigDecimal closingNetAssets,
+      @Nullable NetAssets netAssets,
       @Nullable BigDecimal previousUnits,
       @Nullable BigDecimal todayUnits,
       @Nullable TradeFlow tradeFlow,

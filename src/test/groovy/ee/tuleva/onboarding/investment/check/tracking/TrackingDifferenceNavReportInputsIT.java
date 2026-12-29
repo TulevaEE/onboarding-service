@@ -108,6 +108,22 @@ class TrackingDifferenceNavReportInputsIT {
     assertThat(modelPortfolio.navResidualBreach()).isFalse();
   }
 
+  @Test
+  void theBridgeLeavesNothingUnexplainedWhenTheCustodianPricesAHoldingADayBehindTheNav() {
+    storeCustodianDay(WEDNESDAY, "1000000");
+    storeCustodianDay(THURSDAY, "1010000");
+    storeNav(WEDNESDAY, "10.0000", "100.00", WEDNESDAY, "1000000");
+    storeNav(THURSDAY, "10.2000", "102.00", THURSDAY, "1020000");
+
+    var bridge = modelPortfolioCheck(service.checkFund(TUK75, THURSDAY)).navFlow();
+
+    assertThat(bridge).isNotNull();
+    assertThat(bridge.openingNetAssets()).isEqualByComparingTo("1000000");
+    assertThat(bridge.closingNetAssets()).isEqualByComparingTo("1020000");
+    assertThat(bridge.marketPnl()).isEqualByComparingTo("20000");
+    assertThat(bridge.unexplained()).isEqualByComparingTo("0");
+  }
+
   private static TrackingDifferenceResult modelPortfolioCheck(FundCheck check) {
     return check.results().stream()
         .filter(result -> result.checkType() == MODEL_PORTFOLIO)

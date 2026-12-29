@@ -15,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockReset;
   SecurityDataBuilder.class,
   HoldingPrices.class,
   NavReportHoldings.class,
+  NavNetAssets.class,
   BenchmarkCheckBuilder.class,
   BenchmarkPrices.class,
   BenchmarkLegResolver.class,

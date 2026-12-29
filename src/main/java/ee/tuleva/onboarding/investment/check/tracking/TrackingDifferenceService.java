@@ -64,6 +64,7 @@ class TrackingDifferenceService {
   private final TrackingDifferenceCalculator calculator;
   private final FundNavQueryService fundNavQueryService;
   private final SecurityDataBuilder securityDataBuilder;
+  private final NavNetAssets navNetAssets;
   private final ConsecutiveBreachTracker consecutiveBreachTracker;
   private final BenchmarkCheckBuilder benchmarkCheckBuilder;
   private final StaleFundReturnDetector staleFundReturnDetector;
@@ -358,8 +359,13 @@ class TrackingDifferenceService {
             .bodHoldings(bodHoldings)
             .bodWeights(SecurityDataBuilder.beginningOfDayWeights(bodPositions, bodTotalSecurities))
             .bodSecuritiesFraction(bodSecuritiesFraction)
-            .openingNetAssets(previousTotalNav)
-            .closingNetAssets(totalNav)
+            .netAssets(
+                navNetAssets.between(
+                    fund,
+                    previousDate,
+                    checkDate,
+                    new CustodianNetAssets(previousTotalNav, bodTotalSecurities),
+                    new CustodianNetAssets(totalNav, totalSecurities)))
             .previousUnits(unitsOutstanding(fund, previousDate))
             .todayUnits(unitsOutstanding(fund, checkDate))
             .tradeFlow(TradeFlow.between(blendedSecurities, bodPositions, positions))

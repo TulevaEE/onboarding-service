@@ -155,6 +155,7 @@ class TrackingDifferenceServiceTest {
             fundNavQueryService,
             new SecurityDataBuilder(
                 new HoldingPrices(navReportHoldings, positionPriceResolver, publicHolidays)),
+            new NavNetAssets(navReportHoldings),
             consecutiveBreachTracker,
             new BenchmarkCheckBuilder(
                 calculator,

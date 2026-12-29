@@ -884,8 +884,7 @@ class TrackingDifferenceCalculatorTest {
                 new BigDecimal("1.02"),
                 new BigDecimal("1.00"),
                 bodHolding("IE00A", new BigDecimal("1.00"), "102", "100"))
-            .openingNetAssets(new BigDecimal("1000000"))
-            .closingNetAssets(new BigDecimal("1122000"))
+            .netAssets(netAssets("1000000", "1000000", "1122000"))
             .previousUnits(new BigDecimal("1000000"))
             .todayUnits(new BigDecimal("1100000"))
             .build();
@@ -907,8 +906,7 @@ class TrackingDifferenceCalculatorTest {
                 new BigDecimal("1.25"),
                 new BigDecimal("1.00"),
                 bodHolding("IE00A", new BigDecimal("1.00"), "100", "100"))
-            .openingNetAssets(new BigDecimal("1000000"))
-            .closingNetAssets(new BigDecimal("1000000"))
+            .netAssets(netAssets("1000000", "1000000", "1000000"))
             .previousUnits(new BigDecimal("1000000"))
             .todayUnits(new BigDecimal("800000"))
             .build();
@@ -931,8 +929,7 @@ class TrackingDifferenceCalculatorTest {
                 new BigDecimal("1.25"),
                 new BigDecimal("1.00"),
                 bodHolding("IE00A", new BigDecimal("1.00"), "100", "100"))
-            .openingNetAssets(new BigDecimal("1000000"))
-            .closingNetAssets(new BigDecimal("1000000"))
+            .netAssets(netAssets("1000000", "1000000", "1000000"))
             .previousUnits(new BigDecimal("1000000"))
             .todayUnits(new BigDecimal("800000"))
             .build();
@@ -953,8 +950,7 @@ class TrackingDifferenceCalculatorTest {
                 new BigDecimal("1.00"),
                 bodHolding("IE00A", new BigDecimal("0.50"), "102", "100"),
                 bodHolding("IE00B", new BigDecimal("0.50"), "50", "50"))
-            .openingNetAssets(new BigDecimal("1000000"))
-            .closingNetAssets(new BigDecimal("1010000"))
+            .netAssets(netAssets("1000000", "1000000", "1010000"))
             .previousUnits(new BigDecimal("1000000"))
             .todayUnits(new BigDecimal("1000000"))
             .build();
@@ -976,8 +972,7 @@ class TrackingDifferenceCalculatorTest {
                 new BigDecimal("1.00"),
                 bodHolding("IE00A", new BigDecimal("1.00"), "101", "100"))
             .bodSecuritiesFraction(new BigDecimal("1.08"))
-            .openingNetAssets(new BigDecimal("1000000"))
-            .closingNetAssets(new BigDecimal("1010800"))
+            .netAssets(netAssets("1080000", "1000000", "1010800"))
             .previousUnits(new BigDecimal("1000000"))
             .todayUnits(new BigDecimal("1000000"))
             .build();
@@ -990,6 +985,31 @@ class TrackingDifferenceCalculatorTest {
     assertThat(flow.marketPnl()).isEqualByComparingTo(new BigDecimal("10800"));
     assertThat(flow.unexplained()).isEqualByComparingTo(BigDecimal.ZERO);
     assertThat(result.get().navResidualBreach()).isFalse();
+  }
+
+  @Test
+  void navFlowMeasuresTheMarketMoveOnTheSecuritiesValueItIsGiven() {
+    var input =
+        navFlowInput(
+                new BigDecimal("1.02"),
+                new BigDecimal("1.00"),
+                bodHolding("IE00A", new BigDecimal("1.00"), "102", "100"))
+            .bodSecuritiesFraction(new BigDecimal("0.95"))
+            .netAssets(netAssets("1000000", "1000000", "1020000"))
+            .previousUnits(new BigDecimal("1000000"))
+            .todayUnits(new BigDecimal("1000000"))
+            .build();
+
+    var flow = calculator.calculate(input).orElseThrow().navFlow();
+
+    assertThat(flow).isNotNull();
+    assertThat(flow.marketPnl()).isEqualByComparingTo(new BigDecimal("20000"));
+    assertThat(flow.unexplained()).isEqualByComparingTo(BigDecimal.ZERO);
+  }
+
+  private static NetAssets netAssets(String openingSecurities, String opening, String closing) {
+    return new NetAssets(
+        new BigDecimal(openingSecurities), new BigDecimal(opening), new BigDecimal(closing));
   }
 
   private TrackingInput.TrackingInputBuilder navFlowInput(

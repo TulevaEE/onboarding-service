@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,20 @@ class PendingOrderImpactService {
 
     private boolean notYetShown() {
       return units == InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
+    }
+
+    boolean leavesItsCashUncertain(TransactionOrder order, LocalDate positionDate) {
+      return InPositionReport.isAFundFillTheReportMayBookOnlyTheNextDay(
+              order, execution, positionDate)
+          && carriesAKnownAmount()
+          && (cash == InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED
+              || (cash == InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH
+                  && aSaleWhoseUnitsTheReportMayStillHold(order)));
+    }
+
+    private boolean carriesAKnownAmount() {
+      BigDecimal total = execution.getTotalConsideration();
+      return total != null && total.signum() != 0;
     }
 
     boolean bookedIn(Set<Long> executionIdsInTheBalance) {
@@ -104,6 +119,7 @@ class PendingOrderImpactService {
               unfilledValue,
               InPositionReport.ofUnfilledRemainder(order, positionDate));
       BigDecimal inTheBalance = cashOfFills(order, booked);
+      unreported.addCashLeftUncertain(order, notYetBooked, positionDate);
       if (order.getTransactionType() == BUY) {
         unreported.addPurchase(order, fills, unfilledValue);
         pendingBuys = pendingBuys.add(cash);
@@ -168,6 +184,15 @@ class PendingOrderImpactService {
     private final Map<String, BigDecimal> buyValuesWithoutUnits = new HashMap<>();
     private final Map<String, BigDecimal> sellQuantities = new HashMap<>();
     private final Map<String, BigDecimal> sellValues = new HashMap<>();
+    private final List<CashLeftUncertain> cashLeftUncertain = new ArrayList<>();
+
+    void addCashLeftUncertain(
+        TransactionOrder order, List<ClassifiedFill> fills, LocalDate positionDate) {
+      fills.stream()
+          .filter(fill -> fill.leavesItsCashUncertain(order, positionDate))
+          .map(fill -> new CashLeftUncertain(order, fill.execution()))
+          .forEach(cashLeftUncertain::add);
+    }
 
     void addPurchase(TransactionOrder order, List<ClassifiedFill> fills, BigDecimal unfilledValue) {
       String isin = order.getInstrumentIsin();
@@ -221,7 +246,8 @@ class PendingOrderImpactService {
           sellsInTheBalance,
           Map.copyOf(sellQuantities),
           Map.copyOf(sellValues),
-          Map.copyOf(buyValuesWithoutUnits));
+          Map.copyOf(buyValuesWithoutUnits),
+          List.copyOf(cashLeftUncertain));
     }
 
     private static boolean addsUnits(TransactionOrder order, ClassifiedFill fill) {

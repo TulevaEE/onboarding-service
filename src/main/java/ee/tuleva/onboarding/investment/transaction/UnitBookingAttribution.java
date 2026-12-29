@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.transaction.InPositionReport.MAYBE
 import static ee.tuleva.onboarding.investment.transaction.InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
 import static ee.tuleva.onboarding.investment.transaction.InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH;
 import static java.math.BigDecimal.ONE;
+import static java.math.BigDecimal.TWO;
 import static java.math.BigDecimal.ZERO;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toMap;
@@ -36,6 +37,8 @@ final class UnitBookingAttribution {
                           before ->
                               !isinsAnEarlierFillMayAlsoHaveMoved.contains(isinFills.getKey()))
                       .filter(before -> allOnOneSide(isinFills.getValue()))
+                      .filter(
+                          before -> isinFills.getValue().stream().allMatch(FundFill::unitsAreKnown))
                       .map(
                           before ->
                               booking(
@@ -60,7 +63,7 @@ final class UnitBookingAttribution {
   }
 
   private static InPositionReport booking(BigDecimal reportedChange, BigDecimal filled) {
-    if (withinTheRounding(filled, ZERO)) {
+    if (tooSmallToTellFromTheRounding(filled)) {
       return MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED;
     }
     if (withinTheRounding(reportedChange, filled)) {
@@ -70,6 +73,10 @@ final class UnitBookingAttribution {
       return NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
     }
     return MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED;
+  }
+
+  private static boolean tooSmallToTellFromTheRounding(BigDecimal filled) {
+    return filled.abs().compareTo(SEB_ROUNDS_LARGE_HOLDINGS_WITHIN_A_UNIT.multiply(TWO)) <= 0;
   }
 
   private static boolean withinTheRounding(BigDecimal units, BigDecimal other) {

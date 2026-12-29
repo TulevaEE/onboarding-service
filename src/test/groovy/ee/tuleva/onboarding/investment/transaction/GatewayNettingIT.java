@@ -255,6 +255,197 @@ class GatewayNettingIT {
         .isEqualByComparingTo("200000.00");
   }
 
+  @Test
+  void aSameDayFundSaleTheBankAlreadyCredited_warnsOfNothingBecauseItsProceedsAreInTheBalance() {
+    var order = sameDayFundSale();
+    bankBooks(TUK75, "FUND-SELL", "50000.00", TODAY);
+    var bookings =
+        fundFill(
+            order,
+            InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    assertThat(uncertainFundFillWarnings(bookings)).isEmpty();
+  }
+
+  @Test
+  void aSameDayFundSaleWhoseBankCreditIsKeptOut_warnsOfNothingBecauseTheCreditIsListedApart() {
+    var order = sameDayFundSale();
+    bankBooks(TUK75, "FUND-SELL", "50000.00", TODAY);
+    var bookings =
+        fundFill(
+            order,
+            InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    assertThat(uncertainFundFillWarnings(bookings)).isEmpty();
+  }
+
+  @Test
+  void aSameDayFundSaleTheBankHasNotCreditedYet_warnsThatItsProceedsAreLeftOut() {
+    var order = sameDayFundSale();
+    var bookings =
+        fundFill(
+            order,
+            InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    assertThat(uncertainFundFillWarnings(bookings))
+        .containsExactly(
+            new CalculationWarning(
+                CalculationWarningType.UNCERTAIN_FUND_FILL,
+                "⚠️ The position report may already show this fund sale, its proceeds are left"
+                    + " out, so the cash after the trades may be understated by up to the amount:"
+                    + " fund=TUK75, isin=IE00BFG1TM61, reference=FUND-SELL,"
+                    + " reportedDate=2026-11-19, amount=50000.00"));
+  }
+
+  @Test
+  void aSameDayFundSaleSebListedWithoutATotal_warnsOfNothingBecauseNoCashWasHeldBack() {
+    var order = sameDayFundSale();
+    var fill = executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst();
+    fill.setTotalConsideration(null);
+    executionRepository.saveAndFlush(fill);
+    var bookings =
+        fundFill(
+            order,
+            InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    assertThat(uncertainFundFillWarnings(bookings)).isEmpty();
+  }
+
+  @Test
+  void aCreditedFundSaleTheReportMayLack_warnsHowMuchOfTheOtherReceivablesItsNettingTakes() {
+    var order = sameDayFundSale();
+    bankBooks(TUK75, "FUND-SELL", "50000.00", TODAY);
+    var settlements =
+        settlementsReader.read(
+            window(),
+            fundFill(
+                order,
+                InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+                InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH));
+
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("80000.00"))))
+        .containsExactly(
+            new CalculationWarning(
+                CalculationWarningType.UNCERTAIN_FUND_FILL,
+                "⚠️ SEB credited a fund sale the position report may not show yet, the credit is"
+                    + " netted against the report's receivables anyway, so the cash after the"
+                    + " trades may be understated by up to the amount: fund=TUK75,"
+                    + " references=[FUND-SELL], amount=50000.00"));
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("30000.00"))))
+        .extracting(CalculationWarning::message)
+        .singleElement()
+        .asString()
+        .endsWith("amount=30000.00");
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("0.00"))))
+        .isEmpty();
+  }
+
+  @Test
+  void aCreditedFundSaleTheReportClearlyShows_warnsOfNothingAboutItsNetting() {
+    var order = sameDayFundSale();
+    bankBooks(TUK75, "FUND-SELL", "50000.00", TODAY);
+    var settlements =
+        settlementsReader.read(
+            window(),
+            fundFill(
+                order,
+                InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH,
+                InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH));
+
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("80000.00"))))
+        .isEmpty();
+  }
+
+  @Test
+  void aPaidFundBuyTheReportMayAlreadyCarry_warnsHowMuchOfItsPayableStaysReservedAnyway() {
+    var order = sameDayFundBuy();
+    bankBooks(TUK75, "FUND-BUY", "-50000.00", TODAY);
+    var settlements =
+        settlementsReader.read(
+            window(),
+            fundFill(
+                order,
+                InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+                InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH));
+
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("80000.00"), new BigDecimal("0.00"))))
+        .containsExactly(
+            new CalculationWarning(
+                CalculationWarningType.UNCERTAIN_FUND_FILL,
+                "⚠️ SEB paid a fund purchase the position report may already carry, the report's"
+                    + " payables stay reserved anyway, so the cash after the trades may be"
+                    + " understated by up to the amount: fund=TUK75, references=[FUND-BUY],"
+                    + " amount=50000.00"));
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("0.00"), new BigDecimal("0.00"))))
+        .isEmpty();
+  }
+
+  @Test
+  void aPaidFundBuyTheReportClearlyLacks_warnsOfNothingAboutItsPayable() {
+    var order = sameDayFundBuy();
+    bankBooks(TUK75, "FUND-BUY", "-50000.00", TODAY);
+    var settlements =
+        settlementsReader.read(
+            window(),
+            fundFill(
+                order,
+                InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+                InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH));
+
+    assertThat(
+            settlements.uncertainSettlementWarnings(
+                new UnsettledTrades(new BigDecimal("80000.00"), new BigDecimal("0.00"))))
+        .isEmpty();
+  }
+
+  private TransactionOrder sameDayFundBuy() {
+    var order = filled(BUY, "FUND-BUY", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    return orderRepository.save(order);
+  }
+
+  private TransactionOrder sameDayFundSale() {
+    var order = filled(SELL, "FUND-SELL", REPORT_DATE);
+    order.setInstrumentType(InstrumentType.FUND);
+    return orderRepository.save(order);
+  }
+
+  private FundFillBookings fundFill(
+      TransactionOrder order, InPositionReport cash, InPositionReport units) {
+    Long executionId =
+        executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst().getId();
+    return new FundFillBookings(Map.of(executionId, cash), Map.of(executionId, units));
+  }
+
+  private List<CalculationWarning> uncertainFundFillWarnings(FundFillBookings bookings) {
+    var settlements = settlementsReader.read(window(), bookings);
+    return pendingOrderImpactService
+        .calculate(
+            TUK75,
+            TODAY,
+            REPORT_DATE,
+            TradePrepPricingFixture.noResolvedPrices(),
+            settlements.carriedByPendingFills(),
+            bookings)
+        .warningsExceptFor(settlements.settledByTheBank());
+  }
+
   private FundFillBookings cashOf(TransactionOrder order, InPositionReport cash) {
     Long executionId =
         executionRepository.findByOrderIdIn(List.of(order.getId())).getFirst().getId();

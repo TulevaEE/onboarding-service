@@ -47,6 +47,36 @@ class UnitBookingAttributionTest {
   }
 
   @Test
+  void aFillTooSmallToTellFromTheRounding_leavesTheFillUncertain() {
+    var tinyFill =
+        new FundFill(752L, BFG1, BUY, new BigDecimal("1.5"), new BigDecimal("30.00"), "DLA752");
+
+    assertThat(
+            UnitBookingAttribution.of(
+                List.of(tinyFill),
+                Set.of(),
+                Optional.of(Map.of(BFG1, new BigDecimal("18811874.0"))),
+                Map.of(BFG1, new BigDecimal("18811874.1"))))
+        .isEqualTo(Map.of(752L, MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED));
+  }
+
+  @Test
+  void aFillWhoseUnitsSebDidNotList_leavesEveryFillOfItsIsinUncertain() {
+    var withoutUnits = new FundFill(751L, BFG1, BUY, null, new BigDecimal("500000.00"), "DLA751");
+
+    assertThat(
+            UnitBookingAttribution.of(
+                List.of(BUY_FILL, withoutUnits),
+                Set.of(),
+                Optional.of(Map.of(BFG1, new BigDecimal("8706778.11"))),
+                Map.of(BFG1, new BigDecimal("8812153.61"))))
+        .isEqualTo(
+            Map.of(
+                752L, MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+                751L, MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED));
+  }
+
+  @Test
   void holdingGrownByTheFilledUnits_booksTheFillsUnitsInTheReport() {
     assertThat(
             UnitBookingAttribution.of(

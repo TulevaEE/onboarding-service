@@ -127,7 +127,10 @@ public class TransactionInputService {
             fundFills);
     var assembled = positionAssembler.assemble(fund, positionDate, pendingOrders, pricing);
     List<PositionSnapshot> positions = assembled.positions();
-    List<CalculationWarning> inputWarnings = new ArrayList<>();
+    List<CalculationWarning> inputWarnings =
+        new ArrayList<>(
+            pendingOrders.warningsExceptFor(
+                settlements.map(TradeSettlementsInTheBalance::settledByTheBank).orElse(Set.of())));
     var accruedFeeReader = new AccruedFeeReader(feeAccrualRepository, feeChargedToFundPolicy);
     BigDecimal managementFee =
         accruedFeeReader.accruedFees(fund, asOfDate, FeeType.MANAGEMENT, inputWarnings);
@@ -183,6 +186,9 @@ public class TransactionInputService {
             .map(inTheBalance -> inTheBalance.net(reportedTrades))
             .orElse(new Netted<>(reportedTrades, reportedTrades));
     UnsettledTrades unsettledTrades = nettedTrades.after();
+    settlements
+        .map(inTheBalance -> inTheBalance.uncertainSettlementWarnings(reportedTrades))
+        .ifPresent(inputWarnings::addAll);
     liabilities = liabilities.add(pendingOrders.pendingBuys()).add(unsettledTrades.payables());
     receivables = receivables.add(pendingOrders.pendingSells()).add(unsettledTrades.receivables());
 

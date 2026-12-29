@@ -16,8 +16,8 @@ record FundFill(
     long executionId,
     String isin,
     TransactionType side,
-    BigDecimal units,
-    BigDecimal cash,
+    @Nullable BigDecimal units,
+    @Nullable BigDecimal cash,
     @Nullable String reference) {
 
   static Stream<FundFill> reportedOn(
@@ -41,16 +41,21 @@ record FundFill(
         requireNonNull(execution.getId(), "Fund fill without an id: orderId=" + order.getId()),
         order.getInstrumentIsin(),
         order.getTransactionType(),
-        execution.getExecutedQuantity() == null
-            ? BigDecimal.ZERO
-            : execution.getExecutedQuantity().abs(),
-        execution.getTotalConsideration() == null
-            ? BigDecimal.ZERO
-            : execution.getTotalConsideration().abs(),
+        absOf(execution.getExecutedQuantity()),
+        absOf(execution.getTotalConsideration()),
         execution.getBrokerTransactionId());
   }
 
+  private static @Nullable BigDecimal absOf(@Nullable BigDecimal amount) {
+    return amount == null ? null : amount.abs();
+  }
+
+  boolean unitsAreKnown() {
+    return units != null;
+  }
+
   BigDecimal unitChange() {
-    return side == SELL ? units.negate() : units;
+    BigDecimal known = requireNonNull(units, "Fund fill without units: executionId=" + executionId);
+    return side == SELL ? known.negate() : known;
   }
 }

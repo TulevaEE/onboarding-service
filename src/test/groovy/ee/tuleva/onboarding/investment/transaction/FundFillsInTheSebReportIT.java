@@ -207,6 +207,70 @@ class FundFillsInTheSebReportIT {
   }
 
   @Test
+  void aBuyWhoseAmountSebCorrectedAfterTheListing_warnsHowMuchCashIsReservedOnlyToBeSafe() {
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+    fill.setTotalConsideration(new BigDecimal("4249013.00"));
+    executionRepository.saveAndFlush(fill);
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+
+    var impact =
+        service.calculate(
+            TUK75,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            reader.read(TUK75, POSITION_DATE, AS_OF_DATE));
+
+    assertThat(impact.warningsExceptFor(Set.of()))
+        .containsExactly(
+            new CalculationWarning(
+                CalculationWarningType.UNCERTAIN_FUND_FILL,
+                "⚠️ The position report may already carry this fund purchase, its cash is"
+                    + " reserved anyway, so the cash after the trades may be understated by up to"
+                    + " the amount: fund=TUK75, isin=IE00BFG1TM61, reference=DLA1300752,"
+                    + " reportedDate=2026-12-21, amount=4249013.00"));
+  }
+
+  @Test
+  void buysTheReportClearlyShowsOrLacks_warnOfNothing() {
+    seedHolding(POSITION_DATE, INDEX_FUND, "100000.00");
+    seedTradePayables(ETF_BUY);
+
+    var impact =
+        service.calculate(
+            TUK75,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            reader.read(TUK75, POSITION_DATE, AS_OF_DATE));
+
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  @Test
+  void aBuyAlreadyMarkedSettledWhoseCashTheReportCarries_isStillJudgedAgainstTheReport() {
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+    TransactionOrder order = orderRepository.findById(fill.getOrderId()).orElseThrow();
+    order.setOrderStatus(OrderStatus.SETTLED);
+    orderRepository.saveAndFlush(order);
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(
+            bookings.cashOf(
+                fill,
+                InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED))
+        .isEqualTo(InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+  }
+
+  @Test
   void aSaleAlreadyMarkedSettledWhoseUnitsTheReportStillHolds_stillReservesTheSoldUnits() {
     String soldFund = "IE00BKPTWY98";
     seedHolding(PREVIOUS_REPORT_DATE, soldFund, "50000.00");

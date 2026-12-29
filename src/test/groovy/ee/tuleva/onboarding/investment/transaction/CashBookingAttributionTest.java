@@ -73,6 +73,25 @@ class CashBookingAttributionTest {
   }
 
   @Test
+  void aFillWhoseTotalSebDidNotList_leavesEveryFillOfItsSideUncertain() {
+    var withoutTotal =
+        new FundFill(752L, "IE00BFG1TM61", BUY, new BigDecimal("105375.50"), null, "DLA752");
+
+    var bookings =
+        CashBookingAttribution.of(
+            TUK75,
+            List.of(BKPT_BUY, withoutTotal),
+            tradeList(BKPT_LISTED, BFG1_LISTED, ETF_LISTED),
+            new UnsettledTrades(new BigDecimal("2615522.46"), ZERO));
+
+    assertThat(bookings)
+        .isEqualTo(
+            Map.of(
+                751L, MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+                752L, MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED));
+  }
+
+  @Test
   void payablesShortByAnAmountNoFundFillAddsUpTo_leaveEveryFillUncertain() {
     var bookings =
         CashBookingAttribution.of(

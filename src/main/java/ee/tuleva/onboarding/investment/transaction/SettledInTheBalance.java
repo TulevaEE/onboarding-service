@@ -22,21 +22,25 @@ sealed interface SettledInTheBalance {
         fundFills.cashOf(execution, InPositionReport.ofFill(order, execution, reportDate));
     if (cash != SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH
         && fundFills.mayStillHoldTheUnitsSoldBy(order, execution)) {
-      return new SoldUnitsMayStillBeHeld(booking);
+      return new SoldUnitsMayStillBeHeld(booking, execution.getId());
     }
     return cash.cashToCount(order, BigDecimal.ONE).signum() != 0
-        ? new CarriedByAPendingFill(booking, execution.getId())
-        : new AgainstTheReportRows(booking);
+        ? new CarriedByAPendingFill(booking, execution.getId(), cash)
+        : new AgainstTheReportRows(booking, execution.getId(), cash);
   }
 
-  record AgainstTheReportRows(TradeSettlementBooking booking) implements SettledInTheBalance {}
+  record AgainstTheReportRows(
+      TradeSettlementBooking booking, Long executionId, InPositionReport cash)
+      implements SettledInTheBalance {}
 
-  record CarriedByAPendingFill(TradeSettlementBooking booking, Long executionId)
+  record CarriedByAPendingFill(
+      TradeSettlementBooking booking, Long executionId, InPositionReport cash)
       implements SettledInTheBalance {}
 
   record Unmatched(TradeSettlementBooking booking) implements SettledInTheBalance {}
 
   record NotClassified(TradeSettlementBooking booking) implements SettledInTheBalance {}
 
-  record SoldUnitsMayStillBeHeld(TradeSettlementBooking booking) implements SettledInTheBalance {}
+  record SoldUnitsMayStillBeHeld(TradeSettlementBooking booking, Long executionId)
+      implements SettledInTheBalance {}
 }

@@ -145,9 +145,11 @@ final class CashBookingAttribution {
   }
 
   private static boolean isListedAs(FundFill fill, OpenTrade trade) {
+    BigDecimal cash = fill.cash();
     return fill.reference() != null
         && fill.reference().equals(trade.reference())
-        && withinACent(fill.cash(), trade.total());
+        && cash != null
+        && withinACent(cash, trade.total());
   }
 
   private static boolean withinACent(BigDecimal amount, BigDecimal other) {

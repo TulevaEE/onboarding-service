@@ -80,11 +80,11 @@ class FundFillBookingReader {
       TulevaFund fund, LocalDate positionDate, LocalDate asOfDate) {
     List<TransactionOrder> orders =
         List.copyOf(
-            Stream.concat(
-                    orderRepository
-                        .findSalesTheReportMayNotShowYet(fund, positionDate, asOfDate)
-                        .stream(),
-                    orderRepository.findUnsettledOrders(fund, asOfDate).stream())
+            Stream.of(
+                    orderRepository.findSalesTheReportMayNotShowYet(fund, positionDate, asOfDate),
+                    orderRepository.findStillListedWithAFillReportedOn(fund, positionDate),
+                    orderRepository.findUnsettledOrders(fund, asOfDate))
+                .flatMap(List::stream)
                 .filter(order -> order.getId() != null)
                 .collect(
                     toMap(

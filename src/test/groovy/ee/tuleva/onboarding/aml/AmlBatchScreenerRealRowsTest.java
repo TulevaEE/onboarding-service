@@ -4,6 +4,8 @@ import static ee.tuleva.onboarding.aml.AmlCheckType.POLITICALLY_EXPOSED_PERSON_A
 import static ee.tuleva.onboarding.aml.AmlCheckType.SANCTION;
 import static ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerFixture.entityBuilder;
 import static ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerFixture.unitOwnerBalanceEmbeddableBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.BDDMockito.given;
@@ -39,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 class AmlBatchScreenerRealRowsTest {
 
   private static final String HOLDER = "38001085718";
+  private static final String GUARDIAN = "39107050268";
   private static final ThirdPillarHolder EXPECTED_HOLDER =
       new ThirdPillarHolder(HOLDER, "Mari", "Maasikas", "EE");
   private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
@@ -48,6 +51,7 @@ class AmlBatchScreenerRealRowsTest {
 
   private final PepAndSanctionCheckService pepAndSanctionCheckService =
       mock(PepAndSanctionCheckService.class);
+  private final ThirdPillarGuardians thirdPillarGuardians = mock(ThirdPillarGuardians.class);
   private AmlBatchScreener amlBatchScreener;
 
   @BeforeEach
@@ -69,6 +73,7 @@ class AmlBatchScreenerRealRowsTest {
             new ThirdPillarAnalytics(
                 mock(AnalyticsThirdPillarTransactionRepository.class), unitOwnerRepository),
             mock(SavingsFundCustomers.class),
+            thirdPillarGuardians,
             mock(UserRepository.class),
             mock(OperationsNotificationService.class),
             sanctionAndPepScreener,
@@ -107,6 +112,23 @@ class AmlBatchScreenerRealRowsTest {
     amlBatchScreener.runAmlChecksOnThirdPillarHoldersWithoutRecentScreening();
 
     verify(pepAndSanctionCheckService).match(EXPECTED_HOLDER, Countries.of("EE"));
+  }
+
+  @Test
+  void recordsBothChecksOfAGuardianWhoHoldsNoUnitsAndNoneOfOneWhoDoes() {
+    given(thirdPillarGuardians.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen(HOLDER, "Mari", "Maasikas"),
+                new GuardianToScreen(GUARDIAN, "Mati", "Maasikas")));
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    assertThat(amlCheckRepository.findAll())
+        .extracting(AmlCheck::getPersonalCode, AmlCheck::getType, AmlCheck::isSuccess)
+        .containsExactlyInAnyOrder(
+            tuple(GUARDIAN, SANCTION, true),
+            tuple(GUARDIAN, POLITICALLY_EXPOSED_PERSON_AUTO, true));
   }
 
   private void saveCheck(AmlCheckType type) {

@@ -2,8 +2,8 @@ package ee.tuleva.onboarding.savings.fund;
 
 import static java.util.stream.Collectors.toMap;
 
-import ee.tuleva.onboarding.aml.SavingsFundCustomers;
 import ee.tuleva.onboarding.aml.GuardianToScreen;
+import ee.tuleva.onboarding.aml.SavingsFundCustomers;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import java.util.LinkedHashMap;

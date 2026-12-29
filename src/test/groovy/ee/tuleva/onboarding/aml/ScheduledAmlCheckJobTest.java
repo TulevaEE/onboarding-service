@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.aml;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -33,6 +36,28 @@ class ScheduledAmlCheckJobTest {
 
     // then
     verify(amlBatchScreener, times(1)).runAmlChecksOnSavingsFundCustomers();
+  }
+
+  @Test
+  void run_screensTheThirdPillarGuardiansLastSoTheirFailureStopsNoOtherPopulation() {
+    scheduledAmlCheckJob.run();
+
+    var inOrder = inOrder(amlBatchScreener);
+    inOrder.verify(amlBatchScreener).runAmlChecksOnThirdPillarCustomers();
+    inOrder.verify(amlBatchScreener).runAmlChecksOnSavingsFundCustomers();
+    inOrder.verify(amlBatchScreener).runAmlChecksOnRemainingThirdPillarGuardians();
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  void run_screensTheThirdPillarGuardiansEvenWhenTheSavingsFundsScreeningFails() {
+    willThrow(new IllegalStateException())
+        .given(amlBatchScreener)
+        .runAmlChecksOnSavingsFundCustomers();
+
+    assertThatThrownBy(() -> scheduledAmlCheckJob.run()).isInstanceOf(IllegalStateException.class);
+
+    verify(amlBatchScreener).runAmlChecksOnRemainingThirdPillarGuardians();
   }
 
   @Test

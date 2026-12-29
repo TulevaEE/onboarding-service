@@ -58,6 +58,7 @@ class AmlBatchScreenerTest {
   @Mock private PepAndSanctionCheckService pepAndSanctionCheckService;
   @Mock private ThirdPillarAnalytics thirdPillarAnalytics;
   @Mock private SavingsFundCustomers savingsFundCustomers;
+  @Mock private ThirdPillarGuardians thirdPillarGuardians;
   @Mock private UserRepository userRepository;
   @Mock private KycCountryService kycCountryService;
   @Mock private OperationsNotificationService notificationService;
@@ -93,6 +94,7 @@ class AmlBatchScreenerTest {
             eventPublisher,
             thirdPillarAnalytics,
             savingsFundCustomers,
+            thirdPillarGuardians,
             userRepository,
             notificationService,
             sanctionAndPepScreener,
@@ -519,8 +521,7 @@ class AmlBatchScreenerTest {
     given(savingsFundCustomers.personalCodes())
         .willReturn(List.of(holderAndGuardian.getPersonalCode()));
     given(savingsFundCustomers.guardians())
-        .willReturn(
-            List.of(new GuardianToScreen(holderAndGuardian.getPersonalCode(), null, null)));
+        .willReturn(List.of(new GuardianToScreen(holderAndGuardian.getPersonalCode(), null, null)));
     given(userRepository.findAllByPersonalCodeIn(List.of(holderAndGuardian.getPersonalCode())))
         .willReturn(List.of(holderAndGuardian));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
@@ -541,5 +542,119 @@ class AmlBatchScreenerTest {
 
     verify(pepAndSanctionCheckService, never()).match(any(Person.class), anySet());
     verify(notificationService, never()).sendMessage(anyString(), any());
+  }
+
+  @Test
+  void screensThirdPillarGuardiansByTheirAccountElseByTheRecordedName() {
+    User withAccount = savingsFundCustomer("38888888881", 1L);
+    given(thirdPillarGuardians.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen(withAccount.getPersonalCode(), null, null),
+                new GuardianToScreen("48888888888", "Mari", "Maasikas")));
+    given(
+            userRepository.findAllByPersonalCodeIn(
+                List.of(withAccount.getPersonalCode(), "48888888888")))
+        .willReturn(List.of(withAccount));
+    given(kycCountryService.getCountries(1L)).willReturn(Optional.of(Countries.of("EE")));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    verify(pepAndSanctionCheckService).match(withAccount, Countries.of("EE"));
+    verify(pepAndSanctionCheckService)
+        .match(new PersonImpl("48888888888", "Mari", "Maasikas"), Countries.<String>of());
+    verifyNoMoreInteractions(pepAndSanctionCheckService);
+    verify(notificationService, never()).sendMessage(anyString(), any());
+  }
+
+  @Test
+  void screensNoThirdPillarGuardianTheOtherWeeklyBatchesScreen() {
+    User savingsFundParent = savingsFundCustomer("38888888881", 1L);
+    given(thirdPillarAnalytics.holdersInLatestSnapshot())
+        .willReturn(List.of(thirdPillarRecord("48888888880", "EE")));
+    given(savingsFundCustomers.personalCodes()).willReturn(List.of("60001019906"));
+    given(savingsFundCustomers.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen(savingsFundParent.getPersonalCode(), null, null),
+                new GuardianToScreen("48888888888", "Mari", "Lingilt"),
+                new GuardianToScreen("38888888888", null, null)));
+    given(
+            userRepository.findAllByPersonalCodeIn(
+                List.of(
+                    "60001019906",
+                    savingsFundParent.getPersonalCode(),
+                    "48888888888",
+                    "38888888888")))
+        .willReturn(List.of(savingsFundParent));
+    given(thirdPillarGuardians.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen("48888888880", "Mall", "Osanik"),
+                new GuardianToScreen(savingsFundParent.getPersonalCode(), "Mart", "Maasikas"),
+                new GuardianToScreen("48888888888", "Mari", "Vastusest"),
+                new GuardianToScreen("38888888888", "Mati", "Vastusest")));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    verify(pepAndSanctionCheckService)
+        .match(new PersonImpl("38888888888", "Mati", "Vastusest"), Countries.<String>of());
+    verifyNoMoreInteractions(pepAndSanctionCheckService);
+  }
+
+  @Test
+  void saysSoWhenTheThirdPillarGuardiansCannotBeResolved() {
+    given(thirdPillarGuardians.guardians()).willThrow(new IllegalStateException("Database down"));
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML batch: third pillar guardians were not screened this run: reason=IllegalStateException",
+            AML);
+  }
+
+  @Test
+  void countsTheThirdPillarGuardiansWithoutANameInTheWeeklyNotice() {
+    given(thirdPillarGuardians.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen("38888888881", null, null),
+                new GuardianToScreen("48888888888", "Mari", null)));
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    verify(pepAndSanctionCheckService, never()).match(any(Person.class), anySet());
+    verify(notificationService)
+        .sendMessage(
+            "AML batch: 2 third pillar guardians have no user account or recorded name and were not screened this run",
+            AML);
+  }
+
+  @Test
+  void oneThirdPillarGuardiansFailureLeavesTheOthersScreenedAndIsReported() {
+    var failing = new PersonImpl("38888888881", "Mati", "Maasikas");
+    var other = new PersonImpl("48888888888", "Mari", "Maasikas");
+    given(thirdPillarGuardians.guardians())
+        .willReturn(
+            List.of(
+                new GuardianToScreen("38888888881", "Mati", "Maasikas"),
+                new GuardianToScreen("48888888888", "Mari", "Maasikas")));
+    given(pepAndSanctionCheckService.match(failing, Countries.<String>of()))
+        .willThrow(new RuntimeException("Match service error"));
+    given(pepAndSanctionCheckService.match(other, Countries.<String>of()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnRemainingThirdPillarGuardians();
+
+    verify(pepAndSanctionCheckService).match(other, Countries.<String>of());
+    verify(notificationService)
+        .sendMessage(
+            "AML batch: sanction/PEP screening failed for 1 of 2 third pillar guardian customers this run",
+            AML);
   }
 }

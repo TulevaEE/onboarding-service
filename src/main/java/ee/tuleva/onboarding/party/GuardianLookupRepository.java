@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.party;
 
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -10,6 +11,14 @@ public interface GuardianLookupRepository extends JpaRepository<GuardianLookup, 
 
   @Query("SELECT lookup.childPersonalCode FROM GuardianLookup lookup")
   List<String> findAllChildPersonalCodes();
+
+  @Query(
+      """
+      SELECT DISTINCT lookup FROM GuardianLookup lookup LEFT JOIN FETCH lookup.guardians
+      WHERE lookup.validUntil > :today
+      ORDER BY lookup.lookedUpAt DESC
+      """)
+  List<GuardianLookup> findCurrentNewestFirst(LocalDate today);
 
   @Modifying
   @Transactional

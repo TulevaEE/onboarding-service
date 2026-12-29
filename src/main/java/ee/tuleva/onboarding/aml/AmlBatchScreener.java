@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.aml.AmlCheckType.POLITICALLY_EXPOSED_PERSON_A
 import static ee.tuleva.onboarding.aml.AmlCheckType.SANCTION;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
 import static ee.tuleva.onboarding.time.ClockHolder.aYearAgo;
+import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.aml.notification.AmlChecksRunEvent;
@@ -41,6 +42,7 @@ class AmlBatchScreener {
   private final ApplicationEventPublisher eventPublisher;
   private final ThirdPillarAnalytics thirdPillarAnalytics;
   private final SavingsFundCustomers savingsFundCustomers;
+  private final ThirdPillarGuardians thirdPillarGuardians;
   private final UserRepository userRepository;
   private final OperationsNotificationService notificationService;
   private final SanctionAndPepScreener sanctionAndPepScreener;
@@ -98,59 +100,98 @@ class AmlBatchScreener {
     try {
       notificationService.sendMessage(message, AML);
     } catch (RuntimeException e) {
-      log.error("Failed to send daily third pillar AML screening summary", e);
+      log.error("Failed to send AML screening summary", e);
     }
   }
 
   void runAmlChecksOnSavingsFundCustomers() {
-    List<String> holderCodes = savingsFundCustomers.personalCodes();
     List<GuardianToScreen> guardians = savingsFundCustomers.guardians();
-    List<String> personalCodes =
+    List<User> users = savingsFundUsers(guardians);
+
+    log.info(
+        "Resolved savings fund customers to screen: guardians={}, resolved={}",
+        guardians.size(),
+        users.size());
+
+    screenBatch(ScreeningBatch.SAVINGS_FUND, users, sanctionAndPepScreener::knownCountries);
+    screenGuardiansWithoutUser(ScreeningBatch.SAVINGS_FUND_GUARDIANS, guardians, users);
+  }
+
+  private List<User> savingsFundUsers(List<GuardianToScreen> guardians) {
+    return userRepository.findAllByPersonalCodeIn(
         Stream.concat(
-                holderCodes.stream(), guardians.stream().map(GuardianToScreen::personalCode))
+                savingsFundCustomers.personalCodes().stream(),
+                guardians.stream().map(GuardianToScreen::personalCode))
             .distinct()
-            .toList();
-    List<User> users = userRepository.findAllByPersonalCodeIn(personalCodes);
+            .toList());
+  }
+
+  void runAmlChecksOnRemainingThirdPillarGuardians() {
+    try {
+      Set<String> screenedInThisRun = personalCodesTheOtherWeeklyBatchesScreen();
+      List<GuardianToScreen> guardians =
+          thirdPillarGuardians.guardians().stream()
+              .filter(guardian -> !screenedInThisRun.contains(guardian.personalCode()))
+              .toList();
+      List<User> users =
+          userRepository.findAllByPersonalCodeIn(
+              guardians.stream().map(GuardianToScreen::personalCode).toList());
+
+      screenBatch(
+          ScreeningBatch.THIRD_PILLAR_GUARDIANS, users, sanctionAndPepScreener::knownCountries);
+      screenGuardiansWithoutUser(ScreeningBatch.THIRD_PILLAR_GUARDIANS, guardians, users);
+    } catch (RuntimeException e) {
+      log.error("Weekly third pillar guardian AML screening failed", e);
+      sendToAmlChannel(
+          "AML batch: third pillar guardians were not screened this run: reason=%s"
+              .formatted(e.getClass().getSimpleName()));
+    }
+  }
+
+  private Set<String> personalCodesTheOtherWeeklyBatchesScreen() {
+    List<GuardianToScreen> savingsFundGuardians = savingsFundCustomers.guardians();
+    return Stream.of(
+            thirdPillarAnalytics.holdersInLatestSnapshot().stream()
+                .map(ThirdPillarHolder::personalCode),
+            savingsFundUsers(savingsFundGuardians).stream().map(User::getPersonalCode),
+            savingsFundGuardians.stream()
+                .filter(GuardianToScreen::hasRecordedName)
+                .map(GuardianToScreen::personalCode))
+        .flatMap(identity())
+        .collect(toSet());
+  }
+
+  private void screenGuardiansWithoutUser(
+      ScreeningBatch batch, List<GuardianToScreen> guardians, List<User> users) {
     Set<String> userCodes = users.stream().map(User::getPersonalCode).collect(toSet());
-    List<GuardianToScreen> guardiansWithoutUser =
+    List<GuardianToScreen> withoutUser =
         guardians.stream()
             .filter(guardian -> !userCodes.contains(guardian.personalCode()))
             .toList();
-    List<Person> recordedGuardians =
-        guardiansWithoutUser.stream()
+    List<Person> recorded =
+        withoutUser.stream()
             .map(GuardianToScreen::recordedPerson)
             .flatMap(Optional::stream)
             .toList();
-
-    log.info(
-        "Resolved savings fund customers to screen: onboarded={}, guardians={}, resolved={}, guardiansByRecordedName={}",
-        holderCodes.size(),
-        guardians.size(),
-        users.size(),
-        recordedGuardians.size());
-
-    screenBatch(ScreeningBatch.SAVINGS_FUND, users, sanctionAndPepScreener::knownCountries);
-    screenBatch(
-        ScreeningBatch.SAVINGS_FUND_GUARDIANS,
-        recordedGuardians,
-        sanctionAndPepScreener::recordedCitizenships);
-    alertOnUnscreenableGuardians(guardiansWithoutUser.size() - recordedGuardians.size());
+    screenBatch(batch, recorded, sanctionAndPepScreener::recordedCitizenships);
+    alertOnUnscreenableGuardians(batch, withoutUser.size() - recorded.size());
   }
 
-  private void alertOnUnscreenableGuardians(int unscreenableCount) {
+  private void alertOnUnscreenableGuardians(ScreeningBatch batch, int unscreenableCount) {
     if (unscreenableCount == 0) {
       return;
     }
     log.error(
-        "Savings fund guardians not screened, no user account or recorded name: count={}",
+        "Guardians not screened, no user account or recorded name: population={}, count={}",
+        batch.population,
         unscreenableCount);
     try {
       notificationService.sendMessage(
-          "AML batch: %d savings fund guardians have no user account or recorded name and were not screened this run"
-              .formatted(unscreenableCount),
+          "AML batch: %d %ss have no user account or recorded name and were not screened this run"
+              .formatted(unscreenableCount, batch.population),
           AML);
     } catch (RuntimeException e) {
-      log.error("Failed to send unscreenable savings fund guardians alert", e);
+      log.error("Failed to send unscreenable guardians alert: population={}", batch.population, e);
     }
   }
 

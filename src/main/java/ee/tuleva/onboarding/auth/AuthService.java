@@ -55,10 +55,7 @@ public class AuthService {
     }
 
     try {
-      var tokenType = jwtTokenUtil.getTypeFromToken(refreshToken);
-      if (tokenType != REFRESH) {
-        throw new InvalidRefreshTokenException("Not a refresh token: tokenType=" + tokenType);
-      }
+      requireRefreshType(refreshToken);
 
       var authenticatedPerson =
           principalService.getFrom(
@@ -74,6 +71,13 @@ public class AuthService {
     } catch (JwtException e) {
       throw new InvalidRefreshTokenException(
           "Refresh token not verified: reason=" + e.getClass().getSimpleName());
+    }
+  }
+
+  private void requireRefreshType(String token) {
+    var tokenType = jwtTokenUtil.getTypeFromToken(token);
+    if (tokenType != REFRESH) {
+      throw new InvalidRefreshTokenException("Not a refresh token: tokenType=" + tokenType);
     }
   }
 }

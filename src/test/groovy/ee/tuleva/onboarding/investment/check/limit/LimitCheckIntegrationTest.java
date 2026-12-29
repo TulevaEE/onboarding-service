@@ -276,6 +276,19 @@ class LimitCheckIntegrationTest {
   }
 
   @Test
+  void theCheckMeasuresTheNavValueAndLeavesTheStoredCustodianValueAsItWas() {
+    insertTuk75Data();
+    var custodianValue = new BigDecimal("2850000.00");
+    storeCustodianValue(INDEX_FUND, custodianValue);
+
+    var breach = positionBreach(INDEX_FUND);
+    entityManager.flush();
+
+    assertThat(breach.actualPercent()).isEqualByComparingTo(new BigDecimal("28.9813"));
+    assertThat(storedCustodianValue(INDEX_FUND)).isEqualByComparingTo(custodianValue);
+  }
+
+  @Test
   void aPositionOverItsHardLimitOfTheGrossAssetValueIsAHardBreach() {
     insertFundWithLiabilities(3_040_000);
 
@@ -812,6 +825,32 @@ class LimitCheckIntegrationTest {
             .expectedSettlementDate(expectedSettlementDate)
             .createdAt(NAV_DATE.atTime(12, 0).toInstant(ZoneOffset.UTC))
             .build());
+  }
+
+  private void storeCustodianValue(String isin, BigDecimal marketValue) {
+    jdbcClient
+        .sql(
+            """
+            UPDATE investment_fund_position SET market_value = :marketValue
+            WHERE fund_code = 'TUK75' AND nav_date = :navDate AND account_id = :isin
+            """)
+        .param("marketValue", marketValue)
+        .param("navDate", NAV_DATE)
+        .param("isin", isin)
+        .update();
+  }
+
+  private BigDecimal storedCustodianValue(String isin) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT market_value FROM investment_fund_position
+            WHERE fund_code = 'TUK75' AND nav_date = :navDate AND account_id = :isin
+            """)
+        .param("navDate", NAV_DATE)
+        .param("isin", isin)
+        .query(BigDecimal.class)
+        .single();
   }
 
   private void insertFundPosition(

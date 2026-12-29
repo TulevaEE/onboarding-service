@@ -26,9 +26,10 @@ public class TransactionCommandJob {
   private final TradePrepInputGateNotifier inputGateNotifier;
   private final TradePrepSummaryNotifier summaryNotifier;
   private final ApplicationEventPublisher eventPublisher;
+  private final RefreshedRegisterPreparation refreshedRegisterPreparation;
 
   @Scheduled(cron = TRANSACTION_COMMAND, zone = TIMEZONE)
-  @SchedulerLock(name = "TransactionCommandJob", lockAtMostFor = "5m", lockAtLeastFor = "30s")
+  @SchedulerLock(name = "TransactionCommandJob", lockAtMostFor = "30m", lockAtLeastFor = "30s")
   public void schedule() {
     eventPublisher.publishEvent(new RunTransactionCommandRequested());
   }
@@ -60,7 +61,7 @@ public class TransactionCommandJob {
     commandRepository.save(command);
     TransactionCommand.BeforeTheRun before = command.beforeTheRun();
     try {
-      prepared.add(new PreparedFund(command, preparationService.processCommand(command)));
+      prepared.add(new PreparedFund(command, refreshedRegisterPreparation.process(command)));
     } catch (RuntimeException e) {
       log.error("Unexpected error processing command: id={}", command.getId(), e);
       prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));

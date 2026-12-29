@@ -170,6 +170,14 @@ sealed interface InputGateFailure {
     }
   }
 
+  record RegisterNotRefreshed(String note) implements InputGateFailure {
+
+    @Override
+    public String slackLine() {
+      return note;
+    }
+  }
+
   record NoRegistryHoldings(LocalDate positionDate) implements InputGateFailure {
 
     @Override

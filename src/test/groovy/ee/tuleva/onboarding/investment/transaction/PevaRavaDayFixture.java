@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.report.ReportType.R17_PEVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -177,7 +178,7 @@ class PevaRavaDayFixture {
     @Bean
     TradePrepInputGates openInputGates() {
       TradePrepInputGates gates = mock(TradePrepInputGates.class);
-      given(gates.verify(any()))
+      given(gates.verify(any(), any()))
           .willReturn(
               new GateCheck(
                   List.of(),
@@ -203,7 +204,7 @@ class PevaRavaDayFixture {
                 .actor("operator-1")
                 .status(CommandStatus.PROCESSING)
                 .build());
-    preparation.processCommand(command);
+    preparation.processCommand(command, refreshed());
     return command;
   }
 

@@ -14,6 +14,8 @@ import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORT
 import ee.tuleva.onboarding.admin.StatedOperator;
 import ee.tuleva.onboarding.investment.transaction.CommandOutcome.StoppedByInputGates;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresher;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import java.time.LocalDate;
 import java.util.List;
@@ -37,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Import({
   TransactionCommandController.class,
   TransactionCommandRunner.class,
+  RefreshedRegisterPreparation.class,
   TradePrepInputGateNotifier.class,
   AdminTokenAuthenticator.class,
   StatementDrivenTransactionCommandIT.Tokens.class
@@ -63,6 +66,7 @@ class StatementDrivenTransactionCommandIT {
   @MockitoBean TransactionAdminService adminService;
   @MockitoBean DayFilesPreviewService previewService;
   @MockitoBean OperationsNotificationService notificationService;
+  @MockitoBean CostBasisRefresher costBasisRefresher;
 
   @Autowired TransactionCommandController controller;
   @Autowired JdbcClient jdbcClient;
@@ -72,7 +76,8 @@ class StatementDrivenTransactionCommandIT {
   @BeforeEach
   void setUp() {
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
-    given(preparationService.processCommand(any()))
+    given(costBasisRefresher.refresh(any())).willReturn(CostBasisRefresh.refreshed());
+    given(preparationService.processCommand(any(), any()))
         .willReturn(
             new StoppedByInputGates(TUK75, AS_OF_DATE, List.of(new NoR45Loaded(AS_OF_DATE))));
   }

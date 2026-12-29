@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import static org.springframework.transaction.annotation.Isolation.REPEATABLE_READ;
 
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
 import java.time.Clock;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,8 @@ public class TransactionPreparationService {
   private final Clock clock;
 
   @Transactional(isolation = REPEATABLE_READ)
-  public CommandOutcome processCommand(TransactionCommand command) {
+  public CommandOutcome processCommand(
+      TransactionCommand command, CostBasisRefresh registerRefresh) {
     @Nullable FundTransactionInput input = null;
     @Nullable TransactionBatch batch = null;
     try {
@@ -40,7 +42,7 @@ public class TransactionPreparationService {
           command.getMode());
 
       Instant calculationStartedAt = Instant.now(clock);
-      GateCheck gates = inputGates.verify(command);
+      GateCheck gates = inputGates.verify(command, registerRefresh);
       input = gatherInput(command, gates);
       FundTransactionInput modelInput = input;
       ModeSuggester.ModeChoice choice = modeSuggester.choose(command, modelInput);

@@ -13,6 +13,7 @@ import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.N
 import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.NO_R45_LOADED;
 import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.NO_REGISTRY_HOLDINGS;
 import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.NO_REPORT_SECURITIES;
+import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.REGISTER_NOT_REFRESHED;
 import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.STALE_POSITION_REPORT;
 import static ee.tuleva.onboarding.investment.transaction.InputGateFailureKind.UNQUANTIFIED_REPORT_HOLDINGS;
 import static java.util.Objects.requireNonNull;
@@ -32,6 +33,7 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoFundPriceO
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoRegistryHoldings;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoReportSecurities;
+import ee.tuleva.onboarding.investment.transaction.InputGateFailure.RegisterNotRefreshed;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositionReport;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.UnquantifiedReportHoldings;
 import java.util.HashMap;
@@ -120,6 +122,8 @@ public record GateFailure(InputGateFailureKind kind, String reason, Map<String, 
               Map.of("from", missing.from().toString(), "to", missing.to().toString()));
       case HoldingMismatch mismatch ->
           new GateFailure(HOLDING_MISMATCH, mismatch.slackLine(), mismatchDetails(mismatch));
+      case RegisterNotRefreshed notRefreshed ->
+          new GateFailure(REGISTER_NOT_REFRESHED, notRefreshed.slackLine(), Map.of());
       case NoRegistryHoldings missing ->
           new GateFailure(
               NO_REGISTRY_HOLDINGS,

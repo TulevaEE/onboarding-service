@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixtur
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.SELL;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
@@ -28,6 +29,7 @@ import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.investment.transaction.ModeSuggester.ModeChoice;
 import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -88,7 +90,7 @@ class TransactionPreparationServiceTest {
         .when(calculationInputReader.read(any(), any(), any()))
         .thenReturn(new CalculationInputs(null, null, null, null, null));
     lenient()
-        .when(inputGates.verify(any()))
+        .when(inputGates.verify(any(), any()))
         .thenReturn(new GateCheck(List.of(), noResolvedPrices(), List.of(), List.of(), List.of()));
     lenient()
         .when(preTradeChecks.onTheDraft(any()))
@@ -156,7 +158,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.batch().getFund()).isEqualTo(TUV100);
     assertThat(result.batch().getStatus()).isEqualTo(BatchStatus.DRAFT);
@@ -231,7 +233,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(inputService)
         .gatherInput(
@@ -302,7 +304,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     var expectedInput = TransactionInputPayloads.serializeInput(input, manualAdjustments);
     verify(auditEventRepository)
@@ -380,7 +382,7 @@ class TransactionPreparationServiceTest {
             "FUND sell settles after execution");
     given(settlementTimingWarningService.activeWarnings(TUK75)).willReturn(List.of(warning));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -441,7 +443,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -490,7 +492,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.batch().getCreatedBy()).isEqualTo("operator-7");
     verify(auditEventRepository).save(argThat(event -> "operator-7".equals(event.getActor())));
@@ -534,7 +536,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.batch().getCreatedBy()).isEqualTo("system");
     verify(auditEventRepository).save(argThat(event -> "system".equals(event.getActor())));
@@ -579,7 +581,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(argThat(event -> "950000".equals(summaryValue(event, "netInvestable"))));
@@ -625,7 +627,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     assertThat(command.getProcessedAt()).isEqualTo(fixedInstant);
   }
@@ -634,7 +636,7 @@ class TransactionPreparationServiceTest {
   void processCommand_leavesEtfOrderQuantityNullWhenResolvedPriceHasNoUsedPrice() {
     var command = givenSingleEtfBuyCommandPricedAt(null);
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var order = orderByIsin(result, "IE00ETF");
     assertThat(order.getOrderQuantity()).isNull();
@@ -688,7 +690,7 @@ class TransactionPreparationServiceTest {
     given(positionPriceResolver.resolve("IE00A", command.getAsOfDate()))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("2")).build()));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -980,7 +982,7 @@ class TransactionPreparationServiceTest {
     when(inputService.gatherInput(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("No position data found"));
 
-    var result = service.processCommand(command);
+    var result = service.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -994,7 +996,7 @@ class TransactionPreparationServiceTest {
       throws NoSuchMethodException {
     Transactional transactional =
         TransactionPreparationService.class
-            .getMethod("processCommand", TransactionCommand.class)
+            .getMethod("processCommand", TransactionCommand.class, CostBasisRefresh.class)
             .getAnnotation(Transactional.class);
 
     assertThat(transactional.isolation()).isEqualTo(Isolation.REPEATABLE_READ);
@@ -1021,9 +1023,9 @@ class TransactionPreparationServiceTest {
                     LocalDate.of(2026, 11, 13), LocalDate.of(2026, 11, 17)),
                 new InputGateFailure.MissingR45(
                     LocalDate.of(2026, 11, 18), LocalDate.of(2026, 11, 17))));
-    willThrow(new TradePrepInputGateException(stop)).given(inputGates).verify(command);
+    willThrow(new TradePrepInputGateException(stop)).given(inputGates).verify(command, refreshed());
 
-    var result = service.processCommand(command);
+    var result = service.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(stop);
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -1048,6 +1050,34 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
+  void processCommand_comparesTheRegisterKnowingWhetherItWasRebuiltFirst() {
+    var command =
+        TransactionCommand.builder()
+            .id(19L)
+            .fund(TUK75)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 11, 18))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var notRebuilt = CostBasisRefresh.lockNotTaken();
+    var stop =
+        new CommandOutcome.StoppedByInputGates(
+            TUK75,
+            LocalDate.of(2026, 11, 18),
+            List.of(
+                new InputGateFailure.HoldingMismatch(
+                    "IE00BFG1TM61", LocalDate.of(2026, 11, 17), null, null),
+                new InputGateFailure.RegisterNotRefreshed(
+                    notRebuilt.staleLedgerNote().orElseThrow())));
+    willThrow(new TradePrepInputGateException(stop)).given(inputGates).verify(command, notRebuilt);
+
+    var result = service.processCommand(command, notRebuilt);
+
+    assertThat(result).isEqualTo(stop);
+  }
+
+  @Test
   void processCommand_whenAnInputGateStopsTheFund_recordsEachFailureByItsKindInTheAuditEvent() {
     var command =
         TransactionCommand.builder()
@@ -1068,9 +1098,9 @@ class TransactionPreparationServiceTest {
                 new CommandOutcome.StoppedByInputGates(
                     TUK75, LocalDate.of(2026, 11, 18), List.of(stalePositions, noR45))))
         .given(inputGates)
-        .verify(command);
+        .verify(command, refreshed());
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -1111,9 +1141,11 @@ class TransactionPreparationServiceTest {
             .status(PROCESSING)
             .build();
     given(clock.instant()).willReturn(Instant.parse("2026-11-18T08:00:00Z"));
-    willThrow(new IllegalStateException("No positions")).given(inputGates).verify(command);
+    willThrow(new IllegalStateException("No positions"))
+        .given(inputGates)
+        .verify(command, refreshed());
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -1141,7 +1173,7 @@ class TransactionPreparationServiceTest {
     given(inputService.gatherInput(any(), any(), any(), any(), any()))
         .willThrow(new IllegalStateException("No position data found"));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -1167,7 +1199,7 @@ class TransactionPreparationServiceTest {
             .build();
     given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
 
-    var result = service.processCommand(command);
+    var result = service.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -1198,7 +1230,7 @@ class TransactionPreparationServiceTest {
     given(inputService.gatherInput(any(), any(), any(), any()))
         .willThrow(new IllegalStateException("No position data found"));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -1231,7 +1263,7 @@ class TransactionPreparationServiceTest {
     given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willThrow(new IllegalStateException("connection lost"));
 
-    var result = service.processCommand(command);
+    var result = service.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -1287,7 +1319,7 @@ class TransactionPreparationServiceTest {
             });
     given(orderRepository.saveAll(any())).willThrow(new IllegalStateException("db down"));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -1343,7 +1375,7 @@ class TransactionPreparationServiceTest {
               return invocation.getArgument(0);
             });
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     assertThat(savedEvents)
         .filteredOn(event -> "CALCULATION_FAILED".equals(event.getEventType()))
@@ -1410,7 +1442,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.orders()).hasSize(2);
 
@@ -1461,7 +1493,7 @@ class TransactionPreparationServiceTest {
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(invocation -> invocation.getArgument(0));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.orders())
         .extracting(TransactionOrder::getInstrumentIsin, TransactionOrder::getOrderVenue)
@@ -1490,7 +1522,7 @@ class TransactionPreparationServiceTest {
     given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
         .willReturn(etfThroughFtAndIndexFundThroughSeb());
 
-    var outcome = service.processCommand(command);
+    var outcome = service.processCommand(command, refreshed());
 
     assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -1602,7 +1634,7 @@ class TransactionPreparationServiceTest {
     when(positionPriceResolver.resolve("IE00ETF2", LocalDate.of(2026, 1, 15)))
         .thenReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("8")).build()));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var etfBuyOrder = orderByIsin(result, "IE00ETF");
     assertThat(etfBuyOrder.getOrderQuantity()).isEqualTo(new BigDecimal("16666"));
@@ -1668,7 +1700,7 @@ class TransactionPreparationServiceTest {
     when(positionPriceResolver.resolve("IE00ETF", LocalDate.of(2026, 1, 15)))
         .thenReturn(Optional.empty());
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var etfOrder = orderByIsin(result, "IE00ETF");
     assertThat(etfOrder.getOrderQuantity()).isNull();
@@ -1678,7 +1710,7 @@ class TransactionPreparationServiceTest {
   void processCommand_leavesEtfOrderQuantityNullWhenPriceIsZero() {
     var command = givenSingleEtfBuyCommandPricedAt(ZERO);
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(orderByIsin(result, "IE00ETF").getOrderQuantity()).isNull();
   }
@@ -1687,7 +1719,7 @@ class TransactionPreparationServiceTest {
   void processCommand_leavesEtfOrderQuantityNullWhenPriceIsNegative() {
     var command = givenSingleEtfBuyCommandPricedAt(new BigDecimal("-3"));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(orderByIsin(result, "IE00ETF").getOrderQuantity()).isNull();
   }
@@ -1708,7 +1740,7 @@ class TransactionPreparationServiceTest {
     given(inputService.gatherInput(any(), any(), any(), any()))
         .willThrow(new ArithmeticException("/ by zero"));
 
-    var result = service.processCommand(command);
+    var result = service.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -1780,7 +1812,7 @@ class TransactionPreparationServiceTest {
         givenSingleEtfBuyCommandPricedAt(
             new BigDecimal("3"), LocalDate.of(2026, 1, 10), PriceSource.EODHD);
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var order = orderByIsin(result, "IE00ETF");
     assertThat(order.getComment()).contains("2026-01-10", "5", "EODHD");
@@ -1792,7 +1824,7 @@ class TransactionPreparationServiceTest {
         givenSingleEtfBuyCommandPricedAt(
             new BigDecimal("3"), LocalDate.of(2026, 1, 12), PriceSource.EODHD);
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var order = orderByIsin(result, "IE00ETF");
     assertThat(order.getComment()).isNull();
@@ -1863,7 +1895,7 @@ class TransactionPreparationServiceTest {
     given(positionPriceResolver.resolve("LU00FUND", LocalDate.of(2026, 1, 15)))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("12.5")).build()));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var fundSellOrder = orderByIsin(result, "LU00FUND");
     assertThat(fundSellOrder.getTransactionType()).isEqualTo(TransactionType.SELL);
@@ -1924,7 +1956,7 @@ class TransactionPreparationServiceTest {
     given(positionPriceResolver.resolve("LU00FUND", LocalDate.of(2026, 1, 15)))
         .willReturn(Optional.empty());
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     var fundSellOrder = orderByIsin(result, "LU00FUND");
     assertThat(fundSellOrder.getOrderQuantity()).isNull();
@@ -1995,7 +2027,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.orders())
         .singleElement()
@@ -2076,7 +2108,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.orders()).isEmpty();
     verify(auditEventRepository)
@@ -2147,7 +2179,7 @@ class TransactionPreparationServiceTest {
               return batch;
             });
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.orders())
         .singleElement()
@@ -2378,7 +2410,7 @@ class TransactionPreparationServiceTest {
     given(preTradeChecks.onTheDraft(any()))
         .willReturn(new PreTradeCheckResult(List.of(error), null, null));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     verify(auditEventRepository)
         .save(
@@ -2438,7 +2470,7 @@ class TransactionPreparationServiceTest {
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(invocation -> invocation.getArgument(0));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(result.batch().getCreatedAt()).isEqualTo(startedAt);
     assertThat(result.batch().getMetadata()).containsEntry("asOfDate", "2026-01-15");
@@ -2462,7 +2494,7 @@ class TransactionPreparationServiceTest {
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(invocation -> invocation.getArgument(0));
 
-    var result = (ProcessCommandResult) service.processCommand(command);
+    var result = (ProcessCommandResult) service.processCommand(command, refreshed());
 
     assertThat(command.getMode()).isEqualTo(BUY);
     assertThat(command.getStatus()).isEqualTo(CALCULATED);
@@ -2500,7 +2532,7 @@ class TransactionPreparationServiceTest {
         .given(calculationEngine)
         .calculate(input, BUY);
 
-    var outcome = service.processCommand(command);
+    var outcome = service.processCommand(command, refreshed());
 
     assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -2518,7 +2550,7 @@ class TransactionPreparationServiceTest {
         .willReturn(input);
     given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, null));
 
-    var outcome = service.processCommand(command);
+    var outcome = service.processCommand(command, refreshed());
 
     assertThat(outcome).isEqualTo(new CommandOutcome.NoTrades(suggestion));
     assertThat(command.getMode()).isNull();
@@ -2562,7 +2594,7 @@ class TransactionPreparationServiceTest {
     given(batchRepository.save(any(TransactionBatch.class)))
         .willAnswer(invocation -> invocation.getArgument(0));
 
-    service.processCommand(command);
+    service.processCommand(command, refreshed());
 
     assertThat(command.getMode()).isEqualTo(SELL);
     verify(auditEventRepository)
@@ -2586,7 +2618,7 @@ class TransactionPreparationServiceTest {
         .given(modeSuggester)
         .choose(command, input);
 
-    var outcome = service.processCommand(command);
+    var outcome = service.processCommand(command, refreshed());
 
     assertThat(outcome).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);

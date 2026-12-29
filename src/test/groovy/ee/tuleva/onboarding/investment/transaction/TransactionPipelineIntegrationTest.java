@@ -18,6 +18,7 @@ import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixtur
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.ledger.LedgerParty.PartyType.PERSON;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
@@ -173,7 +174,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_rebalanceMode_createsExpectedOrders() {
     var command = createCommand(REBALANCE);
 
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
 
     assertThat(result).isNotNull();
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
@@ -204,7 +205,9 @@ class TransactionPipelineIntegrationTest {
   @Test
   @SuppressWarnings("unchecked")
   void processCommand_recordsTheDraftsPreTradeChecks_fromTheFundLimitAndTheParametersOnRecord() {
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     entityManager.flush();
 
     var snapshot =
@@ -227,7 +230,9 @@ class TransactionPipelineIntegrationTest {
 
   @Test
   void aDraftWithEveryPositionWithinItsLimitsAndCashAboveReserveHard_passesTheGate() {
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     entityManager.flush();
 
     assertThatCode(() -> preTradeCheckGate.requireConfirmable(result.batch()))
@@ -239,7 +244,9 @@ class TransactionPipelineIntegrationTest {
       aHeldInstrumentOverItsHardLimitThatTheTradesLeaveAlone_isAnError_thatRefusesTheConfirmation() {
     positionLimitInTheVersionInForce("LU0476289540", "0.30", "0.40");
 
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     entityManager.flush();
 
     assertThat(result.orders())
@@ -268,7 +275,7 @@ class TransactionPipelineIntegrationTest {
 
     var result =
         (ProcessCommandResult)
-            preparationService.processCommand(createCommand(TransactionMode.SELL));
+            preparationService.processCommand(createCommand(TransactionMode.SELL), refreshed());
     entityManager.flush();
 
     assertThat(result.orders()).extracting(TransactionOrder::getTransactionType).containsOnly(SELL);
@@ -313,7 +320,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_buyMode_producesNoOrdersWhenCashBelowReserve() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
 
     assertThat(result).isNotNull();
     List<TransactionOrder> orders = result.orders();
@@ -352,7 +359,7 @@ class TransactionPipelineIntegrationTest {
   @Test
   void finalizeConfirmedBatches_generatesExportsAndSetsStatusToSent() {
     var command = createCommand(REBALANCE);
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
     entityManager.flush();
 
     var batch = result.batch();
@@ -550,7 +557,7 @@ class TransactionPipelineIntegrationTest {
 
   private TransactionBatch runFullPipeline() {
     var command = createCommand(REBALANCE);
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
     entityManager.flush();
 
     var batch = result.batch();
@@ -567,7 +574,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_withACashOverride_storesItsCommentOnTheCommandAndInTheCompletedAuditEvent() {
     var command = createCommand(BUY, new BigDecimal("120000.00"));
 
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
     entityManager.flush();
     entityManager.clear();
 
@@ -586,10 +593,12 @@ class TransactionPipelineIntegrationTest {
   void
       processCommand_rebalanceWithAnInstrumentExcluded_givesItsShareToTheOthersAndTradesTheSameNet() {
     var withoutExclusion =
-        (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     var withExclusion =
         (ProcessCommandResult)
-            preparationService.processCommand(createCommand(REBALANCE, Set.of(EXCLUDED_ISIN)));
+            preparationService.processCommand(
+                createCommand(REBALANCE, Set.of(EXCLUDED_ISIN)), refreshed());
 
     assertThat(withoutExclusion).isNotNull();
     assertThat(withExclusion).isNotNull();
@@ -611,7 +620,9 @@ class TransactionPipelineIntegrationTest {
     Long r45UploadId =
         episReportIngestionService.ingestReport(R45, r45Csv("300.00"), "operator-a").uploadId();
 
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     episReportIngestionService.ingestReport(R45, r45Csv("450.00"), "operator-b");
     entityManager.flush();
     entityManager.clear();
@@ -674,7 +685,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_withAnInstrumentExcluded_storesItOnTheCommandAndInTheCompletedAuditEvent() {
     var command = createCommand(REBALANCE, Set.of(EXCLUDED_ISIN));
 
-    var result = (ProcessCommandResult) preparationService.processCommand(command);
+    var result = (ProcessCommandResult) preparationService.processCommand(command, refreshed());
     entityManager.flush();
     entityManager.clear();
 
@@ -703,7 +714,7 @@ class TransactionPipelineIntegrationTest {
   void processCommand_excludingAnInstrumentTheFundDoesNotHave_failsTheCommand() {
     var command = createCommand(REBALANCE, Set.of("IE0000000000"));
 
-    var result = preparationService.processCommand(command);
+    var result = preparationService.processCommand(command, refreshed());
 
     assertThat(result).isEqualTo(new CommandOutcome.Failed());
     assertThat(command.getStatus()).isEqualTo(FAILED);
@@ -730,7 +741,7 @@ class TransactionPipelineIntegrationTest {
                 .asOfDate(LocalDate.of(2026, 2, 13))
                 .build());
 
-    preparationService.processCommand(command);
+    preparationService.processCommand(command, refreshed());
     entityManager.flush();
     entityManager.clear();
 
@@ -2430,7 +2441,9 @@ class TransactionPipelineIntegrationTest {
   void aRebalanceSellsAnIndexFundDroppedFromTheModelAsAFundThroughSebPerTheInstrumentReference() {
     dropFromTheModel(DEVELOPED_WORLD_INDEX_FUND);
 
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
 
     assertThat(result.orders())
         .filteredOn(order -> order.getInstrumentIsin().equals(DEVELOPED_WORLD_INDEX_FUND))
@@ -2446,7 +2459,9 @@ class TransactionPipelineIntegrationTest {
       anEtfDroppedFromTheModelWithoutAVenueException_isSoldOnTheEtfDefaultFt_withoutAC6Warning_andTheDraftPassesTheGate() {
     dropFromTheModel(CANADA_ETF);
 
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
     entityManager.flush();
 
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);
@@ -2473,7 +2488,9 @@ class TransactionPipelineIntegrationTest {
         .update();
     dropFromTheModel(CANADA_ETF);
 
-    var result = (ProcessCommandResult) preparationService.processCommand(createCommand(REBALANCE));
+    var result =
+        (ProcessCommandResult)
+            preparationService.processCommand(createCommand(REBALANCE), refreshed());
 
     assertThat(result.orders())
         .filteredOn(order -> order.getInstrumentIsin().equals(CANADA_ETF))
@@ -2497,7 +2514,7 @@ class TransactionPipelineIntegrationTest {
                 .venueOverrides(List.of(new VenueOverride(CANADA_ETF, SEB)))
                 .build());
 
-    var result = (ProcessCommandResult) preparationService.processCommand(overridden);
+    var result = (ProcessCommandResult) preparationService.processCommand(overridden, refreshed());
     entityManager.flush();
 
     assertThat(result.batch().getStatus()).isEqualTo(DRAFT);

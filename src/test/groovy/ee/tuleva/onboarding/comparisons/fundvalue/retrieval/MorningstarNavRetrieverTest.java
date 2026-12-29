@@ -64,6 +64,11 @@ class MorningstarNavRetrieverTest {
   }
 
   @Test
+  void runsOnEstonianPublicHolidaysSoTheNavBeforeTwoConsecutiveHolidaysIsNotReplaced() {
+    assertThat(retriever.requiresWorkingDay()).isFalse();
+  }
+
+  @Test
   void exposesMorningstarStorageKeysAsExpectedStorageKeys() {
     assertThat(retriever.expectedStorageKeys())
         .containsExactlyInAnyOrderElementsOf(

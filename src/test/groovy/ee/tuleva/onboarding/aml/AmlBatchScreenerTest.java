@@ -459,7 +459,7 @@ class AmlBatchScreenerTest {
     User guardian = savingsFundCustomer("38888888881", 1L);
     given(savingsFundCustomers.personalCodes()).willReturn(List.of(childHolder.getPersonalCode()));
     given(savingsFundCustomers.guardians())
-        .willReturn(List.of(new SavingsFundGuardian(guardian.getPersonalCode(), null, null)));
+        .willReturn(List.of(new GuardianToScreen(guardian.getPersonalCode(), null, null)));
     given(
             userRepository.findAllByPersonalCodeIn(
                 List.of(childHolder.getPersonalCode(), guardian.getPersonalCode())))
@@ -478,7 +478,7 @@ class AmlBatchScreenerTest {
   @Test
   void runAmlChecksOnSavingsFundCustomers_screensAGuardianWithoutAUserAccountByTheRecordedName() {
     User childHolder = savingsFundCustomer("60001019906", 2L);
-    var guardian = new SavingsFundGuardian("38888888881", "Mari", "Maasikas");
+    var guardian = new GuardianToScreen("38888888881", "Mari", "Maasikas");
     given(savingsFundCustomers.personalCodes()).willReturn(List.of(childHolder.getPersonalCode()));
     given(savingsFundCustomers.guardians()).willReturn(List.of(guardian));
     given(
@@ -500,7 +500,7 @@ class AmlBatchScreenerTest {
   void runAmlChecksOnSavingsFundCustomers_reportsGuardiansItCannotScreenForWantOfAName() {
     given(savingsFundCustomers.personalCodes()).willReturn(List.of("60001019906"));
     given(savingsFundCustomers.guardians())
-        .willReturn(List.of(new SavingsFundGuardian("38888888881", null, null)));
+        .willReturn(List.of(new GuardianToScreen("38888888881", null, null)));
     given(userRepository.findAllByPersonalCodeIn(List.of("60001019906", "38888888881")))
         .willReturn(List.of());
 
@@ -520,7 +520,7 @@ class AmlBatchScreenerTest {
         .willReturn(List.of(holderAndGuardian.getPersonalCode()));
     given(savingsFundCustomers.guardians())
         .willReturn(
-            List.of(new SavingsFundGuardian(holderAndGuardian.getPersonalCode(), null, null)));
+            List.of(new GuardianToScreen(holderAndGuardian.getPersonalCode(), null, null)));
     given(userRepository.findAllByPersonalCodeIn(List.of(holderAndGuardian.getPersonalCode())))
         .willReturn(List.of(holderAndGuardian));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))

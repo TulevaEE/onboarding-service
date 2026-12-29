@@ -3,7 +3,7 @@ package ee.tuleva.onboarding.savings.fund;
 import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.aml.SavingsFundCustomers;
-import ee.tuleva.onboarding.aml.SavingsFundGuardian;
+import ee.tuleva.onboarding.aml.GuardianToScreen;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import java.util.LinkedHashMap;
@@ -25,7 +25,7 @@ class SavingsFundCustomerDirectory implements SavingsFundCustomers {
   }
 
   @Override
-  public List<SavingsFundGuardian> guardians() {
+  public List<GuardianToScreen> guardians() {
     Set<String> holders = Set.copyOf(personalCodes());
     return List.copyOf(
         parentChildLinkService.findCurrentRepresentatives().stream()
@@ -33,20 +33,20 @@ class SavingsFundCustomerDirectory implements SavingsFundCustomers {
             .map(SavingsFundCustomerDirectory::guardianOf)
             .collect(
                 toMap(
-                    SavingsFundGuardian::personalCode,
+                    GuardianToScreen::personalCode,
                     guardian -> guardian,
                     SavingsFundCustomerDirectory::preferRecordedName,
                     LinkedHashMap::new))
             .values());
   }
 
-  private static SavingsFundGuardian guardianOf(ParentChildLink link) {
-    return new SavingsFundGuardian(
+  private static GuardianToScreen guardianOf(ParentChildLink link) {
+    return new GuardianToScreen(
         link.getParentPersonalCode(), link.getParentFirstName(), link.getParentLastName());
   }
 
-  private static SavingsFundGuardian preferRecordedName(
-      SavingsFundGuardian first, SavingsFundGuardian second) {
+  private static GuardianToScreen preferRecordedName(
+      GuardianToScreen first, GuardianToScreen second) {
     return first.hasRecordedName() ? first : second;
   }
 }

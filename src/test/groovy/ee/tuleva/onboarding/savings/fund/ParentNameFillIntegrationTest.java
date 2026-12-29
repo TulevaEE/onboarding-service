@@ -8,7 +8,7 @@ import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
-import ee.tuleva.onboarding.aml.SavingsFundGuardian;
+import ee.tuleva.onboarding.aml.GuardianToScreen;
 import ee.tuleva.onboarding.analytics.RegistryNames;
 import ee.tuleva.onboarding.analytics.transaction.unitowner.UnitOwnerRepository;
 import ee.tuleva.onboarding.party.ParentChildLink;
@@ -86,8 +86,8 @@ class ParentNameFillIntegrationTest {
 
     assertThat(customerDirectory.guardians())
         .containsExactlyInAnyOrder(
-            new SavingsFundGuardian(IN_THE_REGISTRY, "Mari", "Maasikas"),
-            new SavingsFundGuardian(NOT_IN_THE_REGISTRY, null, null));
+            new GuardianToScreen(IN_THE_REGISTRY, "Mari", "Maasikas"),
+            new GuardianToScreen(NOT_IN_THE_REGISTRY, null, null));
   }
 
   @Test
@@ -121,8 +121,8 @@ class ParentNameFillIntegrationTest {
 
     assertThat(customerDirectory.guardians())
         .containsExactlyInAnyOrder(
-            new SavingsFundGuardian(IN_THE_REGISTRY, "Mari", "Maasikas"),
-            new SavingsFundGuardian(NOT_IN_THE_REGISTRY, "Mati", "Maasikas"));
+            new GuardianToScreen(IN_THE_REGISTRY, "Mari", "Maasikas"),
+            new GuardianToScreen(NOT_IN_THE_REGISTRY, "Mati", "Maasikas"));
   }
 
   private ParentNameFill fill() {

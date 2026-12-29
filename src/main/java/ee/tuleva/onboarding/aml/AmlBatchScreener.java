@@ -104,21 +104,21 @@ class AmlBatchScreener {
 
   void runAmlChecksOnSavingsFundCustomers() {
     List<String> holderCodes = savingsFundCustomers.personalCodes();
-    List<SavingsFundGuardian> guardians = savingsFundCustomers.guardians();
+    List<GuardianToScreen> guardians = savingsFundCustomers.guardians();
     List<String> personalCodes =
         Stream.concat(
-                holderCodes.stream(), guardians.stream().map(SavingsFundGuardian::personalCode))
+                holderCodes.stream(), guardians.stream().map(GuardianToScreen::personalCode))
             .distinct()
             .toList();
     List<User> users = userRepository.findAllByPersonalCodeIn(personalCodes);
     Set<String> userCodes = users.stream().map(User::getPersonalCode).collect(toSet());
-    List<SavingsFundGuardian> guardiansWithoutUser =
+    List<GuardianToScreen> guardiansWithoutUser =
         guardians.stream()
             .filter(guardian -> !userCodes.contains(guardian.personalCode()))
             .toList();
     List<Person> recordedGuardians =
         guardiansWithoutUser.stream()
-            .map(SavingsFundGuardian::recordedPerson)
+            .map(GuardianToScreen::recordedPerson)
             .flatMap(Optional::stream)
             .toList();
 

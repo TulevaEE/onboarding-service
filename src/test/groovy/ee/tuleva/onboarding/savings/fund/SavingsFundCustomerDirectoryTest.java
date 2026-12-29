@@ -5,7 +5,7 @@ import static ee.tuleva.onboarding.party.RepresentationType.LEGAL_REPRESENTATIVE
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
-import ee.tuleva.onboarding.aml.SavingsFundGuardian;
+import ee.tuleva.onboarding.aml.GuardianToScreen;
 import ee.tuleva.onboarding.party.ParentChildLink;
 import ee.tuleva.onboarding.party.ParentChildLinkService;
 import ee.tuleva.onboarding.party.RepresentationType;
@@ -57,9 +57,9 @@ class SavingsFundCustomerDirectoryTest {
 
     assertThat(customerDirectory.guardians())
         .containsExactlyInAnyOrder(
-            new SavingsFundGuardian(PARENT, null, null),
-            new SavingsFundGuardian(CO_PARENT, "Mari", "Maasikas"),
-            new SavingsFundGuardian(GUARDIAN_OF_ADULT, null, null));
+            new GuardianToScreen(PARENT, null, null),
+            new GuardianToScreen(CO_PARENT, "Mari", "Maasikas"),
+            new GuardianToScreen(GUARDIAN_OF_ADULT, null, null));
   }
 
   @Test

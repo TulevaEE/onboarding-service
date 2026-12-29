@@ -46,8 +46,7 @@ class SecurityDataBuilder {
             .filter(p -> p.getAccountId() != null)
             .collect(Collectors.toMap(FundPosition::getAccountId, p -> p, (a, b) -> a));
 
-    var todayPrices = holdingPrices.on(fund, checkDate);
-    var previousPrices = holdingPrices.on(fund, previousDate);
+    var prices = holdingPrices.between(fund, previousDate, checkDate);
 
     var currentIsins =
         allocations.stream()
@@ -62,12 +61,7 @@ class SecurityDataBuilder {
                 .map(
                     a ->
                         buildOneSecurityData(
-                            a.getIsin(),
-                            a.getWeight(),
-                            todayByIsin,
-                            totalSecurities,
-                            todayPrices,
-                            previousPrices))
+                            a.getIsin(), a.getWeight(), todayByIsin, totalSecurities, prices))
                 .toList());
 
     previousAllocations.stream()
@@ -82,8 +76,7 @@ class SecurityDataBuilder {
                     ZERO,
                     todayByIsin,
                     totalSecurities,
-                    todayPrices,
-                    previousPrices))
+                    prices))
         .forEach(result::add);
 
     return result;
@@ -212,11 +205,11 @@ class SecurityDataBuilder {
       BigDecimal modelWeight,
       Map<String, FundPosition> todayByIsin,
       BigDecimal totalSecurities,
-      Function<String, PriceSnapshot> todayPrices,
-      Function<String, PriceSnapshot> previousPrices) {
+      Function<String, PricePair> prices) {
 
-    var today = todayPrices.apply(isin);
-    var previous = previousPrices.apply(isin);
+    var pair = prices.apply(isin);
+    var today = pair.today();
+    var previous = pair.previous();
 
     var todayPos = todayByIsin.get(isin);
     var todayMarketValue = todayPos != null ? todayPos.getMarketValue() : null;
@@ -235,8 +228,7 @@ class SecurityDataBuilder {
       LocalDate previousDate,
       List<FundPosition> bodPositions,
       BigDecimal bodTotalSecurities) {
-    var todayPrices = holdingPrices.on(fund, checkDate);
-    var anchorPrices = holdingPrices.on(fund, previousDate);
+    var prices = holdingPrices.between(fund, previousDate, checkDate);
 
     var holdings = new ArrayList<TrackingDifferenceCalculator.BodHolding>();
     var missingPrices = new ArrayList<String>();
@@ -256,8 +248,9 @@ class SecurityDataBuilder {
         return null;
       }
       var weight = marketValue.divide(bodTotalSecurities, SCALE, RoundingMode.HALF_UP);
-      var today = todayPrices.apply(isin);
-      var previous = anchorPrices.apply(isin);
+      var pair = prices.apply(isin);
+      var today = pair.today();
+      var previous = pair.previous();
       if (today.price() == null || previous.price() == null || previous.price().signum() == 0) {
         missingPrices.add(isin);
       }

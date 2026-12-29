@@ -45,7 +45,7 @@ class NavNetAssetsTest {
   }
 
   @Test
-  void keepsTheCustodiansSecuritiesValueForADayWithoutANav() {
+  void keepsTheCustodiansSecuritiesValuesForBothDaysWhenThePreviousDayHasNoNavSecurities() {
     given(navReportHoldings.find(TUV100, PREVIOUS_DATE)).willReturn(new HoldingsAtNav(List.of()));
     givenTheNavValuedTheSecuritiesAt(CHECK_DATE, "1020000");
 
@@ -62,7 +62,28 @@ class NavNetAssetsTest {
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(
             new NetAssets(
-                new BigDecimal("990000"), new BigDecimal("1005000"), new BigDecimal("1028000")));
+                new BigDecimal("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
+  }
+
+  @Test
+  void keepsTheCustodiansSecuritiesValuesForBothDaysWhenTheCheckDayHasNoNavSecurities() {
+    givenTheNavValuedTheSecuritiesAt(PREVIOUS_DATE, "1000000");
+    given(navReportHoldings.find(TUV100, CHECK_DATE)).willReturn(new HoldingsAtNav(List.of()));
+
+    var netAssets =
+        navNetAssets.between(
+            TUV100,
+            PREVIOUS_DATE,
+            CHECK_DATE,
+            custodian("1005000", "990000"),
+            custodian("1018000", "1010000"));
+
+    assertThat(netAssets)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new NetAssets(
+                new BigDecimal("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
   }
 
   @Test

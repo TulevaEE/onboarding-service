@@ -21,26 +21,29 @@ class NavNetAssets {
       LocalDate checkDate,
       CustodianNetAssets opening,
       CustodianNetAssets closing) {
-    var openingSecurities = securitiesValue(fund, previousDate, opening);
+    var openingAtNav = navReportHoldings.find(fund, previousDate).securitiesValue();
+    var closingAtNav = navReportHoldings.find(fund, checkDate).securitiesValue();
+    if (openingAtNav == null || closingAtNav == null) {
+      log.warn(
+          "NAV report securities missing for a day of the NAV bridge, using the custodian's values for both days: fund={}, previousDate={}, checkDate={}",
+          fund,
+          previousDate,
+          checkDate);
+      return between(opening, closing, opening.securities(), closing.securities());
+    }
+    return between(opening, closing, openingAtNav, closingAtNav);
+  }
+
+  private static @Nullable NetAssets between(
+      CustodianNetAssets opening,
+      CustodianNetAssets closing,
+      BigDecimal openingSecurities,
+      BigDecimal closingSecurities) {
     var openingNetAssets = opening.withSecuritiesValuedAt(openingSecurities);
-    var closingNetAssets =
-        closing.withSecuritiesValuedAt(securitiesValue(fund, checkDate, closing));
+    var closingNetAssets = closing.withSecuritiesValuedAt(closingSecurities);
     if (openingNetAssets == null || closingNetAssets == null) {
       return null;
     }
     return new NetAssets(openingSecurities, openingNetAssets, closingNetAssets);
-  }
-
-  private BigDecimal securitiesValue(
-      TulevaFund fund, LocalDate navDate, CustodianNetAssets custodian) {
-    var valuedByTheNav = navReportHoldings.find(fund, navDate).securitiesValue();
-    if (valuedByTheNav != null) {
-      return valuedByTheNav;
-    }
-    log.warn(
-        "No NAV report securities for the NAV bridge, using the custodian's values: fund={}, navDate={}",
-        fund,
-        navDate);
-    return custodian.securities();
   }
 }

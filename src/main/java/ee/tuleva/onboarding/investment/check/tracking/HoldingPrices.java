@@ -28,24 +28,31 @@ class HoldingPrices {
   private final PositionPriceResolver positionPriceResolver;
   private final PublicHolidays publicHolidays;
 
-  Function<String, PriceSnapshot> on(TulevaFund fund, LocalDate navDate) {
-    var holdingsAtNav = navReportHoldings.find(fund, navDate);
-    var cutoff = priceFeedCutoff(fund, navDate);
-    return isin ->
-        holdingsAtNav.priceOf(isin).orElseGet(() -> fromThePriceFeed(fund, navDate, isin, cutoff));
+  Function<String, PricePair> between(
+      TulevaFund fund, LocalDate previousDate, LocalDate checkDate) {
+    var todayAtNav = navReportHoldings.find(fund, checkDate);
+    var previousAtNav = navReportHoldings.find(fund, previousDate);
+    return isin -> {
+      var today = todayAtNav.priceOf(isin);
+      var previous = previousAtNav.priceOf(isin);
+      if (today.isPresent() && previous.isPresent()) {
+        return new PricePair(today.get(), previous.get());
+      }
+      log.warn(
+          "Tracking check prices a holding from the price feed on both days, the NAV report does not price it on both: fund={}, previousDate={}, checkDate={}, isin={}",
+          fund,
+          previousDate,
+          checkDate,
+          isin);
+      return new PricePair(
+          fromThePriceFeed(fund, checkDate, isin), fromThePriceFeed(fund, previousDate, isin));
+    };
   }
 
-  private PriceSnapshot fromThePriceFeed(
-      TulevaFund fund, LocalDate navDate, String isin, Instant cutoff) {
-    log.warn(
-        "Tracking check prices a holding the NAV report does not price, using the price feed: fund={}, navDate={}, isin={}, cutoff={}",
-        fund,
-        navDate,
-        isin,
-        cutoff);
+  private PriceSnapshot fromThePriceFeed(TulevaFund fund, LocalDate navDate, String isin) {
     var resolved =
         positionPriceResolver
-            .resolve(isin, navDate, cutoff)
+            .resolve(isin, navDate, priceFeedCutoff(fund, navDate))
             .filter(price -> price.validationStatus() == ValidationStatus.OK)
             .orElse(null);
     return resolved == null

@@ -1,7 +1,5 @@
 package ee.tuleva.onboarding.payment.provider.montonio;
 
-import static java.util.Objects.requireNonNull;
-
 import com.nimbusds.jose.JWSObject;
 import com.nimbusds.jose.crypto.MACVerifier;
 import java.text.ParseException;
@@ -36,20 +34,28 @@ public class MontonioTokenParser {
     return objectMapper.readValue(token.getPayload().toString(), MontonioOrderToken.class);
   }
 
-  @SneakyThrows
   public void verifyToken(JWSObject token) {
-    Object accessKeyValue = token.getPayload().toJSONObject().get("accessKey");
-    String accessKey = requireNonNull(accessKeyValue, "Missing accessKey in token").toString();
     String secretKey =
-        Optional.ofNullable(montonioPaymentChannelConfiguration.getSecretKey(accessKey))
+        Optional.ofNullable(montonioPaymentChannelConfiguration.getSecretKey(accessKey(token)))
             .orElseThrow(() -> new BadCredentialsException("Unknown payment channel"));
     verifyToken(token, secretKey);
   }
 
   @SneakyThrows
   public void verifyToken(JWSObject token, String secretKey) {
-    if (!token.verify(new MACVerifier(secretKey.getBytes()))) {
+    var verifier = new MACVerifier(secretKey.getBytes());
+    if (!verifier.supportedJWSAlgorithms().contains(token.getHeader().getAlgorithm())) {
+      throw new BadCredentialsException("Unsupported payment token algorithm");
+    }
+    if (!token.verify(verifier)) {
       throw new BadCredentialsException("Token not verified");
     }
+  }
+
+  private static String accessKey(JWSObject token) {
+    return Optional.ofNullable(token.getPayload().toJSONObject())
+        .map(payload -> payload.get("accessKey"))
+        .map(Object::toString)
+        .orElseThrow(() -> new BadCredentialsException("Missing accessKey in token"));
   }
 }

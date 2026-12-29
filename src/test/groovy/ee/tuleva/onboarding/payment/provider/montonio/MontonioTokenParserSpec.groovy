@@ -1,7 +1,11 @@
 package ee.tuleva.onboarding.payment.provider.montonio
 
 import tools.jackson.databind.json.JsonMapper
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.Payload
+import com.nimbusds.jose.crypto.MACSigner
 import ee.tuleva.onboarding.payment.PaymentData
 import ee.tuleva.onboarding.payment.provider.PaymentReference
 import org.springframework.security.authentication.BadCredentialsException
@@ -41,6 +45,28 @@ class MontonioTokenParserSpec extends Specification {
     thrown(BadCredentialsException)
   }
 
+  def "rejects a token without an access key: #payload"() {
+    given:
+    def token = aSignedToken(payload)
+    when:
+    montonioTokenParser.verifyToken(token)
+    then:
+    thrown(BadCredentialsException)
+    where:
+    payload << ['{"grandTotal":10}', '{"accessKey":null}', '"not an object"', 'not json']
+  }
+
+  def "rejects a token signed with an algorithm Montonio does not use"() {
+    given:
+    def original = JWSObject.parse(aSerializedSinglePaymentFinishedToken)
+    def header = new JWSHeader(JWSAlgorithm.RS256).toBase64URL()
+    def token = new JWSObject(header, original.payload.toBase64URL(), original.signature)
+    when:
+    montonioTokenParser.verifyToken(token)
+    then:
+    thrown(BadCredentialsException)
+  }
+
   def "parses token correctly"() {
     given:
     def token = aSerializedSavingsPaymentToken
@@ -67,5 +93,11 @@ class MontonioTokenParserSpec extends Specification {
     thrown(BadCredentialsException)
     where:
     malformedToken << ["garbage", "", "   ", "a.b.c", null]
+  }
+
+  private static JWSObject aSignedToken(String payload) {
+    def token = new JWSObject(new JWSHeader(JWSAlgorithm.HS256), new Payload(payload))
+    token.sign(new MACSigner(aSecretKey.getBytes()))
+    return token
   }
 }

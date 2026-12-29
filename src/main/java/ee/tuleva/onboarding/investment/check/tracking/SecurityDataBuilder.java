@@ -226,37 +226,22 @@ class SecurityDataBuilder {
       TulevaFund fund,
       LocalDate checkDate,
       LocalDate previousDate,
-      List<FundPosition> bodPositions,
-      BigDecimal bodTotalSecurities) {
+      Map<String, BigDecimal> openingWeights) {
     var prices = holdingPrices.between(fund, previousDate, checkDate);
-
-    var holdings = new ArrayList<TrackingDifferenceCalculator.BodHolding>();
-    var missingPrices = new ArrayList<String>();
-    for (var pos : bodPositions) {
-      var marketValue = pos.getMarketValue();
-      if (marketValue == null || marketValue.signum() == 0) {
-        continue;
-      }
-      var isin = pos.getAccountId();
-      if (isin == null) {
-        log.warn(
-            "Begin-of-day securities position with value but no ISIN, skipping NAV residual gate: fund={}, checkDate={}, anchorDate={}, marketValue={}",
-            fund,
-            checkDate,
-            previousDate,
-            marketValue);
-        return null;
-      }
-      var weight = marketValue.divide(bodTotalSecurities, SCALE, RoundingMode.HALF_UP);
-      var pair = prices.apply(isin);
-      var today = pair.today();
-      var previous = pair.previous();
-      if (today.price() == null || previous.price() == null || previous.price().signum() == 0) {
-        missingPrices.add(isin);
-      }
-      holdings.add(new TrackingDifferenceCalculator.BodHolding(isin, weight, today, previous));
-    }
-
+    var holdings =
+        openingWeights.entrySet().stream()
+            .map(
+                weight -> {
+                  var pair = prices.apply(weight.getKey());
+                  return new TrackingDifferenceCalculator.BodHolding(
+                      weight.getKey(), weight.getValue(), pair.today(), pair.previous());
+                })
+            .toList();
+    var missingPrices =
+        holdings.stream()
+            .filter(SecurityDataBuilder::lacksAUsablePricePair)
+            .map(TrackingDifferenceCalculator.BodHolding::isin)
+            .toList();
     if (!missingPrices.isEmpty()) {
       log.warn(
           "Missing begin-of-day prices for NAV residual, skipping gate: fund={}, checkDate={}, anchorDate={}, missingIsins={}",
@@ -269,33 +254,17 @@ class SecurityDataBuilder {
     return holdings;
   }
 
+  private static boolean lacksAUsablePricePair(TrackingDifferenceCalculator.BodHolding holding) {
+    return holding.today().price() == null
+        || holding.previous().price() == null
+        || holding.previous().price().signum() == 0;
+  }
+
   static BigDecimal totalMarketValue(List<FundPosition> positions) {
     return positions.stream()
         .map(FundPosition::getMarketValue)
         .filter(Objects::nonNull)
         .reduce(ZERO, BigDecimal::add);
-  }
-
-  static @Nullable Map<String, BigDecimal> beginningOfDayWeights(
-      List<FundPosition> bodPositions, BigDecimal bodTotalSecurities) {
-    if (bodTotalSecurities.signum() <= 0
-        || bodPositions.stream().anyMatch(SecurityDataBuilder::isValuedWithoutIsin)) {
-      return null;
-    }
-    return bodPositions.stream()
-        .filter(p -> p.getAccountId() != null && p.getMarketValue() != null)
-        .collect(
-            Collectors.toMap(
-                p -> Objects.requireNonNull(p.getAccountId()),
-                p ->
-                    Objects.requireNonNull(p.getMarketValue())
-                        .divide(bodTotalSecurities, SCALE, RoundingMode.HALF_UP),
-                BigDecimal::add));
-  }
-
-  private static boolean isValuedWithoutIsin(FundPosition position) {
-    var marketValue = position.getMarketValue();
-    return position.getAccountId() == null && marketValue != null && marketValue.signum() != 0;
   }
 
   static boolean isStaleDate(PriceSnapshot snapshot, LocalDate expectedDate) {

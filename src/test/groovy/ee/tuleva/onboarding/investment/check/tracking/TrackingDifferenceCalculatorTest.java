@@ -1007,9 +1007,33 @@ class TrackingDifferenceCalculatorTest {
     assertThat(flow.unexplained()).isEqualByComparingTo(BigDecimal.ZERO);
   }
 
+  @Test
+  void navFlowIsNotEvaluatedWhenTheClosingNetAssetsAreUnknown() {
+    var input =
+        navFlowInput(
+                new BigDecimal("1.02"),
+                new BigDecimal("1.00"),
+                bodHolding("IE00A", new BigDecimal("1.00"), "102", "100"))
+            .bodSecuritiesFraction(BigDecimal.ONE)
+            .netAssets(
+                new NetAssets(
+                    new SecuritiesHeld(
+                        List.of(new SecuritiesHeld.Holding("IE00A", new BigDecimal("1000000")))),
+                    new BigDecimal("1000000"),
+                    null))
+            .previousUnits(new BigDecimal("1000000"))
+            .todayUnits(new BigDecimal("1000000"))
+            .build();
+
+    assertThat(calculator.calculate(input).orElseThrow().navFlow()).isNull();
+  }
+
   private static NetAssets netAssets(String openingSecurities, String opening, String closing) {
     return new NetAssets(
-        new BigDecimal(openingSecurities), new BigDecimal(opening), new BigDecimal(closing));
+        new SecuritiesHeld(
+            List.of(new SecuritiesHeld.Holding("ISIN_A", new BigDecimal(openingSecurities)))),
+        new BigDecimal(opening),
+        new BigDecimal(closing));
   }
 
   private TrackingInput.TrackingInputBuilder navFlowInput(

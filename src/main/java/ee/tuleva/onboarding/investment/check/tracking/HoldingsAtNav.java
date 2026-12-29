@@ -1,12 +1,9 @@
 package ee.tuleva.onboarding.investment.check.tracking;
 
-import static java.math.BigDecimal.ZERO;
-
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.PriceSnapshot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -26,13 +23,13 @@ record HoldingsAtNav(List<Line> lines) {
         .map(line -> new PriceSnapshot(line.price(), line.priceDate()));
   }
 
-  @Nullable BigDecimal securitiesValue() {
+  @Nullable SecuritiesHeld securities() {
     if (lines.isEmpty()) {
       return null;
     }
-    return lines.stream()
-        .map(Line::marketValue)
-        .filter(Objects::nonNull)
-        .reduce(ZERO, BigDecimal::add);
+    return new SecuritiesHeld(
+        lines.stream()
+            .map(line -> new SecuritiesHeld.Holding(line.isin(), line.marketValue()))
+            .toList());
   }
 }

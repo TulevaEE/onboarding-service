@@ -239,19 +239,18 @@ class TrackingDifferenceCalculator {
     var todayUnits = input.todayUnits();
     var bodHoldings = input.bodHoldings();
     var tradeFlow = requireNonNullElse(input.tradeFlow(), TradeFlow.none());
-    if (netAssets == null
-        || previousUnits == null
-        || todayUnits == null
-        || bodHoldings == null
-        || netAssets.opening().signum() <= 0) {
+    if (netAssets == null || previousUnits == null || todayUnits == null || bodHoldings == null) {
+      return null;
+    }
+    var openingNetAssets = netAssets.opening();
+    var closingNetAssets = netAssets.closing();
+    if (openingNetAssets == null || closingNetAssets == null || openingNetAssets.signum() <= 0) {
       return null;
     }
 
-    var openingNetAssets = netAssets.opening();
-    var closingNetAssets = netAssets.closing();
     var marketPnl =
         netAssets
-            .openingSecurities()
+            .openingSecuritiesValue()
             .multiply(impliedSleeveReturn(bodHoldings))
             .setScale(EUR_SCALE, HALF_UP);
     var feeAccrual = feeDrag.negate().multiply(openingNetAssets).setScale(EUR_SCALE, HALF_UP);

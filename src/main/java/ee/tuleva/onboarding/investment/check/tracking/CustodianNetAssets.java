@@ -3,9 +3,9 @@ package ee.tuleva.onboarding.investment.check.tracking;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 
-record CustodianNetAssets(@Nullable BigDecimal total, BigDecimal securities) {
+record CustodianNetAssets(@Nullable BigDecimal total, SecuritiesHeld securities) {
 
-  @Nullable BigDecimal withSecuritiesValuedAt(BigDecimal securitiesValue) {
-    return total == null ? null : total.subtract(securities).add(securitiesValue);
+  @Nullable BigDecimal withSecuritiesValuedAt(SecuritiesHeld valuedSecurities) {
+    return total == null ? null : total.subtract(securities.value()).add(valuedSecurities.value());
   }
 }

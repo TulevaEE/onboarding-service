@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.check.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.investment.check.tracking.HoldingsAtNav.Line;
+import ee.tuleva.onboarding.investment.check.tracking.SecuritiesHeld.Holding;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.PriceSnapshot;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -47,7 +48,7 @@ class HoldingsAtNavTest {
   }
 
   @Test
-  void valuesTheSecuritiesAtTheSumOfTheNavLinesIncludingOnesWithoutAnIsin() {
+  void holdsTheSecuritiesOfEveryNavLineIncludingOnesWithoutAnIsin() {
     var holdings =
         new HoldingsAtNav(
             List.of(
@@ -55,11 +56,17 @@ class HoldingsAtNavTest {
                 new Line(null, null, null, new BigDecimal("50.50")),
                 new Line("ISIN_B", BigDecimal.ONE, PRICE_DATE, null)));
 
-    assertThat(holdings.securitiesValue()).isEqualByComparingTo("150.75");
+    assertThat(holdings.securities())
+        .isEqualTo(
+            new SecuritiesHeld(
+                List.of(
+                    new Holding("ISIN_A", new BigDecimal("100.25")),
+                    new Holding(null, new BigDecimal("50.50")),
+                    new Holding("ISIN_B", null))));
   }
 
   @Test
-  void hasNoSecuritiesValueWithoutAnyNavLine() {
-    assertThat(new HoldingsAtNav(List.of()).securitiesValue()).isNull();
+  void holdsNoSecuritiesWithoutAnyNavLine() {
+    assertThat(new HoldingsAtNav(List.of()).securities()).isNull();
   }
 }

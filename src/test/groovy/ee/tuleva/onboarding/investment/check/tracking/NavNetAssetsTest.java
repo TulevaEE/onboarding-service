@@ -40,8 +40,7 @@ class NavNetAssetsTest {
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(
-            new NetAssets(
-                new BigDecimal("1000000"), new BigDecimal("1015000"), new BigDecimal("1028000")));
+            new NetAssets(held("1000000"), new BigDecimal("1015000"), new BigDecimal("1028000")));
   }
 
   @Test
@@ -61,8 +60,7 @@ class NavNetAssetsTest {
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(
-            new NetAssets(
-                new BigDecimal("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
+            new NetAssets(held("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
   }
 
   @Test
@@ -82,12 +80,11 @@ class NavNetAssetsTest {
         .usingRecursiveComparison()
         .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
         .isEqualTo(
-            new NetAssets(
-                new BigDecimal("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
+            new NetAssets(held("990000"), new BigDecimal("1005000"), new BigDecimal("1018000")));
   }
 
   @Test
-  void buildsNoBridgeWhenTheCustodianReportedNoNetAssetsForADay() {
+  void leavesTheOpeningNetAssetsUnknownWhenTheCustodianReportedNoNetAssetsThatDay() {
     givenTheNavValuedTheSecuritiesAt(PREVIOUS_DATE, "1000000");
     givenTheNavValuedTheSecuritiesAt(CHECK_DATE, "1020000");
 
@@ -96,10 +93,13 @@ class NavNetAssetsTest {
             TUV100,
             PREVIOUS_DATE,
             CHECK_DATE,
-            new CustodianNetAssets(null, BigDecimal.ZERO),
+            new CustodianNetAssets(null, held("0")),
             custodian("1018000", "1010000"));
 
-    assertThat(netAssets).isNull();
+    assertThat(netAssets)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(new NetAssets(held("1000000"), null, new BigDecimal("1028000")));
   }
 
   private void givenTheNavValuedTheSecuritiesAt(LocalDate navDate, String value) {
@@ -110,6 +110,10 @@ class NavNetAssetsTest {
   }
 
   private static CustodianNetAssets custodian(String total, String securities) {
-    return new CustodianNetAssets(new BigDecimal(total), new BigDecimal(securities));
+    return new CustodianNetAssets(new BigDecimal(total), held(securities));
+  }
+
+  private static SecuritiesHeld held(String value) {
+    return new SecuritiesHeld(List.of(new SecuritiesHeld.Holding("ISIN_A", new BigDecimal(value))));
   }
 }

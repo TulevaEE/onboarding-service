@@ -63,5 +63,5 @@ public class AuthController {
     return authService.refreshToken(refreshTokenRequest.refreshToken);
   }
 
-  public record RefreshTokenRequest(@JsonProperty("refresh_token") String refreshToken) {}
+  public record RefreshTokenRequest(@JsonProperty("refresh_token") @Nullable String refreshToken) {}
 }

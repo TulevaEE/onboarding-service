@@ -1,5 +1,8 @@
 package ee.tuleva.onboarding.party;
 
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 import static lombok.AccessLevel.PROTECTED;
 
 import ee.tuleva.onboarding.personalcode.PersonalCode;
@@ -16,9 +19,10 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -56,15 +60,28 @@ public class GuardianLookup {
   }
 
   static GuardianLookup of(
-      String childPersonalCode, PopulationRegisterResult<List<Guardian>> answer, Instant at) {
+      String childPersonalCode,
+      PopulationRegisterResult<List<Guardian>> answer,
+      Set<LookedUpGuardian> lookedUpBefore,
+      Instant at) {
+    List<LookedUpGuardian> custodyHolders =
+        answer.data().stream().filter(Guardian::holdsCustody).map(LookedUpGuardian::of).toList();
+    Map<String, LookedUpGuardian> named =
+        Stream.concat(custodyHolders.stream(), lookedUpBefore.stream())
+            .filter(LookedUpGuardian::isNamed)
+            .collect(
+                toMap(
+                    LookedUpGuardian::guardianPersonalCode, identity(), (newest, older) -> newest));
     return new GuardianLookup(
         childPersonalCode,
         PersonalCode.getDateOfBirth(childPersonalCode).plusYears(AGE_OF_MAJORITY),
         at,
         answer.messageId(),
-        answer.data().stream()
-            .filter(Guardian::holdsCustody)
-            .map(guardian -> new LookedUpGuardian(guardian.personalCode(), guardian.custodyType()))
-            .collect(Collectors.toUnmodifiableSet()));
+        custodyHolders.stream()
+            .map(
+                guardian ->
+                    guardian.withNameOf(
+                        named.getOrDefault(guardian.guardianPersonalCode(), guardian)))
+            .collect(toUnmodifiableSet()));
   }
 }

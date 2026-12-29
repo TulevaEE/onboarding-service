@@ -39,8 +39,9 @@ class RegisterPersonLookupServiceTest {
 
   private final PopulationRegisterClient register = mock(PopulationRegisterClient.class);
   private final ParentChildLinkRepository links = mock(ParentChildLinkRepository.class);
+  private final GuardianLookupRepository guardianLookups = mock(GuardianLookupRepository.class);
   private final RegisterPersonLookupService service =
-      new RegisterPersonLookupService(register, links);
+      new RegisterPersonLookupService(register, links, guardianLookups);
   private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
 
   @BeforeEach
@@ -98,7 +99,7 @@ class RegisterPersonLookupServiceTest {
   }
 
   @Test
-  void bothLookupsRecordTheNameWhereAParentsLinkHasNone() {
+  void bothLookupsRecordTheNameWhereALinkOrAGuardianLookupHasNone() {
     given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE")));
     given(register.fetchPersonWithResidenceFresh(REQUESTER, PERSON))
         .willReturn(
@@ -109,6 +110,7 @@ class RegisterPersonLookupServiceTest {
     service.lookUpWithResidence(REQUESTER, PERSON);
 
     verify(links, times(2)).recordMissingParentName(PERSON, "Mari", "Maasikas");
+    verify(guardianLookups, times(2)).recordMissingGuardianName(PERSON, "Mari", "Maasikas");
   }
 
   @ParameterizedTest
@@ -119,11 +121,11 @@ class RegisterPersonLookupServiceTest {
 
     service.lookUp(REQUESTER, PERSON);
 
-    verifyNoInteractions(links);
+    verifyNoInteractions(links, guardianLookups);
   }
 
   @Test
-  void answersEvenWhenTheNameCannotBeRecorded() {
+  void answersAndRecordsTheNameOfAGuardianLookupEvenWhenALinksCannotBeRecorded() {
     given(register.fetchPersonFresh(REQUESTER, PERSON)).willReturn(personOf(List.of("EE")));
     given(links.recordMissingParentName(PERSON, "Mari", "Maasikas"))
         .willThrow(new IllegalStateException("Cannot record the name of " + PERSON));
@@ -133,6 +135,7 @@ class RegisterPersonLookupServiceTest {
     assertThat(logged.list)
         .singleElement()
         .satisfies(event -> assertThat(event.getFormattedMessage()).doesNotContain(PERSON));
+    verify(guardianLookups).recordMissingGuardianName(PERSON, "Mari", "Maasikas");
   }
 
   @Test

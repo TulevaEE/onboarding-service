@@ -976,6 +976,49 @@ class DeutscheBoerseValueRetrieverTest {
   }
 
   @Test
+  void runsOnEstonianPublicHolidays() {
+    assertThat(retriever.requiresWorkingDay()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-12-26T07:00:00Z", "2026-12-27T07:00:00Z"})
+  void retrievesNothingOnAWeekendWhileFridaysCloseCanStillBeCorrected(String now) {
+    ClockHolder.setClock(Clock.fixed(Instant.parse(now), UTC));
+
+    var result =
+        retriever.retrieveValuesForRange(
+            LocalDate.of(2026, 12, 24), LocalDate.ofInstant(Instant.parse(now), UTC));
+
+    assertThat(result).isEmpty();
+    server.verify();
+  }
+
+  @Test
+  void storesTheLastCloseBeforeChristmasOnChristmasEveWhileXetraIsClosed() {
+    ClockHolder.setClock(Clock.fixed(Instant.parse("2026-12-24T06:00:00Z"), UTC));
+    var isin = XETRA_ISINS.getFirst();
+    server
+        .expect(requestTo(chartHistoryUrl(isin, "2026-12-23", "2026-12-24")))
+        .andRespond(withSuccess(bars(bar("2026-12-23", "131.24")), APPLICATION_JSON));
+    server
+        .expect(requestTo(priceInformationUrl(isin)))
+        .andRespond(withSuccess(previousTradingDayCloseResponse(isin, "131.24"), APPLICATION_JSON));
+    expectNoDataForOtherIsins(isin, "2026-12-23", "2026-12-24");
+
+    var result =
+        retriever.retrieveValuesForRange(LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 24));
+
+    assertThat(result)
+        .containsExactly(
+            new FundValue(
+                isin + ".XETR",
+                LocalDate.of(2026, 12, 23),
+                new BigDecimal("131.24"),
+                "DEUTSCHE_BOERSE",
+                Instant.parse("2026-12-24T06:00:00Z")));
+  }
+
+  @Test
   void storesPreviousTradingDayCloseForFridayOnMonday() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-11-30T06:00:00Z"), UTC));
     var isin = XETRA_ISINS.getFirst();

@@ -78,12 +78,11 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
   }
 
   @Override
-  public boolean requiresWorkingDay() {
-    return true;
-  }
-
-  @Override
   public List<FundValue> retrieveValuesForRange(LocalDate startDate, LocalDate endDate) {
+    if (isWeekendAtXetra()) {
+      log.info("Skipping Deutsche Boerse on a weekend: dayAtXetra={}", todayAtXetra());
+      return List.of();
+    }
     LocalDate cutoff = latestFinalizedDate();
     List<String> isins = isinsNotStoredThrough(latestWeekdayOnOrBefore(cutoff));
     List<FundValue> values = new ArrayList<>();
@@ -265,6 +264,11 @@ public class DeutscheBoerseValueRetriever implements ComparisonIndexRetriever {
         identifier,
         latest.date(),
         latest.value());
+  }
+
+  private boolean isWeekendAtXetra() {
+    LocalDate today = todayAtXetra();
+    return !latestWeekdayOnOrBefore(today).equals(today);
   }
 
   private LocalDate todayAtXetra() {

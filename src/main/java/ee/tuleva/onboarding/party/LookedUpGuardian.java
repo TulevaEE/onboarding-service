@@ -31,9 +31,4 @@ public record LookedUpGuardian(
   boolean isNamed() {
     return guardianFirstName != null && guardianLastName != null;
   }
-
-  LookedUpGuardian withNameOf(LookedUpGuardian named) {
-    return new LookedUpGuardian(
-        guardianPersonalCode, custodyType, named.guardianFirstName(), named.guardianLastName());
-  }
 }

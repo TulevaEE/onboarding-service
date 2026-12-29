@@ -80,8 +80,16 @@ public class GuardianLookup {
         custodyHolders.stream()
             .map(
                 guardian ->
-                    guardian.withNameOf(
-                        named.getOrDefault(guardian.guardianPersonalCode(), guardian)))
+                    withNameOf(
+                        named.getOrDefault(guardian.guardianPersonalCode(), guardian), guardian))
             .collect(toUnmodifiableSet()));
+  }
+
+  private static LookedUpGuardian withNameOf(LookedUpGuardian named, LookedUpGuardian guardian) {
+    return new LookedUpGuardian(
+        guardian.guardianPersonalCode(),
+        guardian.custodyType(),
+        named.guardianFirstName(),
+        named.guardianLastName());
   }
 }

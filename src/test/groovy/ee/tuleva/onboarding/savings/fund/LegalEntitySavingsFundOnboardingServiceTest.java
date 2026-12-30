@@ -20,9 +20,13 @@ import ee.tuleva.onboarding.company.BoardMembershipService;
 import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.company.CompanyRepository;
 import ee.tuleva.onboarding.kyb.RegistryCode;
+import ee.tuleva.onboarding.kyb.survey.LatestKybSurveyInputs;
+import ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,6 +40,7 @@ class LegalEntitySavingsFundOnboardingServiceTest {
   @Mock private BoardMembershipService boardMembershipService;
   @Mock private SavingsFundOnboardingRepository savingsFundOnboardingRepository;
   @Mock private CompanyRepository companyRepository;
+  @Mock private LatestKybSurveyInputs latestKybSurveyInputs;
   @Mock private ApplicationEventPublisher eventPublisher;
   @InjectMocks private LegalEntitySavingsFundOnboardingService service;
 
@@ -60,9 +65,27 @@ class LegalEntitySavingsFundOnboardingServiceTest {
     assertThat(service.getOnboardingStatus(PERSONAL_CODE, SAMPLE_REGISTRY_CODE)).isEmpty();
   }
 
-  @Test
-  void getOnboardingStatus_returnsEmptyWhenNotBoardMember() {
+  @ParameterizedTest
+  @EnumSource(
+      value = SavingsFundOnboardingStatus.class,
+      names = {"PENDING", "REJECTED"})
+  void getOnboardingStatus_returnsStatusToTheApplicantBeforeTheCompanyHasRecordedBoardMembers(
+      SavingsFundOnboardingStatus status) {
     given(boardMembershipService.isBoardMember(PERSONAL_CODE, SAMPLE_REGISTRY_CODE))
+        .willReturn(false);
+    given(latestKybSurveyInputs.isSubmittedBy(PERSONAL_CODE, SAMPLE_REGISTRY_CODE))
+        .willReturn(true);
+    given(savingsFundOnboardingRepository.findStatus(SAMPLE_REGISTRY_CODE, LEGAL_ENTITY))
+        .willReturn(Optional.of(status));
+
+    assertThat(service.getOnboardingStatus(PERSONAL_CODE, SAMPLE_REGISTRY_CODE)).hasValue(status);
+  }
+
+  @Test
+  void getOnboardingStatus_returnsEmptyWhenNeitherBoardMemberNorApplicant() {
+    given(boardMembershipService.isBoardMember(PERSONAL_CODE, SAMPLE_REGISTRY_CODE))
+        .willReturn(false);
+    given(latestKybSurveyInputs.isSubmittedBy(PERSONAL_CODE, SAMPLE_REGISTRY_CODE))
         .willReturn(false);
 
     assertThat(service.getOnboardingStatus(PERSONAL_CODE, SAMPLE_REGISTRY_CODE)).isEmpty();

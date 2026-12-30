@@ -110,6 +110,7 @@ class WaitingLegalEntityCompletionIntegrationTest {
   @Autowired private CompanyRepository companyRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private LegalEntitySavingsFundOnboardingService onboardingService;
 
   @MockitoBean private LegalEntityScreener legalEntityScreener;
   @MockitoBean private LatestKybSurveyInputs latestKybSurveyInputs;
@@ -270,6 +271,16 @@ class WaitingLegalEntityCompletionIntegrationTest {
                 companyRepository.findByRegistryCode(NEW).orElseThrow().getId().toString()),
             List.of("savings_fund"));
     verify(emailService, times(1)).newMandrillMessage(any(), any(), any(), any());
+  }
+
+  @Test
+  void showsOnlyTheApplicantThatTheirNewCompanyIsWaitingForTheOtherShareholder() {
+    given(latestKybSurveyInputs.isSubmittedBy(APPLICANT, NEW)).willReturn(true);
+
+    screen(NEW, SUBMISSION, new KybCheck(RELATED_PERSONS_KYC, false, Map.of()));
+
+    assertThat(onboardingService.getOnboardingStatus(APPLICANT, NEW)).contains(PENDING);
+    assertThat(onboardingService.getOnboardingStatus(ANOTHER_BOARD_MEMBER, NEW)).isEmpty();
   }
 
   private void screen(String registryCode, KybScreeningTrigger trigger, KybCheck check) {

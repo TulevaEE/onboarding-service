@@ -88,6 +88,41 @@ class LatestKybSurveyInputsTest {
         .isInstanceOf(IllegalStateException.class);
   }
 
+  @Test
+  void isSubmittedByThePersonWhoSentTheLatestSurvey() {
+    givenLatestSurveyFrom(PERSONAL_CODE);
+
+    assertThat(latestInputs.isSubmittedBy(PERSONAL_CODE, REGISTRY_CODE)).isTrue();
+  }
+
+  @Test
+  void isNotSubmittedBySomebodyElse() {
+    givenLatestSurveyFrom(PERSONAL_CODE);
+
+    assertThat(latestInputs.isSubmittedBy("38888888888", REGISTRY_CODE)).isFalse();
+  }
+
+  @Test
+  void isNotSubmittedByAnyoneWhenTheCompanyHasNoSurvey() {
+    given(kybSurveyRepository.findTopByRegistryCodeOrderByCreatedTimeDesc(REGISTRY_CODE))
+        .willReturn(Optional.empty());
+
+    assertThat(latestInputs.isSubmittedBy(PERSONAL_CODE, REGISTRY_CODE)).isFalse();
+  }
+
+  private void givenLatestSurveyFrom(String personalCode) {
+    given(kybSurveyRepository.findTopByRegistryCodeOrderByCreatedTimeDesc(REGISTRY_CODE))
+        .willReturn(
+            Optional.of(
+                KybSurvey.builder()
+                    .userId(USER_ID)
+                    .registryCode(REGISTRY_CODE)
+                    .survey(surveyResponseWithAllCertifications())
+                    .build()));
+    given(userRepository.findById(USER_ID))
+        .willReturn(Optional.of(User.builder().personalCode(personalCode).build()));
+  }
+
   private static KybSurveyResponse surveyResponseWithAllCertifications() {
     return new KybSurveyResponse(
         List.of(

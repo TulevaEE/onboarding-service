@@ -117,7 +117,8 @@ class RedemptionVerificationServiceTest {
             riskLevels,
             savingsFundOnboardingRepository,
             legalEntityScreener,
-            takeoverSignalChecks),
+            takeoverSignalChecks,
+            new PersonRiskCheck(riskLevels, sanctionAndPepScreener)),
         new SavingFundDeadlinesService(new PublicHolidays(), clock),
         clock);
   }

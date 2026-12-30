@@ -4,7 +4,6 @@ import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_SANCTION;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static java.util.stream.Collectors.toCollection;
 
-import ee.tuleva.onboarding.aml.PersonRiskLevel;
 import ee.tuleva.onboarding.aml.RiskLevelUnavailableException;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
@@ -45,6 +44,7 @@ class RedemptionEvidenceCollector {
   private final SavingsFundOnboardingRepository savingsFundOnboardingRepository;
   private final LegalEntityScreener legalEntityScreener;
   private final List<TakeoverSignalCheck> takeoverSignalChecks;
+  private final PersonRiskCheck personRiskCheck;
 
   Evidence collect(RedemptionRequest request) {
     return switch (request.getPartyId().type()) {
@@ -73,7 +73,10 @@ class RedemptionEvidenceCollector {
 
     Screening screening = Screening.of(sanctionAndPepScreener.screeningOutcome(user, allCountries));
     return withRiskLevel(
-        request, screening, Onboarding.NOT_CHECKED, () -> personRisk(request, user, screening));
+        request,
+        screening,
+        Onboarding.NOT_CHECKED,
+        () -> personRiskCheck.riskOf(request, user, screening));
   }
 
   private Evidence legalEntityEvidence(RedemptionRequest request) {
@@ -164,30 +167,6 @@ class RedemptionEvidenceCollector {
           e.getMessage());
       return Risk.UNAVAILABLE;
     }
-  }
-
-  private Risk personRisk(RedemptionRequest request, User user, Screening screening) {
-    PersonRiskLevel level = riskLevels.riskLevel(request.getPartyId().code());
-    if (level.isHigh()) {
-      return Risk.HIGH;
-    }
-    if (screening == Screening.PEP_HIT && !pepHitIncludedIn(level, user)) {
-      log.info(
-          "Redemption party's TKF risk level was not decided after its PEP hit: id={},"
-              + " tkfAssessedAt={}",
-          request.getId(),
-          level.tkfAssessedAt());
-      return Risk.DECIDED_BEFORE_PEP_HIT;
-    }
-    if (!level.isAssessed()) {
-      throw new RiskLevelUnavailableException(
-          "aml-service has no TKF risk level for the person, so no nightly check has assessed them");
-    }
-    return Risk.NOT_HIGH;
-  }
-
-  private boolean pepHitIncludedIn(PersonRiskLevel level, User user) {
-    return sanctionAndPepScreener.pepHitAt(user).filter(level::accountsForPepHitAt).isPresent();
   }
 
   private Risk companyRisk(String registryCode) {

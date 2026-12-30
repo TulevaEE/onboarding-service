@@ -38,6 +38,30 @@ class KidDisclosureRepository {
                     row.document(), row.disclosedFrom(), scenarios(row.id()), costs(row.id())));
   }
 
+  List<ScenarioHistoryRow> findPrintedScenarioHistory(TulevaFund fund, LocalDate today) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT d.disclosed_from, s.horizon_years, s.kind,
+                   s.amount_eur AS printed_amount_eur,
+                   s.average_return_per_year AS printed_average_return_per_year
+            FROM investment_kid_disclosure d
+            JOIN investment_kid_disclosure_scenario s ON s.disclosure_id = d.id
+            WHERE d.fund_code = :fundCode
+              AND d.disclosed_from <= :today
+              AND d.id = (SELECT MAX(entered_last.id) FROM investment_kid_disclosure entered_last
+                          WHERE entered_last.fund_code = d.fund_code
+                            AND entered_last.disclosed_from = d.disclosed_from)
+            """)
+        .param("fundCode", fund.getCode())
+        .param("today", today)
+        .query(
+            (rs, rowNum) ->
+                ScenarioHistoryRow.ofKid(
+                    rs.getObject("disclosed_from", LocalDate.class), PrintedScenario.fromRow(rs)))
+        .list();
+  }
+
   private List<PrintedScenario> scenarios(long disclosureId) {
     return jdbcClient
         .sql(

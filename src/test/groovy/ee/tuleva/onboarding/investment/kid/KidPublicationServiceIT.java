@@ -41,7 +41,7 @@ class KidPublicationServiceIT {
   private static final YearMonth AUGUST = YearMonth.of(2026, 8);
   private static final Instant NOW = Instant.parse("2026-10-22T09:00:00Z");
   private static final String PUBLISHER = "portfolio-manager";
-  private static final List<PublishedScenario> SEPTEMBER_AT_HALF_A_PERCENT =
+  private static final List<ScenarioHistoryRow> SEPTEMBER_AT_HALF_A_PERCENT =
       List.of(
           published(SEPTEMBER, 1, STRESS, "6620", "-0.3383"),
           published(SEPTEMBER, 1, UNFAVOURABLE, "6940", "-0.3062"),
@@ -96,12 +96,58 @@ class KidPublicationServiceIT {
     var history = publications.publishedScenarioHistory(TKF100.getIsin()).orElseThrow();
     assertThat(history).hasSize(16);
     assertThat(history.subList(0, 8)).isEqualTo(SEPTEMBER_AT_HALF_A_PERCENT);
-    assertThat(history.subList(8, 16)).extracting(PublishedScenario::month).containsOnly(AUGUST);
+    assertThat(history.subList(8, 16))
+        .extracting(ScenarioHistoryRow::asOf)
+        .containsOnly(AUGUST.atEndOfMonth());
   }
 
   @Test
-  void servesNoMonthUntilItIsPublished() {
+  void theKidsInForceByTodayGoPublicWithTheFirstPublishedMonthEachAtItsDocumentsDate() {
+    var kidOf18September = printed(UNFAVOURABLE, "14310", "0.0744");
+    var kidOf27February = printed(MODERATE, "10900", "0.0174");
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 2, 27),
+        "Pohiteave TKF100 27.02.2026",
+        List.of(kidOf27February),
+        List.of());
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(kidOf18September),
+        List.of());
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 10, 29),
+        "Pohiteave TKF100 29.10.2026, recorded a week ahead",
+        List.of(printed(MODERATE, "17130", "0.1137")),
+        List.of());
+    publish(SEPTEMBER, calculated(SEPTEMBER).id());
+
+    var history = publications.publishedScenarioHistory(TKF100.getIsin()).orElseThrow();
+
+    assertThat(history.subList(0, 8)).isEqualTo(SEPTEMBER_AT_HALF_A_PERCENT);
+    assertThat(history).hasSize(10);
+    assertThat(history.subList(8, 10))
+        .containsExactly(
+            ScenarioHistoryRow.ofKid(LocalDate.of(2026, 9, 18), kidOf18September),
+            ScenarioHistoryRow.ofKid(LocalDate.of(2026, 2, 27), kidOf27February));
+  }
+
+  @Test
+  void servesNoMonthUntilItIsPublishedAndNoKidsPrintedFiguresBeforeTheFirstMonth() {
     calculated(SEPTEMBER);
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(printed(MODERATE, "11480", "0.0281")),
+        List.of());
 
     assertThat(publications.publishedScenarioHistory(TKF100.getIsin())).contains(List.of());
   }
@@ -333,9 +379,14 @@ class KidPublicationServiceIT {
         .single();
   }
 
-  private static PublishedScenario published(
+  private static ScenarioHistoryRow published(
       YearMonth month, int horizonYears, ScenarioKind kind, String amount, String averageReturn) {
-    return new PublishedScenario(
-        month, horizonYears, kind, new BigDecimal(amount), new BigDecimal(averageReturn));
+    return ScenarioHistoryRow.ofMonth(
+        new PublishedScenario(
+            month, horizonYears, kind, new BigDecimal(amount), new BigDecimal(averageReturn)));
+  }
+
+  private static PrintedScenario printed(ScenarioKind kind, String amount, String averageReturn) {
+    return new PrintedScenario(5, kind, new BigDecimal(amount), new BigDecimal(averageReturn));
   }
 }

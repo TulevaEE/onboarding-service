@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.investment.kid;
 
-import static java.util.Comparator.comparing;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
 
@@ -8,7 +7,6 @@ import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -18,11 +16,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor
 class KidPublicationRepository {
-
-  private static final Comparator<PublishedScenario> NEWEST_MONTH_FIRST_THEN_AS_THE_KID_PRINTS =
-      comparing(PublishedScenario::month)
-          .reversed()
-          .thenComparing(PublishedScenario::printed, PrintedScenario.AS_THE_KID_PRINTS_THEM);
 
   private final JdbcClient jdbcClient;
 
@@ -105,9 +98,6 @@ class KidPublicationRepository {
                 PublishedScenario.of(
                     YearMonth.from(rs.getObject("calculation_month", LocalDate.class)),
                     PrintedScenario.fromRow(rs)))
-        .list()
-        .stream()
-        .sorted(NEWEST_MONTH_FIRST_THEN_AS_THE_KID_PRINTS)
-        .toList();
+        .list();
   }
 }

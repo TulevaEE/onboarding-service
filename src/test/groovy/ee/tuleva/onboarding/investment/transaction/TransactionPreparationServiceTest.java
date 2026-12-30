@@ -28,6 +28,7 @@ import ee.tuleva.onboarding.investment.epis.SettlementTimingWarning;
 import ee.tuleva.onboarding.investment.epis.SettlementTimingWarningService;
 import ee.tuleva.onboarding.investment.transaction.ModeSuggester.ModeChoice;
 import ee.tuleva.onboarding.investment.transaction.calculation.TradeCalculationEngine;
+import ee.tuleva.onboarding.ledger.TradeSettlementBooking;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -1355,6 +1356,90 @@ class TransactionPreparationServiceTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void processCommand_onFailure_carriesTheCashSectionWarningsIntoTheFailedPayload() {
+    var command =
+        TransactionCommand.builder()
+            .id(17L)
+            .fund(TUV100)
+            .mode(BUY)
+            .asOfDate(LocalDate.of(2026, 1, 15))
+            .manualAdjustments(Map.of())
+            .status(PROCESSING)
+            .build();
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUV100)
+            .positions(List.of(new PositionSnapshot("IE00A", new BigDecimal("500000"))))
+            .modelWeights(List.of(new ModelWeight("IE00A", new BigDecimal("1.00"))))
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(new BigDecimal("50000"))
+            .liabilities(ZERO)
+            .receivables(ZERO)
+            .freeCash(new BigDecimal("100000"))
+            .minTransactionThreshold(new BigDecimal("5000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .inputWarnings(
+                List.of(
+                    new CalculationWarning(
+                        CalculationWarningType.FEE_POLICY_UNRESOLVED,
+                        "Fee policy does not resolve")))
+            .cashSection(
+                new CashSection(
+                    new CashSourceReport(
+                        CashSource.OPERATOR_AMOUNT,
+                        new GatewayCash.NoCurrentDayReportToday(),
+                        null,
+                        List.of(),
+                        GatewayHold.NONE),
+                    List.of(),
+                    List.of(
+                        new UnmatchedSettlement(
+                            new TradeSettlementBooking(
+                                TUV100,
+                                null,
+                                "SEB-REF-2",
+                                "IE00SOLD0002",
+                                LocalDate.of(2026, 1, 15),
+                                new BigDecimal("70000.00"),
+                                new BigDecimal("-1000")),
+                            UnmatchedSettlement.Reason.SOLD_UNITS_MAY_STILL_BE_HELD)),
+                    R16Reserve.NONE))
+            .build();
+
+    given(clock.instant()).willReturn(Instant.parse("2026-01-15T10:00:00Z"));
+    given(inputService.gatherInput(TUV100, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(calculationEngine.calculate(input, BUY))
+        .willThrow(new IllegalStateException("engine blew up"));
+    var savedEvents = new ArrayList<TransactionAuditEvent>();
+    given(auditEventRepository.save(any()))
+        .willAnswer(
+            invocation -> {
+              savedEvents.add(invocation.getArgument(0));
+              return invocation.getArgument(0);
+            });
+
+    service.processCommand(command);
+
+    assertThat(savedEvents)
+        .filteredOn(event -> "CALCULATION_FAILED".equals(event.getEventType()))
+        .singleElement()
+        .extracting(event -> event.getPayload().get("calculationWarnings"))
+        .isEqualTo(
+            List.of(
+                Map.of("type", "FEE_POLICY_UNRESOLVED", "message", "Fee policy does not resolve"),
+                Map.of(
+                    "type",
+                    "UNMATCHED_TRADE_SETTLEMENT",
+                    "message",
+                    "⚠️ SEB credited a fund sale whose units the position report may still hold,"
+                        + " its cash is left out of the balance: fund=TUV100, isin=IE00SOLD0002,"
+                        + " bookingDate=2026-01-15, amount=70000.00")));
+  }
+
+  @Test
   void processCommand_usesInstrumentTypeAndVenueFromInput() {
     var command =
         TransactionCommand.builder()
@@ -2585,7 +2670,103 @@ class TransactionPreparationServiceTest {
                                     "UNCERTAIN_FUND_FILL",
                                     "message",
                                     "Cash after the trades may be understated"))
-                            .equals(event.getPayload().get("calculationWarnings"))));
+                            .equals(event.getPayload().get("calculationWarnings"))
+                        && !event.getPayload().containsKey("cash")));
+  }
+
+  @Test
+  void
+      processCommand_withoutAChosenMode_keepsTheCashSectionAndItsWarningsWhenNoTradesAreSuggested() {
+    var command = commandWithoutAMode(55L);
+    var input =
+        FundTransactionInput.builder()
+            .fund(TUK75)
+            .positions(List.of())
+            .modelWeights(List.of())
+            .grossPortfolioValue(new BigDecimal("1000000"))
+            .cashBuffer(ZERO)
+            .liabilities(ZERO)
+            .freeCash(new BigDecimal("1000"))
+            .minTransactionThreshold(new BigDecimal("50000"))
+            .positionLimits(Map.of())
+            .fastSellIsins(Set.of())
+            .inputWarnings(
+                List.of(
+                    new CalculationWarning(
+                        CalculationWarningType.UNCERTAIN_FUND_FILL,
+                        "Cash after the trades may be understated")))
+            .cashSection(
+                new CashSection(
+                    new CashSourceReport(
+                        CashSource.OPERATOR_AMOUNT,
+                        new GatewayCash.NoCurrentDayReportToday(),
+                        null,
+                        List.of(),
+                        GatewayHold.NONE),
+                    List.of(),
+                    List.of(
+                        new UnmatchedSettlement(
+                            new TradeSettlementBooking(
+                                TUK75,
+                                null,
+                                "SEB-REF-1",
+                                "IE00SOLD0001",
+                                LocalDate.of(2026, 1, 15),
+                                new BigDecimal("60000.00"),
+                                new BigDecimal("-1000")),
+                            UnmatchedSettlement.Reason.SOLD_UNITS_MAY_STILL_BE_HELD)),
+                    R16Reserve.NONE))
+            .build();
+    var suggestion =
+        new ModeSuggestion(
+            SuggestedMode.NO_TRADES, "Free cash EUR 1,000.00 is below the minimum transaction");
+    given(inputService.gatherInput(TUK75, command.getAsOfDate(), Map.of(), noResolvedPrices()))
+        .willReturn(input);
+    given(modeSuggester.choose(command, input)).willReturn(new ModeChoice(suggestion, null));
+
+    service.processCommand(command);
+
+    verify(auditEventRepository)
+        .save(
+            argThat(
+                event ->
+                    "NO_TRADES_SUGGESTED".equals(event.getEventType())
+                        && List.of(
+                                Map.of(
+                                    "type",
+                                    "UNCERTAIN_FUND_FILL",
+                                    "message",
+                                    "Cash after the trades may be understated"),
+                                Map.of(
+                                    "type",
+                                    "UNMATCHED_TRADE_SETTLEMENT",
+                                    "message",
+                                    "⚠️ SEB credited a fund sale whose units the position report"
+                                        + " may still hold, its cash is left out of the balance:"
+                                        + " fund=TUK75, isin=IE00SOLD0001, bookingDate=2026-01-15,"
+                                        + " amount=60000.00"))
+                            .equals(event.getPayload().get("calculationWarnings"))
+                        && Map.of(
+                                "source",
+                                "OPERATOR_AMOUNT",
+                                "gateway",
+                                Map.of("status", "NO_CURRENT_DAY_REPORT_TODAY"),
+                                "unmatchedTradeSettlements",
+                                List.of(
+                                    Map.of(
+                                        "brokerReference",
+                                        "SEB-REF-1",
+                                        "isin",
+                                        "IE00SOLD0001",
+                                        "bookingDate",
+                                        "2026-01-15",
+                                        "cash",
+                                        "60000.00",
+                                        "treatment",
+                                        "EXCLUDED_FROM_THE_BALANCE",
+                                        "reason",
+                                        "SOLD_UNITS_MAY_STILL_BE_HELD")))
+                            .equals(event.getPayload().get("cash"))));
   }
 
   @Test

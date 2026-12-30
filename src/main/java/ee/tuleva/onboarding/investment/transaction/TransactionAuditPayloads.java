@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 class TransactionAuditPayloads {
@@ -191,10 +192,17 @@ class TransactionAuditPayloads {
     return position.marketValue().divide(netAssets, 6, RoundingMode.HALF_UP);
   }
 
-  static void putInputWarnings(Map<String, Object> payload, FundTransactionInput input) {
-    if (!input.inputWarnings().isEmpty()) {
-      payload.put("calculationWarnings", serializeCalculationWarnings(input.inputWarnings()));
+  static void putInputAndCashWarnings(Map<String, Object> payload, FundTransactionInput input) {
+    List<CalculationWarning> warnings =
+        Stream.concat(input.inputWarnings().stream(), cashWarnings(input)).toList();
+    if (!warnings.isEmpty()) {
+      payload.put("calculationWarnings", serializeCalculationWarnings(warnings));
     }
+  }
+
+  static Stream<CalculationWarning> cashWarnings(FundTransactionInput input) {
+    CashSection cash = input.cashSection();
+    return cash == null ? Stream.empty() : cash.warnings().stream();
   }
 
   static void putIfPresent(Map<String, Object> map, String key, @Nullable Object value) {

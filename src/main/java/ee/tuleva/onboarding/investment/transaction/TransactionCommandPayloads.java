@@ -56,7 +56,7 @@ final class TransactionCommandPayloads {
     if (input != null) {
       payload.put(
           "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
-      TransactionAuditPayloads.putInputWarnings(payload, input);
+      TransactionAuditPayloads.putInputAndCashWarnings(payload, input);
     }
     payload.put("exceptionClass", e.getClass().getName());
     putIfPresent(payload, "errorMessage", command.getErrorMessage());
@@ -129,9 +129,7 @@ final class TransactionCommandPayloads {
     payload.put(
         "calculationWarnings",
         TransactionAuditPayloads.serializeCalculationWarnings(
-            Stream.concat(
-                    result.warnings().stream(),
-                    cash == null ? Stream.empty() : cash.warnings().stream())
+            Stream.concat(result.warnings().stream(), TransactionAuditPayloads.cashWarnings(input))
                 .toList()));
     payload.put("modelDrift", TransactionAuditPayloads.serializeModelDrift(input, result));
     payload.put(PreTradeCheckResult.PAYLOAD_KEY, checks.payload());

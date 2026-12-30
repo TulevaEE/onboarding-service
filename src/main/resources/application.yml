@@ -82,6 +82,8 @@ aml-service:
   screening-connect-timeout: 5s
   # Just under aml-service's ALB idle timeout and above its worst case with its own yente retries.
   screening-read-timeout: 118s
+  screening-state-connect-timeout: 1s
+  screening-state-read-timeout: 2s
 
 eodhd:
   api-token: ${EODHD_API_TOKEN:}

@@ -35,6 +35,7 @@ public class AmlService {
   private final AmlCheckRepository amlCheckRepository;
   private final ApplicationEventPublisher eventPublisher;
   private final UserConversionService userConversionService;
+  private final ScreeningStateComparison screeningStateComparison;
 
   public void checkUserBeforeLogin(User user, Person person, @Nullable Boolean isResident) {
     addDocumentCheck(user);
@@ -192,7 +193,9 @@ public class AmlService {
     if (!isMandateAmlCheckRequired(user, mandate)) {
       return true;
     }
-    if (MandateAmlGate.passes(RecentChecks.of(getChecks(user)))) {
+    RecentChecks checks = RecentChecks.of(getChecks(user));
+    screeningStateComparison.compareMandateGate(user, checks);
+    if (MandateAmlGate.passes(checks)) {
       return true;
     }
     log.info("All necessary AML checks not passed for user userId={}", user.getId());

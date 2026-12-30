@@ -80,7 +80,11 @@ class AmlBatchScreenerTest {
   void setUp() {
     ClockHolder.setClock(Clock.fixed(Instant.parse("2026-11-05T03:30:00Z"), UTC));
     AmlService amlService =
-        new AmlService(amlCheckRepository, eventPublisher, mock(UserConversionService.class));
+        new AmlService(
+            amlCheckRepository,
+            eventPublisher,
+            mock(UserConversionService.class),
+            mock(ScreeningStateComparison.class));
     SanctionAndPepScreener sanctionAndPepScreener =
         new SanctionAndPepScreener(
             amlCheckRepository,

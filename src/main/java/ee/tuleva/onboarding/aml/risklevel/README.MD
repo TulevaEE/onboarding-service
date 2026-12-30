@@ -75,13 +75,18 @@ already counts the person's overrides and decides the checks and outcomes. The c
 only on a connect failure: a connection never made delivered nothing, so asking again cannot screen
 twice. Nothing else is retried, not a 5xx nor a read timeout, as aml-service may already have asked
 yente, which it retries itself, and recorded the screening. Its read timeout
-(`aml-service.screening-*`) sits just under aml-service's load balancer idle timeout; a screening
-aml-service finishes after it is still recorded there, while the caller counts it failed. Any
-failure to get a complete answer throws (see `AmlServiceSanctionCheckService.toMatchResponse` for
-what counts as complete), which the callers take for a failed screening; so does a blank name, which
-aml-service refuses, so a payer screened by a blank name alone reads as unavailable. Screening is
-asked inside transactions too; unlike the KYC assessment it reads nothing the caller wrote, so it is
-not refused there. In dev and staging `DevSanctionCheckService` finds no one.
+(`aml-service.screening-read-timeout`) sits just under aml-service's load balancer idle timeout; a
+screening aml-service finishes after it is still recorded there, while the caller counts it failed.
+Any failure to get a complete answer throws (see `AmlServiceSanctionCheckService.toMatchResponse`
+for what counts as complete), which the callers take for a failed screening; so does a blank name,
+which aml-service refuses, so a payer screened by a blank name alone reads as unavailable. Screening
+is asked inside transactions too; unlike the KYC assessment it reads nothing the caller wrote, so it
+is not refused there. In dev and staging `DevSanctionCheckService` finds no one.
+
+aml-service's `POST /v1/screening-states/persons` answers a person's stored screening state
+(aml-service GH-36). Until this service acts on it, `AmlServiceScreeningStateComparison` compares it
+with our own decision in shadow and logs one line per comparison, without the person's code; a
+failure changes nothing. In dev and staging `DevScreeningStateComparison` compares nothing.
 
 Staging runs no aml-service, so in the `dev` and `staging` profiles nothing asks it: each client
 gets the mock named in its section in its place. Every other profile gets the real ones, so a

@@ -4,9 +4,12 @@ import ee.tuleva.onboarding.aml.PersonRiskLevel;
 import ee.tuleva.onboarding.aml.RiskLevelUnavailableException;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
+import ee.tuleva.onboarding.aml.ScreeningStateComparison;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Risk;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.Screening;
 import ee.tuleva.onboarding.user.User;
+import java.time.Instant;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -18,13 +21,14 @@ class PersonRiskCheck {
 
   private final RiskLevels riskLevels;
   private final SanctionAndPepScreener sanctionAndPepScreener;
+  private final ScreeningStateComparison screeningStateComparison;
 
   Risk riskOf(RedemptionRequest request, User user, Screening screening) {
     PersonRiskLevel level = riskLevels.riskLevel(request.getPartyId().code());
     if (level.isHigh()) {
       return Risk.HIGH;
     }
-    if (screening == Screening.PEP_HIT && !pepHitIncludedIn(level, user)) {
+    if (screening == Screening.PEP_HIT && !pepHitIncludedIn(request, level, user)) {
       log.info(
           "Redemption party's TKF risk level was not decided after its PEP hit: id={},"
               + " tkfAssessedAt={}",
@@ -39,7 +43,9 @@ class PersonRiskCheck {
     return Risk.NOT_HIGH;
   }
 
-  private boolean pepHitIncludedIn(PersonRiskLevel level, User user) {
-    return sanctionAndPepScreener.pepHitAt(user).filter(level::accountsForPepHitAt).isPresent();
+  private boolean pepHitIncludedIn(RedemptionRequest request, PersonRiskLevel level, User user) {
+    Optional<Instant> pepHitAt = sanctionAndPepScreener.pepHitAt(user);
+    screeningStateComparison.comparePepHitIncluded(request.getId(), user, level, pepHitAt);
+    return pepHitAt.filter(level::accountsForPepHitAt).isPresent();
   }
 }

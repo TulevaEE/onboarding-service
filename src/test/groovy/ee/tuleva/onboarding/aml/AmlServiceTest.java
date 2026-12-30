@@ -16,6 +16,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 import static org.mockito.quality.Strictness.LENIENT;
 
+import ee.tuleva.onboarding.aml.MandateAmlGate.RecentChecks;
 import ee.tuleva.onboarding.aml.notification.AmlCheckCreatedEvent;
 import ee.tuleva.onboarding.auth.principal.Person;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
@@ -57,6 +58,7 @@ class AmlServiceTest {
   @Mock private AmlCheckRepository amlCheckRepository;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private UserConversionService userConversionService;
+  @Mock private ScreeningStateComparison screeningStateComparison;
 
   @InjectMocks private AmlService amlService;
 
@@ -705,6 +707,32 @@ class AmlServiceTest {
             sanctionOverride(1L, daysAgo(30)), failedSanctionCheck(2L, daysAgo(2)));
 
     assertThat(thirdPillarMandateAllowedWith(checks)).isFalse();
+  }
+
+  @Test
+  void comparesTheMandateGatesScreeningLegsWithAmlServiceFromTheChecksTheGateDecidedOn() {
+    User user = User.builder().id(1L).personalCode("38888888888").build();
+    var checks =
+        withOtherChecksPassed(
+            cleanSanctionCheck(1L, daysAgo(30)), failedSanctionCheck(2L, daysAgo(2)));
+    given(
+            amlCheckRepository.findAllByPersonalCodeAndCreatedTimeAfter(
+                "38888888888", aYearAgoFromTestClock))
+        .willReturn(checks);
+    given(userConversionService.getConversion(user)).willReturn(fullyConverted());
+
+    assertThat(amlService.allChecksPassed(user, thirdPillarMandate())).isFalse();
+
+    then(screeningStateComparison).should().compareMandateGate(user, RecentChecks.of(checks));
+  }
+
+  @Test
+  void comparesNoScreeningStateForAMandateThatNeedsNoAmlCheck() {
+    User user = User.builder().id(1L).personalCode("38888888888").build();
+
+    assertThat(amlService.allChecksPassed(user, sampleMandate())).isTrue();
+
+    then(screeningStateComparison).shouldHaveNoInteractions();
   }
 
   private boolean thirdPillarMandateAllowedWith(List<AmlCheck> checks) {

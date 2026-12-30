@@ -34,6 +34,8 @@ class EffectiveRiskLevelConfigurationTest {
               ofSeconds(1),
               ofSeconds(5),
               ofSeconds(60),
+              ofSeconds(60),
+              ofSeconds(60),
               ofSeconds(60));
       var restClient = EffectiveRiskLevelConfiguration.effectiveRiskLevelRestClient(properties);
 
@@ -61,7 +63,9 @@ class EffectiveRiskLevelConfigurationTest {
             ofSeconds(1),
             ofSeconds(5),
             ofSeconds(5),
-            ofSeconds(118));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2));
 
     assertThat(configuration.effectiveRiskLevelClient(properties)).isNotNull();
   }

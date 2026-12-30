@@ -56,6 +56,8 @@ class AmlServiceConfigurationTest {
               ofSeconds(1),
               ofSeconds(5),
               ofSeconds(60),
+              ofSeconds(60),
+              ofSeconds(60),
               ofSeconds(60));
       var restClient =
           AmlServiceConfiguration.amlServiceRestClient(RestClient.builder(), properties);

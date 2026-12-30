@@ -29,7 +29,7 @@ import org.springframework.web.client.RestClientResponseException;
 @RequiredArgsConstructor
 class EffectiveRiskLevels implements RiskLevels {
 
-  private static final Duration QUIET_AFTER_AML_SERVICE_FAILED = Duration.ofSeconds(30);
+  static final Duration QUIET_AFTER_AML_SERVICE_FAILED = Duration.ofSeconds(30);
   private static final String TKF_FAMILY = "tkf";
 
   private final EffectiveRiskLevelClient effectiveRiskLevelClient;

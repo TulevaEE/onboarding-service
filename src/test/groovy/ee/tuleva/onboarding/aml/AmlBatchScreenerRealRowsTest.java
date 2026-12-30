@@ -58,7 +58,11 @@ class AmlBatchScreenerRealRowsTest {
   void setUp() {
     ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     AmlService amlService =
-        new AmlService(amlCheckRepository, eventPublisher, mock(UserConversionService.class));
+        new AmlService(
+            amlCheckRepository,
+            eventPublisher,
+            mock(UserConversionService.class),
+            mock(ScreeningStateComparison.class));
     SanctionAndPepScreener sanctionAndPepScreener =
         new SanctionAndPepScreener(
             amlCheckRepository,

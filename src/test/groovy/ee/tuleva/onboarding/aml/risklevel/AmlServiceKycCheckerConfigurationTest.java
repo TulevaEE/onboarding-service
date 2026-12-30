@@ -35,6 +35,8 @@ class AmlServiceKycCheckerConfigurationTest {
               ofMillis(500),
               ofMillis(250),
               ofSeconds(60),
+              ofSeconds(60),
+              ofSeconds(60),
               ofSeconds(60));
       var restClient =
           AmlServiceKycCheckerConfiguration.kycOnboardingRestClient(
@@ -64,7 +66,9 @@ class AmlServiceKycCheckerConfigurationTest {
             ofSeconds(1),
             ofSeconds(5),
             ofSeconds(5),
-            ofSeconds(118));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2));
 
     assertThat(configuration.amlServiceKycChecker(RestClient.builder(), properties)).isNotNull();
   }

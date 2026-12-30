@@ -31,6 +31,7 @@ import ee.tuleva.onboarding.aml.AmlCheck;
 import ee.tuleva.onboarding.aml.AmlCheckRepository;
 import ee.tuleva.onboarding.aml.AmlService;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
+import ee.tuleva.onboarding.aml.ScreeningStateComparison;
 import ee.tuleva.onboarding.aml.sanctions.MatchResponse;
 import ee.tuleva.onboarding.aml.sanctions.ScreenedCompany;
 import ee.tuleva.onboarding.auth.principal.PersonImpl;
@@ -295,7 +296,8 @@ class AmlServiceSanctionCheckServiceTest {
         new AmlService(
             amlCheckRepository,
             mock(ApplicationEventPublisher.class),
-            mock(UserConversionService.class)));
+            mock(UserConversionService.class),
+            mock(ScreeningStateComparison.class)));
   }
 
   @ParameterizedTest
@@ -492,6 +494,8 @@ class AmlServiceSanctionCheckServiceTest {
             ofSeconds(1),
             ofSeconds(3),
             ofSeconds(5),
-            ofSeconds(118)));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2)));
   }
 }

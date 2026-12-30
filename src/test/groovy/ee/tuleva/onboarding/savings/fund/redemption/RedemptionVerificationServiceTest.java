@@ -37,6 +37,7 @@ import ee.tuleva.onboarding.aml.PersonRiskLevel.Level;
 import ee.tuleva.onboarding.aml.RiskLevelUnavailableException;
 import ee.tuleva.onboarding.aml.RiskLevels;
 import ee.tuleva.onboarding.aml.SanctionAndPepScreener;
+import ee.tuleva.onboarding.aml.ScreeningStateComparison;
 import ee.tuleva.onboarding.auth.ClientOrigin;
 import ee.tuleva.onboarding.country.Countries;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
@@ -100,6 +101,7 @@ class RedemptionVerificationServiceTest {
   @Mock private RiskLevels riskLevels;
   @Mock private SavingsFundOnboardingRepository savingsFundOnboardingRepository;
   @Mock private LegalEntityScreener legalEntityScreener;
+  @Mock private ScreeningStateComparison screeningStateComparison;
 
   private List<TakeoverSignalCheck> takeoverSignalChecks = List.of();
 
@@ -117,7 +119,8 @@ class RedemptionVerificationServiceTest {
             riskLevels,
             savingsFundOnboardingRepository,
             legalEntityScreener,
-            takeoverSignalChecks),
+            takeoverSignalChecks,
+            new PersonRiskCheck(riskLevels, sanctionAndPepScreener, screeningStateComparison)),
         new SavingFundDeadlinesService(new PublicHolidays(), clock),
         clock);
   }
@@ -166,6 +169,42 @@ class RedemptionVerificationServiceTest {
 
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
     verifyNoInteractions(holdService);
+  }
+
+  @Test
+  void process_personRequest_comparesThePepHitDecisionWithAmlServiceFromTheSameHitTimeAndLevel() {
+    var requestId = UUID.randomUUID();
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(sanctionAndPepScreener.pepHitAt(user)).willReturn(Optional.of(WEDNESDAY_NOON));
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
+
+    service().process(personRequest(requestId));
+
+    verify(screeningStateComparison)
+        .comparePepHitIncluded(
+            requestId, user, NOT_HIGH_DECIDED_LAST_NIGHT, Optional.of(WEDNESDAY_NOON));
+    verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
+  }
+
+  @Test
+  void process_personRequest_comparesNoPepHitDecisionWithoutAPepHit() {
+    givenAClearPersonWhoIsNotHighRisk();
+
+    service().process(personRequest(UUID.randomUUID()));
+
+    verifyNoInteractions(screeningStateComparison);
+  }
+
+  @Test
+  void process_personRequest_comparesNoPepHitDecisionForAPepHitThatIsHighRisk() {
+    var user = givenPersonWithCountries();
+    given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(PEP_HIT);
+    given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(HIGH_DECIDED_LAST_NIGHT);
+
+    service().process(personRequest(UUID.randomUUID()));
+
+    verifyNoInteractions(screeningStateComparison);
   }
 
   @Test

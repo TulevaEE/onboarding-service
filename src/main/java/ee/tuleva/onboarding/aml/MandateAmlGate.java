@@ -52,13 +52,20 @@ public final class MandateAmlGate {
   private MandateAmlGate() {}
 
   public static boolean passes(RecentChecks checks) {
-    return (checks.recorded().contains(POLITICALLY_EXPOSED_PERSON)
-            || checks.passedAny(
-                POLITICALLY_EXPOSED_PERSON_AUTO, POLITICALLY_EXPOSED_PERSON_OVERRIDE))
-        && checks.passedAny(SANCTION)
+    return passesPep(checks)
+        && passesSanction(checks)
         && checks.passedAny(SK_NAME)
         && checks.passedAny(DOCUMENT)
         && checks.passedAny(OCCUPATION)
         && checks.passedAny(RESIDENCY_AUTO, RESIDENCY_MANUAL);
+  }
+
+  public static boolean passesPep(RecentChecks checks) {
+    return checks.recorded().contains(POLITICALLY_EXPOSED_PERSON)
+        || checks.passedAny(POLITICALLY_EXPOSED_PERSON_AUTO, POLITICALLY_EXPOSED_PERSON_OVERRIDE);
+  }
+
+  public static boolean passesSanction(RecentChecks checks) {
+    return checks.passedAny(SANCTION);
   }
 }

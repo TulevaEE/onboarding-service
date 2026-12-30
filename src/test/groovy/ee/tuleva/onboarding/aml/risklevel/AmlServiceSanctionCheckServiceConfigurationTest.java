@@ -72,7 +72,9 @@ class AmlServiceSanctionCheckServiceConfigurationTest {
         ofSeconds(60),
         ofSeconds(60),
         ofSeconds(5),
-        ofMillis(250));
+        ofMillis(250),
+        ofSeconds(60),
+        ofSeconds(60));
   }
 
   @Test
@@ -88,7 +90,9 @@ class AmlServiceSanctionCheckServiceConfigurationTest {
             ofSeconds(1),
             ofSeconds(3),
             ofSeconds(5),
-            ofSeconds(118));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2));
 
     assertThat(configuration.amlServiceSanctionCheckService(RestClient.builder(), properties))
         .isNotNull();

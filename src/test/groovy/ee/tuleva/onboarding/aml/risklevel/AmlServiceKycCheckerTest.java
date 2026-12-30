@@ -233,6 +233,8 @@ class AmlServiceKycCheckerTest {
             ofSeconds(1),
             ofSeconds(5),
             ofSeconds(5),
-            ofSeconds(118)));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2)));
   }
 }

@@ -129,6 +129,8 @@ class AmlServiceOnboardingReviewsTest {
             ofSeconds(1),
             ofSeconds(3),
             ofSeconds(5),
-            ofSeconds(118)));
+            ofSeconds(118),
+            ofSeconds(1),
+            ofSeconds(2)));
   }
 }

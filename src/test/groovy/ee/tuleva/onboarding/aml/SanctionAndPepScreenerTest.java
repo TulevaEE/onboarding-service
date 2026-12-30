@@ -78,7 +78,11 @@ class SanctionAndPepScreenerTest {
   @BeforeEach
   void setUp() {
     AmlService amlService =
-        new AmlService(amlCheckRepository, eventPublisher, mock(UserConversionService.class));
+        new AmlService(
+            amlCheckRepository,
+            eventPublisher,
+            mock(UserConversionService.class),
+            mock(ScreeningStateComparison.class));
     sanctionAndPepScreener =
         new SanctionAndPepScreener(
             amlCheckRepository,

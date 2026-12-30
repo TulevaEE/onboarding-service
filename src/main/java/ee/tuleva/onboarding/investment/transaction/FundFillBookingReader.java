@@ -4,11 +4,12 @@ import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
+import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.investment.position.SecurityQuantities;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +44,9 @@ class FundFillBookingReader {
     }
     Optional<LocalDate> previousReportDate =
         fundPositionRepository.findLatestNavDateByFundAndAsOfDate(fund, positionDate.minusDays(1));
+    Optional<List<FundPosition>> previousHoldings =
+        previousReportDate.map(date -> holdings(fund, date));
+    List<FundPosition> holdings = holdings(fund, positionDate);
     FundFillBookings bookings =
         new FundFillBookings(
             CashBookingAttribution.of(
@@ -52,17 +56,18 @@ class FundFillBookingReader {
                 unsettledTradeReader.read(fund, positionDate)),
             UnitBookingAttribution.of(
                 fills,
-                previousReportDate
-                    .map(
-                        from ->
-                            executionRepository.findIsinsOfOtherFillsTheReportsMayBookBetween(
-                                fund.name(),
-                                from,
-                                positionDate,
-                                fills.stream().map(FundFill::executionId).toList()))
-                    .orElse(Set.of()),
-                previousReportDate.map(date -> units(fund, date)),
-                units(fund, positionDate)));
+                Stream.of(
+                        previousReportDate
+                            .map(from -> isinsOfOtherFills(fund, from, positionDate, fills))
+                            .orElse(Set.of()),
+                        previousHoldings
+                            .map(SecurityQuantities::isinsWithoutQuantity)
+                            .orElse(Set.of()),
+                        SecurityQuantities.isinsWithoutQuantity(holdings))
+                    .flatMap(Set::stream)
+                    .collect(toSet()),
+                previousHoldings.map(SecurityQuantities::byIsin),
+                SecurityQuantities.byIsin(holdings)));
     log.info(
         "Fund fills reported on the position date, booked in the SEB report: fund={},"
             + " positionDate={}, cash={}, units={}",
@@ -105,8 +110,16 @@ class FundFillBookingReader {
             .collect(groupingBy(TransactionExecution::getOrderId)));
   }
 
-  private Map<String, BigDecimal> units(TulevaFund fund, LocalDate date) {
-    return SecurityQuantities.byIsin(
-        fundPositionRepository.findByNavDateAndFundAndAccountType(date, fund, SECURITY));
+  private Set<String> isinsOfOtherFills(
+      TulevaFund fund, LocalDate previousReportDate, LocalDate positionDate, List<FundFill> fills) {
+    return executionRepository.findIsinsOfOtherFillsTheReportsMayBookBetween(
+        fund.name(),
+        previousReportDate,
+        positionDate,
+        fills.stream().map(FundFill::executionId).toList());
+  }
+
+  private List<FundPosition> holdings(TulevaFund fund, LocalDate date) {
+    return fundPositionRepository.findByNavDateAndFundAndAccountType(date, fund, SECURITY);
   }
 }

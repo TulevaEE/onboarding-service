@@ -125,6 +125,41 @@ class FundFillsInTheSebReportIT {
   }
 
   @Test
+  void aBuyWhoseHoldingNeitherReportGivesAQuantityFor_reservesItsCashButAddsNoValue() {
+    fundPositionRepository.deleteAllInBatch();
+    seedHoldingWithoutQuantity(PREVIOUS_REPORT_DATE, INDEX_FUND);
+    seedHoldingWithoutQuantity(POSITION_DATE, INDEX_FUND);
+    seedTradePayables(ETF_BUY);
+
+    var impact =
+        service.calculate(
+            TUK75,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            reader.read(TUK75, POSITION_DATE, AS_OF_DATE));
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(INDEX_FUND_BUY);
+    assertThat(impact.unreportedBuyValues()).isEmpty();
+  }
+
+  @Test
+  void aFillWhoseHoldingThePreviousReportGivesNoQuantityFor_isNotReadAsShown() {
+    fundPositionRepository.deleteAllInBatch();
+    seedHoldingWithoutQuantity(PREVIOUS_REPORT_DATE, INDEX_FUND);
+    seedHolding(POSITION_DATE, INDEX_FUND, "5375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
   void aBuyWhoseHoldingAnEarlierDaysFillMayAlsoHaveMoved_reservesItsCashButAddsNoValue() {
     seedIndexFundBuy("DLA1300700", "5000.00", PREVIOUS_REPORT_DATE);
     seedHolding(POSITION_DATE, INDEX_FUND, "100000.00");
@@ -538,6 +573,10 @@ class FundFillsInTheSebReportIT {
 
   private void seedHolding(LocalDate date, String isin, String units) {
     seedPosition(date, SECURITY, isin, isin, new BigDecimal(units), BigDecimal.ONE);
+  }
+
+  private void seedHoldingWithoutQuantity(LocalDate date, String isin) {
+    seedPosition(date, SECURITY, isin, isin, null, INDEX_FUND_BUY);
   }
 
   private void seedTradePayables(BigDecimal payables) {

@@ -25,7 +25,7 @@ final class UnitBookingAttribution {
 
   static Map<Long, InPositionReport> of(
       List<FundFill> fills,
-      Set<String> isinsAnEarlierFillMayAlsoHaveMoved,
+      Set<String> isinsWhoseHoldingChangeProvesNothing,
       Optional<Map<String, BigDecimal>> unitsTheDayBefore,
       Map<String, BigDecimal> unitsOnThePositionDate) {
     return fills.stream().collect(groupingBy(FundFill::isin)).entrySet().stream()
@@ -35,7 +35,7 @@ final class UnitBookingAttribution {
                   unitsTheDayBefore
                       .filter(
                           before ->
-                              !isinsAnEarlierFillMayAlsoHaveMoved.contains(isinFills.getKey()))
+                              !isinsWhoseHoldingChangeProvesNothing.contains(isinFills.getKey()))
                       .filter(before -> allOnOneSide(isinFills.getValue()))
                       .filter(
                           before -> isinFills.getValue().stream().allMatch(FundFill::unitsAreKnown))

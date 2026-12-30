@@ -396,6 +396,25 @@ class SettlementTimingWarningServiceTest {
   }
 
   @Test
+  void theSalesSettlingAfterADate_leaveOutTheOnesSettlingOnIt() {
+    given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
+        .willReturn(EXEC_DATE.plusDays(3));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000002"))
+        .willReturn(EXEC_DATE);
+    given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, "IE0000000008"))
+        .willReturn(EXEC_DATE.plusDays(1));
+    given(settlementDateCalculator.calculateSettlementDate(NOW, ETF, "IE0000000009"))
+        .willReturn(EXEC_DATE.minusDays(1));
+
+    assertThat(
+            service.salesSettlingAfter(
+                EXEC_DATE,
+                List.of("LU0000000001", "LU0000000002"),
+                List.of("IE0000000008", "IE0000000009")))
+        .containsExactlyInAnyOrder("LU0000000001", "IE0000000008");
+  }
+
+  @Test
   void ordersOfAFundWithoutAnActiveCycle_warnOnlyOfAGapBehindTheEarliestEtfPurchase() {
     given(settlementDateCalculator.calculateSettlementDate(NOW, FUND, "LU0000000001"))
         .willReturn(LocalDate.of(2026, 4, 24));

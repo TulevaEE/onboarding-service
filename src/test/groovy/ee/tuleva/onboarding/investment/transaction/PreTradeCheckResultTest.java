@@ -38,6 +38,8 @@ class PreTradeCheckResultTest {
     snapshot.put("preTradeChecks", result.payload());
 
     assertThat(PreTradeCheckResult.recordedIn(snapshot)).contains(FINDINGS);
+    assertThat(PreTradeCheckResult.cashAfterTradesRecordedIn(snapshot))
+        .contains(new BigDecimal("80000"));
     assertThat(result.payload())
         .containsEntry("errors", 1)
         .containsEntry("warnings", 1)
@@ -52,6 +54,11 @@ class PreTradeCheckResultTest {
     assertThat(PreTradeCheckResult.recordedIn(null)).isEmpty();
     assertThat(PreTradeCheckResult.recordedIn(Map.of("summary", Map.of()))).isEmpty();
     assertThat(PreTradeCheckResult.recordedIn(Map.of("preTradeChecks", Map.of()))).isEmpty();
+    assertThat(PreTradeCheckResult.cashAfterTradesRecordedIn(null)).isEmpty();
+    assertThat(PreTradeCheckResult.cashAfterTradesRecordedIn(Map.of("summary", Map.of())))
+        .isEmpty();
+    assertThat(PreTradeCheckResult.cashAfterTradesRecordedIn(Map.of("preTradeChecks", Map.of())))
+        .isEmpty();
   }
 
   @Test

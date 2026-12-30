@@ -50,7 +50,14 @@ class PreTradeChecks {
     Optional<CashAfterTradesCheck.Outcome> cash =
         attempted(CASH_AFTER_TRADES, () -> cashAfterTrades.check(draft, portfolio), findings);
     cash.ifPresent(outcome -> findings.add(outcome.finding()));
-    findings.addAll(guarded(SETTLEMENT_TIMING, () -> settlementTiming.check(draft.fund(), orders)));
+    findings.addAll(
+        guarded(
+            SETTLEMENT_TIMING,
+            () ->
+                settlementTiming.check(
+                    draft.fund(),
+                    orders,
+                    cash.map(CashAfterTradesCheck.Outcome::cash).map(CashAfterTrades::amount))));
     findings.addAll(
         guarded(
             ORDER_SIZE,

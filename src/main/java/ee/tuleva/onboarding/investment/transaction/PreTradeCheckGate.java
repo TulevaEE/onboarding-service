@@ -14,12 +14,14 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -155,19 +157,27 @@ class PreTradeCheckGate {
     return Stream.of(
             guarded(VENUE_AND_ORDER_TYPE, () -> OrderVenueCheck.orderTypes(orders)),
             guarded(DUPLICATES, () -> orderDuplicates.of(batch, orders)),
-            guarded(SETTLEMENT_TIMING, () -> settlementTiming.check(batch.getFund(), orders)))
+            guarded(
+                SETTLEMENT_TIMING,
+                () ->
+                    settlementTiming.check(
+                        batch.getFund(),
+                        orders,
+                        PreTradeCheckResult.cashAfterTradesRecordedIn(snapshotOf(batch)))))
         .flatMap(List::stream);
   }
 
   List<PreTradeFinding> recordedFor(TransactionBatch batch) {
     try {
-      return PreTradeCheckResult.recordedIn(
-              TransactionAuditEvent.calculationSnapshotIn(
-                  auditEventRepository.findByBatchIdAndEventType(
-                      batch.getId(), CALCULATION_COMPLETED)))
+      return PreTradeCheckResult.recordedIn(snapshotOf(batch))
           .orElseThrow(() -> recalculate(batch, "it has no pre-trade checks on record"));
     } catch (IllegalArgumentException unreadable) {
       throw recalculate(batch, "its recorded pre-trade checks cannot be read");
     }
+  }
+
+  private @Nullable Map<String, Object> snapshotOf(TransactionBatch batch) {
+    return TransactionAuditEvent.calculationSnapshotIn(
+        auditEventRepository.findByBatchIdAndEventType(batch.getId(), CALCULATION_COMPLETED));
   }
 }

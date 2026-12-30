@@ -60,6 +60,7 @@ class PreTradeChecksTest {
   @Mock private RecordedOwnershipBasis recordedOwnershipBasis;
   @Mock private RebalanceWindows rebalanceWindows;
   @Mock private OrderDuplicates orderDuplicates;
+  @Mock private TransactionOrderRepository orderRepository;
 
   private PreTradeChecks checks;
 
@@ -69,7 +70,7 @@ class PreTradeChecksTest {
         new PreTradeChecks(
             new DraftDistanceFromModel(parameterRepository, rebalanceWindows),
             new DraftCashAfterTrades(fundLimitRepository, parameterRepository),
-            new DraftSettlementTiming(settlementTimingWarningService),
+            new DraftSettlementTiming(settlementTimingWarningService, orderRepository),
             recordedOwnershipBasis,
             orderDuplicates);
   }
@@ -128,8 +129,12 @@ class PreTradeChecksTest {
                 .instrumentType(FUND)
                 .orderQuantity(new BigDecimal("5000"))
                 .build(),
-            etf(BUY, FUND_B, "50000").orderQuantity(new BigDecimal("1000")).build());
+            etf(BUY, FUND_B, "110000").orderQuantity(new BigDecimal("2200")).build());
     givenAFundLimitWithReserveSoft("50000");
+    given(
+            settlementTimingWarningService.salesSettlingAfter(
+                LocalDate.of(2026, 12, 11), List.of(FUND_A), List.of()))
+        .willReturn(Set.of(FUND_A));
     given(
             settlementTimingWarningService.warningsForOrders(
                 TUK75, List.of(FUND_A), List.of(), List.of(FUND_B)))
@@ -147,7 +152,8 @@ class PreTradeChecksTest {
                 SETTLEMENT_TIMING,
                 PreTradeFindingKind.PEVA_DEADLINE_MISS,
                 null,
-                "Sales settle on 2026-12-14, after the PEVA/RAVA execution on 2026-12-11"),
+                "Sales settle on 2026-12-14, after the PEVA/RAVA execution on 2026-12-11: without"
+                    + " their proceeds the cash after the trades is EUR -10000.00"),
             PreTradeFinding.warning(
                 SETTLEMENT_TIMING,
                 PreTradeFindingKind.REBALANCE_GAP,

@@ -9,8 +9,7 @@ level means the person is not assessed, whatever the III pillar level: a savings
 TKF, and aml-service's nightly run decides everyone with a savings fund payment of their own, so
 no TKF level means no nightly check has assessed the person, such as one who paid in since the
 last run or holds units without a payment of their own. That is no failure and starts no quiet
-period; the verification job takes it as an unavailable risk level, but holds a PEP hit's payout
-with `PEP`, as below.
+period; the verification job takes it as an unavailable risk level.
 The call has its own short timeouts, no retry of its own, and a plain `RestClient.builder()`
 rather than the application's, so no customizer (Sentry's span and breadcrumb interceptor, the
 observation one) sees the URL with the personal code in it. When aml-service cannot answer it
@@ -22,16 +21,8 @@ means aml-service itself is failing, and it then throws without asking for
 `QUIET_AFTER_AML_SERVICE_FAILED`, so a hanging aml-service costs one timeout per quiet period rather
 than one per person. The verification job retries an unavailable risk level until the screening
 deadline, then holds the payout with `RISK_LEVEL_UNAVAILABLE`, which the AML channel hears about
-with the request id. A PEP hit holds nothing on its own: its payout is held only when the risk
-level is high, and when the risk level is unavailable it is retried and then held with
-`RISK_LEVEL_UNAVAILABLE`, as for anyone else. A level that is not high counts for a PEP hit only
-when its TKF level was assessed after the hit's check was recorded. The assessment time is the
-`createdAt` of an `OVERRIDDEN` override in force, which sets the level, and otherwise the batch
-decision's `decidedAt`: the computed level comes from a batch decision, and the hit counts only
-from the next one. Until then, and whenever there is no assessment time, it is retried as an unavailable
-level and then held with `PEP`, not `RISK_LEVEL_UNAVAILABLE`, which stays for a level aml-service
-could not give. In dev and staging `DevRiskLevels` holds no person's or company's payout and counts
-its level as assessed now.
+with the request id. In dev and staging `DevRiskLevels` holds no person's or company's payout and
+counts its level as assessed now.
 
 `EffectiveRiskLevels.isHighRiskCompany` asks the same of a company's payout, onboarded or not,
 through `GET /v1/risk-levels/effective/companies/{registryCode}`; a company whose KYB re-screening

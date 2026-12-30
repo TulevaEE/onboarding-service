@@ -87,7 +87,7 @@ class RelatedPersonsSanctionScreenerTest {
   }
 
   @Test
-  void leavesOutShareholdersLegalPersonsAndPeopleWithoutAnEstonianPersonalCodeOrAName() {
+  void screensOnlyTheExpectedEntries() {
     screener.screen(
         REGISTRY_CODE,
         List.of(

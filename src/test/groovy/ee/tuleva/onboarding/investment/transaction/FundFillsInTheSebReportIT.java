@@ -229,6 +229,21 @@ class FundFillsInTheSebReportIT {
   }
 
   @Test
+  void aFillWhoseOlderUnsettledFillHasNoReportedDate_isNotReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699", "5375.50", null, OrderStatus.EXECUTED, PREVIOUS_REPORT_DATE.minusDays(1));
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
   void aFillWhoseOlderFillSettledLaterThanExpectedOnThePreviousReportDate_isNotReadAsShown() {
     seedIndexFundBuy(
         "DLA1300699",

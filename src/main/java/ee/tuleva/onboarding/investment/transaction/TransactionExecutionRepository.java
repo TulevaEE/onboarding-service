@@ -36,7 +36,7 @@ public interface TransactionExecutionRepository extends JpaRepository<Transactio
           FROM investment_transaction_order o
           JOIN investment_transaction_execution e ON e.order_id = o.id
           WHERE o.fund_code = :fundCode
-            AND e.reported_date <= :positionDate
+            AND (e.reported_date IS NULL OR e.reported_date <= :positionDate)
             AND e.id NOT IN (:executionIds)
             AND (e.reported_date >= :previousReportDate
               OR o.order_status IN ('SENT', 'EXECUTED')

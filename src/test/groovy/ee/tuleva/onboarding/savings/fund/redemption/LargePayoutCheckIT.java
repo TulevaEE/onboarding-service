@@ -29,7 +29,12 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({SavingsFundLedgerStackConfiguration.class, SavingsFundUnits.class, LargePayoutCheck.class})
+@Import({
+  SavingsFundLedgerStackConfiguration.class,
+  SavingsFundUnits.class,
+  LargePayoutCheck.class,
+  RedemptionHoldConfiguration.class
+})
 class LargePayoutCheckIT {
 
   private static final PartyId PERSON_PARTY = new PartyId(PERSON, "38888888888");
@@ -47,39 +52,39 @@ class LargePayoutCheckIT {
   }
 
   @Test
-  void aPayoutOfMoreThanTenThousandEurosIsLargeWhateverShareOfTheHoldingItIs() {
+  void aPayoutOneCentAboveTheLargeAmountIsLargeWhateverShareOfTheHoldingItIs() {
     subscribe(PERSON_PARTY, "200000.00000", A_MONTH_BEFORE);
 
-    var request = request(PERSON_PARTY, "10000.01", "10000.01000");
+    var request = request(PERSON_PARTY, "2500.01", "2500.01000");
 
     assertThat(largePayoutCheck.raisedBy(request)).contains(LARGE_PAYOUT);
   }
 
   @Test
-  void aPayoutOfExactlyTenThousandEurosIsNotLargeByItsAmount() {
+  void aPayoutOfExactlyTheLargeAmountIsNotLargeByItsAmount() {
     subscribe(PERSON_PARTY, "200000.00000", A_MONTH_BEFORE);
 
-    var request = request(PERSON_PARTY, "10000.00", "10000.00000");
+    var request = request(PERSON_PARTY, "2500.00", "2500.00000");
 
     assertThat(largePayoutCheck.raisedBy(request)).isEmpty();
   }
 
   @Test
-  void redeemingMoreThanEightyPercentOfTheUnitsHeldBeforeTheRequestIsLarge() {
+  void redeemingTheSmallestUnitAboveTheLargeShareOfTheUnitsHeldBeforeTheRequestIsLarge() {
     subscribe(PERSON_PARTY, "100.00000", A_MONTH_BEFORE);
-    reserve(PERSON_PARTY, "80.00001", REQUESTED_AT);
+    reserve(PERSON_PARTY, "60.00001", REQUESTED_AT);
 
-    var request = request(PERSON_PARTY, "80.00", "80.00001");
+    var request = request(PERSON_PARTY, "60.00", "60.00001");
 
     assertThat(largePayoutCheck.raisedBy(request)).contains(LARGE_PAYOUT);
   }
 
   @Test
-  void redeemingExactlyEightyPercentOfTheUnitsHeldBeforeTheRequestIsNotLarge() {
+  void redeemingExactlyTheLargeShareOfTheUnitsHeldBeforeTheRequestIsNotLarge() {
     subscribe(PERSON_PARTY, "100.00000", A_MONTH_BEFORE);
-    reserve(PERSON_PARTY, "80.00000", REQUESTED_AT);
+    reserve(PERSON_PARTY, "60.00000", REQUESTED_AT);
 
-    var request = request(PERSON_PARTY, "80.00", "80.00000");
+    var request = request(PERSON_PARTY, "60.00", "60.00000");
 
     assertThat(largePayoutCheck.raisedBy(request)).isEmpty();
   }

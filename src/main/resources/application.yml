@@ -431,13 +431,25 @@ contact-change:
   replaced-email-notice-window: 28d
 
 payout-takeover:
-  contact-changed-within: 72h
-  new-iban-within: 30d
-  large-payout-percentage-above: 80
-  signals-that-hold: 2
+  contact-changed-within: ${AML_CONTACT_CHANGED_WITHIN}
+  new-iban-within: ${AML_NEW_IBAN_WITHIN}
+  large-payout-percentage-above: ${AML_LARGE_PAYOUT_PERCENTAGE_ABOVE}
+  signals-that-hold: ${AML_TAKEOVER_SIGNALS_THAT_HOLD}
   check-timeout: 5s
   threads: 2
   queue-capacity: 100
+
+redemption-hold:
+  large-payout-above-eur: ${AML_LARGE_PAYOUT_ABOVE_EUR}
+  large-payout-percentage-above: ${AML_LARGE_PAYOUT_PERCENTAGE_ABOVE}
+  new-iban-within: ${AML_NEW_IBAN_WITHIN}
+  contact-changed-within: ${AML_CONTACT_CHANGED_WITHIN}
+  signals-that-hold: ${AML_TAKEOVER_SIGNALS_THAT_HOLD}
+  residence-changed-within: ${AML_RESIDENCE_CHANGED_WITHIN}
+
+tkf-volume-alert:
+  new-client-monthly: ${AML_TKF_VOLUME_NEW_CLIENT_MONTHLY}
+  existing-client-monthly: ${AML_TKF_VOLUME_EXISTING_CLIENT_MONTHLY}
 ---
 spring:
   config:
@@ -459,6 +471,15 @@ spring:
       on-profile:
         - dev
         - staging
+
+AML_CONTACT_CHANGED_WITHIN: 11h
+AML_NEW_IBAN_WITHIN: 11d
+AML_LARGE_PAYOUT_PERCENTAGE_ABOVE: 55
+AML_TAKEOVER_SIGNALS_THAT_HOLD: 3
+AML_LARGE_PAYOUT_ABOVE_EUR: 1111
+AML_RESIDENCE_CHANGED_WITHIN: 22d
+AML_TKF_VOLUME_NEW_CLIENT_MONTHLY: 111111
+AML_TKF_VOLUME_EXISTING_CLIENT_MONTHLY: 222222
 ---
 spring:
   config:

@@ -137,6 +137,7 @@ env:
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/LargePayoutCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/NewPayoutIbanCheck.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionEvidenceCollector.java
+    src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionHoldProperties.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionHoldReason.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionPayoutValidator.java
     src/main/java/ee/tuleva/onboarding/savings/fund/redemption/RedemptionService.java

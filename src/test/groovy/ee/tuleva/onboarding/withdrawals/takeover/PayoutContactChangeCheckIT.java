@@ -37,31 +37,31 @@ class PayoutContactChangeCheckIT {
   @Autowired TestEntityManager entityManager;
 
   @Test
-  void anEmailReplacedSeventyOneHoursBeforeSigningIsAContactChange() {
+  void anEmailReplacedInsideTheWindowBeforeSigningIsAContactChange() {
     var signer = persistedUser("38812121215");
     recordChange(
-        signer, EMAIL, "old@change.example.com", "new@change.example.com", hoursBefore(71));
+        signer, EMAIL, "old@change.example.com", "new@change.example.com", hoursBefore(35));
 
     assertThat(check.measure(signedBy(signer)))
-        .isEqualTo(new ContactChangeMeasurement(hoursBefore(71), true));
+        .isEqualTo(new ContactChangeMeasurement(hoursBefore(35), true));
   }
 
   @Test
-  void aPhoneNumberReplacedExactlySeventyTwoHoursBeforeSigningIsStillAContactChange() {
+  void aPhoneNumberReplacedExactlyAtTheStartOfTheWindowIsStillAContactChange() {
     var signer = persistedUser("38812121215");
-    recordChange(signer, PHONE, "+37255555555", "+37251111111", hoursBefore(72));
+    recordChange(signer, PHONE, "+37255555555", "+37251111111", hoursBefore(36));
 
     assertThat(check.measure(signedBy(signer)))
-        .isEqualTo(new ContactChangeMeasurement(hoursBefore(72), true));
+        .isEqualTo(new ContactChangeMeasurement(hoursBefore(36), true));
   }
 
   @Test
-  void aContactReplacedSeventyThreeHoursBeforeSigningIsRecordedButIsNoContactChange() {
+  void aContactReplacedAnHourBeforeTheWindowIsRecordedButIsNoContactChange() {
     var signer = persistedUser("38812121215");
-    recordChange(signer, PHONE, "+37255555555", "+37251111111", hoursBefore(73));
+    recordChange(signer, PHONE, "+37255555555", "+37251111111", hoursBefore(37));
 
     assertThat(check.measure(signedBy(signer)))
-        .isEqualTo(new ContactChangeMeasurement(hoursBefore(73), false));
+        .isEqualTo(new ContactChangeMeasurement(hoursBefore(37), false));
   }
 
   @Test

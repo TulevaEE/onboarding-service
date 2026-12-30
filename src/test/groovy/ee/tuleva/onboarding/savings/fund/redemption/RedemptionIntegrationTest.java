@@ -100,6 +100,7 @@ import ee.tuleva.onboarding.user.UserRepository;
 import ee.tuleva.onboarding.user.UserService;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -158,6 +159,7 @@ class RedemptionIntegrationTest {
   private static final Instant NOW = Instant.parse("2025-09-29T15:00:00Z");
   private static final Instant A_YEAR_BEFORE_NOW = NOW.minus(Duration.ofDays(365));
   private static final String VALID_IBAN = "EE471000001020145685";
+  private static final String EARLIER_COMPANY_IBAN = "EE442200221092874625";
   private static final String IBAN_THE_PARTY_NEVER_PAID_FROM = "EE861010220306591229";
   private static final String NEW_EMAIL = "redemption-new-address@example.com";
   private static final String PERSONAL_CODE = "39901019992";
@@ -1315,10 +1317,11 @@ class RedemptionIntegrationTest {
   }
 
   @Test
-  void aBoardMembersLargeRedemptionADayAfterTheirEmailChangeHoldsTheCompanysPayoutForReview() {
+  void
+      aBoardMembersLargeRedemptionToANewIbanADayAfterTheirEmailChangeHoldsTheCompanysPayoutForReview() {
     var friday = Instant.parse("2025-09-26T14:00:00Z");
     var tuesday = Instant.parse("2025-09-30T15:00:00Z");
-    var boardMember = boardMemberOfACompanyWhoseEmailChangedTheDayBefore(friday);
+    var boardMember = boardMemberOfACompanyWithANewIbanWhoseEmailChangedTheDayBefore(friday);
     declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
     requestingThroughOurWorkerFrom("EE");
 
@@ -1335,12 +1338,13 @@ class RedemptionIntegrationTest {
     var held = redemptionRequestRepository.findById(requestId).orElseThrow();
     assertThat(held.getStatus()).isEqualTo(PAYOUT_HELD);
     assertThat(held.getHoldReasons()).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
-    assertThat(held.getHoldComment()).isEqualTo("takeoverSignals=[LARGE_PAYOUT, CONTACT_CHANGED]");
+    assertThat(held.getHoldComment())
+        .isEqualTo("takeoverSignals=[LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED]");
     verify(operationsNotificationService)
         .sendMessage(
             contains(
                 "id=%s, amount=90.00 EUR, reasons=[ACCOUNT_TAKEOVER_SIGNALS],".formatted(requestId)
-                    + " takeoverSignals=[LARGE_PAYOUT, CONTACT_CHANGED]"),
+                    + " takeoverSignals=[LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED]"),
             eq(AML));
     assertThat(
             applicationEvents.stream(RequestPaymentEvent.class)
@@ -1349,9 +1353,9 @@ class RedemptionIntegrationTest {
   }
 
   @Test
-  void aBoardMembersSmallRedemptionADayAfterTheirEmailChangeIsVerifiedWithoutAHold() {
+  void aBoardMembersRedemptionRaisingOneTakeoverSignalTooFewIsVerifiedWithoutAHold() {
     var friday = Instant.parse("2025-09-26T14:00:00Z");
-    var boardMember = boardMemberOfACompanyWhoseEmailChangedTheDayBefore(friday);
+    var boardMember = boardMemberOfACompanyWithANewIbanWhoseEmailChangedTheDayBefore(friday);
     declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
     requestingThroughOurWorkerFrom("EE");
 
@@ -1366,14 +1370,28 @@ class RedemptionIntegrationTest {
     assertThat(verified.getHoldReasons()).isEmpty();
   }
 
-  private AuthenticatedPerson boardMemberOfACompanyWhoseEmailChangedTheDayBefore(
+  private AuthenticatedPerson boardMemberOfACompanyWithANewIbanWhoseEmailChangedTheDayBefore(
       Instant requestedAt) {
     ClockHolder.setClock(Clock.fixed(requestedAt.minus(Duration.ofDays(7)), UTC));
-    setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, VALID_IBAN);
+    var company = setUpLegalEntity(COMPANY_REGISTRY_CODE, COMPANY_NAME, EARLIER_COMPANY_IBAN);
+    setupPartyDepositIban(company, VALID_IBAN, COMPANY_NAME, COMPANY_REGISTRY_CODE);
+    asIfTheCompanyPaidInAt(EARLIER_COMPANY_IBAN, A_YEAR_BEFORE_NOW);
+    asIfTheCompanyPaidInAt(VALID_IBAN, requestedAt.minus(Duration.ofDays(7)));
     changeEmailOn(requestedAt.minus(Duration.ofDays(1)));
     return authenticatedPersonFromUser(testUser)
         .role(new Role(LEGAL_ENTITY, COMPANY_REGISTRY_CODE, COMPANY_NAME))
         .build();
+  }
+
+  private void asIfTheCompanyPaidInAt(String remitterIban, Instant paidInAt) {
+    jdbcClient
+        .sql(
+            "UPDATE saving_fund_payment SET created_at = :paidInAt"
+                + " WHERE party_code = :registryCode AND remitter_iban = :remitterIban")
+        .param("paidInAt", Timestamp.from(paidInAt))
+        .param("registryCode", COMPANY_REGISTRY_CODE)
+        .param("remitterIban", remitterIban)
+        .update();
   }
 
   private List<PaymentApprovalBrief.Verdict> briefVerdictsOn(Instant instant) {
@@ -1701,9 +1719,9 @@ class RedemptionIntegrationTest {
   }
 
   @Test
-  void aResidenceChangedFortyDaysBeforeTheRequestIsJudgedByTheCurrentResidenceOnly() {
+  void aResidenceChangedBeforeTheWindowIsJudgedByTheCurrentResidenceOnly() {
     declaresResidence(testUser, "EE", A_YEAR_BEFORE_NOW);
-    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(40)));
+    declaresResidence(testUser, "FI", NOW.minus(Duration.ofDays(60)));
     screenedClearAndNotHighRisk(PERSONAL_CODE);
     requestingThroughOurWorkerFrom("FI");
 

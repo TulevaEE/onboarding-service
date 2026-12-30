@@ -15,10 +15,10 @@ class PayoutTakeoverExecutorTest {
         .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
         .withUserConfiguration(PayoutTakeoverConfiguration.class, PayoutTakeoverExecutor.class)
         .withPropertyValues(
-            "payout-takeover.contact-changed-within=72h",
-            "payout-takeover.new-iban-within=30d",
-            "payout-takeover.large-payout-percentage-above=80",
-            "payout-takeover.signals-that-hold=2",
+            "payout-takeover.contact-changed-within=36h",
+            "payout-takeover.new-iban-within=45d",
+            "payout-takeover.large-payout-percentage-above=60",
+            "payout-takeover.signals-that-hold=3",
             "payout-takeover.check-timeout=5s",
             "payout-takeover.threads=1",
             "payout-takeover.queue-capacity=1")

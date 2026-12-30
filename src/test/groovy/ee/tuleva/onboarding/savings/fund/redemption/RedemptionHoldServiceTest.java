@@ -181,7 +181,10 @@ class RedemptionHoldServiceTest {
             .build();
     given(repository.findByIdForUpdate(requestId)).willReturn(Optional.of(request));
 
-    service.holdPayout(requestId, Set.of(ACCOUNT_TAKEOVER_SIGNALS), Set.of(NEW_IBAN, LARGE_PAYOUT));
+    service.holdPayout(
+        requestId,
+        Set.of(ACCOUNT_TAKEOVER_SIGNALS),
+        Set.of(NEW_IBAN, LARGE_PAYOUT, CONTACT_CHANGED));
 
     assertThat(request.getHoldReasons())
         .containsExactlyInAnyOrder(MANUAL, ACCOUNT_TAKEOVER_SIGNALS);

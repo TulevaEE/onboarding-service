@@ -27,6 +27,7 @@ public class RedemptionVerificationService {
   private final RedemptionHoldService holdService;
   private final RedemptionEvidenceCollector evidenceCollector;
   private final SavingFundDeadlinesService deadlinesService;
+  private final RedemptionHoldProperties holdProperties;
   private final Clock clock;
 
   @Transactional
@@ -41,7 +42,7 @@ public class RedemptionVerificationService {
 
     Evidence evidence = evidenceCollector.collect(request);
 
-    switch (outcome(evidence)) {
+    switch (outcome(evidence, holdProperties.signalsThatHold())) {
       case RETRY -> retryLater(request, evidence);
       case FREEZE -> holdService.freeze(request.getId());
       case HOLD_PAYOUT -> holdPayoutAndVerify(request, evidence);
@@ -57,7 +58,10 @@ public class RedemptionVerificationService {
   }
 
   private void holdPayoutAndVerify(RedemptionRequest request, Evidence evidence) {
-    holdService.holdPayout(request.getId(), holdReasons(evidence), evidence.takeoverSignals());
+    holdService.holdPayout(
+        request.getId(),
+        holdReasons(evidence, holdProperties.signalsThatHold()),
+        evidence.takeoverSignals());
     redemptionStatusService.changeStatus(request.getId(), RESERVED, VERIFIED);
   }
 
@@ -72,7 +76,7 @@ public class RedemptionVerificationService {
             + " holdReasonsAtDeadline={}, deadline={}",
         request.getId(),
         request.getPartyId().type(),
-        holdReasons(evidence),
+        holdReasons(evidence, holdProperties.signalsThatHold()),
         deadlinesService.getScreeningRetryDeadline(request));
   }
 

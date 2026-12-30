@@ -101,8 +101,6 @@ public final class RedemptionVerdict {
     }
   }
 
-  static final int TAKEOVER_SIGNALS_THAT_HOLD_A_PAYOUT = 2;
-
   private static final Map<RedemptionHoldReason, Predicate<Evidence>> HOLD_REASONS =
       new EnumMap<>(
           Map.of(
@@ -111,13 +109,12 @@ public final class RedemptionVerdict {
               RedemptionHoldReason.KYB_SCREENING_FAILED, RedemptionVerdict::kybScreeningFailed,
               RedemptionHoldReason.ONBOARDING_INCOMPLETE, RedemptionVerdict::onboardingIncomplete,
               RedemptionHoldReason.HIGH_RISK, RedemptionVerdict::highRisk,
-              RedemptionHoldReason.RISK_LEVEL_UNAVAILABLE, RedemptionVerdict::riskLevelUnavailable,
-              RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS,
-                  RedemptionVerdict::accountTakeoverSuspected));
+              RedemptionHoldReason.RISK_LEVEL_UNAVAILABLE,
+                  RedemptionVerdict::riskLevelUnavailable));
 
   private RedemptionVerdict() {}
 
-  public static Outcome outcome(Evidence evidence) {
+  public static Outcome outcome(Evidence evidence, int signalsThatHold) {
     if (screeningUnavailable(evidence)) {
       return RETRY;
     }
@@ -129,24 +126,29 @@ public final class RedemptionVerdict {
         && !onboardingIncomplete(evidence)) {
       return RETRY;
     }
-    return anyHoldReason(evidence) ? HOLD_PAYOUT : CLEAR;
+    return anyHoldReason(evidence, signalsThatHold) ? HOLD_PAYOUT : CLEAR;
   }
 
-  public static Set<RedemptionHoldReason> holdReasons(Evidence evidence) {
-    return Stream.concat(
-            HOLD_REASONS.entrySet().stream()
-                .filter(reason -> reason.getValue().test(evidence))
-                .map(Map.Entry::getKey),
-            evidence.countryFindings().stream().map(finding -> finding.holdReason))
-        .collect(toCollection(() -> EnumSet.noneOf(RedemptionHoldReason.class)));
+  public static Set<RedemptionHoldReason> holdReasons(Evidence evidence, int signalsThatHold) {
+    Set<RedemptionHoldReason> reasons =
+        Stream.concat(
+                HOLD_REASONS.entrySet().stream()
+                    .filter(reason -> reason.getValue().test(evidence))
+                    .map(Map.Entry::getKey),
+                evidence.countryFindings().stream().map(finding -> finding.holdReason))
+            .collect(toCollection(() -> EnumSet.noneOf(RedemptionHoldReason.class)));
+    if (accountTakeoverSuspected(evidence, signalsThatHold)) {
+      reasons.add(RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS);
+    }
+    return reasons;
   }
 
-  private static boolean anyHoldReason(Evidence evidence) {
+  private static boolean anyHoldReason(Evidence evidence, int signalsThatHold) {
     return kybScreeningFailed(evidence)
         || onboardingIncomplete(evidence)
         || highRisk(evidence)
         || riskLevelNotYetUsable(evidence)
-        || accountTakeoverSuspected(evidence)
+        || accountTakeoverSuspected(evidence, signalsThatHold)
         || !evidence.countryFindings().isEmpty();
   }
 
@@ -178,7 +180,7 @@ public final class RedemptionVerdict {
     return evidence.risk() == DECIDED_BEFORE_PEP_HIT;
   }
 
-  private static boolean accountTakeoverSuspected(Evidence evidence) {
-    return evidence.takeoverSignals().size() >= TAKEOVER_SIGNALS_THAT_HOLD_A_PAYOUT;
+  private static boolean accountTakeoverSuspected(Evidence evidence, int signalsThatHold) {
+    return evidence.takeoverSignals().size() >= signalsThatHold;
   }
 }

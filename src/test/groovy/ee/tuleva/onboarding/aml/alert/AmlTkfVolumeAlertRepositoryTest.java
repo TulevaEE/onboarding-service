@@ -1,6 +1,6 @@
 package ee.tuleva.onboarding.aml.alert;
 
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_49K_YEARLY;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_YEARLY;
 import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.COMBINED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,7 +25,7 @@ class AmlTkfVolumeAlertRepositoryTest {
         .sql(
             "INSERT INTO aml_tkf_volume_alert"
                 + " (personal_id, alert_type, direction, window_key, alerted_at)"
-                + " VALUES ('38888888888', 'TKF_VOLUME_49K_YEARLY', 'COMBINED', '2026', ?)")
+                + " VALUES ('38888888888', 'TKF_VOLUME_YEARLY', 'COMBINED', '2026', ?)")
         .param(Timestamp.from(ALERTED_AT))
         .update();
 
@@ -34,7 +34,7 @@ class AmlTkfVolumeAlertRepositoryTest {
         .containsExactly(
             AmlTkfVolumeAlert.builder()
                 .personalId("38888888888")
-                .alertType(TKF_VOLUME_49K_YEARLY)
+                .alertType(TKF_VOLUME_YEARLY)
                 .direction(COMBINED)
                 .windowKey("2026")
                 .alertedAt(ALERTED_AT)

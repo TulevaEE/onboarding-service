@@ -27,7 +27,12 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({ContactChangeCheck.class, ReplacedContacts.class, ContactChangeRepository.class})
+@Import({
+  ContactChangeCheck.class,
+  ReplacedContacts.class,
+  ContactChangeRepository.class,
+  RedemptionHoldConfiguration.class
+})
 class ContactChangeCheckIT {
 
   private static final Instant REQUESTED_AT = Instant.parse("2026-11-20T10:00:00Z");
@@ -39,26 +44,26 @@ class ContactChangeCheckIT {
   @Autowired TestEntityManager entityManager;
 
   @Test
-  void anEmailReplacedSeventyOneHoursBeforeTheRequestIsAContactChange() {
+  void anEmailReplacedInsideTheWindowBeforeTheRequestIsAContactChange() {
     var applicant = persistedUser(APPLICANT_CODE);
     recordChange(
-        applicant, EMAIL, "old@change.example.com", "new@change.example.com", hoursBefore(71));
+        applicant, EMAIL, "old@change.example.com", "new@change.example.com", hoursBefore(35));
 
     assertThat(contactChangeCheck.raisedBy(requestBy(applicant))).contains(CONTACT_CHANGED);
   }
 
   @Test
-  void aPhoneNumberReplacedExactlySeventyTwoHoursBeforeTheRequestIsStillAContactChange() {
+  void aPhoneNumberReplacedExactlyAtTheStartOfTheWindowIsStillAContactChange() {
     var applicant = persistedUser(APPLICANT_CODE);
-    recordChange(applicant, PHONE, "+37255555555", "+37251111111", hoursBefore(72));
+    recordChange(applicant, PHONE, "+37255555555", "+37251111111", hoursBefore(36));
 
     assertThat(contactChangeCheck.raisedBy(requestBy(applicant))).contains(CONTACT_CHANGED);
   }
 
   @Test
-  void aContactReplacedSeventyThreeHoursBeforeTheRequestIsNotAContactChange() {
+  void aContactReplacedAnHourBeforeTheWindowIsNotAContactChange() {
     var applicant = persistedUser(APPLICANT_CODE);
-    recordChange(applicant, PHONE, "+37255555555", "+37251111111", hoursBefore(73));
+    recordChange(applicant, PHONE, "+37255555555", "+37251111111", hoursBefore(37));
 
     assertThat(contactChangeCheck.raisedBy(requestBy(applicant))).isEmpty();
   }

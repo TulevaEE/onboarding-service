@@ -14,9 +14,11 @@ record PayoutTakeoverProperties(
     int threads,
     int queueCapacity) {
 
+  private static final Duration SHORTEST_WINDOW = Duration.ofHours(1);
+
   PayoutTakeoverProperties {
-    requirePositive("contact-changed-within", contactChangedWithin);
-    requirePositive("new-iban-within", newIbanWithin);
+    requireAtLeastTheShortestWindow("contact-changed-within", contactChangedWithin);
+    requireAtLeastTheShortestWindow("new-iban-within", newIbanWithin);
     requireBetween("large-payout-percentage-above", largePayoutPercentageAbove, 1, 99);
     requireBetween("signals-that-hold", signalsThatHold, 1, TakeoverSignal.values().length);
     requireWholeSecondsOfATransactionTimeout("check-timeout", checkTimeout);
@@ -26,6 +28,12 @@ record PayoutTakeoverProperties(
 
   int checkTimeoutSeconds() {
     return Math.toIntExact(checkTimeout.toSeconds());
+  }
+
+  private static void requireAtLeastTheShortestWindow(String property, @Nullable Duration value) {
+    if (value == null || value.compareTo(SHORTEST_WINDOW) < 0) {
+      throw misconfigured(property, value);
+    }
   }
 
   private static void requirePositive(String property, @Nullable Duration value) {

@@ -1,6 +1,6 @@
 package ee.tuleva.onboarding.aml.alert;
 
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_15K_NEW_CLIENT;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_NEW_CLIENT;
 import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.IN;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,10 +41,10 @@ class TkfVolumeAlertIntegrationTest {
 
   @Test
   @DisplayName(
-      "alerts a new client's >=15k monthly TKF deposit exactly once to the AML channel and is idempotent")
+      "alerts a new client's monthly TKF deposit at or above the limit exactly once to the AML channel and is idempotent")
   void newClientMonthlyDeposit_alertsOnceAndIsIdempotent() {
     String personalId = "38001019999";
-    BigDecimal amount = new BigDecimal("15123.45");
+    BigDecimal amount = new BigDecimal("4123.45");
     String monthKey = LocalDate.now(clock).format(DateTimeFormatter.ofPattern("yyyy-MM"));
 
     jdbcClient
@@ -73,23 +73,23 @@ class TkfVolumeAlertIntegrationTest {
         .sendMessage(
             argThat(
                 message ->
-                    message.startsWith("AML alert: TKF_VOLUME_15K_NEW_CLIENT")
-                        && message.contains("amount=15123.45")
+                    message.startsWith("AML alert: TKF_VOLUME_NEW_CLIENT")
+                        && message.contains("amount=4123.45")
                         && message.contains("ref=IN/" + monthKey)),
             eq(AML));
     assertThat(
             alertRepository.existsByPersonalIdAndAlertTypeAndDirectionAndWindowKey(
-                personalId, TKF_VOLUME_15K_NEW_CLIENT, IN, monthKey))
+                personalId, TKF_VOLUME_NEW_CLIENT, IN, monthKey))
         .isTrue();
 
     tkfVolumeAlertService.checkAndAlert();
 
     verify(notificationService, times(1))
-        .sendMessage(argThat(message -> message.contains("amount=15123.45")), eq(AML));
+        .sendMessage(argThat(message -> message.contains("amount=4123.45")), eq(AML));
   }
 
   @Test
-  void legalEntityDepositAbove49k_alertsOnlyTheMonthlyNewClientLimitByRegistryCode_isIdempotent() {
+  void largeLegalEntityDeposit_alertsOnlyTheMonthlyNewClientLimitByRegistryCode_isIdempotent() {
     String registryCode = "12345678";
     BigDecimal amount = new BigDecimal("100000.99");
     String monthKey = LocalDate.now(clock).format(DateTimeFormatter.ofPattern("yyyy-MM"));
@@ -112,13 +112,12 @@ class TkfVolumeAlertIntegrationTest {
 
     verify(notificationService, times(1))
         .sendMessage(
-            "AML alert: TKF_VOLUME_15K_NEW_CLIENT, code=12345678, amount=100000.99, ref=IN/"
-                + monthKey,
+            "AML alert: TKF_VOLUME_NEW_CLIENT, code=12345678, amount=100000.99, ref=IN/" + monthKey,
             AML);
     verifyNoMoreInteractions(notificationService);
     assertThat(
             alertRepository.existsByPersonalIdAndAlertTypeAndDirectionAndWindowKey(
-                registryCode, TKF_VOLUME_15K_NEW_CLIENT, IN, monthKey))
+                registryCode, TKF_VOLUME_NEW_CLIENT, IN, monthKey))
         .isTrue();
   }
 

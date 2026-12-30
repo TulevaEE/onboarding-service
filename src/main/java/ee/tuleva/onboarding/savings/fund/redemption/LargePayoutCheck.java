@@ -14,10 +14,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class LargePayoutCheck implements TakeoverSignalCheck {
 
-  static final BigDecimal LARGE_PAYOUT_ABOVE_EUR = new BigDecimal("10000");
-  static final BigDecimal LARGE_SHARE_OF_UNITS_HELD_ABOVE = new BigDecimal("0.8");
-
   private final SavingsFundUnits savingsFundUnits;
+  private final RedemptionHoldProperties properties;
 
   @Override
   public Optional<TakeoverSignal> raisedBy(RedemptionRequest request) {
@@ -26,14 +24,15 @@ class LargePayoutCheck implements TakeoverSignalCheck {
         : Optional.empty();
   }
 
-  private static boolean isAboveTheAmount(RedemptionRequest request) {
-    return request.getRequestedAmount().compareTo(LARGE_PAYOUT_ABOVE_EUR) > 0;
+  private boolean isAboveTheAmount(RedemptionRequest request) {
+    return request.getRequestedAmount().compareTo(properties.largePayoutAboveEur()) > 0;
   }
 
   private boolean isAboveTheShareOfUnitsHeld(RedemptionRequest request) {
     return request
             .getFundUnits()
-            .compareTo(LARGE_SHARE_OF_UNITS_HELD_ABOVE.multiply(unitsHeldJustBefore(request)))
+            .compareTo(
+                properties.largeShareOfUnitsHeldAbove().multiply(unitsHeldJustBefore(request)))
         > 0;
   }
 

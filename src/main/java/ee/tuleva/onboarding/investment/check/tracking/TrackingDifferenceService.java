@@ -325,7 +325,7 @@ class TrackingDifferenceService {
     var openingWeights = netAssets.openingWeights();
     var openingSecuritiesFraction = netAssets.openingSecuritiesFraction();
 
-    List<TrackingDifferenceCalculator.BodHolding> bodHoldings = null;
+    var bodHoldings = BodHoldings.unavailable();
     BigDecimal bodSecuritiesFraction = null;
     if (previousTotalNav != null
         && previousTotalNav.signum() > 0
@@ -333,7 +333,7 @@ class TrackingDifferenceService {
         && openingSecuritiesFraction != null) {
       bodHoldings =
           securityDataBuilder.buildBodHoldings(fund, checkDate, previousDate, openingWeights);
-      if (bodHoldings != null) {
+      if (bodHoldings.holdings() != null) {
         bodSecuritiesFraction = openingSecuritiesFraction;
       }
     } else {
@@ -363,7 +363,8 @@ class TrackingDifferenceService {
             .cashWeight(cashWeight)
             .accruedFeeFraction(accruedFeeFraction)
             .consecutiveBreachDays(priorBreaches.count())
-            .bodHoldings(bodHoldings)
+            .bodHoldings(bodHoldings.holdings())
+            .unmatchedExits(bodHoldings.unmatchedExits())
             .bodWeights(openingWeights)
             .bodSecuritiesFraction(bodSecuritiesFraction)
             .netAssets(netAssets)

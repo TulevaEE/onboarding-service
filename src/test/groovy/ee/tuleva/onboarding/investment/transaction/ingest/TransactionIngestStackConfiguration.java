@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Import;
 @TestConfiguration
 @Import({
   SebOpenTradeSource.class,
+  SebExecutedPriceSource.class,
   SebTradeListLookup.class,
   SebPendingTransactionExtractor.class,
   SebClientNameToFundResolver.class,

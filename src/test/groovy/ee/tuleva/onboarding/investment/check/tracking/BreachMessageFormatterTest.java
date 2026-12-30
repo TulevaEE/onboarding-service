@@ -38,6 +38,25 @@ class BreachMessageFormatterTest {
   }
 
   @Test
+  void namesAHoldingThatLeftTheNavReportWithoutAListedSale() {
+    var result =
+        tuk75On20260901().toBuilder()
+            .navResidual(null)
+            .navResidualBreach(false)
+            .navFlow(null)
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+            .build();
+
+    var message = new BreachMessageFormatter(result, false, null).format();
+
+    assertThat(message)
+        .contains(
+            "NAV residual: not evaluated — a holding left the NAV report without"
+                + " a listed sale of all its units: isin=IE00B4L5Y983, openingUnits=5000,"
+                + " listedSaleUnits=none");
+  }
+
+  @Test
   void fallsBackToTheDateAloneWhenNoCycleFiguresAreIngested() {
     var message =
         new BreachMessageFormatter(

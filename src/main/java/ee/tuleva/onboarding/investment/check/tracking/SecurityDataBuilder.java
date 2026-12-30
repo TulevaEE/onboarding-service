@@ -20,7 +20,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -222,21 +221,27 @@ class SecurityDataBuilder {
     return new SecurityData(isin, modelWeight, actualWeight, today, previous);
   }
 
-  @Nullable List<TrackingDifferenceCalculator.BodHolding> buildBodHoldings(
+  BodHoldings buildBodHoldings(
       TulevaFund fund,
       LocalDate checkDate,
       LocalDate previousDate,
       Map<String, BigDecimal> openingWeights) {
-    var prices = holdingPrices.between(fund, previousDate, checkDate);
-    var holdings =
-        openingWeights.entrySet().stream()
-            .map(
-                weight -> {
-                  var pair = prices.apply(weight.getKey());
-                  return new TrackingDifferenceCalculator.BodHolding(
-                      weight.getKey(), weight.getValue(), pair.today(), pair.previous());
-                })
-            .toList();
+    var valuations = holdingPrices.ofOpeningHoldings(fund, previousDate, checkDate);
+    var holdings = new ArrayList<TrackingDifferenceCalculator.BodHolding>();
+    var unmatchedExits = new ArrayList<UnmatchedExit>();
+    openingWeights.forEach(
+        (isin, weight) -> {
+          switch (valuations.apply(isin)) {
+            case PricePair pair ->
+                holdings.add(
+                    new TrackingDifferenceCalculator.BodHolding(
+                        isin, weight, pair.today(), pair.previous()));
+            case UnmatchedExit exit -> unmatchedExits.add(exit);
+          }
+        });
+    if (!unmatchedExits.isEmpty()) {
+      return new BodHoldings(null, List.copyOf(unmatchedExits));
+    }
     var missingPrices =
         holdings.stream()
             .filter(SecurityDataBuilder::lacksAUsablePricePair)
@@ -249,9 +254,9 @@ class SecurityDataBuilder {
           checkDate,
           previousDate,
           missingPrices);
-      return null;
+      return BodHoldings.unavailable();
     }
-    return holdings;
+    return new BodHoldings(List.copyOf(holdings), List.of());
   }
 
   private static boolean lacksAUsablePricePair(TrackingDifferenceCalculator.BodHolding holding) {

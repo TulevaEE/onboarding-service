@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import lombok.Singular;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -170,6 +171,7 @@ class TrackingDifferenceCalculator {
             .navResidual(navResidual.value())
             .navResidualBreach(navResidual.breach())
             .navFlow(computeNavFlow(input, feeDrag))
+            .unmatchedExits(input.unmatchedExits())
             .build());
   }
 
@@ -309,7 +311,8 @@ class TrackingDifferenceCalculator {
       @Nullable BigDecimal previousUnits,
       @Nullable BigDecimal todayUnits,
       @Nullable TradeFlow tradeFlow,
-      boolean securityQuantitiesChanged) {}
+      boolean securityQuantitiesChanged,
+      @Singular List<UnmatchedExit> unmatchedExits) {}
 
   record PriceSnapshot(@Nullable BigDecimal price, @Nullable LocalDate date) {
     BigDecimal requirePrice(String isin) {

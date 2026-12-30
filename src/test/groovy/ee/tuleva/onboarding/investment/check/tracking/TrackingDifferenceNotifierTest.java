@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.assertArg;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -105,6 +106,59 @@ class TrackingDifferenceNotifierTest {
                 message ->
                     assertThat(message)
                         .contains("Cash drag: -0.10%", "Fee drag: -0.05%", "Residual: -0.50%")),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void withinLimitsNamesAHoldingThatLeftTheNavReportWithoutAListedSale() {
+    var result =
+        result(false, 0, BigDecimal.ZERO).toBuilder()
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+            .build();
+
+    notifier.notify(List.of(result));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "navResidual not evaluated: a holding left the NAV report"
+                    + " without a listed sale of all its units: isin=IE00B4L5Y983,"
+                    + " openingUnits=5000, listedSaleUnits=none"),
+            eq(INVESTMENT));
+  }
+
+  @Test
+  void withinLimitsIsNotMarkedGreenWhenAHoldingLeftTheNavReportWithoutAListedSale() {
+    var result =
+        result(false, 0, BigDecimal.ZERO).toBuilder()
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+            .build();
+
+    notifier.notify(List.of(result));
+
+    then(notificationService)
+        .should()
+        .sendMessage(startsWith("⚠️ TUK75 TD check completed: within limits"), eq(INVESTMENT));
+  }
+
+  @Test
+  void aBreachElsewhereStillNamesAHoldingThatLeftTheNavReportWithoutAListedSale() {
+    var benchmarkModelBreach =
+        result(true, 1, new BigDecimal("0.0015")).toBuilder().checkType(BENCHMARK_MODEL).build();
+    var modelPortfolioWithAnExit =
+        result(false, 0, BigDecimal.ZERO).toBuilder()
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+            .build();
+
+    notifier.notify(List.of(modelPortfolioWithAnExit, benchmarkModelBreach));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "a holding left the NAV report without a listed sale of all its units:"
+                    + " isin=IE00B4L5Y983, openingUnits=5000, listedSaleUnits=none"),
             eq(INVESTMENT));
   }
 

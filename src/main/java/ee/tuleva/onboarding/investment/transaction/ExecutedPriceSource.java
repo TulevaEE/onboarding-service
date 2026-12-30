@@ -7,4 +7,6 @@ import java.util.Map;
 public interface ExecutedPriceSource {
 
   Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFund(LocalDate navDate);
+
+  Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFundTradedOn(LocalDate tradeDate);
 }

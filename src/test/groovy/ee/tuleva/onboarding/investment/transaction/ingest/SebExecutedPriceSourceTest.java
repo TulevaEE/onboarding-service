@@ -109,6 +109,28 @@ class SebExecutedPriceSourceTest {
   }
 
   @Test
+  void takesOnlyTheSellsTradedOnTheDayFromTheReportDescribingIt() {
+    given(reportService.getReport(SEB, PENDING_TRANSACTIONS, NAV_DATE))
+        .willReturn(
+            Optional.of(
+                report(
+                    NAV_DATE,
+                    List.of(
+                        sellTradedOn(TUK75, "IE00A", "6000", "99", NAV_DATE.minusDays(1)),
+                        sellTradedOn(TUK75, "IE00A", "4000", "102", NAV_DATE),
+                        sellTradedOn(TUK75, "IE00B", "100", "50", NAV_DATE.minusDays(1))))));
+
+    assertThat(source().executedSellPricesByFundTradedOn(NAV_DATE))
+        .isEqualTo(
+            Map.of(
+                TUK75,
+                Map.of(
+                    "IE00A",
+                    new ExecutedPrice(
+                        new BigDecimal("102.00000000"), new BigDecimal("4000"), NAV_DATE))));
+  }
+
+  @Test
   void hasNoPricesWhenNoReportCoversTheNavDate() {
     assertThat(sellsFor(TUK75)).isEmpty();
   }
@@ -137,8 +159,23 @@ class SebExecutedPriceSourceTest {
     return row(fund, isin, quantity, price, "BUY");
   }
 
+  private Map<String, Object> sellTradedOn(
+      TulevaFund fund, String isin, String quantity, String price, LocalDate tradeDate) {
+    return row(fund, isin, quantity, price, "SELL", tradeDate);
+  }
+
   private Map<String, Object> row(
       TulevaFund fund, String isin, String quantity, String price, String side) {
+    return row(fund, isin, quantity, price, side, NAV_DATE);
+  }
+
+  private Map<String, Object> row(
+      TulevaFund fund,
+      String isin,
+      String quantity,
+      String price,
+      String side,
+      LocalDate tradeDate) {
     return Map.of(
         "Our ref", "REF-" + isin + "-" + quantity,
         "Client name", fund.getDisplayName(),
@@ -146,6 +183,6 @@ class SebExecutedPriceSourceTest {
         "Quantity", quantity,
         "Price", price,
         "Buy/Sell", side,
-        "Trade date", NAV_DATE.atStartOfDay(ZoneOffset.UTC).toInstant().toString());
+        "Trade date", tradeDate.atStartOfDay(ZoneOffset.UTC).toInstant().toString());
   }
 }

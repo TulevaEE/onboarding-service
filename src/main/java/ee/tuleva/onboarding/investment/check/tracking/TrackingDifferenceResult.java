@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import lombok.Builder;
+import lombok.Singular;
 import org.jspecify.annotations.Nullable;
 
 @Builder(toBuilder = true)
@@ -42,7 +43,8 @@ record TrackingDifferenceResult(
     @Nullable ConsecutiveBreachInfo streakBefore,
     List<String> benchmarkGapIsins,
     @Nullable BigDecimal benchmarkGapWeight,
-    @Nullable List<String> benchmarkNames) {
+    @Nullable List<String> benchmarkNames,
+    @Singular List<UnmatchedExit> unmatchedExits) {
 
   boolean hasAnyBreach() {
     return breach() || navResidualBreach();

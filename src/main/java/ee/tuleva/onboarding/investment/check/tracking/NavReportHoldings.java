@@ -18,7 +18,7 @@ class NavReportHoldings {
         jdbcClient
             .sql(
                 """
-                SELECT account_id, market_price, price_date, market_value
+                SELECT account_id, quantity, market_price, price_date, market_value
                 FROM nav_report
                 WHERE fund_code = :fundCode
                   AND nav_date = :navDate
@@ -34,6 +34,7 @@ class NavReportHoldings {
                 (rs, rowNum) ->
                     new Line(
                         rs.getString("account_id"),
+                        rs.getBigDecimal("quantity"),
                         rs.getBigDecimal("market_price"),
                         rs.getObject("price_date", LocalDate.class),
                         rs.getBigDecimal("market_value")))

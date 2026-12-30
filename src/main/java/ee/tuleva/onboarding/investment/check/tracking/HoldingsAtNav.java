@@ -11,16 +11,36 @@ record HoldingsAtNav(List<Line> lines) {
 
   record Line(
       @Nullable String isin,
+      @Nullable BigDecimal quantity,
       @Nullable BigDecimal price,
       @Nullable LocalDate priceDate,
-      @Nullable BigDecimal marketValue) {}
+      @Nullable BigDecimal marketValue) {
+
+    boolean isPriced() {
+      return price != null && priceDate != null;
+    }
+
+    PriceSnapshot priceSnapshot() {
+      return new PriceSnapshot(price, priceDate);
+    }
+  }
 
   Optional<PriceSnapshot> priceOf(String isin) {
+    return pricedLineOf(isin).map(Line::priceSnapshot);
+  }
+
+  Optional<Line> exitOf(String isin, HoldingsAtNav opening) {
+    if (lines.stream().anyMatch(line -> isin.equals(line.isin()))) {
+      return Optional.empty();
+    }
+    return opening.pricedLineOf(isin);
+  }
+
+  private Optional<Line> pricedLineOf(String isin) {
     return lines.stream()
         .filter(line -> isin.equals(line.isin()))
-        .filter(line -> line.price() != null && line.priceDate() != null)
-        .findFirst()
-        .map(line -> new PriceSnapshot(line.price(), line.priceDate()));
+        .filter(Line::isPriced)
+        .findFirst();
   }
 
   @Nullable SecuritiesHeld securities() {

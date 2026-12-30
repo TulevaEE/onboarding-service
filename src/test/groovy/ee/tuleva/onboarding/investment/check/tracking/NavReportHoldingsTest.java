@@ -52,8 +52,18 @@ class NavReportHoldingsTest {
                 .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
                 .build())
         .containsExactlyInAnyOrder(
-            new Line("ISIN_A", new BigDecimal("14.50"), PRICE_DATE, new BigDecimal("1450")),
-            new Line("ISIN_B", new BigDecimal("39.40"), NAV_DATE, new BigDecimal("3940")));
+            new Line(
+                "ISIN_A",
+                new BigDecimal("100"),
+                new BigDecimal("14.50"),
+                PRICE_DATE,
+                new BigDecimal("1450")),
+            new Line(
+                "ISIN_B",
+                new BigDecimal("100"),
+                new BigDecimal("39.40"),
+                NAV_DATE,
+                new BigDecimal("3940")));
   }
 
   @Test
@@ -99,6 +109,8 @@ class NavReportHoldingsTest {
             .accountType(accountType)
             .accountName(accountType + " " + isin)
             .accountId(isin)
+            .quantity(
+                price == null ? null : new BigDecimal(marketValue).divide(new BigDecimal(price)))
             .marketPrice(price == null ? null : new BigDecimal(price))
             .priceDate(priceDate)
             .marketValue(new BigDecimal(marketValue))

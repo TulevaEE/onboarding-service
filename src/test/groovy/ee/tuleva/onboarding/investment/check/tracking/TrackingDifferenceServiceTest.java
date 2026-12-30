@@ -54,6 +54,7 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
+import ee.tuleva.onboarding.investment.transaction.ExecutedPriceSource;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -81,6 +82,7 @@ class TrackingDifferenceServiceTest {
   @Mock PriorityPriceProvider priorityPriceProvider;
   @Mock PositionPriceResolver positionPriceResolver;
   @Mock NavReportHoldings navReportHoldings;
+  @Mock ExecutedPriceSource executedPriceSource;
   final PublicHolidays publicHolidays = new PublicHolidays();
   @Mock FeeAccrualRepository feeAccrualRepository;
   @Mock FeeChargedToFundPolicy feeChargedToFundPolicy;
@@ -154,7 +156,8 @@ class TrackingDifferenceServiceTest {
             calculator,
             fundNavQueryService,
             new SecurityDataBuilder(
-                new HoldingPrices(navReportHoldings, positionPriceResolver, publicHolidays)),
+                new HoldingPrices(
+                    navReportHoldings, positionPriceResolver, publicHolidays, executedPriceSource)),
             new NavNetAssets(navReportHoldings),
             consecutiveBreachTracker,
             new BenchmarkCheckBuilder(

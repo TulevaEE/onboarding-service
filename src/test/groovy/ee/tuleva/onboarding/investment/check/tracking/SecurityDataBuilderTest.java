@@ -15,10 +15,14 @@ import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.check.tracking.HoldingsAtNav.Line;
+import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.BodHolding;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.PriceSnapshot;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.SecurityData;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.position.FundPosition;
+import ee.tuleva.onboarding.investment.transaction.ExecutedPrice;
+import ee.tuleva.onboarding.investment.transaction.ExecutedPriceSource;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -39,6 +43,7 @@ class SecurityDataBuilderTest {
 
   @Mock PositionPriceResolver positionPriceResolver;
   @Mock NavReportHoldings navReportHoldings;
+  @Mock ExecutedPriceSource executedPriceSource;
   private final PublicHolidays publicHolidays = new PublicHolidays();
 
   private SecurityDataBuilder builder;
@@ -48,7 +53,8 @@ class SecurityDataBuilderTest {
     lenient().when(navReportHoldings.find(any(), any())).thenReturn(new HoldingsAtNav(List.of()));
     builder =
         new SecurityDataBuilder(
-            new HoldingPrices(navReportHoldings, positionPriceResolver, publicHolidays));
+            new HoldingPrices(
+                navReportHoldings, positionPriceResolver, publicHolidays, executedPriceSource));
   }
 
   private void givenPrice(String isin, LocalDate date, String price) {
@@ -403,7 +409,7 @@ class SecurityDataBuilderTest {
   }
 
   @Test
-  void buildBodHoldingsReturnsNullWhenAPriceIsMissing() {
+  void buildBodHoldingsHasNoHoldingsWhenAPriceIsMissing() {
     given(positionPriceResolver.resolve(eq("ISIN_A"), eq(CHECK_DATE), any(Instant.class)))
         .willReturn(Optional.empty());
     given(positionPriceResolver.resolve(eq("ISIN_A"), eq(PREVIOUS_DATE), any(Instant.class)))
@@ -411,7 +417,7 @@ class SecurityDataBuilderTest {
 
     var result = builder.buildBodHoldings(TUK75, CHECK_DATE, PREVIOUS_DATE, Map.of("ISIN_A", ONE));
 
-    assertThat(result).isNull();
+    assertThat(result).isEqualTo(new BodHoldings(null, List.of()));
   }
 
   @Test
@@ -428,12 +434,80 @@ class SecurityDataBuilderTest {
             PREVIOUS_DATE,
             Map.of("ISIN_A", new BigDecimal("0.6"), "ISIN_B", new BigDecimal("0.4")));
 
-    assertThat(result)
+    assertThat(result.holdings())
         .extracting(
             TrackingDifferenceCalculator.BodHolding::isin,
             TrackingDifferenceCalculator.BodHolding::weight)
         .containsExactlyInAnyOrder(
             tuple("ISIN_A", new BigDecimal("0.6")), tuple("ISIN_B", new BigDecimal("0.4")));
+  }
+
+  @Test
+  void buildBodHoldingsClosesAHoldingSoldOutDuringTheDayAtItsSalePrice() {
+    given(navReportHoldings.find(TUK75, PREVIOUS_DATE))
+        .willReturn(
+            new HoldingsAtNav(
+                List.of(
+                    new Line(
+                        "ISIN_A",
+                        new BigDecimal("5000"),
+                        new BigDecimal("100.00"),
+                        PREVIOUS_DATE,
+                        new BigDecimal("500000")),
+                    new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
+    given(navReportHoldings.find(TUK75, CHECK_DATE))
+        .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
+    given(executedPriceSource.executedSellPricesByFundTradedOn(CHECK_DATE))
+        .willReturn(
+            Map.of(
+                TUK75,
+                Map.of(
+                    "ISIN_A",
+                    new ExecutedPrice(
+                        new BigDecimal("102.00"), new BigDecimal("5000"), CHECK_DATE))));
+
+    var result = builder.buildBodHoldings(TUK75, CHECK_DATE, PREVIOUS_DATE, Map.of("ISIN_A", ONE));
+
+    assertThat(result)
+        .isEqualTo(
+            new BodHoldings(
+                List.of(
+                    new BodHolding(
+                        "ISIN_A",
+                        ONE,
+                        new PriceSnapshot(new BigDecimal("102.00"), CHECK_DATE),
+                        new PriceSnapshot(new BigDecimal("100.00"), PREVIOUS_DATE))),
+                List.of()));
+  }
+
+  @Test
+  void buildBodHoldingsHasNoHoldingsAndNamesAHoldingThatLeftTheNavReportWithoutAListedSale() {
+    given(navReportHoldings.find(TUK75, PREVIOUS_DATE))
+        .willReturn(
+            new HoldingsAtNav(
+                List.of(
+                    new Line(
+                        "ISIN_A",
+                        new BigDecimal("5000"),
+                        new BigDecimal("100.00"),
+                        PREVIOUS_DATE,
+                        new BigDecimal("500000")),
+                    new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
+    given(navReportHoldings.find(TUK75, CHECK_DATE))
+        .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
+    given(executedPriceSource.executedSellPricesByFundTradedOn(CHECK_DATE)).willReturn(Map.of());
+
+    var result =
+        builder.buildBodHoldings(
+            TUK75,
+            CHECK_DATE,
+            PREVIOUS_DATE,
+            Map.of("ISIN_A", new BigDecimal("0.5"), "ISIN_B", new BigDecimal("0.5")));
+
+    assertThat(result)
+        .isEqualTo(
+            new BodHoldings(
+                null, List.of(new UnmatchedExit("ISIN_A", new BigDecimal("5000"), null))));
   }
 
   @Test

@@ -603,6 +603,32 @@ class TrackingDifferenceCalculatorTest {
   }
 
   @Test
+  void carriesTheHoldingsThatLeftTheNavReportWithoutAListedSaleIntoTheResult() {
+    var exit = new UnmatchedExit("IE00B", new BigDecimal("5000"), null);
+    var input =
+        TrackingInput.builder()
+            .fund(TUK75)
+            .checkDate(CHECK_DATE)
+            .checkType(MODEL_PORTFOLIO)
+            .todayNav(new BigDecimal("10.30"))
+            .yesterdayNav(new BigDecimal("10.00"))
+            .securities(
+                List.of(
+                    security(
+                        "IE00A", new BigDecimal("1.00"), new BigDecimal("1.00"), "102", "100")))
+            .cashWeight(BigDecimal.ZERO)
+            .accruedFeeFraction(BigDecimal.ZERO)
+            .unmatchedExit(exit)
+            .build();
+
+    var result = calculator.calculate(input);
+
+    assertThat(result).isPresent();
+    assertThat(result.get().unmatchedExits()).containsExactly(exit);
+    assertThat(result.get().navResidual()).isNull();
+  }
+
+  @Test
   void navResidualNotComputedWhenBodHoldingsEmpty() {
     var input =
         TrackingInput.builder()

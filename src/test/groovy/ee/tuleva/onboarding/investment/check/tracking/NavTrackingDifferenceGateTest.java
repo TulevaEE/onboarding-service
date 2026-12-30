@@ -131,6 +131,33 @@ class NavTrackingDifferenceGateTest {
   }
 
   @Test
+  void holds_whenAHoldingLeftTheNavReportWithoutAListedSaleOfAllItsUnits() {
+    var result =
+        breachResult(TrackingCheckType.MODEL_PORTFOLIO).toBuilder()
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000.000"), null))
+            .build();
+    given(trackingDifferenceService.checkFund(TUK75, NAV_DATE)).willReturn(checked(result));
+
+    var hold = gate.check(TUK75, NAV_DATE);
+
+    assertThat(hold).isPresent();
+    assertThat(hold.get())
+        .contains("fund=TUK75")
+        .contains("isin=IE00B4L5Y983, openingUnits=5000, listedSaleUnits=none");
+  }
+
+  @Test
+  void passes_whenOnlyABenchmarkResultNamesAHoldingThatLeftTheNavReport() {
+    var result =
+        breachResult(TrackingCheckType.BENCHMARK).toBuilder()
+            .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+            .build();
+    given(trackingDifferenceService.checkFund(TUK75, NAV_DATE)).willReturn(checked(result));
+
+    assertThat(gate.check(TUK75, NAV_DATE)).isEmpty();
+  }
+
+  @Test
   void passes_whenModelTdBreachButNavResidualWithinLimits() {
     // Trade / model-switch day: fund-vs-model TD breaches, but the NAV matches the begin-of-day
     // holdings the fund actually held intraday, so navResidual is ~0 and the NAV report is not

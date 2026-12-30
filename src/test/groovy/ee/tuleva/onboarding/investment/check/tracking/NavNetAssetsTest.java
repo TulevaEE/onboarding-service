@@ -106,7 +106,7 @@ class NavNetAssetsTest {
     given(navReportHoldings.find(TUV100, navDate))
         .willReturn(
             new HoldingsAtNav(
-                List.of(new Line("ISIN_A", BigDecimal.ONE, navDate, new BigDecimal(value)))));
+                List.of(new Line("ISIN_A", null, BigDecimal.ONE, navDate, new BigDecimal(value)))));
   }
 
   private static CustodianNetAssets custodian(String total, String securities) {

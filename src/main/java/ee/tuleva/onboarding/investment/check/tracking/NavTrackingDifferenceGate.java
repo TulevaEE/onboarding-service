@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.check.tracking;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Residual.AT_THRESHOLD;
 import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Residual.BELOW_THRESHOLD;
+import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Residual.UNCHECKED_HOLDING_LEFT_WITHOUT_A_LISTED_SALE;
 import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Run.COMPLETED;
 import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Run.FAILED;
 import static ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Run.INCOMPLETE_PRICES;
@@ -12,6 +13,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
 import ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Check;
+import ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Residual;
 import ee.tuleva.onboarding.investment.check.tracking.NavReportHold.Run;
 import ee.tuleva.onboarding.pipeline.PipelineTracker;
 import ee.tuleva.onboarding.savings.fund.nav.NavPublicationGate;
@@ -45,7 +47,7 @@ public class NavTrackingDifferenceGate implements NavPublicationGate {
       }
       pipelineTracker.stepCompleted(TRACKING_DIFFERENCE);
 
-      return hold(fund, navDate, COMPLETED, modelPortfolioNavResidualBreaches(results));
+      return hold(fund, navDate, COMPLETED, results);
     } catch (TrackingDifferenceService.IncompletePriceDataException e) {
       if (e.completedResults().isEmpty()) {
         trackingDifferenceNotifier.notifyCheckCouldNotRun(fund, navDate);
@@ -54,11 +56,7 @@ public class NavTrackingDifferenceGate implements NavPublicationGate {
       }
       pipelineTracker.stepFailed(TRACKING_DIFFERENCE, e.getMessage());
       log.warn("TD gate incomplete price data, proceeding: fund={}, date={}", fund, navDate);
-      return hold(
-          fund,
-          navDate,
-          INCOMPLETE_PRICES,
-          modelPortfolioNavResidualBreaches(e.completedResults()));
+      return hold(fund, navDate, INCOMPLETE_PRICES, e.completedResults());
     } catch (Exception e) {
       trackingDifferenceNotifier.notifyCheckFailed(fund, navDate, FailureReason.of(e));
       pipelineTracker.stepFailed(TRACKING_DIFFERENCE, e.getMessage());
@@ -67,20 +65,43 @@ public class NavTrackingDifferenceGate implements NavPublicationGate {
     }
   }
 
-  private static List<TrackingDifferenceResult> modelPortfolioNavResidualBreaches(
-      List<TrackingDifferenceResult> results) {
-    return results.stream()
-        .filter(r -> r.checkType() == MODEL_PORTFOLIO)
-        .filter(TrackingDifferenceResult::navResidualBreach)
-        .toList();
-  }
-
   private static Optional<String> hold(
-      TulevaFund fund, LocalDate navDate, Run run, List<TrackingDifferenceResult> breaches) {
-    var check = new Check(run, breaches.isEmpty() ? BELOW_THRESHOLD : AT_THRESHOLD);
-    if (!holdsTheReport(check)) {
+      TulevaFund fund, LocalDate navDate, Run run, List<TrackingDifferenceResult> results) {
+    var modelPortfolio = results.stream().filter(r -> r.checkType() == MODEL_PORTFOLIO).toList();
+    var unmatchedExits = modelPortfolio.stream().flatMap(r -> r.unmatchedExits().stream()).toList();
+    var breaches =
+        modelPortfolio.stream().filter(TrackingDifferenceResult::navResidualBreach).toList();
+    if (!holdsTheReport(new Check(run, residual(unmatchedExits, breaches)))) {
       return Optional.empty();
     }
+    return Optional.of(
+        unmatchedExits.isEmpty()
+            ? breachReason(fund, navDate, breaches)
+            : unmatchedExitReason(fund, navDate, unmatchedExits));
+  }
+
+  private static Residual residual(
+      List<UnmatchedExit> unmatchedExits, List<TrackingDifferenceResult> breaches) {
+    if (!unmatchedExits.isEmpty()) {
+      return UNCHECKED_HOLDING_LEFT_WITHOUT_A_LISTED_SALE;
+    }
+    return breaches.isEmpty() ? BELOW_THRESHOLD : AT_THRESHOLD;
+  }
+
+  private static String unmatchedExitReason(
+      TulevaFund fund, LocalDate navDate, List<UnmatchedExit> unmatchedExits) {
+    return """
+        Holding left the NAV report without a listed sale: fund=%s, date=%s, %s
+        The NAV residual cannot be checked: the holding is gone from the NAV, but the custodian's trade list has no sale of all its units on that day.
+        Check the SEB custodian report for the missing line, or wait for the trade list; then release or recalculate."""
+        .formatted(
+            fund.getCode(),
+            navDate,
+            unmatchedExits.stream().map(UnmatchedExit::describe).collect(joining("; ")));
+  }
+
+  private static String breachReason(
+      TulevaFund fund, LocalDate navDate, List<TrackingDifferenceResult> breaches) {
     var details =
         breaches.stream()
             .map(
@@ -96,7 +117,6 @@ public class NavTrackingDifferenceGate implements NavPublicationGate {
                           r.trackingDifference().toPlainString());
                 })
             .collect(joining("; "));
-    return Optional.of(
-        "TD breach: fund=%s, date=%s, %s".formatted(fund.getCode(), navDate, details));
+    return "TD breach: fund=%s, date=%s, %s".formatted(fund.getCode(), navDate, details);
   }
 }

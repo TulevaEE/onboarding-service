@@ -6,8 +6,11 @@ import static ee.tuleva.onboarding.investment.config.InvestmentParameter.TRACKIN
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.TRACKING_MAX_DAILY_RETURN;
 import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
 import static ee.tuleva.onboarding.investment.position.AccountType.LIABILITY;
+import static ee.tuleva.onboarding.investment.position.AccountType.RECEIVABLES;
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.investment.position.AccountType.UNITS;
+import static ee.tuleva.onboarding.investment.report.ReportProvider.SEB;
+import static ee.tuleva.onboarding.investment.report.ReportType.PENDING_TRANSACTIONS;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.time.ZoneOffset.UTC;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,12 +28,16 @@ import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationReposit
 import ee.tuleva.onboarding.investment.position.AccountType;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
+import ee.tuleva.onboarding.investment.report.InvestmentReport;
+import ee.tuleva.onboarding.investment.report.InvestmentReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavReportRow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -54,9 +61,11 @@ class TrackingDifferenceNavReportInputsIT {
   private static final BigDecimal UNITS_OUTSTANDING = new BigDecimal("100000");
 
   @Autowired TrackingDifferenceService service;
+  @Autowired NavTrackingDifferenceGate gate;
   @Autowired ModelPortfolioAllocationRepository modelPortfolioAllocationRepository;
   @Autowired FundPositionRepository fundPositionRepository;
   @Autowired NavReportRepository navReportRepository;
+  @Autowired InvestmentReportRepository investmentReportRepository;
   @Autowired PositionPriceResolver positionPriceResolver;
   @Autowired JdbcClient jdbcClient;
   @Autowired SettableClock clock;
@@ -175,6 +184,177 @@ class TrackingDifferenceNavReportInputsIT {
     assertThat(bridge.unexplained()).isEqualByComparingTo("0");
   }
 
+  @Test
+  void aHoldingSoldOutDuringTheDayIsValuedAtItsSalePriceAndNotAtALaterFeedPrice() {
+    storeTheSaleOfHalfTheFund();
+    storeTheCustodiansTradeList(THURSDAY, sell(THURSDAY, "5000", "102.00"));
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    var modelPortfolio = modelPortfolioCheck(service.checkFund(TUK75, THURSDAY));
+
+    assertThat(modelPortfolio.navResidual()).isEqualByComparingTo("0");
+    assertThat(modelPortfolio.navResidualBreach()).isFalse();
+    var bridge = modelPortfolio.navFlow();
+    assertThat(bridge).isNotNull();
+    assertThat(bridge.openingNetAssets()).isEqualByComparingTo("1000000");
+    assertThat(bridge.closingNetAssets()).isEqualByComparingTo("1010000");
+    assertThat(bridge.marketPnl()).isEqualByComparingTo("10000");
+    assertThat(bridge.unexplained()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void aHoldingSoldOutOverTwoDaysIsValuedAtTheSalePriceOfTheDayItLeftTheNav() {
+    storeTheSaleOfHalfTheFund();
+    storeTheCustodiansTradeList(
+        THURSDAY, sell(WEDNESDAY, "3000", "99.00"), sell(THURSDAY, "5000", "102.00"));
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    var modelPortfolio = modelPortfolioCheck(service.checkFund(TUK75, THURSDAY));
+
+    assertThat(modelPortfolio.navResidual()).isEqualByComparingTo("0");
+    assertThat(modelPortfolio.navFlow()).isNotNull();
+    assertThat(modelPortfolio.navFlow().unexplained()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void aHoldingSoldOutWithoutItsSaleOnTheTradeListIsNamedInsteadOfPricedFromTheFeed() {
+    storeTheSaleOfHalfTheFund();
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    var modelPortfolio = modelPortfolioCheck(service.checkFund(TUK75, THURSDAY));
+
+    assertThat(modelPortfolio.navResidual()).isNull();
+    assertThat(modelPortfolio.navFlow()).isNull();
+    assertThat(modelPortfolio.unmatchedExits())
+        .extracting(UnmatchedExit::describe)
+        .containsExactly("isin=" + HELD_ISIN + ", openingUnits=5000, listedSaleUnits=none");
+  }
+
+  @Test
+  void aHoldingThatLeftTheNavReportWithoutAListedSaleHoldsTheNav() {
+    storeTheSaleOfHalfTheFund();
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    var hold = gate.check(TUK75, THURSDAY);
+
+    assertThat(hold).isPresent();
+    assertThat(hold.get())
+        .contains("fund=TUK75")
+        .contains("isin=" + HELD_ISIN)
+        .contains("openingUnits=5000")
+        .contains("listedSaleUnits=none");
+  }
+
+  @Test
+  void aHoldingThatLeftTheNavReportWithOnlyPartOfItsUnitsSoldOnTheTradeListHoldsTheNav() {
+    storeTheSaleOfHalfTheFund();
+    storeTheCustodiansTradeList(THURSDAY, sell(THURSDAY, "3000", "102.00"));
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    var hold = gate.check(TUK75, THURSDAY);
+
+    assertThat(hold).isPresent();
+    assertThat(hold.get()).contains("openingUnits=5000").contains("listedSaleUnits=3000");
+  }
+
+  @Test
+  void everyHoldingLeavingTheNavReportWithoutAListedSaleHoldsTheNav() {
+    storeSecurity(WEDNESDAY, HELD_ISIN, new BigDecimal("10000"), "1000000");
+    storePosition(WEDNESDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    storePosition(THURSDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    var wednesday = storeNavWithoutHoldings(WEDNESDAY, "10.0000");
+    storeNavLine(WEDNESDAY, wednesday, HELD_ISIN, "10000", "100.00", WEDNESDAY, "1000000");
+    storeNavWithoutHoldings(THURSDAY, "0.0100");
+    givenTheFeedPrice(WEDNESDAY, "100.00");
+    givenTheFeedPrice(THURSDAY, "100.00");
+
+    var hold = gate.check(TUK75, THURSDAY);
+
+    assertThat(hold).isPresent();
+    assertThat(hold.get())
+        .contains("isin=" + HELD_ISIN)
+        .contains("openingUnits=10000")
+        .contains("listedSaleUnits=none");
+  }
+
+  @Test
+  void theHoldClearsOnceTheSaleOfAllTheHoldingsUnitsIsOnTheTradeList() {
+    storeTheSaleOfHalfTheFund();
+    storeTheCustodiansTradeList(THURSDAY, sell(THURSDAY, "5000", "102.00"));
+    givenTheFeedPrice(WEDNESDAY, "101.00");
+    givenTheFeedPrice(THURSDAY, "102.00");
+
+    assertThat(gate.check(TUK75, THURSDAY)).isEmpty();
+  }
+
+  @Test
+  void theHoldClearsOnceTheHoldingsLineIsBackInTheNavReport() {
+    storeSecurity(WEDNESDAY, HELD_ISIN, new BigDecimal("5000"), "500000");
+    storeSecurity(WEDNESDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(WEDNESDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    storeSecurity(THURSDAY, HELD_ISIN, new BigDecimal("5000"), "510000");
+    storeSecurity(THURSDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(THURSDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    var wednesday = storeNavWithoutHoldings(WEDNESDAY, "10.0000");
+    storeNavLine(WEDNESDAY, wednesday, HELD_ISIN, "5000", "100.00", WEDNESDAY, "500000");
+    storeNavLine(WEDNESDAY, wednesday, OTHER_ISIN, "10000", "50.00", WEDNESDAY, "500000");
+    var thursday = storeNavWithoutHoldings(THURSDAY, "10.1000");
+    storeNavLine(THURSDAY, thursday, HELD_ISIN, "5000", "102.00", THURSDAY, "510000");
+    storeNavLine(THURSDAY, thursday, OTHER_ISIN, "10000", "50.00", THURSDAY, "500000");
+
+    assertThat(gate.check(TUK75, THURSDAY)).isEmpty();
+  }
+
+  private void storeTheSaleOfHalfTheFund() {
+    storeSecurity(WEDNESDAY, HELD_ISIN, new BigDecimal("5000"), "500000");
+    storeSecurity(WEDNESDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(WEDNESDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    storeSecurity(THURSDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(THURSDAY, RECEIVABLES, null, null, new BigDecimal("510000"));
+    storePosition(THURSDAY, UNITS, null, UNITS_OUTSTANDING, null);
+    var wednesday = storeNavWithoutHoldings(WEDNESDAY, "10.0000");
+    storeNavLine(WEDNESDAY, wednesday, HELD_ISIN, "5000", "100.00", WEDNESDAY, "500000");
+    storeNavLine(WEDNESDAY, wednesday, OTHER_ISIN, "10000", "50.00", WEDNESDAY, "500000");
+    var thursday = storeNavWithoutHoldings(THURSDAY, "10.1000");
+    storeNavLine(THURSDAY, thursday, OTHER_ISIN, "10000", "50.00", THURSDAY, "500000");
+  }
+
+  @SafeVarargs
+  private void storeTheCustodiansTradeList(LocalDate asOfDate, Map<String, Object>... sells) {
+    investmentReportRepository.save(
+        InvestmentReport.builder()
+            .provider(SEB)
+            .reportType(PENDING_TRANSACTIONS)
+            .reportDate(asOfDate.plusDays(1))
+            .rawData(List.of(sells))
+            .metadata(Map.of("asOfDate", asOfDate.toString()))
+            .createdAt(clock.instant())
+            .build());
+  }
+
+  private static Map<String, Object> sell(LocalDate tradeDate, String quantity, String price) {
+    return Map.of(
+        "Our ref",
+        "REF-" + HELD_ISIN + "-" + tradeDate,
+        "Client name",
+        TUK75.getDisplayName(),
+        "ISIN",
+        HELD_ISIN,
+        "Quantity",
+        quantity,
+        "Price",
+        price,
+        "Buy/Sell",
+        "SELL",
+        "Trade date",
+        tradeDate.atStartOfDay(UTC).toInstant().toString());
+  }
+
   private static TrackingDifferenceResult modelPortfolioCheck(FundCheck check) {
     return check.results().stream()
         .filter(result -> result.checkType() == MODEL_PORTFOLIO)
@@ -217,27 +397,30 @@ class TrackingDifferenceNavReportInputsIT {
       LocalDate holdingPriceDate,
       String holdingValue) {
     var calculationId = storeNavWithoutHoldings(navDate, navPerUnit);
-    storeNavLine(navDate, calculationId, HELD_ISIN, holdingPrice, holdingPriceDate, holdingValue);
+    storeNavLine(
+        navDate, calculationId, HELD_ISIN, null, holdingPrice, holdingPriceDate, holdingValue);
     return calculationId;
   }
 
   private void storeNavHolding(
       LocalDate navDate, UUID calculationId, String isin, String price, String value) {
-    storeNavLine(navDate, calculationId, isin, price, navDate, value);
+    storeNavLine(navDate, calculationId, isin, null, price, navDate, value);
   }
 
   private void storeNavLine(
       LocalDate navDate,
       UUID calculationId,
       String isin,
+      String quantity,
       String price,
       LocalDate priceDate,
       String value) {
     navReportRepository.save(
         sentLine(navDate, calculationId)
             .accountType("SECURITY")
-            .accountName("Synthetic equity fund")
+            .accountName("Synthetic equity fund " + isin)
             .accountId(isin)
+            .quantity(quantity == null ? null : new BigDecimal(quantity))
             .marketPrice(new BigDecimal(price))
             .priceDate(priceDate)
             .marketValue(new BigDecimal(value))

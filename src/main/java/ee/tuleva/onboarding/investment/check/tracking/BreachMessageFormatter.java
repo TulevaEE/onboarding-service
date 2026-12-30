@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.investment.check.tracking.BreachAmounts.forma
 import static ee.tuleva.onboarding.investment.check.tracking.BreachAmounts.formatEur;
 import static ee.tuleva.onboarding.investment.check.tracking.BreachAmounts.formatPercent;
 import static ee.tuleva.onboarding.investment.check.tracking.BreachAmounts.formatUnits;
+import static ee.tuleva.onboarding.investment.check.tracking.UnmatchedExit.whyTheNavResidualWasNotEvaluated;
 
 import org.jspecify.annotations.Nullable;
 
@@ -112,7 +113,8 @@ class BreachMessageFormatter {
                       : "non-blocking — fund-vs-model TD explained by trade timing"));
     } else {
       sb.append(
-          "\n  NAV residual: not evaluated — begin-of-day holdings unavailable (gate skipped)");
+          "\n  NAV residual: not evaluated — "
+              + whyTheNavResidualWasNotEvaluated(result.unmatchedExits()));
     }
   }
 

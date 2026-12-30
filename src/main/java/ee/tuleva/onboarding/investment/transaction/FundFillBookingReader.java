@@ -55,8 +55,8 @@ class FundFillBookingReader {
                 previousReportDate
                     .map(
                         from ->
-                            executionRepository.findIsinsOfOtherFillsReportedFromUntil(
-                                fund,
+                            executionRepository.findIsinsOfOtherFillsTheReportsMayBookBetween(
+                                fund.name(),
                                 from,
                                 positionDate,
                                 fills.stream().map(FundFill::executionId).toList()))

@@ -36,6 +36,7 @@ import org.springframework.context.annotation.Import;
   InvestmentStackConfiguration.class,
   PendingOrderImpactService.class,
   FundFillBookingReader.class,
+  RegisterCorrectionRepository.class,
   UnsettledTradeReader.class
 })
 class FundFillsInTheSebReportIT {
@@ -57,6 +58,8 @@ class FundFillsInTheSebReportIT {
   @Autowired TransactionBatchRepository batchRepository;
   @Autowired TransactionOrderRepository orderRepository;
   @Autowired TransactionExecutionRepository executionRepository;
+  @Autowired TransactionSettlementRepository settlementRepository;
+  @Autowired RegisterCorrectionRepository correctionRepository;
 
   @BeforeEach
   void anIndexFundBuyFirstListedOnThePositionDate() {
@@ -162,6 +165,134 @@ class FundFillsInTheSebReportIT {
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(INDEX_FUND_BUY);
     assertThat(impact.unreportedBuyValues()).isEmpty();
+  }
+
+  @Test
+  void aFillWhoseHoldingAnOlderFillUnsettledAtThePreviousReportMayAlsoHaveMoved_isNotReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(1),
+        OrderStatus.EXECUTED,
+        PREVIOUS_REPORT_DATE.plusDays(1));
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
+  void aFillWhoseOlderFillOfTheSameFundSettledBeforeThePreviousReport_isStillReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(2),
+        OrderStatus.SETTLED,
+        PREVIOUS_REPORT_DATE.minusDays(1));
+    seedSettlement("DLA1300699", PREVIOUS_REPORT_DATE.minusDays(1));
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(
+            bookings.unitsOf(
+                fill,
+                InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED))
+        .isEqualTo(InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+  }
+
+  @Test
+  void aFillWhoseOlderFillIsOverdueAndStillUnsettled_isNotReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(2),
+        OrderStatus.EXECUTED,
+        PREVIOUS_REPORT_DATE.minusDays(1));
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
+  void aFillWhoseOlderFillSettledLaterThanExpectedOnThePreviousReportDate_isNotReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(2),
+        OrderStatus.SETTLED,
+        PREVIOUS_REPORT_DATE.minusDays(1));
+    seedSettlement("DLA1300699", PREVIOUS_REPORT_DATE);
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
+  void aFillWhoseOlderFillsSettlementWasCorrectedOntoThePreviousReportDate_isNotReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(2),
+        OrderStatus.SETTLED,
+        PREVIOUS_REPORT_DATE.minusDays(1));
+    seedSettlement("DLA1300699", PREVIOUS_REPORT_DATE.minusDays(1));
+    correctActualSettlementDate(
+        "DLA1300699", PREVIOUS_REPORT_DATE.minusDays(1), PREVIOUS_REPORT_DATE);
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(bookings.unitsOf(fill, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))
+        .isEqualTo(InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+  }
+
+  @Test
+  void aFillWhoseOlderFillsSettlementWasCorrectedToBeforeThePreviousReport_isStillReadAsShown() {
+    seedIndexFundBuy(
+        "DLA1300699",
+        "5375.50",
+        PREVIOUS_REPORT_DATE.minusDays(2),
+        OrderStatus.SETTLED,
+        PREVIOUS_REPORT_DATE.minusDays(1));
+    seedSettlement("DLA1300699", PREVIOUS_REPORT_DATE);
+    correctActualSettlementDate(
+        "DLA1300699", PREVIOUS_REPORT_DATE, PREVIOUS_REPORT_DATE.minusDays(1));
+    seedHolding(POSITION_DATE, INDEX_FUND, "105375.50");
+    seedTradePayables(INDEX_FUND_BUY.add(ETF_BUY));
+    TransactionExecution fill =
+        executionRepository.findByBrokerTransactionId(INDEX_FUND_REF).orElseThrow();
+
+    var bookings = reader.read(TUK75, POSITION_DATE, AS_OF_DATE);
+
+    assertThat(
+            bookings.unitsOf(
+                fill,
+                InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED))
+        .isEqualTo(InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
   }
 
   @Test
@@ -352,6 +483,41 @@ class FundFillsInTheSebReportIT {
             .scheduledSettlementDate(settlementDate)
             .source("SEB_OOTEL")
             .reportedDate(reportedDate)
+            .build());
+  }
+
+  private void seedSettlement(String reference, LocalDate reportDate) {
+    TransactionExecution execution =
+        executionRepository.findByBrokerTransactionId(reference).orElseThrow();
+    settlementRepository.saveAndFlush(
+        TransactionSettlement.builder()
+            .orderId(execution.getOrderId())
+            .settledAt(reportDate.atTime(12, 0).toInstant(ZoneOffset.UTC))
+            .reportDate(reportDate)
+            .source(SettlementSource.PENDING_REPORT_ABSENCE)
+            .build());
+  }
+
+  private void correctActualSettlementDate(String reference, LocalDate from, LocalDate to) {
+    TransactionExecution execution =
+        executionRepository.findByBrokerTransactionId(reference).orElseThrow();
+    Instant approvedAt = AS_OF_DATE.atTime(8, 0).toInstant(ZoneOffset.UTC);
+    correctionRepository.save(
+        RegisterCorrection.builder()
+            .correctionKind(RegisterCorrectionKind.ACTUAL_SETTLEMENT_DATE)
+            .orderId(execution.getOrderId())
+            .previousDate(from)
+            .correctedDate(to)
+            .reason("SEB settled on another day")
+            .proposedBy("proposer@tuleva.ee")
+            .proposedByName("Proposing Operator")
+            .proposedAt(approvedAt)
+            .approvedBy("approver@tuleva.ee")
+            .approvedByName("Approving Operator")
+            .approvedAt(approvedAt)
+            .dashboardProposalId("proposal-" + reference)
+            .operatorStatementId("statement-" + reference)
+            .createdAt(approvedAt)
             .build());
   }
 

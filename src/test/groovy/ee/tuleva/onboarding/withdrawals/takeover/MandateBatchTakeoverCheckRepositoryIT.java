@@ -47,7 +47,7 @@ class MandateBatchTakeoverCheckRepositoryIT {
             .evaluatedAt(SIGNED_AT.plusMillis(1500))
             .requestOrigin(new ClientOrigin("192.0.2.20", null, null))
             .locale(Locale.of("et"))
-            .signals(Set.of(LARGE_PAYOUT, NEW_IBAN))
+            .signals(Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED))
             .verdict(WOULD_HOLD)
             .maxWithdrawalPercentage(90)
             .payoutIbanSightings(

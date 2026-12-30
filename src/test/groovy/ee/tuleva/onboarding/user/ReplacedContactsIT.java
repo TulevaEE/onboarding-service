@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Import;
 class ReplacedContactsIT {
 
   private static final Instant UNTIL = Instant.parse("2026-11-20T10:00:00Z");
-  private static final Instant FROM = UNTIL.minus(72, HOURS);
+  private static final Instant FROM = UNTIL.minus(12, HOURS);
   private static final Instant BETWEEN = UNTIL.minus(1, HOURS);
 
   @Autowired ReplacedContacts replacedContacts;

@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @DataJpaTest
-@Import({NewPayoutIbanCheck.class, OwnDepositHistory.class})
+@Import({NewPayoutIbanCheck.class, OwnDepositHistory.class, RedemptionHoldConfiguration.class})
 class NewPayoutIbanCheckIT {
 
   private static final PartyId PARTY = new PartyId(PERSON, "38888888888");
@@ -41,25 +41,25 @@ class NewPayoutIbanCheckIT {
   @Autowired NamedParameterJdbcTemplate jdbcTemplate;
 
   @Test
-  void aPayoutIbanFirstPaidInFromWithinThirtyDaysAfterAnotherIbanIsNew() {
+  void aPayoutIbanFirstPaidInFromInsideTheWindowAfterAnotherIbanIsNew() {
     ownDeposit(PARTY, OTHER_IBAN, A_YEAR_BEFORE);
-    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(29, DAYS));
+    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(44, DAYS));
 
     assertThat(newPayoutIbanCheck.raisedBy(request(PARTY))).contains(NEW_IBAN);
   }
 
   @Test
-  void aPayoutIbanFirstPaidInFromExactlyThirtyDaysBeforeTheRequestIsStillNew() {
+  void aPayoutIbanFirstPaidInFromExactlyAtTheStartOfTheWindowIsStillNew() {
     ownDeposit(PARTY, OTHER_IBAN, A_YEAR_BEFORE);
-    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(30, DAYS));
+    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(45, DAYS));
 
     assertThat(newPayoutIbanCheck.raisedBy(request(PARTY))).contains(NEW_IBAN);
   }
 
   @Test
-  void aPayoutIbanFirstPaidInFromThirtyOneDaysBeforeTheRequestIsNotNew() {
+  void aPayoutIbanFirstPaidInFromTheDayBeforeTheWindowIsNotNew() {
     ownDeposit(PARTY, OTHER_IBAN, A_YEAR_BEFORE);
-    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(31, DAYS));
+    ownDeposit(PARTY, PAYOUT_IBAN, REQUESTED_AT.minus(46, DAYS));
 
     assertThat(newPayoutIbanCheck.raisedBy(request(PARTY))).isEmpty();
   }

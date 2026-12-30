@@ -1,7 +1,7 @@
 package ee.tuleva.onboarding.aml.alert;
 
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_15K_NEW_CLIENT;
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_30K_EXISTING_CLIENT;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_EXISTING_CLIENT;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_NEW_CLIENT;
 import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.IN;
 import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.OUT;
 
@@ -9,14 +9,15 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class TkfVolumeEvaluator {
 
-  private static final BigDecimal NEW_CLIENT_MONTHLY_THRESHOLD = new BigDecimal("15000");
-  private static final BigDecimal EXISTING_CLIENT_MONTHLY_THRESHOLD = new BigDecimal("30000");
+  private final TkfVolumeAlertProperties properties;
 
   public List<TkfVolumeAlert> evaluate(TkfVolumeAggregate aggregate) {
     var alerts = new ArrayList<TkfVolumeAlert>();
@@ -27,30 +28,27 @@ public class TkfVolumeEvaluator {
 
     if (aggregate.presentInCrm()
         && !aggregate.existingClient()
-        && atLeast(aggregate.depositsThisMonth(), NEW_CLIENT_MONTHLY_THRESHOLD)
+        && atLeast(aggregate.depositsThisMonth(), properties.newClientMonthly())
         && !depositReviewed) {
       alerts.add(
           new TkfVolumeAlert(
-              TKF_VOLUME_15K_NEW_CLIENT, IN, aggregate.depositsThisMonth(), aggregate.monthKey()));
+              TKF_VOLUME_NEW_CLIENT, IN, aggregate.depositsThisMonth(), aggregate.monthKey()));
     }
     if (aggregate.presentInCrm()
         && aggregate.existingClient()
-        && atLeast(aggregate.depositsThisMonth(), EXISTING_CLIENT_MONTHLY_THRESHOLD)
+        && atLeast(aggregate.depositsThisMonth(), properties.existingClientMonthly())
         && !depositReviewed) {
       alerts.add(
           new TkfVolumeAlert(
-              TKF_VOLUME_30K_EXISTING_CLIENT,
-              IN,
-              aggregate.depositsThisMonth(),
-              aggregate.monthKey()));
+              TKF_VOLUME_EXISTING_CLIENT, IN, aggregate.depositsThisMonth(), aggregate.monthKey()));
     }
     if (aggregate.presentInCrm()
         && aggregate.existingClient()
-        && atLeast(aggregate.redemptionsThisMonth(), EXISTING_CLIENT_MONTHLY_THRESHOLD)
+        && atLeast(aggregate.redemptionsThisMonth(), properties.existingClientMonthly())
         && !redemptionReviewed) {
       alerts.add(
           new TkfVolumeAlert(
-              TKF_VOLUME_30K_EXISTING_CLIENT,
+              TKF_VOLUME_EXISTING_CLIENT,
               OUT,
               aggregate.redemptionsThisMonth(),
               aggregate.monthKey()));

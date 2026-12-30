@@ -77,32 +77,32 @@ class PayoutNewIbanCheckIT {
   @Autowired JdbcClient jdbcClient;
 
   @Test
-  void aPayoutIbanFirstSentToEpisWithinThirtyDaysAfterAnotherIbanIsNew() {
+  void aPayoutIbanFirstSentToEpisInsideTheWindowAfterAnotherIbanIsNew() {
     var signer = persistedUser(SIGNER_CODE);
     acceptedPayout(signer, OTHER_IBAN, A_YEAR_BEFORE);
-    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(29, DAYS));
+    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(44, DAYS));
 
     assertThat(check.measure(signing(signer, PAYOUT_IBAN)))
-        .isEqualTo(measured(SIGNED_AT.minus(29, DAYS), A_YEAR_BEFORE, true));
+        .isEqualTo(measured(SIGNED_AT.minus(44, DAYS), A_YEAR_BEFORE, true));
   }
 
   @Test
-  void aPayoutIbanFirstSentExactlyThirtyDaysBeforeSigningIsStillNew() {
+  void aPayoutIbanFirstSentExactlyAtTheStartOfTheWindowIsStillNew() {
     var signer = persistedUser(SIGNER_CODE);
     acceptedPayout(signer, OTHER_IBAN, A_YEAR_BEFORE);
-    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(30, DAYS));
+    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(45, DAYS));
 
     assertThat(check.measure(signing(signer, PAYOUT_IBAN)).fires()).isTrue();
   }
 
   @Test
-  void aPayoutIbanFirstSentThirtyOneDaysBeforeSigningIsNotNew() {
+  void aPayoutIbanFirstSentTheDayBeforeTheWindowIsNotNew() {
     var signer = persistedUser(SIGNER_CODE);
     acceptedPayout(signer, OTHER_IBAN, A_YEAR_BEFORE);
-    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(31, DAYS));
+    acceptedPayout(signer, PAYOUT_IBAN, SIGNED_AT.minus(46, DAYS));
 
     assertThat(check.measure(signing(signer, PAYOUT_IBAN)))
-        .isEqualTo(measured(SIGNED_AT.minus(31, DAYS), A_YEAR_BEFORE, false));
+        .isEqualTo(measured(SIGNED_AT.minus(46, DAYS), A_YEAR_BEFORE, false));
   }
 
   @Test
@@ -139,7 +139,7 @@ class PayoutNewIbanCheckIT {
   }
 
   @Test
-  void aPayoutIbanFirstPaidOutToBySavingsFundRedemptionWithinThirtyDaysIsNew() {
+  void aPayoutIbanFirstPaidOutToBySavingsFundRedemptionInsideTheWindowIsNew() {
     var signer = persistedUser(SIGNER_CODE);
     ownDeposit(SIGNER_CODE, OTHER_IBAN, A_YEAR_BEFORE);
     redemption(signer, SIGNER_CODE, PAYOUT_IBAN, PROCESSED, SIGNED_AT.minus(10, DAYS));
@@ -328,8 +328,8 @@ class PayoutNewIbanCheckIT {
   }
 
   @ParameterizedTest
-  @CsvSource({"29, true", "30, false"})
-  void aPayoutIbanSeenOnlyInTheThirdPillarIsNewForThirtyDaysCountedFromTheStartOfItsDay(
+  @CsvSource({"44, true", "45, false"})
+  void aPayoutIbanSeenOnlyInTheThirdPillarIsNewForTheWindowCountedFromTheStartOfItsDay(
       int daysBeforeSigning, boolean isNew) {
     var signer = persistedUser(SIGNER_CODE);
     acceptedPayout(signer, OTHER_IBAN, A_YEAR_BEFORE);

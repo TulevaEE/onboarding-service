@@ -41,27 +41,27 @@ class PayoutTakeoverEvaluatorTest {
   private static final Instant EVALUATED_AT = SIGNED_AT.plusSeconds(1);
   private static final PayoutTakeoverProperties PROPERTIES =
       new PayoutTakeoverProperties(
-          Duration.ofHours(72), Duration.ofDays(30), 80, 2, Duration.ofSeconds(5), 1, 10);
+          Duration.ofHours(36), Duration.ofDays(45), 60, 3, Duration.ofSeconds(5), 1, 10);
 
   private final SignedPayoutBatch batch = aSignedPayoutBatch().build();
   private final PlatformTransactionManager transactionManager =
       mock(PlatformTransactionManager.class);
 
   @Test
-  void twoFiredSignalsWouldHoldThePayout() {
+  void asManyFiredSignalsAsHoldAPayoutWouldHoldIt() {
     var evaluator =
         evaluator(
             Map.of(
                 LARGE_PAYOUT, measuring(true),
                 NEW_IBAN, measuring(true),
-                CONTACT_CHANGED, measuring(false),
+                CONTACT_CHANGED, measuring(true),
                 FOREIGN_COUNTRY, measuring(false)));
 
     assertThat(evaluator.evaluate(batch).toRow())
         .usingRecursiveComparison()
         .isEqualTo(
             row(
-                    Set.of(LARGE_PAYOUT, NEW_IBAN),
+                    Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
                     WOULD_HOLD,
                     Map.of(),
                     Map.of(
@@ -95,13 +95,13 @@ class PayoutTakeoverEvaluatorTest {
                 NEW_IBAN,
                 measuring(true),
                 CONTACT_CHANGED,
-                measuring(false)));
+                measuring(true)));
 
     assertThat(evaluator.evaluate(batch).toRow())
         .usingRecursiveComparison()
         .isEqualTo(
             row(
-                    Set.of(NEW_IBAN),
+                    Set.of(NEW_IBAN, CONTACT_CHANGED),
                     INCOMPLETE,
                     Map.of(LARGE_PAYOUT, FAILED),
                     Map.of(LARGE_PAYOUT, 0L, NEW_IBAN, 0L, CONTACT_CHANGED, 0L))
@@ -157,21 +157,28 @@ class PayoutTakeoverEvaluatorTest {
     given(countryCheck.measure(batch)).willReturn(ORIGIN_UNKNOWN);
 
     assertThat(
-            evaluator(Map.of(FOREIGN_COUNTRY, countryCheck, NEW_IBAN, measuring(true)))
+            evaluator(
+                    Map.of(
+                        FOREIGN_COUNTRY,
+                        countryCheck,
+                        NEW_IBAN,
+                        measuring(true),
+                        LARGE_PAYOUT,
+                        measuring(true)))
                 .evaluate(batch)
                 .toRow())
         .usingRecursiveComparison()
         .isEqualTo(
             row(
-                    Set.of(NEW_IBAN),
+                    Set.of(NEW_IBAN, LARGE_PAYOUT),
                     INCOMPLETE,
                     Map.of(FOREIGN_COUNTRY, NOT_DETERMINABLE),
-                    Map.of(FOREIGN_COUNTRY, 0L, NEW_IBAN, 0L))
+                    Map.of(FOREIGN_COUNTRY, 0L, NEW_IBAN, 0L, LARGE_PAYOUT, 0L))
                 .build());
   }
 
   @Test
-  void twoFiredSignalsWouldHoldThePayoutEvenWhenAnotherCheckTimedOut() {
+  void asManyFiredSignalsAsHoldAPayoutWouldHoldItEvenWhenAnotherCheckTimedOut() {
     var evaluator =
         evaluator(
             Map.of(
@@ -179,6 +186,8 @@ class PayoutTakeoverEvaluatorTest {
                 measuring(true),
                 NEW_IBAN,
                 throwing(new QueryTimeoutException("Query cancelled")),
+                CONTACT_CHANGED,
+                measuring(true),
                 FOREIGN_COUNTRY,
                 measuring(true)));
 

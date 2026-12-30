@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_ACTIVE;
 import static ee.tuleva.onboarding.kyb.KybCheckType.COMPANY_SANCTION;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldPropertiesFixture.redemptionHoldProperties;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.ACCOUNT_TAKEOVER_SIGNALS;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.HIGH_RISK;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldReason.KYB_SCREENING_FAILED;
@@ -112,13 +113,15 @@ class RedemptionVerificationServiceTest {
         new RedemptionEvidenceCollector(
             userService,
             kycCountryService,
-            new RequestCountryCheck(userService, residenceHistoryRepository),
+            new RequestCountryCheck(
+                userService, residenceHistoryRepository, redemptionHoldProperties()),
             sanctionAndPepScreener,
             riskLevels,
             savingsFundOnboardingRepository,
             legalEntityScreener,
             takeoverSignalChecks),
         new SavingFundDeadlinesService(new PublicHolidays(), clock),
+        redemptionHoldProperties(),
         clock);
   }
 
@@ -769,27 +772,30 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_personRequest_holdsThePayoutWithTheTakeoverSignalsWhenTwoAreRaised() {
+  void process_personRequest_holdsThePayoutWithTheTakeoverSignalsWhenEnoughAreRaised() {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
     given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
-    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN);
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED);
 
     service().process(personRequest(requestId));
 
     verify(holdService)
-        .holdPayout(requestId, Set.of(ACCOUNT_TAKEOVER_SIGNALS), Set.of(LARGE_PAYOUT, NEW_IBAN));
+        .holdPayout(
+            requestId,
+            Set.of(ACCOUNT_TAKEOVER_SIGNALS),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 
   @Test
-  void process_personRequest_verifiesWithoutAHoldWhenASingleTakeoverSignalIsRaised() {
+  void process_personRequest_verifiesWithoutAHoldWhenOneTakeoverSignalTooFewIsRaised() {
     var requestId = UUID.randomUUID();
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
     given(riskLevels.riskLevel(PERSONAL_CODE)).willReturn(NOT_HIGH_DECIDED_LAST_NIGHT);
-    givenChecksRaising(CONTACT_CHANGED);
+    givenChecksRaising(NEW_IBAN, CONTACT_CHANGED);
 
     service().process(personRequest(requestId));
 
@@ -811,14 +817,14 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_personRequest_retriesTwoTakeoverSignalsWhileTheRiskLevelIsUnavailable() {
+  void process_personRequest_retriesEnoughTakeoverSignalsWhileTheRiskLevelIsUnavailable() {
     var request = personRequest(UUID.randomUUID());
     var user = givenPersonWithCountries();
     given(sanctionAndPepScreener.screeningOutcome(user, Countries.of("EE"))).willReturn(CLEAR);
     willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
         .given(riskLevels)
         .riskLevel(PERSONAL_CODE);
-    givenChecksRaising(NEW_IBAN, CONTACT_CHANGED);
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED);
 
     serviceAt(FRIDAY_NOON).process(request);
 
@@ -834,7 +840,7 @@ class RedemptionVerificationServiceTest {
     willThrow(new RiskLevelUnavailableException("aml-service did not answer"))
         .given(riskLevels)
         .riskLevel(PERSONAL_CODE);
-    givenChecksRaising(NEW_IBAN, CONTACT_CHANGED);
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED);
 
     serviceAt(FRIDAY_HALF_PAST_THREE).process(personRequest(requestId));
 
@@ -842,23 +848,26 @@ class RedemptionVerificationServiceTest {
         .holdPayout(
             requestId,
             Set.of(RISK_LEVEL_UNAVAILABLE, ACCOUNT_TAKEOVER_SIGNALS),
-            Set.of(NEW_IBAN, CONTACT_CHANGED));
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 
   @Test
-  void process_legalEntityRequest_holdsAnOnboardedCompanysPayoutWhenTwoTakeoverSignalsAreRaised() {
+  void
+      process_legalEntityRequest_holdsAnOnboardedCompanysPayoutWhenEnoughTakeoverSignalsAreRaised() {
     var requestId = UUID.randomUUID();
     given(savingsFundOnboardingRepository.isOnboardingCompleted(REGISTRY_CODE, LEGAL_ENTITY))
         .willReturn(true);
     given(riskLevels.isHighRiskCompany(REGISTRY_CODE)).willReturn(false);
-    givenChecksRaising(LARGE_PAYOUT, CONTACT_CHANGED);
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED);
 
     service().process(legalEntityRequest(requestId));
 
     verify(holdService)
         .holdPayout(
-            requestId, Set.of(ACCOUNT_TAKEOVER_SIGNALS), Set.of(LARGE_PAYOUT, CONTACT_CHANGED));
+            requestId,
+            Set.of(ACCOUNT_TAKEOVER_SIGNALS),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 
@@ -957,11 +966,11 @@ class RedemptionVerificationServiceTest {
   }
 
   @Test
-  void process_personRequest_holdsARequestFromAbroadWithTwoTakeoverSignalsForBoth() {
+  void process_personRequest_holdsARequestFromAbroadWithEnoughTakeoverSignalsForBoth() {
     var requestId = UUID.randomUUID();
     givenAClearPersonWhoIsNotHighRisk();
     given(residenceHistoryRepository.findByUserId(1L)).willReturn(livingIn("EE"));
-    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN);
+    givenChecksRaising(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED);
 
     service().process(personRequest(requestId, FROM_FINLAND));
 
@@ -969,7 +978,7 @@ class RedemptionVerificationServiceTest {
         .holdPayout(
             requestId,
             Set.of(ACCOUNT_TAKEOVER_SIGNALS, REQUEST_FROM_ANOTHER_COUNTRY),
-            Set.of(LARGE_PAYOUT, NEW_IBAN));
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
     verify(redemptionStatusService).changeStatus(requestId, RESERVED, VERIFIED);
   }
 

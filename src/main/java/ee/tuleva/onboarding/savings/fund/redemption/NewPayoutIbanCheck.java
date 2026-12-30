@@ -9,7 +9,6 @@ import static java.util.stream.Collectors.toMap;
 import ee.tuleva.onboarding.savings.fund.OwnDepositHistory;
 import ee.tuleva.onboarding.savings.fund.OwnDepositHistory.FirstDeposit;
 import ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.TakeoverSignal;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -20,9 +19,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class NewPayoutIbanCheck implements TakeoverSignalCheck {
 
-  static final Duration NEW_IF_FIRST_PAID_IN_FROM_WITHIN = Duration.ofDays(30);
-
   private final OwnDepositHistory ownDepositHistory;
+  private final RedemptionHoldProperties properties;
 
   @Override
   public Optional<TakeoverSignal> raisedBy(RedemptionRequest request) {
@@ -31,7 +29,7 @@ class NewPayoutIbanCheck implements TakeoverSignalCheck {
 
   private boolean isNewPayoutIban(RedemptionRequest request) {
     Map<String, Instant> firstDepositByIban = firstDepositByIbanUntil(request);
-    Instant newSince = request.getRequestedAt().minus(NEW_IF_FIRST_PAID_IN_FROM_WITHIN);
+    Instant newSince = request.getRequestedAt().minus(properties.newIbanWithin());
     return Optional.ofNullable(firstDepositByIban.get(request.getCustomerIban()))
         .filter(firstDeposit -> !firstDeposit.isBefore(newSince))
         .filter(

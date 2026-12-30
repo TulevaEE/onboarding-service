@@ -26,10 +26,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class RequestCountryCheck {
 
-  private static final Duration RESIDENCE_CHANGE_HOLD_WINDOW = Duration.ofDays(30);
-
   private final UserService userService;
   private final ResidenceHistoryRepository residenceHistoryRepository;
+  private final RedemptionHoldProperties properties;
 
   private enum Acting {
     FOR_THEMSELVES,
@@ -51,9 +50,8 @@ class RequestCountryCheck {
       return residence.asOf(moment).latestCountry();
     }
 
-    boolean residenceRecentlyDeclared(Instant requestedAt) {
-      return acting.recentlyDeclared(
-          residence.asOf(requestedAt), requestedAt.minus(RESIDENCE_CHANGE_HOLD_WINDOW));
+    boolean residenceRecentlyDeclared(Instant requestedAt, Duration changedWithin) {
+      return acting.recentlyDeclared(residence.asOf(requestedAt), requestedAt.minus(changedWithin));
     }
   }
 
@@ -79,7 +77,7 @@ class RequestCountryCheck {
         && !residenceCountry.equals(requestCountry)) {
       findings.add(REQUESTED_FROM_ANOTHER_COUNTRY);
     }
-    if (requester.residenceRecentlyDeclared(requestedAt)) {
+    if (requester.residenceRecentlyDeclared(requestedAt, properties.residenceChangedWithin())) {
       findings.add(RESIDENCE_RECENTLY_CHANGED);
     }
     if (!findings.isEmpty()) {

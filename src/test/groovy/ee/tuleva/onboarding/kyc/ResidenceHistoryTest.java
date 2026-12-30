@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class ResidenceHistoryTest {
 
   private static final Instant REQUESTED_AT = Instant.parse("2026-08-27T19:19:35Z");
-  private static final Instant THIRTY_DAYS_BEFORE = daysBefore(30);
+  private static final Instant THE_MOMENT = daysBefore(20);
 
   @Test
   void asOf_leavesOutWhatWasDeclaredAfterTheMoment() {
@@ -79,7 +79,7 @@ class ResidenceHistoryTest {
         new ResidenceHistory(
             List.of(declared("EE", daysBefore(400)), declared("FI", daysBefore(10))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isTrue();
+    assertThat(history.changedSince(THE_MOMENT)).isTrue();
   }
 
   @Test
@@ -88,23 +88,22 @@ class ResidenceHistoryTest {
         new ResidenceHistory(
             List.of(declared("EE", daysBefore(400)), declared("FI", daysBefore(40))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
   void changedSince_notWhenTheChangeWasDeclaredAtTheMomentItself() {
     var history =
-        new ResidenceHistory(
-            List.of(declared("EE", daysBefore(400)), declared("FI", THIRTY_DAYS_BEFORE)));
+        new ResidenceHistory(List.of(declared("EE", daysBefore(400)), declared("FI", THE_MOMENT)));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
   void changedSince_notForTheFirstCountryEverDeclared() {
     var history = new ResidenceHistory(List.of(declared("EE", daysBefore(5))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
@@ -113,7 +112,7 @@ class ResidenceHistoryTest {
         new ResidenceHistory(
             List.of(declared("FI", daysBefore(10)), declared("EE", daysBefore(5))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isTrue();
+    assertThat(history.changedSince(THE_MOMENT)).isTrue();
   }
 
   @Test
@@ -122,7 +121,7 @@ class ResidenceHistoryTest {
         new ResidenceHistory(
             List.of(declared("EE", daysBefore(400)), declared("ee", daysBefore(10))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
@@ -132,7 +131,7 @@ class ResidenceHistoryTest {
             List.of(
                 declared("EE", daysBefore(400)), new ResidenceDeclaration(daysBefore(10), null)));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
@@ -144,7 +143,7 @@ class ResidenceHistoryTest {
                 declared("EE", daysBefore(100)),
                 declared("EE", daysBefore(10))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
@@ -156,14 +155,14 @@ class ResidenceHistoryTest {
                 new ResidenceDeclaration(daysBefore(40), null),
                 declared("FI", daysBefore(10))));
 
-    assertThat(history.changedSince(THIRTY_DAYS_BEFORE)).isTrue();
+    assertThat(history.changedSince(THE_MOMENT)).isTrue();
   }
 
   @Test
   void firstNamedSince_whenTheFirstCountryEverNamedIsDeclaredSince() {
     var history = new ResidenceHistory(List.of(declared("EE", daysBefore(5))));
 
-    assertThat(history.firstNamedSince(THIRTY_DAYS_BEFORE)).isTrue();
+    assertThat(history.firstNamedSince(THE_MOMENT)).isTrue();
   }
 
   @Test
@@ -173,7 +172,7 @@ class ResidenceHistoryTest {
             List.of(
                 new ResidenceDeclaration(daysBefore(400), null), declared("EE", daysBefore(5))));
 
-    assertThat(history.firstNamedSince(THIRTY_DAYS_BEFORE)).isTrue();
+    assertThat(history.firstNamedSince(THE_MOMENT)).isTrue();
   }
 
   @Test
@@ -182,15 +181,15 @@ class ResidenceHistoryTest {
         new ResidenceHistory(
             List.of(declared("EE", daysBefore(400)), declared("FI", daysBefore(10))));
 
-    assertThat(history.firstNamedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.firstNamedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
   void firstNamedSince_notWhenNoCountryIsNamedSince() {
     var history = new ResidenceHistory(List.of(new ResidenceDeclaration(daysBefore(5), null)));
 
-    assertThat(history.firstNamedSince(THIRTY_DAYS_BEFORE)).isFalse();
-    assertThat(new ResidenceHistory(List.of()).firstNamedSince(THIRTY_DAYS_BEFORE)).isFalse();
+    assertThat(history.firstNamedSince(THE_MOMENT)).isFalse();
+    assertThat(new ResidenceHistory(List.of()).firstNamedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
@@ -234,19 +233,17 @@ class ResidenceHistoryTest {
                 declared("EE", daysBefore(400)), new ResidenceDeclaration(daysBefore(5), null)));
 
     assertThat(own.orElse(new ResidenceHistory(List.of())).latestCountry()).contains("EE");
-    assertThat(own.orElse(new ResidenceHistory(List.of())).changedSince(THIRTY_DAYS_BEFORE))
-        .isFalse();
+    assertThat(own.orElse(new ResidenceHistory(List.of())).changedSince(THE_MOMENT)).isFalse();
   }
 
   @Test
   void declaredAnythingBy_whenADeclarationCameAtOrBeforeTheMomentWhateverItNamed() {
     var history =
         new ResidenceHistory(
-            List.of(
-                new ResidenceDeclaration(THIRTY_DAYS_BEFORE, null), declared("EE", daysBefore(5))));
+            List.of(new ResidenceDeclaration(THE_MOMENT, null), declared("EE", daysBefore(5))));
 
-    assertThat(history.declaredAnythingBy(THIRTY_DAYS_BEFORE)).isTrue();
-    assertThat(history.declaredAnythingBy(THIRTY_DAYS_BEFORE.minusSeconds(1))).isFalse();
+    assertThat(history.declaredAnythingBy(THE_MOMENT)).isTrue();
+    assertThat(history.declaredAnythingBy(THE_MOMENT.minusSeconds(1))).isFalse();
   }
 
   private static ResidenceDeclaration declared(String countryCode, Instant declaredAt) {

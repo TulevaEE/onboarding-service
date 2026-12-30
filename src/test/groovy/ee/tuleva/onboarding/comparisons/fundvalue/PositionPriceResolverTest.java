@@ -13,6 +13,7 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +40,38 @@ class PositionPriceResolverTest {
 
   private void givenKnownIsin() {
     when(instrumentReferenceService.findByIsin(ISIN)).thenReturn(Optional.of(INSTRUMENT));
+  }
+
+  @Test
+  void resolvesAKnownInstrumentFromStoredPrices() {
+    givenKnownIsin();
+    var updatedBefore = Instant.parse("2025-01-13T13:20:10Z");
+    FundValue fundValue =
+        new FundValue(EODHD_TICKER, DATE, new BigDecimal("100.00"), "EODHD", null);
+    var storedPrices = new StoredPrices(DATE, List.of(fundValue));
+    when(priorityPriceProvider.resolve(ISIN, DATE, updatedBefore, storedPrices))
+        .thenReturn(Optional.of(new SourcedPrice(EODHD, fundValue)));
+
+    var result = resolver.resolve(ISIN, DATE, updatedBefore, storedPrices);
+
+    assertThat(result)
+        .hasValue(
+            ResolvedPrice.builder()
+                .usedPrice(new BigDecimal("100.00"))
+                .priceSource(EODHD)
+                .validationStatus(OK)
+                .priceDate(DATE)
+                .storageKey(EODHD_TICKER)
+                .build());
+  }
+
+  @Test
+  void anUnknownInstrumentHasNoStoredPrice() {
+    var storedPrices = new StoredPrices(DATE, List.of());
+
+    var result = resolver.resolve(ISIN, DATE, Instant.parse("2025-01-13T13:20:10Z"), storedPrices);
+
+    assertThat(result).isEmpty();
   }
 
   @Test

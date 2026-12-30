@@ -1,6 +1,8 @@
 package ee.tuleva.onboarding.savings.fund.nav.components;
 
 import static ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus.OK;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.pricesStoredBy;
 import static ee.tuleva.onboarding.savings.fund.nav.components.NavComponent.NavComponentType.ASSET;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static java.math.BigDecimal.ZERO;
@@ -9,11 +11,13 @@ import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPrices;
 import ee.tuleva.onboarding.ledger.NavLedgerRepository;
 import ee.tuleva.onboarding.savings.fund.nav.NavComponentContext;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -31,7 +35,7 @@ class SecuritiesValueComponentTest {
   @InjectMocks private SecuritiesValueComponent component;
 
   private static final Instant CUTOFF = Instant.parse("2026-02-01T14:00:00Z");
-  private static final Instant PRICE_CUTOFF = Instant.parse("2026-02-01T14:05:00Z");
+  private static final Instant USUAL_PRICE_CUTOFF = Instant.parse("2026-02-01T14:05:00Z");
 
   @Test
   void calculate_multipliesUnitsByPricesAtCutoff() {
@@ -43,7 +47,7 @@ class SecuritiesValueComponentTest {
             .positionReportDate(LocalDate.of(2026, 1, 31))
             .priceDate(priceDate)
             .cutoff(CUTOFF)
-            .priceCutoff(PRICE_CUTOFF)
+            .priceMoment(USUAL_CUTOFF)
             .build();
 
     when(navLedgerRepository.getSecuritiesUnitBalancesAt(CUTOFF, TKF100))
@@ -52,7 +56,7 @@ class SecuritiesValueComponentTest {
                 "IE00BFG1TM61", new BigDecimal("1000.00000"),
                 "IE00BMDBMY19", new BigDecimal("500.00000")));
 
-    when(positionPriceResolver.resolve("IE00BFG1TM61", priceDate, PRICE_CUTOFF))
+    when(positionPriceResolver.resolve("IE00BFG1TM61", priceDate, USUAL_PRICE_CUTOFF))
         .thenReturn(
             Optional.of(
                 ResolvedPrice.builder()
@@ -60,7 +64,7 @@ class SecuritiesValueComponentTest {
                     .validationStatus(OK)
                     .priceDate(priceDate)
                     .build()));
-    when(positionPriceResolver.resolve("IE00BMDBMY19", priceDate, PRICE_CUTOFF))
+    when(positionPriceResolver.resolve("IE00BMDBMY19", priceDate, USUAL_PRICE_CUTOFF))
         .thenReturn(
             Optional.of(
                 ResolvedPrice.builder()
@@ -75,6 +79,37 @@ class SecuritiesValueComponentTest {
   }
 
   @Test
+  void aSlotsFundIsValuedFromThePricesCapturedAfterTheSlotsRefresh() {
+    LocalDate priceDate = LocalDate.of(2026, 2, 1);
+    Instant refreshFinished = Instant.parse("2026-02-01T14:00:10Z");
+    var storedPrices = new StoredPrices(priceDate, List.of());
+    var context =
+        NavComponentContext.builder()
+            .fund(TKF100)
+            .calculationDate(priceDate)
+            .positionReportDate(LocalDate.of(2026, 1, 31))
+            .priceDate(priceDate)
+            .cutoff(CUTOFF)
+            .priceMoment(pricesStoredBy(refreshFinished, storedPrices))
+            .build();
+    var price =
+        ResolvedPrice.builder()
+            .usedPrice(new BigDecimal("33.875"))
+            .validationStatus(OK)
+            .priceDate(priceDate)
+            .build();
+    when(navLedgerRepository.getSecuritiesUnitBalancesAt(CUTOFF, TKF100))
+        .thenReturn(Map.of("IE00BFG1TM61", new BigDecimal("1000.00000")));
+    when(positionPriceResolver.resolve("IE00BFG1TM61", priceDate, refreshFinished, storedPrices))
+        .thenReturn(Optional.of(price));
+
+    BigDecimal result = component.calculate(context);
+
+    assertThat(result).isEqualByComparingTo("33875.000");
+    assertThat(context.getSecurityPrices()).isEqualTo(Map.of("IE00BFG1TM61", price));
+  }
+
+  @Test
   void calculate_returnsZeroWhenNoUnitBalances() {
     LocalDate priceDate = LocalDate.of(2026, 2, 1);
     var context =
@@ -84,7 +119,7 @@ class SecuritiesValueComponentTest {
             .positionReportDate(LocalDate.of(2026, 1, 31))
             .priceDate(priceDate)
             .cutoff(CUTOFF)
-            .priceCutoff(PRICE_CUTOFF)
+            .priceMoment(USUAL_CUTOFF)
             .build();
 
     when(navLedgerRepository.getSecuritiesUnitBalancesAt(CUTOFF, TKF100)).thenReturn(Map.of());
@@ -104,13 +139,13 @@ class SecuritiesValueComponentTest {
             .positionReportDate(LocalDate.of(2026, 1, 31))
             .priceDate(priceDate)
             .cutoff(CUTOFF)
-            .priceCutoff(PRICE_CUTOFF)
+            .priceMoment(USUAL_CUTOFF)
             .build();
 
     when(navLedgerRepository.getSecuritiesUnitBalancesAt(CUTOFF, TKF100))
         .thenReturn(Map.of("IE00BFG1TM61", new BigDecimal("1000.00000")));
 
-    when(positionPriceResolver.resolve("IE00BFG1TM61", priceDate, PRICE_CUTOFF))
+    when(positionPriceResolver.resolve("IE00BFG1TM61", priceDate, USUAL_PRICE_CUTOFF))
         .thenReturn(Optional.empty());
 
     BigDecimal result = component.calculate(context);

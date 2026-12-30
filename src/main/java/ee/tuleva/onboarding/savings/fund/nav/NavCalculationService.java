@@ -61,7 +61,6 @@ public class NavCalculationService implements NavFeeBackfill {
 
     Instant cutoff =
         calculationDate.atTime(fund.getNavCutoffTime()).atZone(ESTONIAN_ZONE).toInstant();
-    Instant priceCutoff = priceMoment.priceCutoff(cutoff);
 
     NavComponentContext context =
         NavComponentContext.builder()
@@ -70,7 +69,7 @@ public class NavCalculationService implements NavFeeBackfill {
             .positionReportDate(positionReportDate)
             .priceDate(positionReportDate)
             .cutoff(cutoff)
-            .priceCutoff(priceCutoff)
+            .priceMoment(priceMoment)
             .build();
 
     BigDecimal securitiesValue = securitiesValueComponent.calculate(context);
@@ -307,7 +306,6 @@ public class NavCalculationService implements NavFeeBackfill {
             .atTime(fund.getNavCutoffTime())
             .atZone(ESTONIAN_ZONE)
             .toInstant();
-    Instant priceCutoff = NavPriceMoment.USUAL_CUTOFF.priceCutoff(cutoff);
     NavComponentContext context =
         NavComponentContext.builder()
             .fund(fund)
@@ -315,7 +313,7 @@ public class NavCalculationService implements NavFeeBackfill {
             .positionReportDate(positionReportDate)
             .priceDate(positionReportDate)
             .cutoff(cutoff)
-            .priceCutoff(priceCutoff)
+            .priceMoment(NavPriceMoment.USUAL_CUTOFF)
             .build();
     return Optional.of(
         new FeeBaseValueResult(

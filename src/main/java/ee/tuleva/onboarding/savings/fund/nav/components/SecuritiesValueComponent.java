@@ -51,8 +51,9 @@ public class SecuritiesValueComponent implements NavComponent {
       BigDecimal units,
       NavComponentContext context,
       Map<String, ResolvedPrice> securityPrices) {
-    return positionPriceResolver
-        .resolve(isin, context.getPriceDate(), context.getPriceCutoff())
+    return context
+        .getPriceMoment()
+        .resolve(positionPriceResolver, isin, context.getPriceDate(), context.getCutoff())
         .map(
             resolved -> {
               securityPrices.put(isin, resolved);

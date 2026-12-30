@@ -20,6 +20,8 @@ import static org.mockito.Mockito.*;
 import static org.springframework.expression.ParserContext.TEMPLATE_EXPRESSION;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIndexingJob;
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPrices;
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPricesReader;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.pipeline.PipelineNotifier;
@@ -58,6 +60,7 @@ class NavCalculationJobTest {
   @Mock private NavReportRepository navReportRepository;
   private final PublicHolidays publicHolidays = new PublicHolidays();
   @Mock private FundValueIndexingJob fundValueIndexingJob;
+  @Mock private StoredPricesReader storedPricesReader;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private PipelineTracker pipelineTracker;
   @Mock private PipelineNotifier pipelineNotifier;
@@ -94,7 +97,8 @@ class NavCalculationJobTest {
         .given(fundValueIndexingJob)
         .refreshForNavCalculation();
     LocalDate today = LocalDate.of(2025, 1, 15);
-    var pricesStoredByTheEndOfTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T13:20:10Z"));
+    var pricesStoredByTheEndOfTheRefresh =
+        givenPricesStoredBy(Instant.parse("2025-01-15T13:20:10Z"), LocalDate.of(2025, 1, 14));
 
     job.calculateAfternoonNav();
 
@@ -108,13 +112,28 @@ class NavCalculationJobTest {
     var clock = new MutableClock(Instant.parse("2025-01-15T09:00:00Z"));
     var job = jobRunningItsOwnPipelines(clock);
     LocalDate today = LocalDate.of(2025, 1, 15);
-    var pricesStoredByTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T09:00:00Z"));
+    var pricesStoredByTheRefresh =
+        givenPricesStoredBy(Instant.parse("2025-01-15T09:00:00Z"), LocalDate.of(2025, 1, 14));
 
     job.calculatePillar2Nav();
 
     then(fundValueIndexingJob).should(times(1)).refreshForNavCalculation();
     then(navCalculationService).should().calculate(TUK75, today, pricesStoredByTheRefresh);
     then(navCalculationService).should().calculate(TUK00, today, pricesStoredByTheRefresh);
+  }
+
+  @Test
+  void aMondaySlotCapturesPricesFromFridaysPriceDateOnward() {
+    var clock = new MutableClock(Instant.parse("2025-01-13T13:20:00Z"));
+    var job = jobRunningItsOwnPipelines(clock);
+    var pricesFromFriday =
+        givenPricesStoredBy(Instant.parse("2025-01-13T13:20:00Z"), LocalDate.of(2025, 1, 10));
+
+    job.calculateAfternoonNav();
+
+    then(navCalculationService)
+        .should()
+        .calculate(TUV100, LocalDate.of(2025, 1, 13), pricesFromFriday);
   }
 
   @Test
@@ -136,12 +155,13 @@ class NavCalculationJobTest {
         .given(fundValueIndexingJob)
         .refreshForNavCalculation();
     LocalDate today = LocalDate.of(2025, 1, 15);
+    var pricesStoredByTheEndOfTheRefresh =
+        givenPricesStoredBy(Instant.parse("2025-01-15T13:30:10Z"), LocalDate.of(2025, 1, 14));
     var prices = job.onePriceRefresh();
 
     job.recoverPipeline(TUV100, List.of(TUV100), prices);
     job.recoverPipeline(TKF100, List.of(TKF100), prices);
 
-    var pricesStoredByTheEndOfTheRefresh = pricesStoredBy(Instant.parse("2025-01-15T13:30:10Z"));
     then(fundValueIndexingJob).should(times(1)).refreshForNavCalculation();
     then(navCalculationService).should().calculate(TUV100, today, pricesStoredByTheEndOfTheRefresh);
     then(navCalculationService).should().calculate(TKF100, today, pricesStoredByTheEndOfTheRefresh);
@@ -558,7 +578,7 @@ class NavCalculationJobTest {
             navPublisher,
             navReportRepository,
             publicHolidays,
-            fundValueIndexingJob,
+            new NavPriceRefresher(fundValueIndexingJob, storedPricesReader, clock),
             clock,
             eventPublisher,
             new PipelineTracker(),
@@ -725,7 +745,7 @@ class NavCalculationJobTest {
             navPublisher,
             navReportRepository,
             publicHolidays,
-            fundValueIndexingJob,
+            new NavPriceRefresher(fundValueIndexingJob, storedPricesReader, clock),
             clock,
             eventPublisher,
             pipelineTracker,
@@ -758,11 +778,18 @@ class NavCalculationJobTest {
         navPublisher,
         navReportRepository,
         publicHolidays,
-        fundValueIndexingJob,
+        new NavPriceRefresher(fundValueIndexingJob, storedPricesReader, clock),
         clock,
         publisher,
         pipelineTracker,
         pipelineNotifier);
+  }
+
+  private NavPriceMoment givenPricesStoredBy(Instant refreshFinished, LocalDate earliestPriceDate) {
+    var storedPrices = new StoredPrices(earliestPriceDate, List.of());
+    given(storedPricesReader.pricesStoredBy(refreshFinished, earliestPriceDate))
+        .willReturn(storedPrices);
+    return pricesStoredBy(refreshFinished, storedPrices);
   }
 
   private NavCalculationResult buildTestResult(LocalDate date) {

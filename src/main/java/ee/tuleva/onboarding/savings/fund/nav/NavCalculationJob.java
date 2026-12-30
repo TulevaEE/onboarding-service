@@ -11,7 +11,6 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIndexingJob;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.pipeline.PipelineNotifier;
 import ee.tuleva.onboarding.pipeline.PipelineRun;
@@ -41,7 +40,7 @@ public class NavCalculationJob {
   private final NavPublisher navPublisher;
   private final NavReportRepository navReportRepository;
   private final PublicHolidays publicHolidays;
-  private final FundValueIndexingJob fundValueIndexingJob;
+  private final NavPriceRefresher navPriceRefresher;
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final PipelineTracker pipelineTracker;
@@ -67,7 +66,7 @@ public class NavCalculationJob {
   }
 
   public OnePriceRefresh onePriceRefresh() {
-    return new OnePriceRefresh(this::refreshPrices, clock);
+    return navPriceRefresher.onePriceRefresh();
   }
 
   public void recoverPipeline(TulevaFund trigger, List<TulevaFund> funds, OnePriceRefresh prices) {
@@ -166,17 +165,9 @@ public class NavCalculationJob {
       return Map.of();
     }
 
-    NavPriceMoment priceMoment = prices.moment();
+    NavPriceMoment priceMoment = prices.moment(publicHolidays.previousWorkingDay(today));
     return fundsToCalculate.stream()
         .collect(groupingBy(fund -> tryCalculateAndPublish(fund, today, priceMoment)));
-  }
-
-  private void refreshPrices() {
-    try {
-      fundValueIndexingJob.refreshForNavCalculation();
-    } catch (Exception e) {
-      log.error("Failed to refresh fund values, continuing with NAV calculation", e);
-    }
   }
 
   private FundOutcome tryCalculateAndPublish(

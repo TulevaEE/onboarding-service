@@ -7,6 +7,7 @@ import ee.tuleva.onboarding.instrument.InstrumentReferenceService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -24,13 +25,24 @@ public class PositionPriceResolver {
 
   public Optional<ResolvedPrice> resolve(
       String isin, LocalDate date, @Nullable Instant updatedBefore) {
+    return resolveKnown(isin, () -> priorityPriceProvider.resolve(isin, date, updatedBefore));
+  }
+
+  public Optional<ResolvedPrice> resolve(
+      String isin, LocalDate date, Instant updatedBefore, StoredPrices storedPrices) {
+    return resolveKnown(
+        isin, () -> priorityPriceProvider.resolve(isin, date, updatedBefore, storedPrices));
+  }
+
+  private Optional<ResolvedPrice> resolveKnown(
+      String isin, Supplier<Optional<SourcedPrice>> sourcedPrice) {
     if (instrumentReferenceService.findByIsin(isin).isEmpty()) {
       return Optional.empty();
     }
 
     return Optional.of(
-        priorityPriceProvider
-            .resolve(isin, date, updatedBefore)
+        sourcedPrice
+            .get()
             .map(this::toResolvedPrice)
             .orElseGet(PositionPriceResolver::noPriceData));
   }

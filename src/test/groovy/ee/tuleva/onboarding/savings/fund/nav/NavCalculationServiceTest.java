@@ -18,6 +18,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPrices;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.ledger.LedgerAccountFixture.EntryFixture;
 import ee.tuleva.onboarding.ledger.LedgerService;
@@ -191,26 +192,27 @@ class NavCalculationServiceTest {
   }
 
   @Test
-  void aRunsPriceMomentLimitsThePricesTheSecuritiesAreValuedWith() {
-    var refreshFinished = Instant.parse("2025-01-15T13:20:10Z");
+  void aRunsPriceMomentReachesTheSecuritiesValuation() {
+    var priceMoment =
+        pricesStoredBy(
+            Instant.parse("2025-01-15T13:20:10Z"),
+            new StoredPrices(LocalDate.of(2025, 1, 14), List.of()));
     stubAFundWithOneSecurity();
 
-    service.calculate(TKF100, LocalDate.of(2025, 1, 15), pricesStoredBy(refreshFinished));
+    service.calculate(TKF100, LocalDate.of(2025, 1, 15), priceMoment);
 
     verify(securitiesValueComponent)
-        .calculate(argThat(context -> context.getPriceCutoff().equals(refreshFinished)));
+        .calculate(argThat(context -> context.getPriceMoment().equals(priceMoment)));
   }
 
   @Test
-  void theUsualCutoffValuesSecuritiesWithPricesStoredUpToFiveMinutesAfterTheNavCutoff() {
+  void theUsualCutoffReachesTheSecuritiesValuation() {
     stubAFundWithOneSecurity();
 
     service.calculate(TKF100, LocalDate.of(2025, 1, 15), USUAL_CUTOFF);
 
     verify(securitiesValueComponent)
-        .calculate(
-            argThat(
-                context -> context.getPriceCutoff().equals(Instant.parse("2025-01-15T13:25:00Z"))));
+        .calculate(argThat(context -> context.getPriceMoment().equals(USUAL_CUTOFF)));
   }
 
   private void stubAFundWithOneSecurity() {

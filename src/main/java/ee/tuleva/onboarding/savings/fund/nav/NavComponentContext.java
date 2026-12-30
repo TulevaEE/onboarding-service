@@ -18,7 +18,7 @@ public class NavComponentContext {
   private final LocalDate positionReportDate;
   private final LocalDate priceDate;
   private final Instant cutoff;
-  private final Instant priceCutoff;
+  private final NavPriceMoment priceMoment;
 
   @Setter private BigDecimal unitsOutstanding;
   @Setter @Builder.Default private Map<String, ResolvedPrice> securityPrices = Map.of();

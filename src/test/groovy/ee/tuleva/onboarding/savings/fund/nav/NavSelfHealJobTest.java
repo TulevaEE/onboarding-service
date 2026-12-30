@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPricesReader;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
@@ -52,6 +53,7 @@ class NavSelfHealJobTest {
 
   @Mock private NavReportRepository navReportRepository;
   @Mock private NavCalculationJob navCalculationJob;
+  @Mock private StoredPricesReader storedPricesReader;
   @Spy private PublicHolidays publicHolidays = new PublicHolidays();
   private final CapturingTaskScheduler taskScheduler = new CapturingTaskScheduler();
 
@@ -170,7 +172,9 @@ class NavSelfHealJobTest {
   @Test
   void healIfNeeded_recoversEveryMissingPipelineWithTheSamePrices() {
     var job = jobOn(WED_1325_UTC);
-    var prices = new OnePriceRefresh(() -> {}, Clock.fixed(Instant.parse(WED_1325_UTC), TALLINN));
+    var prices =
+        new OnePriceRefresh(
+            () -> {}, storedPricesReader, Clock.fixed(Instant.parse(WED_1325_UTC), TALLINN));
     given(navCalculationJob.onePriceRefresh()).willReturn(prices);
 
     LocalDate today = LocalDate.of(2025, 1, 15);

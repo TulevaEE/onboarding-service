@@ -351,6 +351,23 @@ class JdbcFundValueRepositoryIntSpec extends Specification {
     result.isPresent()
   }
 
+  def "findValuesStoredBy reads every price dated from the earliest date that was stored by the moment"() {
+    given:
+    def key = "STORED_BY_TEST_" + UUID.randomUUID()
+    def storedBy = Instant.parse("2020-03-04T13:20:10Z")
+    def tooOld = new FundValue(key, parse("2020-02-17"), 10.0, "EODHD", Instant.parse("2020-02-17T21:00:00Z"))
+    def earliest = new FundValue(key, parse("2020-02-18"), 10.1, "EODHD", Instant.parse("2020-02-18T21:00:00Z"))
+    def atTheMoment = new FundValue(key, parse("2020-03-03"), 10.2, "EODHD", storedBy)
+    def storedAfter = new FundValue(key, parse("2020-03-04"), 10.3, "EODHD", storedBy.plusMillis(1))
+    fundValueRepository.saveAll([tooOld, earliest, atTheMoment, storedAfter])
+
+    when:
+    def stored = fundValueRepository.findValuesStoredBy(parse("2020-02-18"), storedBy)
+
+    then:
+    stored.findAll { it.key() == key }*.date().sort() == [earliest.date(), atTheMoment.date()]
+  }
+
   private static List<FundValue> getFakeFundValues() {
         def today = LocalDate.now()
         def yesterday = LocalDate.now().minusDays(1)

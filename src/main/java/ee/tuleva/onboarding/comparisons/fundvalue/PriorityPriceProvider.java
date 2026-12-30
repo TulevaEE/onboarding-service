@@ -57,12 +57,26 @@ public class PriorityPriceProvider {
 
   public Optional<SourcedPrice> resolve(
       String isin, LocalDate date, @Nullable Instant updatedBefore) {
+    return resolveWithin(
+        isin, date, storageKey -> fetchLatestValue(storageKey, date, updatedBefore));
+  }
+
+  public Optional<SourcedPrice> resolve(
+      String isin, LocalDate date, Instant updatedBefore, StoredPrices storedPrices) {
+    return resolveWithin(
+        isin, date, storageKey -> storedPrices.latestValue(storageKey, date, updatedBefore));
+  }
+
+  private Optional<SourcedPrice> resolveWithin(
+      String isin, LocalDate date, Function<String, Optional<FundValue>> latestValue) {
+    LocalDate earliestAllowed = date.minusDays(MAX_LOOKBACK_DAYS);
     return instrumentReferenceService
         .findByIsin(isin)
         .flatMap(
             instrument ->
-                resolveForInstrument(
-                    instrument, date, updatedBefore, date.minusDays(MAX_LOOKBACK_DAYS)));
+                latest(
+                    publishedPrices(instrument, latestValue)
+                        .filter(price -> !price.fundValue().date().isBefore(earliestAllowed))));
   }
 
   public Optional<SourcedPrice> resolveAnyAge(String isin, LocalDate date) {
@@ -80,16 +94,6 @@ public class PriorityPriceProvider {
     return publishedPrices(
             instrument, storageKey -> fundValueProvider.getLatestValue(storageKey, date))
         .toList();
-  }
-
-  private Optional<SourcedPrice> resolveForInstrument(
-      InstrumentReference instrument,
-      LocalDate date,
-      @Nullable Instant updatedBefore,
-      LocalDate earliestAllowed) {
-    return latest(
-        publishedPrices(instrument, storageKey -> fetchLatestValue(storageKey, date, updatedBefore))
-            .filter(price -> !price.fundValue().date().isBefore(earliestAllowed)));
   }
 
   private Stream<SourcedPrice> publishedPrices(

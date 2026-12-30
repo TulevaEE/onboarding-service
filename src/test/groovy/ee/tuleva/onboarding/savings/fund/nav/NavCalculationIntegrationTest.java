@@ -12,11 +12,13 @@ import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
 import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPricesReader;
 import ee.tuleva.onboarding.config.SharedIntegrationContext;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.investment.position.FundPositionRepository;
@@ -28,9 +30,11 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
@@ -56,6 +60,7 @@ class NavCalculationIntegrationTest {
   @Autowired FundPositionRepository fundPositionRepository;
   @Autowired EntityManager entityManager;
   @Autowired JdbcClient jdbcClient;
+  @Autowired StoredPricesReader storedPricesReader;
 
   User testUser = sampleUser().personalCode("38001010001").build();
 
@@ -233,6 +238,50 @@ class NavCalculationIntegrationTest {
 
     // Price fetched at cutoff+1s should be included (within 5-min buffer)
     assertThat(result.securitiesValue()).isEqualByComparingTo("1552900.00");
+  }
+
+  @Test
+  void
+      bothAfternoonFundsValueASharedInstrumentAtOnePriceWhenIndexingStoresAnEarlierStampedPriceBetweenThem() {
+    LocalDate calculationDate = LocalDate.of(2026, 3, 4);
+    LocalDate priceDate = LocalDate.of(2026, 3, 3);
+    insertFeeRate(TUV100, "MANAGEMENT", new BigDecimal("0.0029"));
+    insertFeeRate(TUV100, "DEPOT", new BigDecimal("0.01"));
+    insertPriceWithTimestamp(
+        "IE00BFG1TM61.EUFUND",
+        priceDate,
+        new BigDecimal("12.345"),
+        "EODHD",
+        Instant.parse("2026-03-03T21:00:00Z"));
+    List.of(TUV100, TKF100).forEach(fund -> holdTheSharedInstrument(fund, priceDate));
+    entityManager.flush();
+    entityManager.clear();
+    var refreshFinished = Clock.fixed(Instant.parse("2026-03-04T13:20:10Z"), ZoneOffset.UTC);
+    var prices = new OnePriceRefresh(() -> {}, storedPricesReader, refreshFinished);
+
+    var tuv100 = navCalculationService.calculate(TUV100, calculationDate, prices.moment(priceDate));
+    insertPriceWithTimestamp(
+        "IE00BFG1TM61.BLACKROCK",
+        priceDate,
+        new BigDecimal("12.400"),
+        "BLACKROCK",
+        Instant.parse("2026-03-04T13:20:05Z"));
+    var tkf100 = navCalculationService.calculate(TKF100, calculationDate, prices.moment(priceDate));
+
+    assertThat(tkf100.securitiesDetail()).isEqualTo(tuv100.securitiesDetail());
+  }
+
+  private void holdTheSharedInstrument(TulevaFund fund, LocalDate priceDate) {
+    Instant transactionDate = priceDate.atStartOfDay(ZoneId.of("Europe/Tallinn")).toInstant();
+    createSecuritiesUnitBalance(
+        fund, "IE00BFG1TM61", new BigDecimal("100000.00000"), transactionDate);
+    createSystemAccountBalance(
+        fund, CASH_POSITION, new BigDecimal("50000.00"), EUR, transactionDate);
+    createSystemAccountBalance(fund, TRADE_RECEIVABLES, ZERO, EUR, transactionDate);
+    createSystemAccountBalance(fund, TRADE_PAYABLES, ZERO, EUR, transactionDate);
+    createSystemAccountBalance(fund, BLACKROCK_ADJUSTMENT, ZERO, EUR, transactionDate);
+    createFundUnitsOutstandingBalance(fund, new BigDecimal("100000.00000"), priceDate);
+    setupFundPosition(fund, priceDate);
   }
 
   @Test

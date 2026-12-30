@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ee.tuleva.onboarding.instrument.InstrumentReference;
@@ -546,6 +547,73 @@ class PriorityPriceProviderTest {
     assertThat(result).isPresent();
     assertThat(result.get().source()).isEqualTo(DEUTSCHE_BOERSE);
     verify(fundValueProvider, never()).getLatestValue(eq("XWSC.XETRA"), any(LocalDate.class));
+  }
+
+  @Test
+  void resolvesFromStoredPricesByTheSamePriorityWithoutReadingTheDatabase() {
+    InstrumentReference instrument = givenKnown(BLACKROCK_FUND);
+    var eodhd =
+        new FundValue(
+            instrument.getEodhdTicker(),
+            DATE,
+            new BigDecimal("149.00"),
+            "EODHD",
+            UPDATED_BEFORE.minusSeconds(60));
+    var blackrock =
+        new FundValue(
+            instrument.getBlackrockStorageKey().orElseThrow(),
+            DATE,
+            new BigDecimal("150.00"),
+            "BLACKROCK",
+            UPDATED_BEFORE.minusSeconds(30));
+    var storedPrices = new StoredPrices(DATE, List.of(eodhd, blackrock));
+
+    var result = provider.resolve(BLACKROCK_ISIN, DATE, UPDATED_BEFORE, storedPrices);
+
+    assertThat(result).hasValue(new SourcedPrice(BLACKROCK, blackrock));
+    verifyNoInteractions(fundValueProvider);
+  }
+
+  @Test
+  void leavesOutAStoredPriceStoredAfterThePriceCutoff() {
+    InstrumentReference instrument = givenKnown(BLACKROCK_FUND);
+    var eodhd =
+        new FundValue(
+            instrument.getEodhdTicker(),
+            DATE,
+            new BigDecimal("149.00"),
+            "EODHD",
+            UPDATED_BEFORE.minusSeconds(60));
+    var storedLate =
+        new FundValue(
+            instrument.getBlackrockStorageKey().orElseThrow(),
+            DATE,
+            new BigDecimal("150.00"),
+            "BLACKROCK",
+            UPDATED_BEFORE.plusSeconds(1));
+    var storedPrices = new StoredPrices(DATE, List.of(eodhd, storedLate));
+
+    var result = provider.resolve(BLACKROCK_ISIN, DATE, UPDATED_BEFORE, storedPrices);
+
+    assertThat(result).hasValue(new SourcedPrice(EODHD, eodhd));
+  }
+
+  @Test
+  void leavesOutAStoredPriceOlderThanTheLookback() {
+    InstrumentReference instrument = givenKnown(BLACKROCK_FUND);
+    var stale =
+        new FundValue(
+            instrument.getEodhdTicker(),
+            STALE_DATE,
+            new BigDecimal("149.00"),
+            "EODHD",
+            UPDATED_BEFORE.minusSeconds(60));
+
+    var result =
+        provider.resolve(
+            BLACKROCK_ISIN, DATE, UPDATED_BEFORE, new StoredPrices(DATE, List.of(stale)));
+
+    assertThat(result).isEmpty();
   }
 
   private List<PriceSource> sourcesWithStorageKey(InstrumentReference instrument) {

@@ -24,7 +24,7 @@ public class NameMatcher {
   private static final String FIE = "FIE";
   private static final String OSAUHING = "OSAUHING";
   private static final String OSAUHING_ABBREVIATION = "OU";
-  private static final double SISEKORD_13_P_6_3_2_SAME_PAYER_SIMILARITY = 0.90;
+  private static final double SAME_NAME_SIMILARITY = 0.90;
   private static final int MOST_WORDS_COMPARED_IN_EVERY_ORDER = 5;
   private static final Map<String, String> GERMAN_AND_ENGLISH_TRANSLITERATIONS =
       Map.of("Ä", "AE", "Ö", "OE", "Ü", "UE", "Š", "SH", "Ž", "ZH");
@@ -40,7 +40,7 @@ public class NameMatcher {
   }
 
   public boolean isSimilarName(@Nullable String name1, @Nullable String name2) {
-    return similarity(name1, name2) >= SISEKORD_13_P_6_3_2_SAME_PAYER_SIMILARITY;
+    return similarity(name1, name2) >= SAME_NAME_SIMILARITY;
   }
 
   double similarity(@Nullable String name1, @Nullable String name2) {

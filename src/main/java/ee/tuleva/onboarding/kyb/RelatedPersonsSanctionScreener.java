@@ -51,18 +51,18 @@ class RelatedPersonsSanctionScreener {
     candidates.stream()
         .flatMap(Optional::stream)
         .forEach(person -> byCode.putIfAbsent(person.getPersonalCode(), person));
-    warnAboutUnscreenable(
+    warnAboutIncomplete(
         registryCode,
         candidates.stream().filter(Optional::isEmpty).count() + beneficialOwners.hiddenCount());
     byCode.values().forEach(person -> screenPerson(registryCode, person));
   }
 
-  private static void warnAboutUnscreenable(String registryCode, long unscreenableCount) {
-    if (unscreenableCount > 0) {
+  private static void warnAboutIncomplete(String registryCode, long incompleteCount) {
+    if (incompleteCount > 0) {
       log.warn(
-          "Related person entries without an Estonian personal code or a name are not sanction/PEP screened: registryCode={}, entryCount={}",
+          "Incomplete related person entries: registryCode={}, entryCount={}",
           registryCode,
-          unscreenableCount);
+          incompleteCount);
     }
   }
 

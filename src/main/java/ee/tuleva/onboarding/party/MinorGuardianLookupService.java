@@ -185,11 +185,14 @@ public class MinorGuardianLookupService {
   }
 
   private GuardianLookup lookUp(String requesterPersonalCode, String childPersonalCode) {
+    var answer = populationRegisterClient.fetchGuardians(requesterPersonalCode, childPersonalCode);
+    Set<LookedUpGuardian> lookedUpBefore =
+        guardianLookupRepository
+            .findById(childPersonalCode)
+            .map(GuardianLookup::getGuardians)
+            .orElse(Set.of());
     return guardianLookupRepository.save(
-        GuardianLookup.of(
-            childPersonalCode,
-            populationRegisterClient.fetchGuardians(requesterPersonalCode, childPersonalCode),
-            clock.instant()));
+        GuardianLookup.of(childPersonalCode, answer, lookedUpBefore, clock.instant()));
   }
 
   private static boolean pauseBetweenQueries(Duration pause) {

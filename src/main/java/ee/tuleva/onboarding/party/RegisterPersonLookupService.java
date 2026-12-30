@@ -15,13 +15,14 @@ public class RegisterPersonLookupService {
 
   private final PopulationRegisterClient populationRegisterClient;
   private final ParentChildLinkRepository parentChildLinkRepository;
+  private final GuardianLookupRepository guardianLookupRepository;
 
   public RegisterPersonLookup lookUp(String requesterPersonalCode, String personalCode) {
     return answerOf(
         () -> {
           var answer =
               populationRegisterClient.fetchPersonFresh(requesterPersonalCode, personalCode);
-          recordMissingParentName(answer.data());
+          recordMissingName(answer.data());
           return new RegisterPersonLookup(
               answer.data().citizenships(),
               answer.data().unmappedCitizenshipCodes(),
@@ -36,7 +37,7 @@ public class RegisterPersonLookupService {
           var answer =
               populationRegisterClient.fetchPersonWithResidenceFresh(
                   requesterPersonalCode, personalCode);
-          recordMissingParentName(answer.data().person());
+          recordMissingName(answer.data().person());
           return new RegisterResidentLookup(
               answer.data().person().citizenships(),
               answer.data().person().unmappedCitizenshipCodes(),
@@ -45,16 +46,26 @@ public class RegisterPersonLookupService {
         });
   }
 
-  private void recordMissingParentName(PopulationRegisterPerson person) {
+  private void recordMissingName(PopulationRegisterPerson person) {
     if (person.firstName().isBlank() || person.lastName().isBlank()) {
       return;
     }
+    record(parentChildLinkRepository::recordMissingParentName, person);
+    record(guardianLookupRepository::recordMissingGuardianName, person);
+  }
+
+  private static void record(MissingNameRecorder recorder, PopulationRegisterPerson person) {
     try {
-      parentChildLinkRepository.recordMissingParentName(
-          person.personalCode(), person.firstName(), person.lastName());
+      recorder.record(person.personalCode(), person.firstName(), person.lastName());
     } catch (RuntimeException e) {
-      log.error("Recording the parent name failed: error={}", e.getClass().getSimpleName());
+      log.error("Recording a missing name failed: error={}", e.getClass().getSimpleName());
     }
+  }
+
+  @FunctionalInterface
+  private interface MissingNameRecorder {
+
+    int record(String personalCode, String firstName, String lastName);
   }
 
   private static <T> T answerOf(Supplier<T> query) {

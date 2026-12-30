@@ -160,6 +160,10 @@ env:
     src/main/java/ee/tuleva/onboarding/deadline/PublicHolidays.java
     src/main/java/ee/tuleva/onboarding/investment/calendar/EstonianCalendar.java
     src/main/java/ee/tuleva/onboarding/party/PartyResolver.java
+    src/main/java/ee/tuleva/onboarding/party/ChildOnboardingService.java
+    src/main/java/ee/tuleva/onboarding/party/CustodyVerificationService.java
+    src/main/java/ee/tuleva/onboarding/party/RecordedGuardianCitizenship.java
+    src/main/java/ee/tuleva/onboarding/party/RegisterPersonLookupService.java
     src/main/java/ee/tuleva/onboarding/savings/fund/NameMatcher.java
     src/main/java/ee/tuleva/onboarding/savings/fund/PaymentPartyScreener.java
     src/main/java/ee/tuleva/onboarding/savings/fund/nav/SavingsFundPublicNav.java

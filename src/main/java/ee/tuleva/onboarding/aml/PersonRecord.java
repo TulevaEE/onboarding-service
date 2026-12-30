@@ -5,7 +5,7 @@ import ee.tuleva.onboarding.auth.principal.PersonImpl;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
-public record SavingsFundGuardian(
+public record PersonRecord(
     String personalCode, @Nullable String firstName, @Nullable String lastName) {
 
   public boolean hasRecordedName() {

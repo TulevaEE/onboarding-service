@@ -58,6 +58,7 @@ class AmlBatchScreenerTest {
   @Mock private PepAndSanctionCheckService pepAndSanctionCheckService;
   @Mock private ThirdPillarAnalytics thirdPillarAnalytics;
   @Mock private SavingsFundCustomers savingsFundCustomers;
+  @Mock private AdditionalPersons additionalPersons;
   @Mock private UserRepository userRepository;
   @Mock private KycCountryService kycCountryService;
   @Mock private OperationsNotificationService notificationService;
@@ -93,6 +94,7 @@ class AmlBatchScreenerTest {
             eventPublisher,
             thirdPillarAnalytics,
             savingsFundCustomers,
+            additionalPersons,
             userRepository,
             notificationService,
             sanctionAndPepScreener,
@@ -459,7 +461,7 @@ class AmlBatchScreenerTest {
     User guardian = savingsFundCustomer("38888888881", 1L);
     given(savingsFundCustomers.personalCodes()).willReturn(List.of(childHolder.getPersonalCode()));
     given(savingsFundCustomers.guardians())
-        .willReturn(List.of(new SavingsFundGuardian(guardian.getPersonalCode(), null, null)));
+        .willReturn(List.of(new PersonRecord(guardian.getPersonalCode(), null, null)));
     given(
             userRepository.findAllByPersonalCodeIn(
                 List.of(childHolder.getPersonalCode(), guardian.getPersonalCode())))
@@ -478,7 +480,7 @@ class AmlBatchScreenerTest {
   @Test
   void runAmlChecksOnSavingsFundCustomers_screensAGuardianWithoutAUserAccountByTheRecordedName() {
     User childHolder = savingsFundCustomer("60001019906", 2L);
-    var guardian = new SavingsFundGuardian("38888888881", "Mari", "Maasikas");
+    var guardian = new PersonRecord("38888888881", "Mari", "Maasikas");
     given(savingsFundCustomers.personalCodes()).willReturn(List.of(childHolder.getPersonalCode()));
     given(savingsFundCustomers.guardians()).willReturn(List.of(guardian));
     given(
@@ -497,10 +499,10 @@ class AmlBatchScreenerTest {
   }
 
   @Test
-  void runAmlChecksOnSavingsFundCustomers_reportsGuardiansItCannotScreenForWantOfAName() {
+  void runAmlChecksOnSavingsFundCustomers_reportsIncompleteRecords() {
     given(savingsFundCustomers.personalCodes()).willReturn(List.of("60001019906"));
     given(savingsFundCustomers.guardians())
-        .willReturn(List.of(new SavingsFundGuardian("38888888881", null, null)));
+        .willReturn(List.of(new PersonRecord("38888888881", null, null)));
     given(userRepository.findAllByPersonalCodeIn(List.of("60001019906", "38888888881")))
         .willReturn(List.of());
 
@@ -509,8 +511,7 @@ class AmlBatchScreenerTest {
     verify(pepAndSanctionCheckService, never()).match(any(Person.class), anySet());
     verify(notificationService)
         .sendMessage(
-            "AML batch: 1 savings fund guardians have no user account or recorded name and were not screened this run",
-            AML);
+            "AML batch: 1 savings fund guardian records are incomplete, see aml-service", AML);
   }
 
   @Test
@@ -519,8 +520,7 @@ class AmlBatchScreenerTest {
     given(savingsFundCustomers.personalCodes())
         .willReturn(List.of(holderAndGuardian.getPersonalCode()));
     given(savingsFundCustomers.guardians())
-        .willReturn(
-            List.of(new SavingsFundGuardian(holderAndGuardian.getPersonalCode(), null, null)));
+        .willReturn(List.of(new PersonRecord(holderAndGuardian.getPersonalCode(), null, null)));
     given(userRepository.findAllByPersonalCodeIn(List.of(holderAndGuardian.getPersonalCode())))
         .willReturn(List.of(holderAndGuardian));
     given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
@@ -541,5 +541,116 @@ class AmlBatchScreenerTest {
 
     verify(pepAndSanctionCheckService, never()).match(any(Person.class), anySet());
     verify(notificationService, never()).sendMessage(anyString(), any());
+  }
+
+  @Test
+  void runAmlChecksOnAdditionalPersons_resolvesEachPerson() {
+    User withAccount = savingsFundCustomer("38888888881", 1L);
+    given(additionalPersons.all())
+        .willReturn(
+            List.of(
+                new PersonRecord(withAccount.getPersonalCode(), null, null),
+                new PersonRecord("48888888888", "Mari", "Maasikas")));
+    given(
+            userRepository.findAllByPersonalCodeIn(
+                List.of(withAccount.getPersonalCode(), "48888888888")))
+        .willReturn(List.of(withAccount));
+    given(kycCountryService.getCountries(1L)).willReturn(Optional.of(Countries.of("EE")));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnAdditionalPersons();
+
+    verify(pepAndSanctionCheckService).match(withAccount, Countries.of("EE"));
+    verify(pepAndSanctionCheckService)
+        .match(new PersonImpl("48888888888", "Mari", "Maasikas"), Countries.<String>of());
+    verifyNoMoreInteractions(pepAndSanctionCheckService);
+    verify(notificationService, never()).sendMessage(anyString(), any());
+  }
+
+  @Test
+  void runAmlChecksOnAdditionalPersons_handlesEachPersonOnce() {
+    User savingsFundParent = savingsFundCustomer("38888888881", 1L);
+    given(thirdPillarAnalytics.holdersInLatestSnapshot())
+        .willReturn(List.of(thirdPillarRecord("48888888880", "EE")));
+    given(savingsFundCustomers.personalCodes()).willReturn(List.of("60001019906"));
+    given(savingsFundCustomers.guardians())
+        .willReturn(
+            List.of(
+                new PersonRecord(savingsFundParent.getPersonalCode(), null, null),
+                new PersonRecord("48888888888", "Mari", "Lingilt"),
+                new PersonRecord("38888888888", null, null)));
+    given(
+            userRepository.findAllByPersonalCodeIn(
+                List.of(
+                    "60001019906",
+                    savingsFundParent.getPersonalCode(),
+                    "48888888888",
+                    "38888888888")))
+        .willReturn(List.of(savingsFundParent));
+    given(additionalPersons.all())
+        .willReturn(
+            List.of(
+                new PersonRecord("48888888880", "Mall", "Osanik"),
+                new PersonRecord(savingsFundParent.getPersonalCode(), "Mart", "Maasikas"),
+                new PersonRecord("48888888888", "Mari", "Vastusest"),
+                new PersonRecord("38888888888", "Mati", "Vastusest")));
+    given(pepAndSanctionCheckService.match(any(Person.class), anySet()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnAdditionalPersons();
+
+    verify(pepAndSanctionCheckService)
+        .match(new PersonImpl("38888888888", "Mati", "Vastusest"), Countries.<String>of());
+    verifyNoMoreInteractions(pepAndSanctionCheckService);
+  }
+
+  @Test
+  void runAmlChecksOnAdditionalPersons_reportsAFailure() {
+    given(additionalPersons.all()).willThrow(new IllegalStateException("Database down"));
+
+    amlBatchScreener.runAmlChecksOnAdditionalPersons();
+
+    verify(notificationService)
+        .sendMessage(
+            "AML batch: the additional part failed this run: reason=IllegalStateException", AML);
+  }
+
+  @Test
+  void runAmlChecksOnAdditionalPersons_reportsIncompleteRecords() {
+    given(additionalPersons.all())
+        .willReturn(
+            List.of(
+                new PersonRecord("38888888881", null, null),
+                new PersonRecord("48888888888", "Mari", null)));
+
+    amlBatchScreener.runAmlChecksOnAdditionalPersons();
+
+    verify(pepAndSanctionCheckService, never()).match(any(Person.class), anySet());
+    verify(notificationService)
+        .sendMessage("AML batch: 2 additional records are incomplete, see aml-service", AML);
+  }
+
+  @Test
+  void runAmlChecksOnAdditionalPersons_isolatesOneFailure() {
+    var failing = new PersonImpl("38888888881", "Mati", "Maasikas");
+    var other = new PersonImpl("48888888888", "Mari", "Maasikas");
+    given(additionalPersons.all())
+        .willReturn(
+            List.of(
+                new PersonRecord("38888888881", "Mati", "Maasikas"),
+                new PersonRecord("48888888888", "Mari", "Maasikas")));
+    given(pepAndSanctionCheckService.match(failing, Countries.<String>of()))
+        .willThrow(new RuntimeException("Match service error"));
+    given(pepAndSanctionCheckService.match(other, Countries.<String>of()))
+        .willReturn(emptyMatchResponse());
+
+    amlBatchScreener.runAmlChecksOnAdditionalPersons();
+
+    verify(pepAndSanctionCheckService).match(other, Countries.<String>of());
+    verify(notificationService)
+        .sendMessage(
+            "AML batch: sanction/PEP screening failed for 1 of 2 additional customers this run",
+            AML);
   }
 }

@@ -63,9 +63,10 @@ jobs:
     steps:
       - name: Start Postgres for the throwaway test databases, without durability, while the build gets ready
         run: >-
-          docker run --detach --name postgres --publish 5432:5432
+          { docker run --detach --name postgres --publish 5432:5432
           --env POSTGRES_DB=testdb --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test
           postgres:18-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          || echo "docker run failed"; touch /tmp/postgres-image-pulled; }
           > /tmp/postgres-start.log 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +88,8 @@ jobs:
           sha256sum test-timings.tsv > "build/metrics/test-timings-shard-${{ matrix.shard }}.sha256"
       - name: Test
         run: |
+          # Docker Hub can take over a minute to hand out the image, so Postgres's 60 seconds start once it is here.
+          until [ -e /tmp/postgres-image-pulled ]; do sleep 1; done
           timeout 60 sh -c "until pg_isready --quiet --host localhost --port 5432; do sleep 1; done" || { cat /tmp/postgres-start.log; docker logs postgres; exit 1; }
           ./gradlew testShard --stacktrace --build-cache -x generateGitProperties -PskipErrorProne=true -PtestShards=${{ strategy.job-total }} -PtestShard=${{ strategy.job-index }} -PtestJvmsPerShard=2 -PtestTimings=test-timings.tsv
       - name: Name the shard's coverage and leftover reports after the shard

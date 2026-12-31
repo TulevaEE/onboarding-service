@@ -64,6 +64,7 @@ pitest {
         listOf(
             "ee.tuleva.onboarding.ariregister.generated.*",
             "ee.tuleva.onboarding.banking.iso20022.*",
+            "ee.tuleva.onboarding.taxwin.income.generated.*",
         )
     jvmArgs = listOf("-XX:+UseParallelGC")
 }
@@ -533,14 +534,20 @@ tasks {
                 ) to "ee.tuleva.onboarding.ariregister.generated.kasusaajad",
             )
 
+        val taxWinDir = file("$projectDir/src/main/resources/taxwin")
+        val taxWinOutputDir = file("${layout.buildDirectory.get()}/generated-sources/taxwin")
+        val taxCertificateSchema = file("$taxWinDir/taxcertificate_v2.xsd")
+
         val bindingsFile = file("$projectDir/src/main/resources/jaxb-bindings.xjb")
 
         inputs.files(configurations["xjc"]).withNormalizer(ClasspathNormalizer::class.java)
         inputs.dir(iso20022Dir).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.dir(ariregisterDir).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(taxWinDir).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.file(bindingsFile).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(iso20022OutputDir)
         outputs.dir(ariregisterOutputDir)
+        outputs.dir(taxWinOutputDir)
         outputs.cacheIf { true }
 
         doLast {
@@ -589,6 +596,23 @@ tasks {
                     )
                 }
             }
+
+            taxWinOutputDir.mkdirs()
+            execOps.exec {
+                executable = "java"
+                args(
+                    "-cp",
+                    xjcClasspath,
+                    "com.sun.tools.xjc.XJCFacade",
+                    "-nv",
+                    "-extension",
+                    "-d",
+                    taxWinOutputDir.absolutePath,
+                    "-p",
+                    "ee.tuleva.onboarding.taxwin.income.generated",
+                    taxCertificateSchema.absolutePath,
+                )
+            }
         }
     }
 
@@ -607,6 +631,7 @@ sourceSets {
         java {
             srcDir("${layout.buildDirectory.get()}/generated-sources/iso20022")
             srcDir("${layout.buildDirectory.get()}/generated-sources/ariregister")
+            srcDir("${layout.buildDirectory.get()}/generated-sources/taxwin")
         }
     }
 }

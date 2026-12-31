@@ -56,9 +56,16 @@ class FtConfirmationDigest {
             toMap(
                 outcome -> List.of(outcome.auditKey(), outcome.result()),
                 identity(),
-                (first, copy) -> first,
+                FtConfirmationDigest::namingBothConfirmations,
                 LinkedHashMap::new))
         .values();
+  }
+
+  private static FtCheckOutcome namingBothConfirmations(FtCheckOutcome first, FtCheckOutcome copy) {
+    return first instanceof FtConfirmationOutcome original
+            && copy instanceof FtConfirmationOutcome resent
+        ? original.withAllocationIdsOf(resent)
+        : first;
   }
 
   private boolean send(String message) {

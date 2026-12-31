@@ -8,11 +8,24 @@ import ee.tuleva.onboarding.investment.transaction.FtConfirmationResult;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-record FtConfirmationOutcome(FtConfirmation confirmation, FtConfirmationResult result)
+record FtConfirmationOutcome(
+    FtConfirmation confirmation, FtConfirmationResult result, List<String> allocationIds)
     implements FtCheckOutcome {
+
+  FtConfirmationOutcome(FtConfirmation confirmation, FtConfirmationResult result) {
+    this(confirmation, result, allocationIdsOf(confirmation));
+  }
+
+  FtConfirmationOutcome withAllocationIdsOf(FtConfirmationOutcome copy) {
+    return new FtConfirmationOutcome(
+        confirmation,
+        result,
+        Stream.concat(allocationIds.stream(), copy.allocationIds.stream()).distinct().toList());
+  }
 
   @Override
   public String auditKey() {
@@ -66,6 +79,11 @@ record FtConfirmationOutcome(FtConfirmation confirmation, FtConfirmationResult r
     };
   }
 
+  private static List<String> allocationIdsOf(FtConfirmation confirmation) {
+    String allocationId = confirmation.allocationId();
+    return allocationId == null ? List.of() : List.of(allocationId);
+  }
+
   private String trade() {
     String trade =
         String.format(
@@ -74,8 +92,9 @@ record FtConfirmationOutcome(FtConfirmation confirmation, FtConfirmationResult r
             confirmation.isin(),
             confirmation.tradeDate(),
             confirmation.quantity().toPlainString());
-    String allocationId = confirmation.allocationId();
-    return allocationId == null ? trade : trade + ", allocationId=" + allocationId;
+    return allocationIds.isEmpty()
+        ? trade
+        : trade + ", allocationId=" + String.join(" and ", allocationIds);
   }
 
   @Override

@@ -652,7 +652,7 @@ class FtConfirmationDigestTest {
   }
 
   @Test
-  void theSameTradeInTwoPdfsWithDifferentAllocationIds_isAlertedOnceWithTheFirstId() {
+  void theSameTradeInTwoPdfsWithDifferentAllocationIds_isAlertedOnceWithBothIds() {
     FtConfirmationOutcome first = withAllocationId(outcome(ERROR, OK), "MID9TEST0005");
     FtConfirmationOutcome resent = withAllocationId(outcome(ERROR, OK), "MID9TEST0006");
 
@@ -662,10 +662,10 @@ class FtConfirmationDigestTest {
         .sendMessage(
             "FT confirmation check: 1 issue(s) need attention\n"
                 + "FT issue: fund=TUK75, isin=IE000F60HVH9, tradeDate=2026-06-08, quantity=40434,"
-                + " allocationId=MID9TEST0005, quantityStatus=ERROR, priceStatus=OK",
+                + " allocationId=MID9TEST0005 and MID9TEST0006, quantityStatus=ERROR,"
+                + " priceStatus=OK",
             INVESTMENT);
-    verify(auditRecorder).recordAlerted(first);
-    verify(auditRecorder, never()).recordAlerted(resent);
+    verify(auditRecorder).recordAlerted(any());
   }
 
   @Test

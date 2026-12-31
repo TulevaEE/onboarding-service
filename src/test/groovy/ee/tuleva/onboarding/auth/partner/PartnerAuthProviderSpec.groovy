@@ -7,6 +7,7 @@ import ee.tuleva.onboarding.auth.principal.PrincipalService
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jwts
 import spock.lang.Specification
+import spock.lang.Unroll
 
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -116,6 +117,20 @@ class PartnerAuthProviderSpec extends Specification {
 
     then:
     response == authenticatedPerson
+  }
+
+  @Unroll
+  def "rejects a missing handover token: #missingToken"() {
+    when:
+    partnerAuthProvider.authenticate(missingToken)
+
+    then:
+    thrown(UnverifiableHandoverTokenException)
+    0 * handoverTokenUses._
+    0 * principalService._
+
+    where:
+    missingToken << [null, "", " "]
   }
 
   def "accepts the token type in any letter case"() {

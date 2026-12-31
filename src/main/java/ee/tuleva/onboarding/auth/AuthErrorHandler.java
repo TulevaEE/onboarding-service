@@ -62,6 +62,15 @@ public class AuthErrorHandler {
         UNAUTHORIZED);
   }
 
+  @ExceptionHandler(UnsupportedGrantTypeException.class)
+  public ResponseEntity<ErrorsResponse> handleUnsupportedGrantType(
+      UnsupportedGrantTypeException exception) {
+    log.info("Login refused: {}", exception.getMessage());
+    return new ResponseEntity<>(
+        ErrorsResponse.ofSingleError("auth.grant.type.unsupported", exception.getMessage()),
+        BAD_REQUEST);
+  }
+
   @ExceptionHandler(SmartIdCallbackRejectedException.class)
   public ResponseEntity<ErrorsResponse> handleSmartIdCallbackRejected(
       SmartIdCallbackRejectedException exception) {

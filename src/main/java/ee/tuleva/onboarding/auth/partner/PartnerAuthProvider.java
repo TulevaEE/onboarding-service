@@ -5,7 +5,6 @@ import static ee.tuleva.onboarding.auth.jwt.CustomClaims.CLIENT_ID;
 import static ee.tuleva.onboarding.auth.jwt.CustomClaims.FIRST_NAME;
 import static ee.tuleva.onboarding.auth.jwt.CustomClaims.LAST_NAME;
 import static java.util.Collections.unmodifiableMap;
-import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
 import ee.tuleva.onboarding.auth.AuthProvider;
@@ -72,7 +71,10 @@ public class PartnerAuthProvider implements AuthProvider {
 
   @Override
   public AuthenticatedPerson authenticate(@Nullable String handoverToken) {
-    Claims claims = verifiedClaims(requireNonNull(handoverToken, "Handover token missing"));
+    if (handoverToken == null || handoverToken.isBlank()) {
+      throw new UnverifiableHandoverTokenException("Handover token missing");
+    }
+    Claims claims = verifiedClaims(handoverToken);
     validate(claims);
     markFirstUse(claims);
     Person person = getPersonFromClaims(claims);

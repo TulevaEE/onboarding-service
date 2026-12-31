@@ -54,7 +54,7 @@ public class AuthController {
   public @Nullable AuthenticationTokens login(
       @RequestParam("grant_type") String grantType,
       @RequestParam(required = false) @Nullable String authenticationHash) {
-    return authService.authenticate(GrantType.valueOf(grantType.toUpperCase()), authenticationHash);
+    return authService.authenticate(GrantType.fromRequestParameter(grantType), authenticationHash);
   }
 
   @PostMapping("/oauth/refresh-token")

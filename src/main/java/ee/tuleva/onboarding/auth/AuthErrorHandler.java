@@ -128,6 +128,15 @@ public class AuthErrorHandler {
         FORBIDDEN);
   }
 
+  @ExceptionHandler(InvalidRefreshTokenException.class)
+  public ResponseEntity<Object> handleInvalidRefreshToken(InvalidRefreshTokenException exception) {
+    log.info("Token refresh refused: {}", exception.getMessage());
+    return new ResponseEntity<>(
+        Map.of(
+            "error", "REFRESH_TOKEN_INVALID", "error_description", "The refresh token is invalid."),
+        FORBIDDEN);
+  }
+
   @ExceptionHandler(RoleSwitchAccessDeniedException.class)
   public ResponseEntity<Object> handleErrors(RoleSwitchAccessDeniedException exception) {
     log.info("RoleSwitchAccessDeniedException: {}", exception.getMessage());

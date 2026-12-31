@@ -188,6 +188,21 @@ class AuthControllerSpec extends BaseControllerSpec {
         result.andExpect(status().isForbidden())
   }
 
+  def "Refresh Access Token: refuse an invalid refresh token"() {
+    given:
+        authService.refreshToken("garbage") >> { throw new InvalidRefreshTokenException("Refresh token not verified") }
+
+    when:
+        def result = mockMvc.perform(post("/oauth/refresh-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"refresh_token":"garbage"}"""))
+
+    then:
+        result
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath('$.error', is("REFRESH_TOKEN_INVALID")))
+  }
+
   private static sampleMobileIdAuthenticateCommand() {
     [
         phoneNumber : MobileIdFixture.samplePhoneNumber,

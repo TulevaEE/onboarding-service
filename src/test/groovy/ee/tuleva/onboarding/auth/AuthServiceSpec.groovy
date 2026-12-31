@@ -7,6 +7,9 @@ import ee.tuleva.onboarding.auth.principal.AuthenticatedPerson
 import ee.tuleva.onboarding.auth.principal.PrincipalService
 import ee.tuleva.onboarding.auth.role.Role
 import io.jsonwebtoken.ExpiredJwtException
+import io.jsonwebtoken.MalformedJwtException
+import io.jsonwebtoken.UnsupportedJwtException
+import io.jsonwebtoken.security.SignatureException
 import org.springframework.context.ApplicationEventPublisher
 import spock.lang.Specification
 
@@ -163,16 +166,53 @@ class AuthServiceSpec extends Specification {
         tokens == null
   }
 
-  def "refreshToken throws IllegalArgumentException for non-refresh token types"() {
+  def "refreshToken rejects a #tokenType token"() {
     given:
         String refreshToken = "invalidTypeToken"
-        jwtTokenUtil.getTypeFromToken(refreshToken) >> TokenType.ACCESS
+        jwtTokenUtil.getTypeFromToken(refreshToken) >> tokenType
 
     when:
         authService.refreshToken(refreshToken)
 
     then:
-        thrown(IllegalArgumentException)
+        thrown(InvalidRefreshTokenException)
+        0 * tokenService._
+
+    where:
+        tokenType << [TokenType.ACCESS, TokenType.HANDOVER]
+  }
+
+  def "refreshToken rejects a missing refresh token: '#missingToken'"() {
+    when:
+        authService.refreshToken(missingToken)
+
+    then:
+        thrown(InvalidRefreshTokenException)
+        0 * jwtTokenUtil._
+        0 * tokenService._
+
+    where:
+        missingToken << [null, "", " "]
+  }
+
+  def "refreshToken rejects a refresh token that cannot be verified: #failure.class.simpleName"() {
+    given:
+        String refreshToken = "unverifiableRefreshToken"
+        jwtTokenUtil.getTypeFromToken(refreshToken) >> { throw failure }
+
+    when:
+        authService.refreshToken(refreshToken)
+
+    then:
+        thrown(InvalidRefreshTokenException)
+        0 * tokenService._
+
+    where:
+        failure << [
+            new MalformedJwtException("malformed"),
+            new SignatureException("wrong signature"),
+            new UnsupportedJwtException("unsupported algorithm")
+        ]
   }
 
   def "refreshToken throws ExpiredRefreshJwtException for expired refresh tokens"() {

@@ -6,6 +6,7 @@ import ee.tuleva.onboarding.auth.event.AfterTokenGrantedEvent;
 import ee.tuleva.onboarding.auth.jwt.JwtTokenUtil;
 import ee.tuleva.onboarding.auth.principal.PrincipalService;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
@@ -48,13 +49,13 @@ public class AuthService {
     return tokens;
   }
 
-  public AuthenticationTokens refreshToken(String refreshToken) {
+  public AuthenticationTokens refreshToken(@Nullable String refreshToken) {
+    if (refreshToken == null || refreshToken.isBlank()) {
+      throw new InvalidRefreshTokenException("Refresh token missing");
+    }
 
     try {
-      var tokenType = jwtTokenUtil.getTypeFromToken(refreshToken);
-      if (tokenType != REFRESH) {
-        throw new IllegalArgumentException("Only refresh token is allowed for refresh request.");
-      }
+      requireRefreshType(refreshToken);
 
       var authenticatedPerson =
           principalService.getFrom(
@@ -67,6 +68,16 @@ public class AuthService {
       return new AuthenticationTokens(newAccessToken, refreshToken);
     } catch (ExpiredJwtException e) {
       throw new ExpiredRefreshJwtException();
+    } catch (JwtException e) {
+      throw new InvalidRefreshTokenException(
+          "Refresh token not verified: reason=" + e.getClass().getSimpleName());
+    }
+  }
+
+  private void requireRefreshType(String token) {
+    var tokenType = jwtTokenUtil.getTypeFromToken(token);
+    if (tokenType != REFRESH) {
+      throw new InvalidRefreshTokenException("Not a refresh token: tokenType=" + tokenType);
     }
   }
 }

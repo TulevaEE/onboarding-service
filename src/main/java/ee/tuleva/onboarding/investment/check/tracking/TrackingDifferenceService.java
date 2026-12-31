@@ -347,7 +347,7 @@ class TrackingDifferenceService {
     }
 
     var accruedFeeFraction =
-        accruedFeeFraction(fund, previousDate, checkDate, previousTotalNav, totalNav);
+        accruedFeeFraction(fund, previousDate, checkDate, netAssets.opening(), totalNav);
 
     var priorBreaches =
         consecutiveBreachTracker.countConsecutiveBreaches(fund, MODEL_PORTFOLIO, checkDate);
@@ -405,9 +405,9 @@ class TrackingDifferenceService {
       TulevaFund fund,
       LocalDate previousDate,
       LocalDate checkDate,
-      @Nullable BigDecimal previousTotalNav,
+      @Nullable BigDecimal openingNetAssets,
       BigDecimal totalNav) {
-    var base = feeFractionBase(fund, previousDate, checkDate, previousTotalNav, totalNav);
+    var base = feeFractionBase(fund, previousDate, checkDate, openingNetAssets, totalNav);
     if (base.signum() <= 0) {
       return ZERO;
     }
@@ -439,10 +439,10 @@ class TrackingDifferenceService {
       TulevaFund fund,
       LocalDate previousDate,
       LocalDate checkDate,
-      @Nullable BigDecimal previousTotalNav,
+      @Nullable BigDecimal openingNetAssets,
       BigDecimal totalNav) {
-    if (previousTotalNav != null && previousTotalNav.signum() > 0) {
-      return previousTotalNav;
+    if (openingNetAssets != null && openingNetAssets.signum() > 0) {
+      return openingNetAssets;
     }
     log.warn(
         "No positions on the previous NAV date, dividing the fee accrual by the check date NAV instead: fund={}, previousDate={}, checkDate={}",

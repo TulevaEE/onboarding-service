@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus.OK;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.TRACKING_BREACH_THRESHOLD;
 import static ee.tuleva.onboarding.investment.config.InvestmentParameter.TRACKING_MAX_DAILY_RETURN;
+import static ee.tuleva.onboarding.investment.fees.FeeType.MANAGEMENT;
 import static ee.tuleva.onboarding.investment.position.AccountType.CASH;
 import static ee.tuleva.onboarding.investment.position.AccountType.LIABILITY;
 import static ee.tuleva.onboarding.investment.position.AccountType.RECEIVABLES;
@@ -23,6 +24,8 @@ import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.investment.InvestmentStackConfiguration;
 import ee.tuleva.onboarding.investment.SettableClock;
 import ee.tuleva.onboarding.investment.config.InvestmentParameter;
+import ee.tuleva.onboarding.investment.fees.FeeAccrual;
+import ee.tuleva.onboarding.investment.fees.FeeAccrualRepository;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
 import ee.tuleva.onboarding.investment.position.AccountType;
@@ -69,6 +72,7 @@ class TrackingDifferenceNavReportInputsIT {
   @Autowired FundPositionRepository fundPositionRepository;
   @Autowired NavReportRepository navReportRepository;
   @Autowired InvestmentReportRepository investmentReportRepository;
+  @Autowired FeeAccrualRepository feeAccrualRepository;
   @Autowired PositionPriceResolver positionPriceResolver;
   @Autowired JdbcClient jdbcClient;
   @Autowired SettableClock clock;
@@ -161,6 +165,22 @@ class TrackingDifferenceNavReportInputsIT {
     assertThat(bridge.openingNetAssets()).isEqualByComparingTo("1100000");
     assertThat(bridge.closingNetAssets()).isEqualByComparingTo("1110000");
     assertThat(bridge.marketPnl()).isEqualByComparingTo("10000");
+    assertThat(bridge.unexplained()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void theBridgeShowsTheAccruedFeeInFullWhenTheCustodianValuesTheSecuritiesBelowTheNav() {
+    storeCustodianDay(WEDNESDAY, "800000");
+    storeCustodianDay(THURSDAY, "800000");
+    storePosition(THURSDAY, LIABILITY, null, null, new BigDecimal("-100"));
+    storeNav(WEDNESDAY, "10.0000", "100.00", WEDNESDAY, "1000000");
+    storeNav(THURSDAY, "9.9990", "100.00", THURSDAY, "1000000");
+    storeManagementFee(THURSDAY, "100");
+
+    var bridge = modelPortfolioCheck(service.checkFund(TUK75, THURSDAY)).navFlow();
+
+    assertThat(bridge).isNotNull();
+    assertThat(bridge.feeAccrual()).isEqualByComparingTo("100");
     assertThat(bridge.unexplained()).isEqualByComparingTo("0");
   }
 
@@ -378,6 +398,20 @@ class TrackingDifferenceNavReportInputsIT {
         .filter(result -> result.checkType() == MODEL_PORTFOLIO)
         .findFirst()
         .orElseThrow();
+  }
+
+  private void storeManagementFee(LocalDate accrualDate, String dailyAmount) {
+    feeAccrualRepository.save(
+        FeeAccrual.builder()
+            .fund(TUK75)
+            .feeType(MANAGEMENT)
+            .accrualDate(accrualDate)
+            .feeMonth(accrualDate.withDayOfMonth(1))
+            .baseValue(new BigDecimal("1000000"))
+            .annualRate(new BigDecimal("0.0365"))
+            .dailyAmountGross(new BigDecimal(dailyAmount))
+            .daysInYear(365)
+            .build());
   }
 
   private void storeCustodianDay(LocalDate navDate, String securitiesValue) {

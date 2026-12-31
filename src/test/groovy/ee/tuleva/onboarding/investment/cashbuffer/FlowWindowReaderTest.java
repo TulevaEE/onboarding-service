@@ -1,9 +1,9 @@
 package ee.tuleva.onboarding.investment.cashbuffer;
 
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_SWITCH;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.UNRECOGNISED;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.FUND_PENSION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.FUND_SWITCH;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.ONE_OFF_WITHDRAWAL;
+import static ee.tuleva.onboarding.investment.epis.RegistrarRemittances.UNRECOGNISED;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
@@ -13,7 +13,6 @@ import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.ledger.RegistrarCashFlowRepository;
 import ee.tuleva.onboarding.ledger.RegistrarContribution;
 import ee.tuleva.onboarding.ledger.RegistrarPayout;
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -139,9 +138,8 @@ class FlowWindowReaderTest {
     return FlowWindow.zeroFilled(month, month, List.of(), List.of());
   }
 
-  private static RegistrarPayout payout(
-      LocalDate bookingDate, String amount, RegistrarPayoutReason reason) {
-    return new RegistrarPayout(bookingDate, new BigDecimal(amount), reason);
+  private static RegistrarPayout payout(LocalDate bookingDate, String amount, String remittance) {
+    return new RegistrarPayout(bookingDate, new BigDecimal(amount), remittance);
   }
 
   private void ledgerStartsOn(LocalDate firstBooking) {

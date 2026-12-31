@@ -2,7 +2,7 @@ package ee.tuleva.onboarding.investment.transaction;
 
 import static ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status.NOT_BOOKED;
 
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
+import ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;

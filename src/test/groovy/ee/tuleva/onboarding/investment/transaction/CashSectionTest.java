@@ -1,7 +1,7 @@
 package ee.tuleva.onboarding.investment.transaction;
 
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.FUND_PENSION;
+import static ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ee.tuleva.onboarding.investment.transaction.R16TypeForecast.Status;

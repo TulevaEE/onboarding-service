@@ -29,7 +29,7 @@ record MonthlyFlows(
         total(payouts, TAIL),
         total(payouts, CYCLE),
         total(payouts, UNRECOGNISED),
-        (int) payouts.stream().filter(payout -> classOf(payout) == UNRECOGNISED).count());
+        (int) payouts.stream().filter(payout -> PayoutClass.of(payout) == UNRECOGNISED).count());
   }
 
   BigDecimal operatingOutflow() {
@@ -39,13 +39,9 @@ record MonthlyFlows(
   private static BigDecimal total(List<RegistrarPayout> payouts, PayoutClass payoutClass) {
     return cents(
         payouts.stream()
-            .filter(payout -> classOf(payout) == payoutClass)
+            .filter(payout -> PayoutClass.of(payout) == payoutClass)
             .map(RegistrarPayout::amount)
             .reduce(ZERO, BigDecimal::add));
-  }
-
-  private static PayoutClass classOf(RegistrarPayout payout) {
-    return PayoutClass.of(payout.reason());
   }
 
   private static BigDecimal cents(BigDecimal amount) {

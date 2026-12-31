@@ -1,9 +1,6 @@
 package ee.tuleva.onboarding.ledger;
 
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.REGISTRAR_PAYOUT;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.FUND_PENSION;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.ONE_OFF_WITHDRAWAL;
-import static ee.tuleva.onboarding.ledger.RegistrarPayoutReason.UNRECOGNISED;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_INVESTMENT_CASH_CLEARING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -54,7 +51,7 @@ class RegistrarCashFlowRepositoryTest {
   }
 
   @Test
-  void readsPayoutsAsTheCashTheFundPaidWithTheReasonTheRegistrarGave() {
+  void readsPayoutsAsTheCashTheFundPaidWithTheRemittanceTheRegistrarGave() {
     payout(TUK75, "250.00", LocalDate.of(2026, 6, 10), RECURRING);
     payout(TUK75, "80.00", LocalDate.of(2026, 6, 11), "Synthetic payout reason nobody mapped");
     payout(TUK75, "90.00", LocalDate.of(2026, 7, 2), ONE_OFF);
@@ -64,12 +61,15 @@ class RegistrarCashFlowRepositoryTest {
     assertThat(repository.findPayouts(TUK75, JUNE_FIRST, JUNE_LAST))
         .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
         .containsExactly(
-            new RegistrarPayout(LocalDate.of(2026, 6, 10), new BigDecimal("250.00"), FUND_PENSION),
-            new RegistrarPayout(LocalDate.of(2026, 6, 11), new BigDecimal("80.00"), UNRECOGNISED));
+            new RegistrarPayout(LocalDate.of(2026, 6, 10), new BigDecimal("250.00"), RECURRING),
+            new RegistrarPayout(
+                LocalDate.of(2026, 6, 11),
+                new BigDecimal("80.00"),
+                "Synthetic payout reason nobody mapped"));
   }
 
   @Test
-  void aPayoutReclassifiedFromSuspenseKeepsTheReasonOfItsOriginalBankEntry() {
+  void aPayoutReclassifiedFromSuspenseKeepsTheRemittanceOfItsOriginalBankEntry() {
     var externalReference = randomUUID();
     var bookingDate = LocalDate.of(2026, 6, 18);
     fundBankLedger.recordUnclassifiedBankEntry(
@@ -84,8 +84,7 @@ class RegistrarCashFlowRepositoryTest {
 
     assertThat(repository.findPayouts(TUK75, JUNE_FIRST, JUNE_LAST))
         .usingRecursiveFieldByFieldElementComparator(AMOUNTS_BY_VALUE)
-        .containsExactly(
-            new RegistrarPayout(bookingDate, new BigDecimal("420.00"), ONE_OFF_WITHDRAWAL));
+        .containsExactly(new RegistrarPayout(bookingDate, new BigDecimal("420.00"), ONE_OFF));
   }
 
   @Test

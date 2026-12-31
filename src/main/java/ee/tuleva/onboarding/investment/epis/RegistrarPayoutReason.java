@@ -1,4 +1,4 @@
-package ee.tuleva.onboarding.ledger;
+package ee.tuleva.onboarding.investment.epis;
 
 import static java.util.stream.Collectors.toMap;
 

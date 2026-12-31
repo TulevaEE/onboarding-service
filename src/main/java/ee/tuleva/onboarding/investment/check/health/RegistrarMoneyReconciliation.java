@@ -13,10 +13,10 @@ import static java.math.RoundingMode.HALF_UP;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 
+import ee.tuleva.onboarding.investment.epis.RegistrarPayoutReason;
 import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.ledger.RegistrarContribution;
 import ee.tuleva.onboarding.ledger.RegistrarPayout;
-import ee.tuleva.onboarding.ledger.RegistrarPayoutReason;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.util.EnumMap;
@@ -113,7 +113,7 @@ final class RegistrarMoneyReconciliation {
         payouts.stream()
             .collect(
                 toMap(
-                    RegistrarPayout::reason,
+                    payout -> RegistrarPayoutReason.fromRemittance(payout.remittance()),
                     RegistrarPayout::amount,
                     BigDecimal::add,
                     () -> new EnumMap<>(RegistrarPayoutReason.class)));

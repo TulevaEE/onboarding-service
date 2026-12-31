@@ -107,10 +107,7 @@ public class RegistrarCashFlowRepository {
         .param("suspenseType", UNCLASSIFIED_BANK_ENTRY.name())
         .query(
             (rs, rowNum) ->
-                new RegistrarPayout(
-                    bookingDate(rs),
-                    rs.getBigDecimal("amount"),
-                    RegistrarPayoutReason.fromRemittance(remittance(rs))))
+                new RegistrarPayout(bookingDate(rs), rs.getBigDecimal("amount"), remittance(rs)))
         .list();
   }
 
@@ -122,7 +119,7 @@ public class RegistrarCashFlowRepository {
             (rs, rowNum) ->
                 new RegistrarPayoutBooking(
                     bookingDate(rs),
-                    RegistrarPayoutReason.fromRemittance(remittance(rs)),
+                    remittance(rs),
                     rs.getObject("external_reference", UUID.class)))
         .list();
   }

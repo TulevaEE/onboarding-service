@@ -5,4 +5,4 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 public record RegistrarPayoutBooking(
-    LocalDate bookingDate, RegistrarPayoutReason reason, @Nullable UUID externalReference) {}
+    LocalDate bookingDate, @Nullable String remittance, @Nullable UUID externalReference) {}

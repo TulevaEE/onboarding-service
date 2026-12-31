@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.SAVINGS;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
@@ -58,7 +59,7 @@ class NavRevisionService {
                         "Published NAV row missing: fund=%s, navDate=%s"
                             .formatted(fundCode, event.navDate())));
     NavCalculationResult revised =
-        navCalculationService.calculate(event.fund(), calculationDate(event));
+        navCalculationService.calculate(event.fund(), calculationDate(event), USUAL_CUTOFF);
     navPublisher.publishRevision(revised, new NavRevision(publishedNav, event.changedRows()));
   }
 

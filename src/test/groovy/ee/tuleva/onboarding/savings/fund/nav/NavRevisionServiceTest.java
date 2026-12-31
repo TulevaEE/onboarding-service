@@ -1,6 +1,7 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.SAVINGS;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -46,7 +47,8 @@ class NavRevisionServiceTest {
     given(fundNavQueryService.findPublishedNavPerUnit("TUK75", NAV_DATE))
         .willReturn(Optional.of(PUBLISHED_NAV));
     var revised = revisedResult();
-    given(navCalculationService.calculate(TUK75, NEXT_WORKING_DAY)).willReturn(revised);
+    given(navCalculationService.calculate(TUK75, NEXT_WORKING_DAY, USUAL_CUTOFF))
+        .willReturn(revised);
 
     service.onNavPositionsUpdated(new NavPositionsUpdated(TUK75, NAV_DATE, 4));
 
@@ -70,7 +72,7 @@ class NavRevisionServiceTest {
         .willReturn(true);
     given(fundNavQueryService.findPublishedNavPerUnit("TUK75", NAV_DATE))
         .willReturn(Optional.of(PUBLISHED_NAV));
-    given(navCalculationService.calculate(TUK75, NEXT_WORKING_DAY))
+    given(navCalculationService.calculate(TUK75, NEXT_WORKING_DAY, USUAL_CUTOFF))
         .willThrow(new IllegalStateException("No position report found"));
 
     service.onNavPositionsUpdated(new NavPositionsUpdated(TUK75, NAV_DATE, 4));

@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.savings.fund.admin;
 
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
@@ -68,7 +69,8 @@ public class SavingsFundAdminController {
         calculationDate,
         publish);
 
-    NavCalculationResult result = navCalculationService.calculate(fund, calculationDate);
+    NavCalculationResult result =
+        navCalculationService.calculate(fund, calculationDate, USUAL_CUTOFF);
 
     if (publish) {
       navPublisher.publish(result);

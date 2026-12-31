@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPricesReader;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.Clock;
@@ -51,6 +53,7 @@ class NavSelfHealJobTest {
 
   @Mock private NavReportRepository navReportRepository;
   @Mock private NavCalculationJob navCalculationJob;
+  @Mock private StoredPricesReader storedPricesReader;
   @Spy private PublicHolidays publicHolidays = new PublicHolidays();
   private final CapturingTaskScheduler taskScheduler = new CapturingTaskScheduler();
 
@@ -64,9 +67,9 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test
@@ -79,9 +82,9 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUV100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUV100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any(), any());
   }
 
   @Test
@@ -94,9 +97,9 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUK75), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK75), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test
@@ -109,10 +112,10 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUK00), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK00), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test
@@ -126,10 +129,10 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUK75), any());
-    verify(navCalculationJob).recoverPipeline(eq(TUK00), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK75), any(), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK00), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test
@@ -144,10 +147,10 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob).recoverPipeline(eq(TUK75), any());
-    verify(navCalculationJob).recoverPipeline(eq(TUK00), any());
-    verify(navCalculationJob).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK75), any(), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK00), any(), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test
@@ -162,8 +165,27 @@ class NavSelfHealJobTest {
     job.healIfNeeded();
 
     InOrder inOrder = inOrder(navCalculationJob);
-    inOrder.verify(navCalculationJob).recoverPipeline(TUV100, List.of(TUV100));
-    inOrder.verify(navCalculationJob).recoverPipeline(TKF100, List.of(TKF100));
+    inOrder.verify(navCalculationJob).recoverPipeline(eq(TUV100), eq(List.of(TUV100)), any());
+    inOrder.verify(navCalculationJob).recoverPipeline(eq(TKF100), eq(List.of(TKF100)), any());
+  }
+
+  @Test
+  void healIfNeeded_recoversEveryMissingPipelineWithTheSamePrices() {
+    var job = jobOn(WED_1325_UTC);
+    var prices =
+        new OnePriceRefresh(
+            () -> {}, storedPricesReader, Clock.fixed(Instant.parse(WED_1325_UTC), TALLINN));
+    given(navCalculationJob.onePriceRefresh()).willReturn(prices);
+
+    LocalDate today = LocalDate.of(2025, 1, 15);
+    stubAllPublished(today);
+    stubMissing(today, TKF100);
+    stubMissing(today, TUV100);
+
+    job.healIfNeeded();
+
+    verify(navCalculationJob).recoverPipeline(TUV100, List.of(TUV100), prices);
+    verify(navCalculationJob).recoverPipeline(TKF100, List.of(TKF100), prices);
   }
 
   @Test
@@ -176,11 +198,11 @@ class NavSelfHealJobTest {
     stubMissing(today, TUV100);
     willThrow(new IllegalStateException("NAV recovery failed: fund=TUV100"))
         .given(navCalculationJob)
-        .recoverPipeline(TUV100, List.of(TUV100));
+        .recoverPipeline(eq(TUV100), eq(List.of(TUV100)), any());
 
     job.healIfNeeded();
 
-    verify(navCalculationJob).recoverPipeline(TKF100, List.of(TKF100));
+    verify(navCalculationJob).recoverPipeline(eq(TKF100), eq(List.of(TKF100)), any());
   }
 
   @Test
@@ -192,7 +214,7 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
   }
 
   @Test
@@ -204,7 +226,7 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
   }
 
   @Test
@@ -215,7 +237,7 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
     verifyNoInteractions(navReportRepository);
   }
 
@@ -232,9 +254,9 @@ class NavSelfHealJobTest {
 
     // Pillar 2 window is past, so pillar 2 pipeline is checked (and no-op since all published).
     // TKF100 and TUV100 are still before their cutoff — no pipeline should fire for them.
-    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any());
-    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TKF100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUV100), any(), any());
+    verify(navCalculationJob, never()).recoverPipeline(eq(TUK75), any(), any());
   }
 
   @Test
@@ -245,7 +267,7 @@ class NavSelfHealJobTest {
 
     job.healIfNeeded();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
     verifyNoInteractions(navReportRepository);
   }
 
@@ -260,7 +282,7 @@ class NavSelfHealJobTest {
         .isEqualTo(readyInstant.plus(Duration.ofSeconds(10)));
     assertThat(taskScheduler.capturedRunnable).isNotNull();
     verifyNoInteractions(navReportRepository);
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
     verifyNoInteractions(publicHolidays);
   }
 
@@ -273,7 +295,7 @@ class NavSelfHealJobTest {
     job.onApplicationReady();
     taskScheduler.capturedRunnable.run();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
   }
 
   @Test
@@ -286,7 +308,7 @@ class NavSelfHealJobTest {
     job.onApplicationReady();
     taskScheduler.capturedRunnable.run();
 
-    verifyNoInteractions(navCalculationJob);
+    verify(navCalculationJob, never()).recoverPipeline(any(), any(), any());
   }
 
   @Test
@@ -300,7 +322,7 @@ class NavSelfHealJobTest {
     job.onApplicationReady();
     taskScheduler.capturedRunnable.run();
 
-    verify(navCalculationJob).recoverPipeline(eq(TKF100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TKF100), any(), any());
   }
 
   @Test
@@ -313,7 +335,7 @@ class NavSelfHealJobTest {
 
     job.scheduledPillar2Retry();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUK75), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUK75), any(), any());
   }
 
   @Test
@@ -326,7 +348,7 @@ class NavSelfHealJobTest {
 
     job.scheduledSavingsPillar3Retry();
 
-    verify(navCalculationJob).recoverPipeline(eq(TUV100), any());
+    verify(navCalculationJob).recoverPipeline(eq(TUV100), any(), any());
   }
 
   @Test

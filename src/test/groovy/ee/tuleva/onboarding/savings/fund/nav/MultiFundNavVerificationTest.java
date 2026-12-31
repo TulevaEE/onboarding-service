@@ -6,6 +6,7 @@ import static ee.tuleva.onboarding.ledger.LedgerParty.PartyType.PERSON;
 import static ee.tuleva.onboarding.ledger.LedgerTransaction.TransactionType.ADJUSTMENT;
 import static ee.tuleva.onboarding.ledger.SystemAccount.*;
 import static ee.tuleva.onboarding.ledger.UserAccount.FUND_UNITS;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
@@ -73,7 +74,9 @@ class MultiFundNavVerificationTest {
       entityManager.flush();
       entityManager.clear();
 
-      var result = navCalculationService.calculate(testCase.data.fund, testCase.calculationDate);
+      var result =
+          navCalculationService.calculate(
+              testCase.data.fund, testCase.calculationDate, USUAL_CUTOFF);
 
       assertThat(result.cashPosition()).isEqualByComparingTo(testCase.data.cashPosition);
       assertThat(result.receivables()).isEqualByComparingTo(testCase.data.tradeReceivables);
@@ -115,7 +118,7 @@ class MultiFundNavVerificationTest {
       entityManager.flush();
       entityManager.clear();
 
-      var result = navCalculationService.calculate(TUV100, calculationDate);
+      var result = navCalculationService.calculate(TUV100, calculationDate, USUAL_CUTOFF);
 
       assertThat(result.receivables()).isEqualByComparingTo(data.tradeReceivables);
       assertThat(result.pendingSubscriptions()).isEqualByComparingTo(data.pendingSubscriptions);
@@ -146,7 +149,7 @@ class MultiFundNavVerificationTest {
       entityManager.flush();
       entityManager.clear();
 
-      var result = navCalculationService.calculate(TUV100, calculationDate);
+      var result = navCalculationService.calculate(TUV100, calculationDate, USUAL_CUTOFF);
 
       assertThat(result.payables())
           .as("Payables should only include trade payables, not redemption payables")

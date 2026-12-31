@@ -4,17 +4,21 @@ import static ee.tuleva.onboarding.comparisons.fundvalue.PriceSource.MORNINGSTAR
 import static ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus.OK;
 import static ee.tuleva.onboarding.ledger.LedgerAccountFixture.fundUnitsOutstandingAccount;
 import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_UNITS_OUTSTANDING;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.USUAL_CUTOFF;
+import static ee.tuleva.onboarding.savings.fund.nav.NavPriceMoment.pricesStoredBy;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
+import ee.tuleva.onboarding.comparisons.fundvalue.StoredPrices;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.ledger.LedgerAccountFixture.EntryFixture;
 import ee.tuleva.onboarding.ledger.LedgerService;
@@ -96,7 +100,7 @@ class NavCalculationServiceTest {
             eq(TKF100), eq(previousWorkingDay), eq(expectedFeeBaseValue), any()))
         .thenReturn(new NavFeeResult(new BigDecimal("52.08"), new BigDecimal("6.85")));
 
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.fund()).isEqualTo(TKF100);
     assertThat(result.calculationDate()).isEqualTo(calcDate);
@@ -151,7 +155,7 @@ class NavCalculationServiceTest {
     when(navFees.calculateFeesForNav(eq(TKF100), eq(previousWorkingDay), any(), any()))
         .thenReturn(new NavFeeResult(new BigDecimal("52.08"), ZERO));
 
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.depotFeeAccrual()).isEqualByComparingTo(ZERO);
     assertThat(result.managementFeeAccrual()).isEqualByComparingTo("52.08");
@@ -181,10 +185,50 @@ class NavCalculationServiceTest {
         .thenReturn(new NavFeeResult(ZERO, ZERO));
     when(blackrockAdjustmentComponent.calculate(any())).thenReturn(ZERO);
 
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.navPerUnit()).isEqualByComparingTo("1");
     assertThat(result.unitsOutstanding()).isEqualByComparingTo(ZERO);
+  }
+
+  @Test
+  void aRunsPriceMomentReachesTheSecuritiesValuation() {
+    var priceMoment =
+        pricesStoredBy(
+            Instant.parse("2025-01-15T13:20:10Z"),
+            new StoredPrices(LocalDate.of(2025, 1, 14), List.of()));
+    stubAFundWithOneSecurity();
+
+    service.calculate(TKF100, LocalDate.of(2025, 1, 15), priceMoment);
+
+    verify(securitiesValueComponent)
+        .calculate(argThat(context -> context.getPriceMoment().equals(priceMoment)));
+  }
+
+  @Test
+  void theUsualCutoffReachesTheSecuritiesValuation() {
+    stubAFundWithOneSecurity();
+
+    service.calculate(TKF100, LocalDate.of(2025, 1, 15), USUAL_CUTOFF);
+
+    verify(securitiesValueComponent)
+        .calculate(argThat(context -> context.getPriceMoment().equals(USUAL_CUTOFF)));
+  }
+
+  private void stubAFundWithOneSecurity() {
+    LocalDate previousWorkingDay = LocalDate.of(2025, 1, 14);
+    given(navPositions.findLatestNavDateByFundAndAsOfDate(TKF100, previousWorkingDay))
+        .willReturn(Optional.of(previousWorkingDay));
+    given(ledgerService.getSystemAccount(FUND_UNITS_OUTSTANDING, TKF100))
+        .willReturn(fundUnitsOutstandingAccount(ZERO));
+    given(securitiesValueComponent.calculate(any())).willReturn(new BigDecimal("1000.00"));
+    given(cashPositionComponent.calculate(any())).willReturn(ZERO);
+    given(receivablesComponent.calculate(any())).willReturn(ZERO);
+    given(payablesComponent.calculate(any())).willReturn(ZERO);
+    given(subscriptionsComponent.calculate(any())).willReturn(ZERO);
+    given(navFees.calculateFeesForNav(any(), any(), any(), any()))
+        .willReturn(new NavFeeResult(ZERO, ZERO));
+    given(blackrockAdjustmentComponent.calculate(any())).willReturn(ZERO);
   }
 
   @Test
@@ -195,7 +239,7 @@ class NavCalculationServiceTest {
     when(navPositions.findLatestNavDateByFundAndAsOfDate(TKF100, previousWorkingDay))
         .thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.calculate(TKF100, calcDate))
+    assertThatThrownBy(() -> service.calculate(TKF100, calcDate, USUAL_CUTOFF))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No position report found");
   }
@@ -209,7 +253,7 @@ class NavCalculationServiceTest {
     when(navPositions.findLatestNavDateByFundAndAsOfDate(TKF100, previousWorkingDay))
         .thenReturn(Optional.of(staleDate));
 
-    assertThatThrownBy(() -> service.calculate(TKF100, calcDate))
+    assertThatThrownBy(() -> service.calculate(TKF100, calcDate, USUAL_CUTOFF))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -233,7 +277,7 @@ class NavCalculationServiceTest {
     when(blackrockAdjustmentComponent.calculate(any())).thenReturn(new BigDecimal("-300.00"));
     when(redemptionsComponent.calculate(any())).thenReturn(ZERO);
 
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.aum()).isEqualByComparingTo("999700.00");
   }
@@ -264,7 +308,7 @@ class NavCalculationServiceTest {
     when(navFees.calculateFeesForNav(any(), any(), any(), any()))
         .thenReturn(new NavFeeResult(new BigDecimal("152316.55"), ZERO));
 
-    NavCalculationResult result = service.calculate(TUK75, calcDate);
+    NavCalculationResult result = service.calculate(TUK75, calcDate, USUAL_CUTOFF);
 
     assertThat(result.cashPosition()).isEqualByComparingTo("-1706854.69");
     assertThat(result.aum()).isEqualByComparingTo("1092472799.07");
@@ -292,7 +336,7 @@ class NavCalculationServiceTest {
     when(blackrockAdjustmentComponent.calculate(any())).thenReturn(ZERO);
     when(redemptionsComponent.calculate(any())).thenReturn(ZERO);
 
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.positionReportDate()).isEqualTo(positionDate);
   }
@@ -324,7 +368,7 @@ class NavCalculationServiceTest {
     when(blackrockAdjustmentComponent.calculate(any())).thenReturn(ZERO);
     when(redemptionsComponent.calculate(any())).thenReturn(ZERO);
 
-    NavCalculationResult result = service.calculate(TKF100, summerDate);
+    NavCalculationResult result = service.calculate(TKF100, summerDate, USUAL_CUTOFF);
 
     assertThat(result.unitsOutstanding()).isEqualByComparingTo("80000.00000");
   }
@@ -358,7 +402,7 @@ class NavCalculationServiceTest {
     when(blackrockAdjustmentComponent.calculate(any())).thenReturn(ZERO);
     when(redemptionsComponent.calculate(any())).thenReturn(ZERO);
 
-    NavCalculationResult result = service.calculate(TUK75, calcDate);
+    NavCalculationResult result = service.calculate(TUK75, calcDate, USUAL_CUTOFF);
 
     // Only the 80000 entry (08:00 UTC) should be included; 20000 entry (09:30 UTC) is after cutoff
     assertThat(result.unitsOutstanding()).isEqualByComparingTo("80000.00000");
@@ -390,7 +434,7 @@ class NavCalculationServiceTest {
             });
     given(navLedgerRepository.getSecuritiesUnitBalancesAt(expectedCutoff, TKF100))
         .willReturn(Map.of("IE00BFG1TM61", new BigDecimal("1000.00000")));
-    NavCalculationResult result = service.calculate(TKF100, calcDate);
+    NavCalculationResult result = service.calculate(TKF100, calcDate, USUAL_CUTOFF);
 
     assertThat(result.securitiesDetail())
         .containsExactly(
@@ -421,7 +465,7 @@ class NavCalculationServiceTest {
     given(navLedgerRepository.getSecuritiesUnitBalancesAt(expectedCutoff, TKF100))
         .willReturn(Map.of("IE00BFG1TM61", new BigDecimal("1000.00000")));
 
-    assertThatThrownBy(() -> service.calculate(TKF100, calcDate))
+    assertThatThrownBy(() -> service.calculate(TKF100, calcDate, USUAL_CUTOFF))
         .isInstanceOf(IllegalStateException.class);
   }
 

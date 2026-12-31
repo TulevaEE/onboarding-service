@@ -11,7 +11,6 @@ import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.joining;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIndexingJob;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.pipeline.PipelineNotifier;
 import ee.tuleva.onboarding.pipeline.PipelineRun;
@@ -41,7 +40,7 @@ public class NavCalculationJob {
   private final NavPublisher navPublisher;
   private final NavReportRepository navReportRepository;
   private final PublicHolidays publicHolidays;
-  private final FundValueIndexingJob fundValueIndexingJob;
+  private final NavPriceRefresher navPriceRefresher;
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final PipelineTracker pipelineTracker;
@@ -66,17 +65,23 @@ public class NavCalculationJob {
     runEachFundInItsOwnPipeline(AFTERNOON_FUNDS_PENSIONIKESKUS_RELAYED_FIRST);
   }
 
-  public void recoverPipeline(TulevaFund trigger, List<TulevaFund> funds) {
-    runPipeline(trigger, funds, PipelineRun.TriggerSource.SELF_HEAL);
+  public OnePriceRefresh onePriceRefresh() {
+    return navPriceRefresher.onePriceRefresh();
+  }
+
+  public void recoverPipeline(TulevaFund trigger, List<TulevaFund> funds, OnePriceRefresh prices) {
+    runPipeline(trigger, funds, PipelineRun.TriggerSource.SELF_HEAL, prices);
   }
 
   private void runEachFundInItsOwnPipeline(List<TulevaFund> funds) {
-    funds.forEach(this::runScheduledPipelineWithoutStoppingTheNextFund);
+    OnePriceRefresh prices = onePriceRefresh();
+    funds.forEach(fund -> runScheduledPipelineWithoutStoppingTheNextFund(fund, prices));
   }
 
-  private void runScheduledPipelineWithoutStoppingTheNextFund(TulevaFund fund) {
+  private void runScheduledPipelineWithoutStoppingTheNextFund(
+      TulevaFund fund, OnePriceRefresh prices) {
     try {
-      runPipeline(fund, List.of(fund), PipelineRun.TriggerSource.SCHEDULED);
+      runPipeline(fund, List.of(fund), PipelineRun.TriggerSource.SCHEDULED, prices);
     } catch (RuntimeException e) {
       log.error(
           "Scheduled NAV pipeline failed, continuing with the next fund: fund={}, error={}",
@@ -87,10 +92,13 @@ public class NavCalculationJob {
   }
 
   private void runPipeline(
-      TulevaFund trigger, List<TulevaFund> funds, PipelineRun.TriggerSource source) {
+      TulevaFund trigger,
+      List<TulevaFund> funds,
+      PipelineRun.TriggerSource source,
+      OnePriceRefresh prices) {
     pipelineTracker.start(PipelineRun.PipelineType.NAV, "NAV " + trigger.getCode(), source);
     try {
-      eventPublisher.publishEvent(new RunNavCalculationRequested(funds));
+      eventPublisher.publishEvent(new RunNavCalculationRequested(funds, prices));
     } finally {
       pipelineNotifier.sendCompleted(pipelineTracker.current());
       pipelineTracker.clear();
@@ -100,7 +108,7 @@ public class NavCalculationJob {
   @EventListener
   public void onNavCalculationRequested(RunNavCalculationRequested event) {
     pipelineTracker.stepStarted(NAV_CALCULATION);
-    Map<FundOutcome, List<TulevaFund>> outcomes = calculateForFundsTrackingFailure(event.funds());
+    Map<FundOutcome, List<TulevaFund>> outcomes = calculateForFundsTrackingFailure(event);
     recordCalculationStep(outcomes.getOrDefault(FAILED, List.of()));
     if (leftEveryFundHeld(event.funds(), outcomes)) {
       pipelineTracker.markEveryFundHeld();
@@ -119,9 +127,9 @@ public class NavCalculationJob {
   }
 
   private Map<FundOutcome, List<TulevaFund>> calculateForFundsTrackingFailure(
-      List<TulevaFund> funds) {
+      RunNavCalculationRequested event) {
     try {
-      return calculateForFunds(funds);
+      return calculateForFunds(event.funds(), event.prices());
     } catch (RuntimeException e) {
       pipelineTracker.stepFailed(NAV_CALCULATION, e.getMessage());
       throw e;
@@ -138,7 +146,8 @@ public class NavCalculationJob {
         NAV_CALCULATION, "NAV calculation failed: funds=%s".formatted(failedFundCodes));
   }
 
-  private Map<FundOutcome, List<TulevaFund>> calculateForFunds(List<TulevaFund> funds) {
+  private Map<FundOutcome, List<TulevaFund>> calculateForFunds(
+      List<TulevaFund> funds, OnePriceRefresh prices) {
     LocalDate today = LocalDate.now(clock);
 
     if (!publicHolidays.isWorkingDay(today)) {
@@ -156,23 +165,19 @@ public class NavCalculationJob {
       return Map.of();
     }
 
-    try {
-      fundValueIndexingJob.refreshForNavCalculation();
-    } catch (Exception e) {
-      log.error("Failed to refresh fund values, continuing with NAV calculation", e);
-    }
-
+    NavPriceMoment priceMoment = prices.moment(publicHolidays.previousWorkingDay(today));
     return fundsToCalculate.stream()
-        .collect(groupingBy(fund -> tryCalculateAndPublish(fund, today)));
+        .collect(groupingBy(fund -> tryCalculateAndPublish(fund, today, priceMoment)));
   }
 
-  private FundOutcome tryCalculateAndPublish(TulevaFund fund, LocalDate today) {
+  private FundOutcome tryCalculateAndPublish(
+      TulevaFund fund, LocalDate today, NavPriceMoment priceMoment) {
     if (isNavAlreadyPublishedToday(fund, today)) {
       log.info("NAV published by concurrent run, skipping: fund={}, date={}", fund, today);
       return SKIPPED;
     }
     try {
-      return calculateAndPublish(fund, today) == SENT ? PUBLISHED : HELD;
+      return calculateAndPublish(fund, today, priceMoment) == SENT ? PUBLISHED : HELD;
     } catch (Exception e) {
       log.error(
           "Failed NAV calculation, continuing with next fund: fund={}, date={}", fund, today, e);
@@ -193,9 +198,11 @@ public class NavCalculationJob {
     return navReportRepository.existsPublishedByNavDateAndFundCode(expectedNavDate, fund.getCode());
   }
 
-  private NavPublication calculateAndPublish(TulevaFund fund, LocalDate today) {
-    log.info("Starting NAV calculation: fund={}, date={}", fund, today);
-    NavCalculationResult result = navCalculationService.calculate(fund, today);
+  private NavPublication calculateAndPublish(
+      TulevaFund fund, LocalDate today, NavPriceMoment priceMoment) {
+    log.info(
+        "Starting NAV calculation: fund={}, date={}, priceMoment={}", fund, today, priceMoment);
+    NavCalculationResult result = navCalculationService.calculate(fund, today, priceMoment);
     NavPublication publication = navPublisher.publish(result);
     log.info(
         "Completed NAV calculation: fund={}, date={}, publication={}", fund, today, publication);

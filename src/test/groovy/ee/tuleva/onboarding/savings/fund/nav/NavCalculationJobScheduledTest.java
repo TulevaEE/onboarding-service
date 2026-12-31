@@ -1,6 +1,5 @@
 package ee.tuleva.onboarding.savings.fund.nav;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.FundValueIndexingJob;
 import ee.tuleva.onboarding.config.ScheduledTest;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.pipeline.PipelineNotifier;
@@ -19,7 +18,7 @@ class NavCalculationJobScheduledTest {
   @MockitoBean NavCalculationService navCalculationService;
   @MockitoBean NavPublisher navPublisher;
   @MockitoBean NavReportRepository navReportRepository;
-  @MockitoBean FundValueIndexingJob fundValueIndexingJob;
+  @MockitoBean NavPriceRefresher navPriceRefresher;
   @MockitoBean Clock clock;
   @MockitoBean PipelineTracker pipelineTracker;
   @MockitoBean PipelineNotifier pipelineNotifier;

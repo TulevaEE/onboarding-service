@@ -71,6 +71,13 @@ public class JdbcFundValueRepository implements FundValueRepository, FundValuePr
       LIMIT 1
       """;
 
+  private static final String FIND_VALUES_STORED_BY_QUERY =
+      """
+      SELECT *
+      FROM index_values
+      WHERE date >= :earliestDate AND updated_at <= :storedBy
+      """;
+
   private static final String INSERT_IF_NOT_EXISTS_QUERY =
       """
       INSERT INTO index_values (key, date, value, provider, updated_at)
@@ -278,6 +285,14 @@ public class JdbcFundValueRepository implements FundValueRepository, FundValuePr
     List<FundValue> result =
         jdbcTemplate.query(FIND_FUND_VALUE_WITH_CUTOFF_QUERY, params, new FundValueRowMapper());
     return result.isEmpty() ? Optional.empty() : Optional.of(result.getFirst());
+  }
+
+  @Override
+  public List<FundValue> findValuesStoredBy(LocalDate earliestDate, Instant storedBy) {
+    return jdbcTemplate.query(
+        FIND_VALUES_STORED_BY_QUERY,
+        Map.of("earliestDate", earliestDate, "storedBy", java.sql.Timestamp.from(storedBy)),
+        new FundValueRowMapper());
   }
 
   @Override

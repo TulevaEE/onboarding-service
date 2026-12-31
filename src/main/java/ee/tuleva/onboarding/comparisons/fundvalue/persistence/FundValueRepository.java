@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.comparisons.fundvalue.persistence;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValue;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
 import ee.tuleva.onboarding.comparisons.fundvalue.FundValueWriter;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -16,4 +17,6 @@ public interface FundValueRepository extends FundValueQueries, FundValueWriter {
   Map<String, LocalDate> findEarliestDates();
 
   Map<String, LocalDate> findLatestDateByKeys(Set<String> keys);
+
+  List<FundValue> findValuesStoredBy(LocalDate earliestDate, Instant storedBy);
 }

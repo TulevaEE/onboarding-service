@@ -87,7 +87,7 @@ class RedemptionHoldNotifierTest {
             .status(VERIFIED)
             .holdReasons(Set.of(ACCOUNT_TAKEOVER_SIGNALS))
             .heldBy(SYSTEM)
-            .holdComment("takeoverSignals=[LARGE_PAYOUT, NEW_IBAN]")
+            .holdComment("takeoverSignals=[LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED]")
             .build();
 
     assertThat(notifier.notifyHold(request)).isTrue();
@@ -96,7 +96,7 @@ class RedemptionHoldNotifierTest {
         .sendMessage(
             "AML: redemption will be executed but the payout is held for review: "
                 + "id=2db696b5-00ee-4937-87b4-8192c675e4b5, amount=10.00 EUR, "
-                + "reasons=[ACCOUNT_TAKEOVER_SIGNALS], takeoverSignals=[LARGE_PAYOUT, NEW_IBAN]. "
+                + "reasons=[ACCOUNT_TAKEOVER_SIGNALS], takeoverSignals=[LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED]. "
                 + "Vabasta AML rakenduses: https://aml-service.test",
             AML);
   }

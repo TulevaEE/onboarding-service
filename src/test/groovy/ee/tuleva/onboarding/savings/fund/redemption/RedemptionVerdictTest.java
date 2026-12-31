@@ -38,100 +38,116 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 class RedemptionVerdictTest {
 
-  @ParameterizedTest
-  @EnumSource(TakeoverSignal.class)
-  void anyTwoTakeoverSignalsHoldThePayout(TakeoverSignal theOneNotRaised) {
-    var evidence = clearPartyWith(EnumSet.complementOf(EnumSet.of(theOneNotRaised)));
-
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
-  }
+  private static final int SIGNALS_THAT_HOLD = 3;
 
   @Test
-  void allThreeTakeoverSignalsHoldThePayout() {
+  void asManyTakeoverSignalsAsHoldAPayoutHoldIt() {
     var evidence = clearPartyWith(Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
   }
 
   @ParameterizedTest
   @EnumSource(TakeoverSignal.class)
-  void aSingleTakeoverSignalAloneClearsThePayout(TakeoverSignal theOnlyOneRaised) {
+  void oneTakeoverSignalTooFewClearsThePayout(TakeoverSignal theOneNotRaised) {
+    var evidence = clearPartyWith(EnumSet.complementOf(EnumSet.of(theOneNotRaised)));
+
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(CLEAR);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(TakeoverSignal.class)
+  void theNumberOfTakeoverSignalsThatHoldAPayoutIsAThreshold(TakeoverSignal theOnlyOneRaised) {
     var evidence = clearPartyWith(Set.of(theOnlyOneRaised));
 
-    assertThat(outcome(evidence)).isEqualTo(CLEAR);
-    assertThat(holdReasons(evidence)).isEmpty();
+    assertThat(outcome(evidence, 1)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, 1)).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
   }
 
   @Test
-  void twoTakeoverSignalsOfAHighRiskPartyHoldThePayoutForBothReasons() {
-    var evidence =
-        new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(NEW_IBAN, LARGE_PAYOUT), Set.of());
+  void moreTakeoverSignalsThanHoldAPayoutHoldItToo() {
+    var evidence = clearPartyWith(Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence))
+    assertThat(outcome(evidence, 1)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, 1)).containsExactly(ACCOUNT_TAKEOVER_SIGNALS);
+  }
+
+  @Test
+  void enoughTakeoverSignalsOfAHighRiskPartyHoldThePayoutForBothReasons() {
+    var evidence =
+        new Evidence(
+            Screening.CLEAR,
+            HIGH,
+            NOT_CHECKED,
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
+            Set.of());
+
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
         .containsExactlyInAnyOrder(HIGH_RISK, ACCOUNT_TAKEOVER_SIGNALS);
   }
 
   @Test
-  void aSingleTakeoverSignalOfAHighRiskPartyHoldsThePayoutAsHighRiskAlone() {
+  void oneTakeoverSignalTooFewOfAHighRiskPartyHoldsThePayoutAsHighRiskAlone() {
     var evidence =
-        new Evidence(Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(CONTACT_CHANGED), Set.of());
+        new Evidence(
+            Screening.CLEAR, HIGH, NOT_CHECKED, Set.of(NEW_IBAN, CONTACT_CHANGED), Set.of());
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).containsExactly(HIGH_RISK);
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).containsExactly(HIGH_RISK);
   }
 
   @Test
-  void twoTakeoverSignalsStillRetryWhileTheRiskLevelIsUnavailableAndHoldForBothByTheDeadline() {
+  void enoughTakeoverSignalsStillRetryWhileTheRiskLevelIsUnavailableAndHoldForBothByTheDeadline() {
     var evidence =
         new Evidence(
             Screening.CLEAR,
             Risk.UNAVAILABLE,
             NOT_CHECKED,
-            Set.of(NEW_IBAN, CONTACT_CHANGED),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
             Set.of());
 
-    assertThat(outcome(evidence)).isEqualTo(RETRY);
-    assertThat(holdReasons(evidence))
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(RETRY);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
         .containsExactlyInAnyOrder(RISK_LEVEL_UNAVAILABLE, ACCOUNT_TAKEOVER_SIGNALS);
   }
 
   @Test
-  void twoTakeoverSignalsStillRetryWhileScreeningIsUnavailable() {
+  void enoughTakeoverSignalsStillRetryWhileScreeningIsUnavailable() {
     var evidence =
         new Evidence(
             Screening.UNAVAILABLE,
             NOT_ASKED,
             NOT_CHECKED,
-            Set.of(LARGE_PAYOUT, CONTACT_CHANGED),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
             Set.of());
 
-    assertThat(outcome(evidence)).isEqualTo(RETRY);
-    assertThat(holdReasons(evidence))
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(RETRY);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
         .containsExactlyInAnyOrder(SCREENING_UNAVAILABLE, ACCOUNT_TAKEOVER_SIGNALS);
   }
 
   @Test
-  void twoTakeoverSignalsStillLetASanctionsHitFreezeTheOrder() {
+  void enoughTakeoverSignalsStillLetASanctionsHitFreezeTheOrder() {
     var evidence =
         new Evidence(
             Screening.SANCTION_HIT,
             NOT_ASKED,
             NOT_CHECKED,
-            Set.of(LARGE_PAYOUT, NEW_IBAN),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
             Set.of());
 
-    assertThat(outcome(evidence)).isEqualTo(FREEZE);
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(FREEZE);
   }
 
   @Test
   void aClearPartyWithNoCountryFindingIsCleared() {
     var evidence = clearPartyWithCountryFindings(Set.of());
 
-    assertThat(outcome(evidence)).isEqualTo(CLEAR);
-    assertThat(holdReasons(evidence)).isEmpty();
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(CLEAR);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).isEmpty();
   }
 
   @ParameterizedTest
@@ -145,8 +161,8 @@ class RedemptionVerdictTest {
       CountryFinding finding, RedemptionHoldReason reason) {
     var evidence = clearPartyWithCountryFindings(Set.of(finding));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).containsExactly(reason);
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).containsExactly(reason);
   }
 
   @ParameterizedTest
@@ -154,15 +170,15 @@ class RedemptionVerdictTest {
   void everyCountryFindingHoldsThePayoutWithAReasonNamed(CountryFinding finding) {
     var evidence = clearPartyWithCountryFindings(Set.of(finding));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).isNotEmpty();
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD)).isNotEmpty();
   }
 
   @Test
   void countryFindingsHoldThePayoutUnderEveryReasonTheyName() {
     var evidence = clearPartyWithCountryFindings(EnumSet.allOf(CountryFinding.class));
 
-    assertThat(holdReasons(evidence))
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
         .containsExactlyInAnyOrder(
             REQUEST_FROM_ANOTHER_COUNTRY,
             REQUEST_COUNTRY_UNKNOWN,
@@ -182,22 +198,23 @@ class RedemptionVerdictTest {
             Set.of(theOnlyOneRaised),
             Set.of(REQUESTED_FROM_ANOTHER_COUNTRY));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence)).containsExactly(REQUEST_FROM_ANOTHER_COUNTRY);
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
+        .containsExactly(REQUEST_FROM_ANOTHER_COUNTRY);
   }
 
   @Test
-  void twoTakeoverSignalsAndACountryFindingHoldThePayoutForBothReasons() {
+  void enoughTakeoverSignalsAndACountryFindingHoldThePayoutForBothReasons() {
     var evidence =
         new Evidence(
             Screening.CLEAR,
             NOT_HIGH,
             NOT_CHECKED,
-            Set.of(NEW_IBAN, CONTACT_CHANGED),
+            Set.of(LARGE_PAYOUT, NEW_IBAN, CONTACT_CHANGED),
             Set.of(REQUESTED_FROM_ANOTHER_COUNTRY));
 
-    assertThat(outcome(evidence)).isEqualTo(HOLD_PAYOUT);
-    assertThat(holdReasons(evidence))
+    assertThat(outcome(evidence, SIGNALS_THAT_HOLD)).isEqualTo(HOLD_PAYOUT);
+    assertThat(holdReasons(evidence, SIGNALS_THAT_HOLD))
         .containsExactlyInAnyOrder(ACCOUNT_TAKEOVER_SIGNALS, REQUEST_FROM_ANOTHER_COUNTRY);
   }
 

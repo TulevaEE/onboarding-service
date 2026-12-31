@@ -60,6 +60,6 @@ class PayoutTakeoverEvaluatorIT {
 
   private static PayoutTakeoverProperties withCheckTimeout(Duration checkTimeout) {
     return new PayoutTakeoverProperties(
-        Duration.ofHours(72), Duration.ofDays(30), 80, 2, checkTimeout, 1, 10);
+        Duration.ofHours(36), Duration.ofDays(45), 60, 3, checkTimeout, 1, 10);
   }
 }

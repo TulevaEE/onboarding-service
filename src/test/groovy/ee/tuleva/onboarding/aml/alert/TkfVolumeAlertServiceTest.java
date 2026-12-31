@@ -2,7 +2,7 @@ package ee.tuleva.onboarding.aml.alert;
 
 import static ee.tuleva.onboarding.aml.alert.AlertPartyType.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.aml.alert.AlertPartyType.PERSON;
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_15K_NEW_CLIENT;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_NEW_CLIENT;
 import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.IN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -46,7 +46,7 @@ class TkfVolumeAlertServiceTest {
   private TkfVolumeAggregate aggregate() {
     return new TkfVolumeAggregate(
         "38001010000",
-        new BigDecimal("15000.00"),
+        new BigDecimal("4000.00"),
         BigDecimal.ZERO,
         Instant.parse("2026-06-10T00:00:00Z"),
         null,
@@ -72,7 +72,7 @@ class TkfVolumeAlertServiceTest {
   }
 
   private final TkfVolumeAlert alert =
-      new TkfVolumeAlert(TKF_VOLUME_15K_NEW_CLIENT, IN, new BigDecimal("15000.00"), "2026-06");
+      new TkfVolumeAlert(TKF_VOLUME_NEW_CLIENT, IN, new BigDecimal("4000.00"), "2026-06");
 
   @Test
   @DisplayName("publishes an alert event and persists a dedup row for a qualifying aggregate")
@@ -81,7 +81,7 @@ class TkfVolumeAlertServiceTest {
     when(reader.readVolumeAggregates()).thenReturn(List.of(aggregate));
     when(evaluator.evaluate(aggregate)).thenReturn(List.of(alert));
     when(alertRepository.existsByPersonalIdAndAlertTypeAndDirectionAndWindowKey(
-            "38001010000", TKF_VOLUME_15K_NEW_CLIENT, IN, "2026-06"))
+            "38001010000", TKF_VOLUME_NEW_CLIENT, IN, "2026-06"))
         .thenReturn(false);
 
     service.checkAndAlert();
@@ -90,9 +90,9 @@ class TkfVolumeAlertServiceTest {
         ArgumentCaptor.forClass(AmlThresholdAlertEvent.class);
     verify(eventPublisher).publishEvent(eventCaptor.capture());
     AmlThresholdAlertEvent event = eventCaptor.getValue();
-    assertThat(event.getType()).isEqualTo(TKF_VOLUME_15K_NEW_CLIENT);
+    assertThat(event.getType()).isEqualTo(TKF_VOLUME_NEW_CLIENT);
     assertThat(event.getPersonalId()).isEqualTo("38001010000");
-    assertThat(event.getAmount()).isEqualByComparingTo("15000.00");
+    assertThat(event.getAmount()).isEqualByComparingTo("4000.00");
     assertThat(event.getReference()).isEqualTo("IN/2026-06");
 
     ArgumentCaptor<AmlTkfVolumeAlert> alertCaptor =
@@ -100,7 +100,7 @@ class TkfVolumeAlertServiceTest {
     verify(alertRepository).save(alertCaptor.capture());
     AmlTkfVolumeAlert saved = alertCaptor.getValue();
     assertThat(saved.getPersonalId()).isEqualTo("38001010000");
-    assertThat(saved.getAlertType()).isEqualTo(TKF_VOLUME_15K_NEW_CLIENT);
+    assertThat(saved.getAlertType()).isEqualTo(TKF_VOLUME_NEW_CLIENT);
     assertThat(saved.getDirection()).isEqualTo(IN);
     assertThat(saved.getWindowKey()).isEqualTo("2026-06");
     assertThat(saved.getAlertedAt()).isEqualTo(clock.instant());
@@ -132,7 +132,7 @@ class TkfVolumeAlertServiceTest {
     when(reader.readVolumeAggregates()).thenReturn(List.of(aggregate));
     when(evaluator.evaluate(aggregate)).thenReturn(List.of(alert));
     when(alertRepository.existsByPersonalIdAndAlertTypeAndDirectionAndWindowKey(
-            "38001010000", TKF_VOLUME_15K_NEW_CLIENT, IN, "2026-06"))
+            "38001010000", TKF_VOLUME_NEW_CLIENT, IN, "2026-06"))
         .thenReturn(true);
 
     service.checkAndAlert();

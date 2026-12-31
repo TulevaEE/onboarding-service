@@ -1,16 +1,11 @@
 The risk rules live in aml-service; this package asks it and records or acts on its answers. There
 is no switch back to the SQL in `database-administration` that computed them before.
 
-`EffectiveRiskLevels.riskLevel`, which the redemption verification job asks before a payout, asks
-aml-service's `GET /v1/risk-levels/effective/{personalCode}`, with the specialist's overrides and
-the related-persons chain applied; the person is high risk when any family's `effective` level is
-`HIGH`, even if another family's answer is unusable or missing. Otherwise an answer without a TKF
-level means the person is not assessed, whatever the III pillar level: a savings fund payout is
-TKF, and aml-service's nightly run decides everyone with a savings fund payment of their own, so
-no TKF level means no nightly check has assessed the person, such as one who paid in since the
-last run or holds units without a payment of their own. That is no failure and starts no quiet
-period; the verification job takes it as an unavailable risk level, but holds a PEP hit's payout
-with `PEP`, as below.
+`EffectiveRiskLevels.riskLevel` asks aml-service's `GET /v1/risk-levels/effective/{personalCode}`,
+and `EffectiveRiskLevels.isHighRiskCompany` asks
+`GET /v1/risk-levels/effective/companies/{registryCode}`. What the levels mean and how they are
+decided is documented in aml-service.
+
 The call has its own short timeouts, no retry of its own, and a plain `RestClient.builder()`
 rather than the application's, so no customizer (Sentry's span and breadcrumb interceptor, the
 observation one) sees the URL with the personal code in it. When aml-service cannot answer it
@@ -20,28 +15,10 @@ malformed personal code, or a parsed answer with a missing or unknown value) sto
 else (a timeout or I/O error, a body that stalls or cannot be read, a 5xx, a 3xx, any other 4xx)
 means aml-service itself is failing, and it then throws without asking for
 `QUIET_AFTER_AML_SERVICE_FAILED`, so a hanging aml-service costs one timeout per quiet period rather
-than one per person. The verification job retries an unavailable risk level until the screening
-deadline, then holds the payout with `RISK_LEVEL_UNAVAILABLE`, which the AML channel hears about
-with the request id. A PEP hit holds nothing on its own: its payout is held only when the risk
-level is high, and when the risk level is unavailable it is retried and then held with
-`RISK_LEVEL_UNAVAILABLE`, as for anyone else. A level that is not high counts for a PEP hit only
-when its TKF level was assessed after the hit's check was recorded. The assessment time is the
-`createdAt` of an `OVERRIDDEN` override in force, which sets the level, and otherwise the batch
-decision's `decidedAt`: the computed level comes from a batch decision, and the hit counts only
-from the next one. Until then, and whenever there is no assessment time, it is retried as an unavailable
-level and then held with `PEP`, not `RISK_LEVEL_UNAVAILABLE`, which stays for a level aml-service
-could not give. In dev and staging `DevRiskLevels` holds no person's or company's payout and counts
-its level as assessed now.
-
-`EffectiveRiskLevels.isHighRiskCompany` asks the same of a company's payout, onboarded or not,
-through `GET /v1/risk-levels/effective/companies/{registryCode}`; a company whose KYB re-screening
-is unavailable retries and is held with `SCREENING_UNAVAILABLE` without its risk level, as a person
-is. A company is not asked during a quiet period a person's failure started, but its own failures
-quiet no one: a failure on the company endpoint alone (one company's data, or an aml-service
-without the endpoint) would otherwise hold back every person after it, and the few companies cost
-at most a timeout each. Like a person's answer without a TKF level, a company's answer with no
-level is unavailable: aml-service's nightly run decides every company, so an empty answer means it
-has never been decided, such as one onboarded since the last run.
+than one per person. A company is not asked during a quiet period a person's failure started, but
+its own failures quiet no one: a failure on the company endpoint alone would otherwise hold back
+every person after it, and the few companies cost at most a timeout each. In dev and staging
+`DevRiskLevels` answers without asking aml-service.
 
 A person's KYC onboarding risk is assessed while they submit their KYC survey, by
 `AmlServiceKycChecker` asking aml-service's `POST /v1/kyc-onboarding/assessments`.
@@ -78,8 +55,7 @@ only to the hold the specialist saw, checked under the row lock
 (`RedemptionRequest.isReleasableAs`); otherwise the request stays held and the release is skipped.
 `by` and `reason` are stored verbatim in `reviewed_by` and `review_reason`: aml-service closes its
 alert by matching them. There is no acknowledgement: a released hold drops out of the answer. A
-frozen request (a sanctions hit) is released only through the admin endpoint, which refuses any
-other. A failed read applies nothing; one release's failure does not stop the others. In dev and
+frozen request is released only through the admin endpoint, which refuses any other. A failed read applies nothing; one release's failure does not stop the others. In dev and
 staging `DevRedemptionReleases` answers no releases.
 
 The population register wants a natural person in `X-Road-UserId`, even for a query nobody started

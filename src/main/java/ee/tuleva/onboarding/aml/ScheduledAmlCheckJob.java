@@ -19,7 +19,11 @@ public class ScheduledAmlCheckJob {
   @SchedulerLock(name = "ScheduledAmlCheckJob_run", lockAtMostFor = "6h", lockAtLeastFor = "30m")
   public void run() {
     amlBatchScreener.runAmlChecksOnThirdPillarCustomers();
-    amlBatchScreener.runAmlChecksOnSavingsFundCustomers();
+    try {
+      amlBatchScreener.runAmlChecksOnSavingsFundCustomers();
+    } finally {
+      amlBatchScreener.runAmlChecksOnAdditionalPersons();
+    }
   }
 
   @Scheduled(

@@ -11,7 +11,7 @@ import static ee.tuleva.onboarding.aml.alert.TkfFlowDirection.*
 
 class TkfVolumeEvaluatorSpec extends Specification {
 
-  def evaluator = new TkfVolumeEvaluator()
+  def evaluator = new TkfVolumeEvaluator(new TkfVolumeAlertProperties(4000.00, 9000.00))
 
   static final Instant FLOW = Instant.parse("2026-06-10T00:00:00Z")
 
@@ -40,20 +40,20 @@ class TkfVolumeEvaluatorSpec extends Specification {
 
     where:
     inCrm | existing | depMonth | redMonth || expected
-    // 15k new client, deposits/month, >= (requires presence in CRM)
-    true  | false    | 15000.00 | 0.00     || [[TKF_VOLUME_15K_NEW_CLIENT, IN]]
-    true  | false    | 14999.99 | 0.00     || []
-    true  | true     | 15000.00 | 0.00     || []
-    // not in CRM snapshot -> no 15k/30k (matches dashboard INNER JOIN, C1 limitation)
-    false | false    | 15000.00 | 0.00     || []
-    // 30k existing client, per direction, >=
-    true  | true     | 30000.00 | 0.00     || [[TKF_VOLUME_30K_EXISTING_CLIENT, IN]]
-    true  | true     | 0.00     | 30000.00 || [[TKF_VOLUME_30K_EXISTING_CLIENT, OUT]]
-    true  | true     | 29999.99 | 29999.99 || []
+    // new client, deposits/month, >= (requires presence in CRM)
+    true  | false    | 4000.00  | 0.00     || [[TKF_VOLUME_NEW_CLIENT, IN]]
+    true  | false    | 3999.99  | 0.00     || []
+    true  | true     | 4000.00  | 0.00     || []
+    // not in CRM snapshot -> no monthly alert (matches dashboard INNER JOIN, C1 limitation)
+    false | false    | 4000.00  | 0.00     || []
+    // existing client, per direction, >=
+    true  | true     | 9000.00  | 0.00     || [[TKF_VOLUME_EXISTING_CLIENT, IN]]
+    true  | true     | 0.00     | 9000.00  || [[TKF_VOLUME_EXISTING_CLIENT, OUT]]
+    true  | true     | 8999.99  | 8999.99  || []
   }
 
   @Unroll
-  def "raises only the monthly alerts for monthly flows above 49k: existing=#existing depMonth=#depMonth redMonth=#redMonth -> #expected"() {
+  def "raises only the monthly alerts for monthly flows far above both limits: existing=#existing depMonth=#depMonth redMonth=#redMonth -> #expected"() {
     given:
     def agg = aggregate(depMonth: depMonth, redMonth: redMonth, existing: existing, review: null)
 
@@ -62,24 +62,24 @@ class TkfVolumeEvaluatorSpec extends Specification {
 
     where:
     existing | depMonth | redMonth || expected
-    false    | 50000.00 | 0.00     || [[TKF_VOLUME_15K_NEW_CLIENT, IN]]
-    true     | 50000.00 | 60000.00 || [[TKF_VOLUME_30K_EXISTING_CLIENT, IN], [TKF_VOLUME_30K_EXISTING_CLIENT, OUT]]
+    false    | 50000.00 | 0.00     || [[TKF_VOLUME_NEW_CLIENT, IN]]
+    true     | 50000.00 | 60000.00 || [[TKF_VOLUME_EXISTING_CLIENT, IN], [TKF_VOLUME_EXISTING_CLIENT, OUT]]
   }
 
   def "carries window amount and window key on each alert"() {
     given:
-    def agg = aggregate(depMonth: 31000.00, redMonth: 32000.00, existing: true, review: null)
+    def agg = aggregate(depMonth: 9100.00, redMonth: 9200.00, existing: true, review: null)
 
     when:
     def alerts = evaluator.evaluate(agg)
 
     then:
-    with(alerts.find { it.type() == TKF_VOLUME_30K_EXISTING_CLIENT && it.direction() == IN }) {
-      amount() == 31000.00
+    with(alerts.find { it.type() == TKF_VOLUME_EXISTING_CLIENT && it.direction() == IN }) {
+      amount() == 9100.00
       windowKey() == "2026-06"
     }
-    with(alerts.find { it.type() == TKF_VOLUME_30K_EXISTING_CLIENT && it.direction() == OUT }) {
-      amount() == 32000.00
+    with(alerts.find { it.type() == TKF_VOLUME_EXISTING_CLIENT && it.direction() == OUT }) {
+      amount() == 9200.00
       windowKey() == "2026-06"
     }
   }
@@ -87,7 +87,7 @@ class TkfVolumeEvaluatorSpec extends Specification {
   @Unroll
   def "suppresses a monthly alert reviewed after the breaching deposit (review=#review -> #alertCount alerts)"() {
     given:
-    def agg = aggregate(depMonth: 31000.00, redMonth: 0.00, existing: true, review: review)
+    def agg = aggregate(depMonth: 9100.00, redMonth: 0.00, existing: true, review: review)
 
     expect:
     evaluator.evaluate(agg).size() == alertCount
@@ -106,7 +106,7 @@ class TkfVolumeEvaluatorSpec extends Specification {
     def beforeReview = Instant.parse("2026-06-10T00:00:00Z")
     def afterReview = Instant.parse("2026-06-20T00:00:00Z")
     def agg = aggregate(
-        depMonth: 31000.00, redMonth: 31000.00, existing: true,
+        depMonth: 9100.00, redMonth: 9100.00, existing: true,
         lastDeposit: dr ? beforeReview : afterReview,
         lastRedemption: rr ? beforeReview : afterReview,
         review: review)

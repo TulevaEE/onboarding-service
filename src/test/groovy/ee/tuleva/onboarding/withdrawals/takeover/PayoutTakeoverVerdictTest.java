@@ -14,64 +14,71 @@ import org.junit.jupiter.api.Test;
 
 class PayoutTakeoverVerdictTest {
 
-  private static final int TWO_SIGNALS_HOLD = 2;
+  private static final int SIGNALS_THAT_HOLD = 3;
 
   @Test
-  void twoFiredSignalsWouldHoldThePayout() {
+  void asManyFiredSignalsAsHoldAPayoutWouldHoldIt() {
     assertThat(
-            PayoutTakeoverVerdict.of(Set.of(NEW_IBAN, CONTACT_CHANGED), Set.of(), TWO_SIGNALS_HOLD))
+            PayoutTakeoverVerdict.of(
+                Set.of(NEW_IBAN, CONTACT_CHANGED, LARGE_PAYOUT), Set.of(), SIGNALS_THAT_HOLD))
         .isEqualTo(WOULD_HOLD);
   }
 
   @Test
-  void twoFiredSignalsWouldHoldThePayoutEvenWhenAnotherCheckFailed() {
+  void asManyFiredSignalsAsHoldAPayoutWouldHoldItEvenWhenAnotherCheckFailed() {
     assertThat(
             PayoutTakeoverVerdict.of(
-                Set.of(LARGE_PAYOUT, FOREIGN_COUNTRY), Set.of(NEW_IBAN), TWO_SIGNALS_HOLD))
+                Set.of(LARGE_PAYOUT, FOREIGN_COUNTRY, CONTACT_CHANGED),
+                Set.of(NEW_IBAN),
+                SIGNALS_THAT_HOLD))
         .isEqualTo(WOULD_HOLD);
   }
 
   @Test
-  void oneFiredSignalAndAFailedCheckLeaveTheVerdictIncomplete() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(NEW_IBAN), Set.of(LARGE_PAYOUT), TWO_SIGNALS_HOLD))
-        .isEqualTo(INCOMPLETE);
-  }
-
-  @Test
-  void aFailedCheckWithNoSignalFiredWouldSendThePayoutAsItCouldNotHaveHeldItEvenIfItFired() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(), Set.of(CONTACT_CHANGED), TWO_SIGNALS_HOLD))
-        .isEqualTo(WOULD_SEND);
-  }
-
-  @Test
-  void twoFailedChecksWithNoSignalFiredLeaveTheVerdictIncomplete() {
+  void firedSignalsThatOnlyAFailedCheckCouldMakeEnoughLeaveTheVerdictIncomplete() {
     assertThat(
             PayoutTakeoverVerdict.of(
-                Set.of(), Set.of(CONTACT_CHANGED, LARGE_PAYOUT), TWO_SIGNALS_HOLD))
+                Set.of(NEW_IBAN, CONTACT_CHANGED), Set.of(LARGE_PAYOUT), SIGNALS_THAT_HOLD))
         .isEqualTo(INCOMPLETE);
   }
 
   @Test
-  void oneFiredSignalAndAFailedCheckWouldSendThePayoutWhenThreeSignalsHoldIt() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(NEW_IBAN), Set.of(LARGE_PAYOUT), 3))
+  void aFailedCheckWouldSendThePayoutWhenItCouldNotHaveHeldItEvenIfItFired() {
+    assertThat(
+            PayoutTakeoverVerdict.of(Set.of(NEW_IBAN), Set.of(CONTACT_CHANGED), SIGNALS_THAT_HOLD))
         .isEqualTo(WOULD_SEND);
   }
 
   @Test
-  void oneFiredSignalWithEveryCheckAnsweredWouldSendThePayout() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(FOREIGN_COUNTRY), Set.of(), TWO_SIGNALS_HOLD))
+  void asManyFailedChecksAsHoldAPayoutWithNoSignalFiredLeaveTheVerdictIncomplete() {
+    assertThat(
+            PayoutTakeoverVerdict.of(
+                Set.of(), Set.of(CONTACT_CHANGED, LARGE_PAYOUT, NEW_IBAN), SIGNALS_THAT_HOLD))
+        .isEqualTo(INCOMPLETE);
+  }
+
+  @Test
+  void oneFiredSignalTooFewWithEveryCheckAnsweredWouldSendThePayout() {
+    assertThat(
+            PayoutTakeoverVerdict.of(
+                Set.of(FOREIGN_COUNTRY, NEW_IBAN), Set.of(), SIGNALS_THAT_HOLD))
         .isEqualTo(WOULD_SEND);
   }
 
   @Test
   void noFiredSignalWouldSendThePayout() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(), Set.of(), TWO_SIGNALS_HOLD))
+    assertThat(PayoutTakeoverVerdict.of(Set.of(), Set.of(), SIGNALS_THAT_HOLD))
         .isEqualTo(WOULD_SEND);
   }
 
   @Test
+  void moreFiredSignalsThanHoldAPayoutWouldHoldItToo() {
+    assertThat(PayoutTakeoverVerdict.of(Set.of(NEW_IBAN, CONTACT_CHANGED), Set.of(), 1))
+        .isEqualTo(WOULD_HOLD);
+  }
+
+  @Test
   void theNumberOfSignalsThatWouldHoldAPayoutIsAThreshold() {
-    assertThat(PayoutTakeoverVerdict.of(Set.of(NEW_IBAN, CONTACT_CHANGED), Set.of(), 3))
-        .isEqualTo(WOULD_SEND);
+    assertThat(PayoutTakeoverVerdict.of(Set.of(NEW_IBAN), Set.of(), 1)).isEqualTo(WOULD_HOLD);
   }
 }

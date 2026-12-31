@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.mandate.batch.MandateBatchStatus.SIGNED;
 import static ee.tuleva.onboarding.mandate.details.BankAccountDetails.BankAccountType.ESTONIAN;
 import static ee.tuleva.onboarding.pillar.Pillar.THIRD;
 import static ee.tuleva.onboarding.withdrawals.takeover.CheckFailure.NOT_DETERMINABLE;
+import static ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverVerdict.INCOMPLETE;
 import static ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverVerdict.WOULD_HOLD;
 import static ee.tuleva.onboarding.withdrawals.takeover.SignedPayoutBatchFixture.SIGNED_AT;
 import static ee.tuleva.onboarding.withdrawals.takeover.TakeoverSignal.CONTACT_CHANGED;
@@ -141,7 +142,7 @@ class PayoutTakeoverMeasurementIT {
         .isEqualTo(
             MandateBatchTakeoverCheck.builder()
                 .signals(Set.of(LARGE_PAYOUT, NEW_IBAN))
-                .verdict(WOULD_HOLD)
+                .verdict(INCOMPLETE)
                 .failedChecks(Map.of(FOREIGN_COUNTRY, NOT_DETERMINABLE))
                 .build());
   }

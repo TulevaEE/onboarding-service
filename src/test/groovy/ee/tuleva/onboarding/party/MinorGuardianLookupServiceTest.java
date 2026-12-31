@@ -109,9 +109,74 @@ class MinorGuardianLookupServiceTest {
                 NOW,
                 MESSAGE_ID,
                 Set.of(
-                    new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY),
-                    new LookedUpGuardian(MOTHER, PERSONAL_CUSTODY),
-                    new LookedUpGuardian(FATHER, PERSONAL_CUSTODY))));
+                    new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY, null, null),
+                    new LookedUpGuardian(MOTHER, PERSONAL_CUSTODY, null, null),
+                    new LookedUpGuardian(FATHER, PERSONAL_CUSTODY, null, null))));
+  }
+
+  @Test
+  void storesTheNameTheRegisterGivesOfEachCustodyHolderOnlyWhereItGivesBothParts() {
+    holders(MINOR);
+    given(populationRegisterClient.fetchGuardians(REQUESTER, MINOR))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                List.of(
+                    new Guardian(MOTHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mari", "Maasikas"),
+                    new Guardian(FATHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mati", " ")),
+                MESSAGE_ID));
+
+    service.lookUpMinorThirdPillarHolders(REQUESTER, 10, ZERO);
+
+    assertThat(repository.findById(MINOR).orElseThrow().getGuardians())
+        .containsExactlyInAnyOrder(
+            new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY, "Mari", "Maasikas"),
+            new LookedUpGuardian(FATHER, PROPERTY_CUSTODY, null, null));
+  }
+
+  @Test
+  void storesACustodyTheRegisterNamesTwiceOnceWithTheNameItGivesOnEitherLine() {
+    holders(MINOR);
+    given(populationRegisterClient.fetchGuardians(REQUESTER, MINOR))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                List.of(
+                    guardian(MOTHER, PROPERTY_CUSTODY),
+                    new Guardian(MOTHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mari", "Maasikas"),
+                    guardian(MOTHER, PERSONAL_CUSTODY)),
+                MESSAGE_ID));
+
+    var run = service.lookUpMinorThirdPillarHolders(REQUESTER, 10, ZERO);
+
+    assertThat(run).isEqualTo(new MinorGuardianLookupRun(1, 0, 0));
+    assertThat(repository.findById(MINOR).orElseThrow().getGuardians())
+        .containsExactlyInAnyOrder(
+            new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY, "Mari", "Maasikas"),
+            new LookedUpGuardian(MOTHER, PERSONAL_CUSTODY, "Mari", "Maasikas"));
+  }
+
+  @Test
+  void keepsTheRecordedNameOfAGuardianTheNextAnswerDoesNotName() {
+    given(populationRegisterClient.fetchGuardians(REQUESTER, MINOR))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                List.of(
+                    new Guardian(MOTHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mari", "Maasikas"),
+                    new Guardian(FATHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mati", "Maasikas")),
+                MESSAGE_ID))
+        .willReturn(
+            new PopulationRegisterResult<>(
+                List.of(
+                    guardian(MOTHER, PROPERTY_CUSTODY),
+                    new Guardian(FATHER, PROPERTY_CUSTODY, VALID, ALIVE, "Mati", "Tamm")),
+                MESSAGE_ID));
+
+    service.lookUpChild(REQUESTER, MINOR);
+    service.lookUpChild(REQUESTER, MINOR);
+
+    assertThat(repository.findById(MINOR).orElseThrow().getGuardians())
+        .containsExactlyInAnyOrder(
+            new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY, "Mari", "Maasikas"),
+            new LookedUpGuardian(FATHER, PROPERTY_CUSTODY, "Mati", "Tamm"));
   }
 
   @Test
@@ -129,7 +194,7 @@ class MinorGuardianLookupServiceTest {
     service.lookUpMinorThirdPillarHolders(REQUESTER, 10, ZERO);
 
     assertThat(repository.findById(MINOR).orElseThrow().getGuardians())
-        .containsExactly(new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY));
+        .containsExactly(new LookedUpGuardian(MOTHER, PROPERTY_CUSTODY, null, null));
   }
 
   @Test
@@ -262,8 +327,8 @@ class MinorGuardianLookupServiceTest {
     assertThat(guardians).isEqualTo(new ChildGuardianLookup(1));
     assertThat(repository.findById(MINOR).orElseThrow().getGuardians())
         .containsExactlyInAnyOrder(
-            new LookedUpGuardian(FATHER, PROPERTY_CUSTODY),
-            new LookedUpGuardian(FATHER, PERSONAL_CUSTODY));
+            new LookedUpGuardian(FATHER, PROPERTY_CUSTODY, null, null),
+            new LookedUpGuardian(FATHER, PERSONAL_CUSTODY, null, null));
     verify(heldLock, times(2)).unlock();
   }
 
@@ -309,7 +374,7 @@ class MinorGuardianLookupServiceTest {
     holders(MINOR, OTHER_MINOR, TURNED_ADULT, ADULT, NOT_AN_ESTONIAN_CODE);
     given(populationRegisterClient.fetchGuardians(REQUESTER, MINOR))
         .willReturn(new PopulationRegisterResult<>(List.of(), MESSAGE_ID));
-    repository.save(GuardianLookup.of(OTHER_MINOR, noGuardians(), NOW));
+    repository.save(GuardianLookup.of(OTHER_MINOR, noGuardians(), Set.of(), NOW));
 
     var run = service.backfillMinorThirdPillarHolders(REQUESTER, 10, ZERO);
 

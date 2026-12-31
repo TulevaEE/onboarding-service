@@ -3,7 +3,7 @@ package ee.tuleva.onboarding.withdrawals.takeover;
 import static ee.tuleva.onboarding.mandate.batch.MandateBatchStatus.SIGNED;
 import static ee.tuleva.onboarding.mandate.details.BankAccountDetails.BankAccountType.ESTONIAN;
 import static ee.tuleva.onboarding.pillar.Pillar.THIRD;
-import static ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverVerdict.WOULD_HOLD;
+import static ee.tuleva.onboarding.withdrawals.takeover.PayoutTakeoverVerdict.WOULD_SEND;
 import static ee.tuleva.onboarding.withdrawals.takeover.SignedPayoutBatchFixture.SIGNED_AT;
 import static ee.tuleva.onboarding.withdrawals.takeover.TakeoverSignal.FOREIGN_COUNTRY;
 import static ee.tuleva.onboarding.withdrawals.takeover.TakeoverSignal.LARGE_PAYOUT;
@@ -123,7 +123,7 @@ class PayoutTakeoverMeasurementOffThreadIT {
             MandateBatchTakeoverCheck.builder()
                 .mandateBatchId(signing.getMandateBatch().getId())
                 .signals(Set.of(LARGE_PAYOUT, FOREIGN_COUNTRY))
-                .verdict(WOULD_HOLD)
+                .verdict(WOULD_SEND)
                 .failedChecks(Map.of())
                 .build());
   }

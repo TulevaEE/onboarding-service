@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.savings.fund.redemption;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.party.PartyId.Type.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.party.PartyId.Type.PERSON;
+import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionHoldPropertiesFixture.redemptionHoldProperties;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionRequestFixture.redemptionRequestFixture;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding.REQUESTED_FROM_ANOTHER_COUNTRY;
 import static ee.tuleva.onboarding.savings.fund.redemption.RedemptionVerdict.CountryFinding.REQUEST_COUNTRY_UNKNOWN;
@@ -21,9 +22,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -43,7 +44,14 @@ class RequestCountryCheckTest {
   @Mock private UserService userService;
   @Mock private ResidenceHistoryRepository residenceHistoryRepository;
 
-  @InjectMocks private RequestCountryCheck requestCountryCheck;
+  private RequestCountryCheck requestCountryCheck;
+
+  @BeforeEach
+  void setUp() {
+    requestCountryCheck =
+        new RequestCountryCheck(
+            userService, residenceHistoryRepository, redemptionHoldProperties());
+  }
 
   @Test
   void findsNothingForARequestFromTheCountryTheRequesterLives() {
@@ -100,8 +108,8 @@ class RequestCountryCheckTest {
   }
 
   @Test
-  void findsAResidenceChangedWithinTheThirtyDaysBeforeTheRequest() {
-    givenOwnResidence(declared("EE", daysBefore(400)), declared("FI", daysBefore(29)));
+  void findsAResidenceChangedInsideTheWindowBeforeTheRequest() {
+    givenOwnResidence(declared("EE", daysBefore(400)), declared("FI", daysBefore(49)));
 
     assertThat(requestCountryCheck.findings(ownRequest(FROM_FINLAND)))
         .containsExactly(RESIDENCE_RECENTLY_CHANGED);
@@ -116,8 +124,15 @@ class RequestCountryCheckTest {
   }
 
   @Test
-  void findsNoRecentChangeForAResidenceChangedMoreThanThirtyDaysBeforeTheRequest() {
-    givenOwnResidence(declared("EE", daysBefore(400)), declared("FI", daysBefore(31)));
+  void findsNoRecentChangeForAResidenceChangedBeforeTheWindow() {
+    givenOwnResidence(declared("EE", daysBefore(400)), declared("FI", daysBefore(51)));
+
+    assertThat(requestCountryCheck.findings(ownRequest(FROM_FINLAND))).isEmpty();
+  }
+
+  @Test
+  void findsNoRecentChangeForAResidenceChangedExactlyAtTheStartOfTheWindow() {
+    givenOwnResidence(declared("EE", daysBefore(400)), declared("FI", daysBefore(50)));
 
     assertThat(requestCountryCheck.findings(ownRequest(FROM_FINLAND))).isEmpty();
   }

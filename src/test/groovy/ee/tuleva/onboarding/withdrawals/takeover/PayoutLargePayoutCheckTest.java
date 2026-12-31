@@ -27,32 +27,32 @@ class PayoutLargePayoutCheckTest {
   private final PayoutLargePayoutCheck check =
       new PayoutLargePayoutCheck(
           new PayoutTakeoverProperties(
-              Duration.ofHours(72), Duration.ofDays(30), 80, 2, Duration.ofSeconds(5), 2, 100));
+              Duration.ofHours(36), Duration.ofDays(45), 60, 3, Duration.ofSeconds(5), 2, 100));
 
   @Test
-  void aSecondPillarWithdrawalOfMoreThanEightyPercentIsLarge() {
-    assertThat(check.measure(withdrawing(withdrawal(SECOND, WORLD_STOCKS, 81))))
-        .isEqualTo(new LargePayoutMeasurement(81, true));
+  void aSecondPillarWithdrawalOfOnePercentMoreThanTheLimitIsLarge() {
+    assertThat(check.measure(withdrawing(withdrawal(SECOND, WORLD_STOCKS, 61))))
+        .isEqualTo(new LargePayoutMeasurement(61, true));
   }
 
   @Test
-  void aSecondPillarWithdrawalOfEightyPercentIsNotLarge() {
-    assertThat(check.measure(withdrawing(withdrawal(SECOND, WORLD_STOCKS, 80))))
-        .isEqualTo(new LargePayoutMeasurement(80, false));
+  void aSecondPillarWithdrawalOfExactlyTheLimitIsNotLarge() {
+    assertThat(check.measure(withdrawing(withdrawal(SECOND, WORLD_STOCKS, 60))))
+        .isEqualTo(new LargePayoutMeasurement(60, false));
   }
 
   @Test
-  void aThirdPillarWithdrawalOfMoreThanEightyPercentIsLarge() {
-    assertThat(check.measure(withdrawing(withdrawal(THIRD, THIRD_PILLAR, 81))))
-        .isEqualTo(new LargePayoutMeasurement(81, true));
+  void aThirdPillarWithdrawalOfOnePercentMoreThanTheLimitIsLarge() {
+    assertThat(check.measure(withdrawing(withdrawal(THIRD, THIRD_PILLAR, 61))))
+        .isEqualTo(new LargePayoutMeasurement(61, true));
   }
 
   @Test
   void aThirdPillarWithdrawalIsJudgedByItsPercentageAndNotByItsUnits() {
-    var manyUnits = new FundWithdrawalAmount(THIRD_PILLAR, 80, new BigDecimal("1000000000"));
+    var manyUnits = new FundWithdrawalAmount(THIRD_PILLAR, 60, new BigDecimal("1000000000"));
 
     assertThat(check.measure(withdrawing(withdrawal(THIRD, manyUnits))))
-        .isEqualTo(new LargePayoutMeasurement(80, false));
+        .isEqualTo(new LargePayoutMeasurement(60, false));
   }
 
   @Test
@@ -65,12 +65,12 @@ class PayoutLargePayoutCheckTest {
   }
 
   @Test
-  void withdrawalsFromTheSameFundOfEightyPercentInTotalAreNotLarge() {
+  void withdrawalsFromTheSameFundOfExactlyTheLimitInTotalAreNotLarge() {
     assertThat(
             check.measure(
                 withdrawing(
-                    withdrawal(THIRD, THIRD_PILLAR, 10), withdrawal(THIRD, THIRD_PILLAR, 70))))
-        .isEqualTo(new LargePayoutMeasurement(80, false));
+                    withdrawal(THIRD, THIRD_PILLAR, 10), withdrawal(THIRD, THIRD_PILLAR, 50))))
+        .isEqualTo(new LargePayoutMeasurement(60, false));
   }
 
   @Test
@@ -106,11 +106,11 @@ class PayoutLargePayoutCheckTest {
   void theLargestCombinedPercentageIsRecorded() {
     var row = MandateBatchTakeoverCheck.builder();
 
-    new LargePayoutMeasurement(81, true).recordIn(row);
+    new LargePayoutMeasurement(61, true).recordIn(row);
 
     assertThat(row.build())
         .usingRecursiveComparison()
-        .isEqualTo(MandateBatchTakeoverCheck.builder().maxWithdrawalPercentage(81).build());
+        .isEqualTo(MandateBatchTakeoverCheck.builder().maxWithdrawalPercentage(61).build());
   }
 
   private static SignedPayoutBatch withdrawing(PartialWithdrawalMandateDetails... withdrawals) {

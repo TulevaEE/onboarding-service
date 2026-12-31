@@ -2,7 +2,7 @@ package ee.tuleva.onboarding.aml.alert;
 
 import static ee.tuleva.onboarding.aml.alert.AlertPartyType.LEGAL_ENTITY;
 import static ee.tuleva.onboarding.aml.alert.AlertPartyType.PERSON;
-import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_15K_NEW_CLIENT;
+import static ee.tuleva.onboarding.aml.alert.AmlAlertType.TKF_VOLUME_NEW_CLIENT;
 import static ee.tuleva.onboarding.auth.UserFixture.sampleUser;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.AML;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -43,16 +43,11 @@ class AmlAlertNotifierTest {
 
     notifier.onAmlThresholdAlert(
         new AmlThresholdAlertEvent(
-            this,
-            TKF_VOLUME_15K_NEW_CLIENT,
-            "38001010000",
-            new BigDecimal("6001.00"),
-            "7",
-            PERSON));
+            this, TKF_VOLUME_NEW_CLIENT, "38001010000", new BigDecimal("6001.00"), "7", PERSON));
 
     verify(notificationService)
         .sendMessage(
-            "AML alert: TKF_VOLUME_15K_NEW_CLIENT, userId=%s, amount=6001.00, ref=7"
+            "AML alert: TKF_VOLUME_NEW_CLIENT, userId=%s, amount=6001.00, ref=7"
                 .formatted(user.getId()),
             AML);
   }
@@ -64,16 +59,10 @@ class AmlAlertNotifierTest {
 
     notifier.onAmlThresholdAlert(
         new AmlThresholdAlertEvent(
-            this,
-            TKF_VOLUME_15K_NEW_CLIENT,
-            "38001010000",
-            new BigDecimal("6001.00"),
-            "7",
-            PERSON));
+            this, TKF_VOLUME_NEW_CLIENT, "38001010000", new BigDecimal("6001.00"), "7", PERSON));
 
     verify(notificationService)
-        .sendMessage(
-            "AML alert: TKF_VOLUME_15K_NEW_CLIENT, userId=null, amount=6001.00, ref=7", AML);
+        .sendMessage("AML alert: TKF_VOLUME_NEW_CLIENT, userId=null, amount=6001.00, ref=7", AML);
   }
 
   @Test
@@ -81,7 +70,7 @@ class AmlAlertNotifierTest {
     notifier.onAmlThresholdAlert(
         new AmlThresholdAlertEvent(
             this,
-            TKF_VOLUME_15K_NEW_CLIENT,
+            TKF_VOLUME_NEW_CLIENT,
             "12345678",
             new BigDecimal("100000.00"),
             "IN/2026-06",
@@ -89,7 +78,7 @@ class AmlAlertNotifierTest {
 
     verify(notificationService)
         .sendMessage(
-            "AML alert: TKF_VOLUME_15K_NEW_CLIENT, code=12345678, amount=100000.00, ref=IN/2026-06",
+            "AML alert: TKF_VOLUME_NEW_CLIENT, code=12345678, amount=100000.00, ref=IN/2026-06",
             AML);
     verifyNoInteractions(userService);
   }
@@ -107,7 +96,7 @@ class AmlAlertNotifierTest {
                 notifier.onAmlThresholdAlert(
                     new AmlThresholdAlertEvent(
                         this,
-                        TKF_VOLUME_15K_NEW_CLIENT,
+                        TKF_VOLUME_NEW_CLIENT,
                         "38001010000",
                         new BigDecimal("6001.00"),
                         "7",

@@ -17,6 +17,14 @@ public class LatestKybSurveyInputs {
     return kybSurveyRepository.existsByRegistryCode(registryCode);
   }
 
+  public boolean isSubmittedBy(String personalCode, String registryCode) {
+    return kybSurveyRepository
+        .findTopByRegistryCodeOrderByCreatedTimeDesc(registryCode)
+        .flatMap(survey -> userRepository.findById(survey.getUserId()))
+        .map(applicant -> personalCode.equals(applicant.getPersonalCode()))
+        .orElse(false);
+  }
+
   public KybSurveyInputs findByRegistryCode(String registryCode) {
     var survey =
         kybSurveyRepository

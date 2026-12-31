@@ -10,6 +10,7 @@ import ee.tuleva.onboarding.company.BoardMembershipService;
 import ee.tuleva.onboarding.company.Company;
 import ee.tuleva.onboarding.company.CompanyRepository;
 import ee.tuleva.onboarding.kyb.RegistryCode;
+import ee.tuleva.onboarding.kyb.survey.LatestKybSurveyInputs;
 import ee.tuleva.onboarding.savings.SavingsFundOnboardingStatus;
 import ee.tuleva.onboarding.savings.TkfOnboardingDecision.Review;
 import java.util.Optional;
@@ -27,14 +28,20 @@ public class LegalEntitySavingsFundOnboardingService {
   private final BoardMembershipService boardMembershipService;
   private final SavingsFundOnboardingRepository onboardingRepository;
   private final CompanyRepository companyRepository;
+  private final LatestKybSurveyInputs latestKybSurveyInputs;
   private final ApplicationEventPublisher eventPublisher;
 
   public Optional<SavingsFundOnboardingStatus> getOnboardingStatus(
       String personalCode, String registryCode) {
-    if (!boardMembershipService.isBoardMember(personalCode, registryCode)) {
+    if (!isBoardMemberOrApplicant(personalCode, registryCode)) {
       return Optional.empty();
     }
     return onboardingRepository.findStatus(registryCode, LEGAL_ENTITY);
+  }
+
+  private boolean isBoardMemberOrApplicant(String personalCode, String registryCode) {
+    return boardMembershipService.isBoardMember(personalCode, registryCode)
+        || latestKybSurveyInputs.isSubmittedBy(personalCode, registryCode);
   }
 
   public boolean isOnboardingCompleted(String personalCode, String registryCode) {

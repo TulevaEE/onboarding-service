@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.investment.report.ReportType.R21_RAVA;
 import static ee.tuleva.onboarding.investment.report.ReportType.R45;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepOverridesFixture.noOverrides;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
@@ -48,7 +49,9 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingPrice
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR16;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR45;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
+import ee.tuleva.onboarding.investment.transaction.InputGateFailure.RegisterNotRefreshed;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositionReport;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
 import ee.tuleva.onboarding.savings.FundNavQueryService;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
@@ -432,7 +435,33 @@ class TradePrepInputGatesIT {
     TransactionCommand command =
         TransactionCommand.builder().id(8L).fund(TKF100).asOfDate(WEDNESDAY).build();
 
-    assertThatCode(() -> gates.verify(command)).doesNotThrowAnyException();
+    assertThatCode(() -> gates.verify(command, refreshed())).doesNotThrowAnyException();
+  }
+
+  @Test
+  void aHoldingStopAfterARefreshThatCouldNotRunNamesTheUnrebuiltRegisterBeforeItIsRecorded() {
+    positionReport(TKF100, TUESDAY);
+    var mismatch =
+        new HoldingMismatch("IE00BFG1TM61", TUESDAY, new BigDecimal("1000"), new BigDecimal("990"));
+    given(positionGate.check(TKF100, TUESDAY, noOverrides()))
+        .willReturn(new PositionCheck(List.of(mismatch), List.of()));
+    TransactionCommand command =
+        TransactionCommand.builder().id(9L).fund(TKF100).asOfDate(WEDNESDAY).build();
+    var refresh = CostBasisRefresh.lockNotTaken();
+
+    assertThatThrownBy(() -> gates.verify(command, refresh))
+        .isInstanceOfSatisfying(
+            TradePrepInputGateException.class,
+            stopped ->
+                assertThat(stopped.stop())
+                    .isEqualTo(
+                        new StoppedByInputGates(
+                            TKF100,
+                            WEDNESDAY,
+                            List.of(
+                                mismatch,
+                                new RegisterNotRefreshed(
+                                    refresh.staleLedgerNote().orElseThrow())))));
   }
 
   @Test
@@ -450,7 +479,7 @@ class TradePrepInputGatesIT {
                 new StalePositionReport(LocalDate.of(2026, 11, 16), TUESDAY),
                 new MissingR45(WEDNESDAY, TUESDAY)));
 
-    assertThatThrownBy(() -> gates.verify(command))
+    assertThatThrownBy(() -> gates.verify(command, refreshed()))
         .isInstanceOfSatisfying(
             TradePrepInputGateException.class,
             stopped -> assertThat(stopped.stop()).isEqualTo(stop));

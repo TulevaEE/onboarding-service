@@ -9,6 +9,7 @@ import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingR45;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.MissingReport;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.NoR45Loaded;
 import ee.tuleva.onboarding.investment.transaction.InputGateFailure.StalePositionReport;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.time.LocalDate;
 import java.util.List;
@@ -30,12 +31,13 @@ class TradePrepInputGates {
   private final TradePrepPositionGate positionGate;
   private final TradePrepPevaRavaGate pevaRavaGate;
 
-  GateCheck verify(TransactionCommand command) {
+  GateCheck verify(TransactionCommand command, CostBasisRefresh registerRefresh) {
     GateCheck check =
         check(command.getFund(), command.getAsOfDate(), TradePrepOverrides.of(command));
     if (!check.failures().isEmpty()) {
       throw new TradePrepInputGateException(
-          new StoppedByInputGates(command.getFund(), command.getAsOfDate(), check.failures()));
+          new StoppedByInputGates(command.getFund(), command.getAsOfDate(), check.failures())
+              .noting(registerRefresh));
     }
     return check;
   }

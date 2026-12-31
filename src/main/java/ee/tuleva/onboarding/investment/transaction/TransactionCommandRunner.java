@@ -28,6 +28,7 @@ class TransactionCommandRunner {
   private final TradePrepInputGateNotifier inputGateNotifier;
   private final TradePrepSummaryNotifier summaryNotifier;
   private final EntityManager entityManager;
+  private final RefreshedRegisterPreparation refreshedRegisterPreparation;
 
   TransactionCommandResponse createAndProcess(
       CreateTransactionCommandRequest request, Actor actor) {
@@ -87,14 +88,17 @@ class TransactionCommandRunner {
     CommandOutcome outcome = processedOrSummarisedAsFailed(command, prepared);
     prepared.add(new PreparedFund(command, outcome));
     return TransactionCommandResponse.from(
-        command, outcome.orders(), outcome.gateFailures(), snapshotOf(command));
+        command,
+        outcome.orders(),
+        outcome.gateFailures(),
+        TransactionAuditEvent.snapshotOf(command, auditEventRepository));
   }
 
   private CommandOutcome processedOrSummarisedAsFailed(
       TransactionCommand command, List<PreparedFund> prepared) {
     TransactionCommand.BeforeTheRun before = command.beforeTheRun();
     try {
-      return preparationService.processCommand(command);
+      return refreshedRegisterPreparation.process(command);
     } catch (RuntimeException e) {
       prepared.add(new PreparedFund(command, new CommandOutcome.Failed()));
       command.undoTheRun(before);
@@ -105,10 +109,5 @@ class TransactionCommandRunner {
 
   private void forgetEntitiesAnEarlierCommandOfThisRequestLoaded() {
     entityManager.clear();
-  }
-
-  @Nullable
-  private Map<String, Object> snapshotOf(TransactionCommand command) {
-    return TransactionAuditEvent.snapshotOf(command, auditEventRepository);
   }
 }

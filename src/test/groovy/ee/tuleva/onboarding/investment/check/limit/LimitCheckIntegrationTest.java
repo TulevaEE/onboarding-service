@@ -9,6 +9,7 @@ import static ee.tuleva.onboarding.investment.transaction.OrderStatus.SENT;
 import static ee.tuleva.onboarding.investment.transaction.OrderVenue.SEB;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.BUY;
 import static ee.tuleva.onboarding.investment.transaction.TransactionType.SELL;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
@@ -594,7 +595,7 @@ class LimitCheckIntegrationTest {
                 .asOfDate(SWITCH_DAY)
                 .build());
 
-    transactionPreparationService.processCommand(command);
+    transactionPreparationService.processCommand(command, refreshed());
 
     var developedWorldBuy =
         transactionOrderRepository.findByBatchId(command.getBatchId()).stream()

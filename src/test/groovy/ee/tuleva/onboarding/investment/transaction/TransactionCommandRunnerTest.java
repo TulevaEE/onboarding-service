@@ -19,9 +19,12 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 
 import ee.tuleva.onboarding.investment.transaction.Actor.StatementOperator;
 import ee.tuleva.onboarding.investment.transaction.Actor.TokenOperator;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresher;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -55,6 +58,7 @@ class TransactionCommandRunnerTest {
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
   @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private EntityManager entityManager;
+  @Mock private CostBasisRefresher costBasisRefresher;
 
   private TransactionCommandRunner runner;
 
@@ -67,7 +71,10 @@ class TransactionCommandRunnerTest {
             preparationService,
             inputGateNotifier,
             summaryNotifier,
-            entityManager);
+            entityManager,
+            new RefreshedRegisterPreparation(
+                costBasisRefresher, preparationService, entityManager));
+    lenient().when(costBasisRefresher.refresh(any())).thenReturn(CostBasisRefresh.refreshed());
   }
 
   private static TransactionBatch batch(Long id, BatchStatus status) {
@@ -109,7 +116,7 @@ class TransactionCommandRunnerTest {
               return new ProcessCommandResult(batch, List.of(order));
             })
         .given(preparationService)
-        .processCommand(any());
+        .processCommand(any(), any());
 
     TransactionCommandResponse response =
         runner.createAndProcess(
@@ -146,9 +153,26 @@ class TransactionCommandRunnerTest {
   }
 
   @Test
+  void createAndProcess_rebuildsTheFundsRegisterAndHandsTheRefreshToTheCalculationComparingIt() {
+    given(costBasisRefresher.refresh(TUV100)).willReturn(CostBasisRefresh.lockNotTaken());
+    given(preparationService.processCommand(any(), any())).willReturn(stopped(TUV100));
+
+    runner.createAndProcess(
+        new CreateTransactionCommandRequest(
+            TUV100, REBALANCE, AS_OF_DATE, null, null, null, null, null, null, null, null),
+        ADMIN);
+
+    InOrder inOrder = inOrder(costBasisRefresher, preparationService);
+    then(costBasisRefresher).should(inOrder).refresh(TUV100);
+    then(preparationService)
+        .should(inOrder)
+        .processCommand(any(), eq(CostBasisRefresh.lockNotTaken()));
+  }
+
+  @Test
   void createAndProcess_postsTheGateStopOnlyAfterTheCommandHasBeenProcessed() {
     var stop = stopped(TUK75);
-    given(preparationService.processCommand(any())).willReturn(stop);
+    given(preparationService.processCommand(any(), any())).willReturn(stop);
 
     TransactionCommandResponse response =
         runner.createAndProcess(
@@ -157,7 +181,7 @@ class TransactionCommandRunnerTest {
             ADMIN);
 
     InOrder inOrder = inOrder(preparationService, inputGateNotifier);
-    then(preparationService).should(inOrder).processCommand(any());
+    then(preparationService).should(inOrder).processCommand(any(), any());
     then(inputGateNotifier).should(inOrder).notifyStopped(List.of(stop), ADMIN);
     assertThat(response.orders()).isEmpty();
   }
@@ -165,7 +189,7 @@ class TransactionCommandRunnerTest {
   @Test
   void createAndProcessAll_stillPostsTheStopsAlreadyMadeWhenALaterFundsCommandCannotBeSaved() {
     var tuk75 = stopped(TUK75);
-    given(preparationService.processCommand(any())).willReturn(tuk75);
+    given(preparationService.processCommand(any(), any())).willReturn(tuk75);
     willAnswer(invocation -> invocation.getArgument(0))
         .willThrow(new IllegalStateException("Database unavailable"))
         .given(commandRepository)
@@ -184,7 +208,7 @@ class TransactionCommandRunnerTest {
   void createAndProcessAll_postsOneMessageWithEveryFundTheGatesStoppedAndNoneThatMadeADraft() {
     var tuk75 = stopped(TUK75);
     var tuk00 = stopped(TUK00);
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willAnswer(
             invocation ->
                 switch (invocation.<TransactionCommand>getArgument(0).getFund()) {
@@ -200,7 +224,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcess_recordsThePersonTheDashboardStatedByTheirEmail() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
@@ -224,7 +248,7 @@ class TransactionCommandRunnerTest {
   @Test
   void createAndProcessAll_namesThePersonTheDashboardStatedOnTheGateStop() {
     var tuk75 = stopped(TUK75);
-    given(preparationService.processCommand(any())).willReturn(tuk75);
+    given(preparationService.processCommand(any(), any())).willReturn(tuk75);
 
     runner.createAndProcessAll(
         List.of(TUK75), REBALANCE, AS_OF_DATE, THE_DASHBOARDS_STATED_PERSON, Map.of());
@@ -236,7 +260,7 @@ class TransactionCommandRunnerTest {
   void createAndProcessAll_withoutAMode_leavesEachFundsModeToItsSuggestion_andSummarisesTheRun() {
     var tuk75 = stopped(TUK75);
     var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willAnswer(
             invocation ->
                 invocation.<TransactionCommand>getArgument(0).getFund() == TUK75 ? tuk75 : drafted);
@@ -264,7 +288,7 @@ class TransactionCommandRunnerTest {
   void
       createAndProcessAll_aFundWhoseProcessingThrows_isSummarisedAsFailed_andTheErrorStillReachesTheCaller() {
     var drafted = new ProcessCommandResult(batch(10L, DRAFT), List.of());
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(drafted)
         .willThrow(new IllegalStateException("Commit failed"));
 
@@ -295,7 +319,7 @@ class TransactionCommandRunnerTest {
       createAndProcess_aCommandWhoseCommitFails_isRecordedFailedWithoutTheSuggestionOrTheBatchOfTheRolledBackRun_andTheErrorReachesTheCaller() {
     var commitFailed = new IllegalStateException("Commit failed");
     List<List<Object>> recordedStates = new ArrayList<>();
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willAnswer(
             invocation -> {
               TransactionCommand command = invocation.getArgument(0);
@@ -335,7 +359,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcessAll_startsEveryFundsCommandFromAnEmptyPersistenceContext() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcessAll(List.of(TUK75, TUK00), REBALANCE, AS_OF_DATE, ADMIN, Map.of());
@@ -343,15 +367,15 @@ class TransactionCommandRunnerTest {
     InOrder inOrder = inOrder(entityManager, commandRepository, preparationService);
     then(entityManager).should(inOrder).clear();
     then(commandRepository).should(inOrder).save(any());
-    then(preparationService).should(inOrder).processCommand(any());
+    then(preparationService).should(inOrder).processCommand(any(), any());
     then(entityManager).should(inOrder).clear();
     then(commandRepository).should(inOrder).save(any());
-    then(preparationService).should(inOrder).processCommand(any());
+    then(preparationService).should(inOrder).processCommand(any(), any());
   }
 
   @Test
   void createAndProcess_withNullAdjustments_defaultsToEmptyMap() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
@@ -374,7 +398,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcess_withCashOverride_persistsCashAndItsCommentOnCommand() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcess(
@@ -409,7 +433,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcess_withExcludedInstruments_persistsThemOnTheCommandAndReturnsThem() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     TransactionCommandResponse response =
@@ -452,7 +476,7 @@ class TransactionCommandRunnerTest {
               return new CommandOutcome.Failed();
             })
         .given(preparationService)
-        .processCommand(any());
+        .processCommand(any(), any());
 
     TransactionCommandResponse response =
         runner.createAndProcess(
@@ -484,7 +508,7 @@ class TransactionCommandRunnerTest {
               return new CommandOutcome.Failed();
             })
         .given(preparationService)
-        .processCommand(any());
+        .processCommand(any(), any());
 
     TransactionCommandResponse response =
         runner.createAndProcess(
@@ -499,7 +523,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcessAll_withoutFunds_processesEveryFund() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     List<TransactionCommandResponse> responses =
@@ -512,7 +536,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcessAll_withFunds_processesOnlyThoseFunds() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     List<TransactionCommandResponse> responses =
@@ -523,7 +547,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcessAll_passesPerFundCashOverrides() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     runner.createAndProcessAll(
@@ -565,7 +589,7 @@ class TransactionCommandRunnerTest {
   @Test
   void createAndProcess_responseCarriesCalculationSnapshot() {
     Map<String, Object> payload = Map.of("summary", Map.of("tradeCount", "0"));
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willAnswer(
             invocation -> {
               TransactionCommand command = invocation.getArgument(0);
@@ -591,7 +615,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcess_aFundStoppedByItsInputGates_answersWithEachFailureByItsKind() {
-    given(preparationService.processCommand(any())).willReturn(stopped(TUK75));
+    given(preparationService.processCommand(any(), any())).willReturn(stopped(TUK75));
 
     TransactionCommandResponse response =
         runner.createAndProcess(
@@ -608,7 +632,7 @@ class TransactionCommandRunnerTest {
 
   @Test
   void createAndProcess_aCalculatedFund_answersWithNoGateFailures() {
-    given(preparationService.processCommand(any()))
+    given(preparationService.processCommand(any(), any()))
         .willReturn(new ProcessCommandResult(batch(10L, DRAFT), List.of()));
 
     TransactionCommandResponse response =

@@ -3,6 +3,7 @@ package ee.tuleva.onboarding.investment.transaction;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PENDING;
 import static ee.tuleva.onboarding.investment.transaction.CommandStatus.PROCESSING;
 import static ee.tuleva.onboarding.investment.transaction.TransactionMode.BUY;
+import static ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh.refreshed;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK00;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
@@ -13,7 +14,10 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.*;
 
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
+import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresher;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +38,8 @@ class TransactionCommandJobTest {
   @Mock private TradePrepInputGateNotifier inputGateNotifier;
   @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private CostBasisRefresher costBasisRefresher;
+  @Mock private EntityManager entityManager;
 
   private TransactionCommandJob job;
 
@@ -45,7 +51,25 @@ class TransactionCommandJobTest {
             preparationService,
             inputGateNotifier,
             summaryNotifier,
-            eventPublisher);
+            eventPublisher,
+            new RefreshedRegisterPreparation(
+                costBasisRefresher, preparationService, entityManager));
+    lenient().when(costBasisRefresher.refresh(any())).thenReturn(CostBasisRefresh.refreshed());
+  }
+
+  @Test
+  void processCommands_rebuildsEachFundsRegisterAndHandsTheRefreshToTheCalculationComparingIt() {
+    var tuv100 = pending(3L, TUV100);
+    given(commandRepository.findByStatus(PENDING)).willReturn(List.of(tuv100));
+    given(costBasisRefresher.refresh(TUV100)).willReturn(CostBasisRefresh.lockNotTaken());
+    given(preparationService.processCommand(tuv100, CostBasisRefresh.lockNotTaken()))
+        .willReturn(new CommandOutcome.Failed());
+
+    job.processCommands();
+
+    var inOrder = inOrder(costBasisRefresher, preparationService);
+    inOrder.verify(costBasisRefresher).refresh(TUV100);
+    inOrder.verify(preparationService).processCommand(tuv100, CostBasisRefresh.lockNotTaken());
   }
 
   @Test
@@ -60,14 +84,15 @@ class TransactionCommandJobTest {
         new CommandOutcome.StoppedByInputGates(
             TUK00, AS_OF_DATE, List.of(new InputGateFailure.NoR45Loaded(AS_OF_DATE)));
     when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(tuk75, tuk00, tuv100));
-    when(preparationService.processCommand(tuk75)).thenReturn(tuk75Stop);
-    when(preparationService.processCommand(tuk00)).thenReturn(tuk00Stop);
-    when(preparationService.processCommand(tuv100)).thenReturn(new CommandOutcome.Failed());
+    when(preparationService.processCommand(tuk75, refreshed())).thenReturn(tuk75Stop);
+    when(preparationService.processCommand(tuk00, refreshed())).thenReturn(tuk00Stop);
+    when(preparationService.processCommand(tuv100, refreshed()))
+        .thenReturn(new CommandOutcome.Failed());
 
     job.processCommands();
 
     var inOrder = inOrder(preparationService, inputGateNotifier, summaryNotifier);
-    inOrder.verify(preparationService).processCommand(tuv100);
+    inOrder.verify(preparationService).processCommand(tuv100, refreshed());
     inOrder.verify(inputGateNotifier).notifyStopped(List.of(tuk75Stop, tuk00Stop));
     inOrder
         .verify(summaryNotifier)
@@ -82,7 +107,9 @@ class TransactionCommandJobTest {
   void processCommands_summarisesACommandThatThrewAsFailed() {
     var tuk75 = pending(1L, TUK75);
     when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(tuk75));
-    doThrow(new RuntimeException("Unexpected")).when(preparationService).processCommand(tuk75);
+    doThrow(new RuntimeException("Unexpected"))
+        .when(preparationService)
+        .processCommand(tuk75, refreshed());
 
     job.processCommands();
 
@@ -99,7 +126,7 @@ class TransactionCommandJobTest {
     var commitFailed = new IllegalStateException("Commit failed");
     List<List<Object>> recordedStates = new ArrayList<>();
     given(commandRepository.findByStatus(PENDING)).willReturn(List.of(leftToTheSuggestion));
-    given(preparationService.processCommand(leftToTheSuggestion))
+    given(preparationService.processCommand(leftToTheSuggestion, refreshed()))
         .willAnswer(
             invocation -> {
               leftToTheSuggestion.setSuggestedMode(SuggestedMode.BUY);
@@ -128,7 +155,7 @@ class TransactionCommandJobTest {
         new CommandOutcome.StoppedByInputGates(
             TUK75, AS_OF_DATE, List.of(new InputGateFailure.NoR45Loaded(AS_OF_DATE)));
     when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(tuk75, tuk00));
-    when(preparationService.processCommand(tuk75)).thenReturn(tuk75Stop);
+    when(preparationService.processCommand(tuk75, refreshed())).thenReturn(tuk75Stop);
     when(commandRepository.save(any()))
         .thenAnswer(
             invocation -> {
@@ -174,7 +201,7 @@ class TransactionCommandJobTest {
 
     assertThat(command.getStatus()).isEqualTo(PROCESSING);
     verify(commandRepository).save(command);
-    verify(preparationService).processCommand(command);
+    verify(preparationService).processCommand(command, refreshed());
   }
 
   @Test
@@ -208,12 +235,14 @@ class TransactionCommandJobTest {
             .build();
 
     when(commandRepository.findByStatus(PENDING)).thenReturn(List.of(command1, command2));
-    doThrow(new RuntimeException("Unexpected")).when(preparationService).processCommand(command1);
+    doThrow(new RuntimeException("Unexpected"))
+        .when(preparationService)
+        .processCommand(command1, refreshed());
 
     job.processCommands();
 
-    verify(preparationService).processCommand(command1);
-    verify(preparationService).processCommand(command2);
+    verify(preparationService).processCommand(command1, refreshed());
+    verify(preparationService).processCommand(command2, refreshed());
   }
 
   @Test

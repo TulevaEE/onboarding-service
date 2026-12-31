@@ -340,6 +340,30 @@ class PortfolioReconciliationIT {
   }
 
   @Test
+  void
+      againstThePositionReport_aFundBuySebListsAfterTheStoredLedgerWasWritten_isADifferenceUntilTheRefreshRebuildsTheLedger() {
+    seedBaseline(AS_OF.minusDays(5), ISIN_A, "10000.0000");
+    seedCostBasis(ISIN_A, "10000.0000");
+    seedPositionReport(ISIN_A, "10500.000000");
+    seedBuy(ISIN_A, AS_OF.minusDays(3), "500.0000");
+
+    var beforeTheRefresh = service.againstPositionReport(TUK75, AS_OF, Set.of());
+    CostBasisRefresh refresh = refresherOn(AS_OF).refresh(TUK75);
+    var afterTheRefresh = service.againstPositionReport(TUK75, AS_OF, Set.of());
+
+    assertThat(refresh).isEqualTo(CostBasisRefresh.refreshed());
+    assertThat(beforeTheRefresh)
+        .usingRecursiveComparison()
+        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+        .isEqualTo(
+            new Compared(
+                List.of(
+                    new HoldingDifference(
+                        ISIN_A, new BigDecimal("10000"), new BigDecimal("10500")))));
+    assertThat(afterTheRefresh).isEqualTo(new Compared(List.of()));
+  }
+
+  @Test
   void againstThePositionReport_aOneUnitDifferenceInWholeUnitsIsADifference() {
     seedCostBasis(ISIN_A, "99.0000");
     seedPositionReport(ISIN_A, "100.000000");

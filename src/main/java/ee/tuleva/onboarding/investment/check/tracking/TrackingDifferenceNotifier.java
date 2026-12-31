@@ -4,6 +4,7 @@ import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.BENCHMARK_MODEL;
 import static ee.tuleva.onboarding.investment.TrackingCheckType.MODEL_PORTFOLIO;
 import static ee.tuleva.onboarding.investment.check.tracking.BreachAmounts.formatPercent;
+import static ee.tuleva.onboarding.investment.check.tracking.UnmatchedExit.whyTheNavResidualWasNotEvaluated;
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toSet;
@@ -299,6 +300,7 @@ class TrackingDifferenceNotifier {
               fundCodesNotMeasured.contains(fundCode)
                       || fundResults.stream()
                           .anyMatch(SecurityAttributionSection::measuredAgainstAStaleBenchmarkPrice)
+                      || fundResults.stream().anyMatch(r -> !r.unmatchedExits().isEmpty())
                   ? "⚠️"
                   : "✅";
           message.append("%s %s TD check completed: within limits".formatted(icon, fundCode));
@@ -350,10 +352,12 @@ class TrackingDifferenceNotifier {
       return EndedStreakNotice.format(result, verdict.notificationWorkingDay())
           + formatCountWarnings(result)
           + formatBenchmarkGap(result)
-          + SecurityAttributionSection.staleBenchmarkPriceWarnings(result);
+          + SecurityAttributionSection.staleBenchmarkPriceWarnings(result)
+          + UnmatchedExit.warningFor(result);
     }
     return formatCountWarnings(result)
-        + SecurityAttributionSection.staleBenchmarkPriceWarnings(result);
+        + SecurityAttributionSection.staleBenchmarkPriceWarnings(result)
+        + UnmatchedExit.warningFor(result);
   }
 
   private @Nullable RedemptionCycleHint redemptionCycle(TrackingDifferenceResult result) {
@@ -382,7 +386,9 @@ class TrackingDifferenceNotifier {
       if (navResidual != null) {
         sb.append(", navResidual %s%%".formatted(formatPercent(navResidual)));
       } else {
-        sb.append(", navResidual not evaluated (begin-of-day holdings unavailable)");
+        sb.append(
+            ", navResidual not evaluated: "
+                + whyTheNavResidualWasNotEvaluated(result.unmatchedExits()));
       }
     }
     return sb.toString();

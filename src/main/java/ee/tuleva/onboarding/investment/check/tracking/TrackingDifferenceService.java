@@ -64,6 +64,7 @@ class TrackingDifferenceService {
   private final TrackingDifferenceCalculator calculator;
   private final FundNavQueryService fundNavQueryService;
   private final SecurityDataBuilder securityDataBuilder;
+  private final NavNetAssets navNetAssets;
   private final ConsecutiveBreachTracker consecutiveBreachTracker;
   private final BenchmarkCheckBuilder benchmarkCheckBuilder;
   private final StaleFundReturnDetector staleFundReturnDetector;
@@ -307,58 +308,46 @@ class TrackingDifferenceService {
           List.of());
     }
 
-    var misalignedSecurities =
-        blendedSecurities.stream()
-            .filter(s -> s.modelWeight().signum() > 0)
-            .filter(
-                s ->
-                    SecurityDataBuilder.isStaleDate(s.today(), checkDate)
-                        || SecurityDataBuilder.isStaleDate(s.previous(), previousDate))
-            .map(
-                s ->
-                    "%s[today=%s, prev=%s]"
-                        .formatted(s.isin(), s.today().date(), s.previous().date()))
-            .toList();
-    if (!misalignedSecurities.isEmpty()) {
-      log.warn(
-          "Benchmark price dates misaligned (may inflate MODEL_PORTFOLIO TD, no behavior change): fund={}, checkDate={}, previousDate={}, securities={}",
-          fund,
-          checkDate,
-          previousDate,
-          misalignedSecurities);
-    }
+    HoldingPrices.warnOnMisalignedPriceDates(fund, checkDate, previousDate, blendedSecurities);
 
     var bodPositions =
         fundPositionRepository.findByNavDateAndFundAndAccountType(previousDate, fund, SECURITY);
-    var bodTotalSecurities = SecurityDataBuilder.totalMarketValue(bodPositions);
     var previousTotalNav =
         fundPositionRepository.sumMarketValueByFundAndAccountTypes(
             fund, previousDate, List.of(SECURITY, CASH, RECEIVABLES, LIABILITY));
+    var netAssets =
+        navNetAssets.between(
+            fund,
+            previousDate,
+            checkDate,
+            new CustodianNetAssets(previousTotalNav, SecuritiesHeld.reportedBy(bodPositions)),
+            new CustodianNetAssets(totalNav, SecuritiesHeld.reportedBy(positions)));
+    var openingWeights = netAssets.openingWeights();
+    var openingSecuritiesFraction = netAssets.openingSecuritiesFraction();
 
-    List<TrackingDifferenceCalculator.BodHolding> bodHoldings = null;
+    var bodHoldings = BodHoldings.unavailable();
     BigDecimal bodSecuritiesFraction = null;
     if (previousTotalNav != null
         && previousTotalNav.signum() > 0
-        && bodTotalSecurities.signum() > 0) {
+        && openingWeights != null
+        && openingSecuritiesFraction != null) {
       bodHoldings =
-          securityDataBuilder.buildBodHoldings(
-              fund, checkDate, previousDate, bodPositions, bodTotalSecurities);
-      if (bodHoldings != null) {
-        bodSecuritiesFraction =
-            bodTotalSecurities.divide(previousTotalNav, SCALE, RoundingMode.HALF_UP);
+          securityDataBuilder.buildBodHoldings(fund, checkDate, previousDate, openingWeights);
+      if (bodHoldings.holdings() != null) {
+        bodSecuritiesFraction = openingSecuritiesFraction;
       }
     } else {
       log.warn(
-          "Begin-of-day holdings unavailable for NAV residual, skipping gate: fund={}, checkDate={}, anchorDate={}, bodTotalNav={}, bodTotalSecurities={}",
+          "Begin-of-day holdings unavailable for NAV residual, skipping gate: fund={}, checkDate={}, anchorDate={}, custodianTotalNav={}, openingNetAssets={}",
           fund,
           checkDate,
           previousDate,
           previousTotalNav,
-          bodTotalSecurities);
+          netAssets.opening());
     }
 
     var accruedFeeFraction =
-        accruedFeeFraction(fund, previousDate, checkDate, previousTotalNav, totalNav);
+        accruedFeeFraction(fund, previousDate, checkDate, netAssets.opening(), totalNav);
 
     var priorBreaches =
         consecutiveBreachTracker.countConsecutiveBreaches(fund, MODEL_PORTFOLIO, checkDate);
@@ -374,11 +363,11 @@ class TrackingDifferenceService {
             .cashWeight(cashWeight)
             .accruedFeeFraction(accruedFeeFraction)
             .consecutiveBreachDays(priorBreaches.count())
-            .bodHoldings(bodHoldings)
-            .bodWeights(SecurityDataBuilder.beginningOfDayWeights(bodPositions, bodTotalSecurities))
+            .bodHoldings(bodHoldings.holdings())
+            .unmatchedExits(bodHoldings.unmatchedExits())
+            .bodWeights(openingWeights)
             .bodSecuritiesFraction(bodSecuritiesFraction)
-            .openingNetAssets(previousTotalNav)
-            .closingNetAssets(totalNav)
+            .netAssets(netAssets)
             .previousUnits(unitsOutstanding(fund, previousDate))
             .todayUnits(unitsOutstanding(fund, checkDate))
             .tradeFlow(TradeFlow.between(blendedSecurities, bodPositions, positions))
@@ -416,9 +405,9 @@ class TrackingDifferenceService {
       TulevaFund fund,
       LocalDate previousDate,
       LocalDate checkDate,
-      @Nullable BigDecimal previousTotalNav,
+      @Nullable BigDecimal openingNetAssets,
       BigDecimal totalNav) {
-    var base = feeFractionBase(fund, previousDate, checkDate, previousTotalNav, totalNav);
+    var base = feeFractionBase(fund, previousDate, checkDate, openingNetAssets, totalNav);
     if (base.signum() <= 0) {
       return ZERO;
     }
@@ -450,10 +439,10 @@ class TrackingDifferenceService {
       TulevaFund fund,
       LocalDate previousDate,
       LocalDate checkDate,
-      @Nullable BigDecimal previousTotalNav,
+      @Nullable BigDecimal openingNetAssets,
       BigDecimal totalNav) {
-    if (previousTotalNav != null && previousTotalNav.signum() > 0) {
-      return previousTotalNav;
+    if (openingNetAssets != null && openingNetAssets.signum() > 0) {
+      return openingNetAssets;
     }
     log.warn(
         "No positions on the previous NAV date, dividing the fee accrual by the check date NAV instead: fund={}, previousDate={}, checkDate={}",

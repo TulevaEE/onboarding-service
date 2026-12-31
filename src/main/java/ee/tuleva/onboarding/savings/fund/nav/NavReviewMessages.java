@@ -36,7 +36,7 @@ final class NavReviewMessages {
         1. Verify the NAV in the "%s NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
         2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
         %s
-        3. Optional (needs compliance sign-off) — widen the TD gate going forward:
+        3. Only for a TD breach, optional (needs compliance sign-off) — widen the TD gate going forward:
            INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);"""
         .formatted(
             reason,

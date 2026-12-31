@@ -2,9 +2,6 @@ package ee.tuleva.onboarding.investment.check.tracking;
 
 import static java.math.BigDecimal.ZERO;
 
-import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
-import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
-import ee.tuleva.onboarding.deadline.PublicHolidays;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.PriceSnapshot;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.SecurityData;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
@@ -12,20 +9,17 @@ import ee.tuleva.onboarding.investment.position.FundPosition;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -33,11 +27,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class SecurityDataBuilder {
 
-  private static final ZoneId ESTONIAN_ZONE = ZoneId.of("Europe/Tallinn");
   private static final int SCALE = 6;
 
-  private final PositionPriceResolver positionPriceResolver;
-  private final PublicHolidays publicHolidays;
+  private final HoldingPrices holdingPrices;
 
   List<SecurityData> buildSecurityData(
       TulevaFund fund,
@@ -53,8 +45,7 @@ class SecurityDataBuilder {
             .filter(p -> p.getAccountId() != null)
             .collect(Collectors.toMap(FundPosition::getAccountId, p -> p, (a, b) -> a));
 
-    var todayCutoff = computePriceCutoff(fund, checkDate);
-    var yesterdayCutoff = computePriceCutoff(fund, previousDate);
+    var prices = holdingPrices.between(fund, previousDate, checkDate);
 
     var currentIsins =
         allocations.stream()
@@ -69,14 +60,7 @@ class SecurityDataBuilder {
                 .map(
                     a ->
                         buildOneSecurityData(
-                            a.getIsin(),
-                            a.getWeight(),
-                            todayByIsin,
-                            totalSecurities,
-                            checkDate,
-                            previousDate,
-                            todayCutoff,
-                            yesterdayCutoff))
+                            a.getIsin(), a.getWeight(), todayByIsin, totalSecurities, prices))
                 .toList());
 
     previousAllocations.stream()
@@ -91,10 +75,7 @@ class SecurityDataBuilder {
                     ZERO,
                     todayByIsin,
                     totalSecurities,
-                    checkDate,
-                    previousDate,
-                    todayCutoff,
-                    yesterdayCutoff))
+                    prices))
         .forEach(result::add);
 
     return result;
@@ -223,13 +204,11 @@ class SecurityDataBuilder {
       BigDecimal modelWeight,
       Map<String, FundPosition> todayByIsin,
       BigDecimal totalSecurities,
-      LocalDate checkDate,
-      LocalDate previousDate,
-      Instant todayCutoff,
-      Instant yesterdayCutoff) {
+      Function<String, PricePair> prices) {
 
-    var today = resolvePriceSnapshot(isin, checkDate, todayCutoff);
-    var previous = resolvePriceSnapshot(isin, previousDate, yesterdayCutoff);
+    var pair = prices.apply(isin);
+    var today = pair.today();
+    var previous = pair.previous();
 
     var todayPos = todayByIsin.get(isin);
     var todayMarketValue = todayPos != null ? todayPos.getMarketValue() : null;
@@ -242,52 +221,32 @@ class SecurityDataBuilder {
     return new SecurityData(isin, modelWeight, actualWeight, today, previous);
   }
 
-  PriceSnapshot resolvePriceSnapshot(String isin, LocalDate date, Instant cutoff) {
-    var resolved =
-        positionPriceResolver
-            .resolve(isin, date, cutoff)
-            .filter(rp -> rp.validationStatus() == ValidationStatus.OK)
-            .orElse(null);
-    return new PriceSnapshot(
-        resolved != null ? resolved.usedPrice() : null,
-        resolved != null ? resolved.priceDate() : null);
-  }
-
-  @Nullable List<TrackingDifferenceCalculator.BodHolding> buildBodHoldings(
+  BodHoldings buildBodHoldings(
       TulevaFund fund,
       LocalDate checkDate,
       LocalDate previousDate,
-      List<FundPosition> bodPositions,
-      BigDecimal bodTotalSecurities) {
-    var todayCutoff = computePriceCutoff(fund, checkDate);
-    var anchorCutoff = computePriceCutoff(fund, previousDate);
-
+      Map<String, BigDecimal> openingWeights) {
+    var valuations = holdingPrices.ofOpeningHoldings(fund, previousDate, checkDate);
     var holdings = new ArrayList<TrackingDifferenceCalculator.BodHolding>();
-    var missingPrices = new ArrayList<String>();
-    for (var pos : bodPositions) {
-      var marketValue = pos.getMarketValue();
-      if (marketValue == null || marketValue.signum() == 0) {
-        continue;
-      }
-      var isin = pos.getAccountId();
-      if (isin == null) {
-        log.warn(
-            "Begin-of-day securities position with value but no ISIN, skipping NAV residual gate: fund={}, checkDate={}, anchorDate={}, marketValue={}",
-            fund,
-            checkDate,
-            previousDate,
-            marketValue);
-        return null;
-      }
-      var weight = marketValue.divide(bodTotalSecurities, SCALE, RoundingMode.HALF_UP);
-      var today = resolvePriceSnapshot(isin, checkDate, todayCutoff);
-      var previous = resolvePriceSnapshot(isin, previousDate, anchorCutoff);
-      if (today.price() == null || previous.price() == null || previous.price().signum() == 0) {
-        missingPrices.add(isin);
-      }
-      holdings.add(new TrackingDifferenceCalculator.BodHolding(isin, weight, today, previous));
+    var unmatchedExits = new ArrayList<UnmatchedExit>();
+    openingWeights.forEach(
+        (isin, weight) -> {
+          switch (valuations.apply(isin)) {
+            case PricePair pair ->
+                holdings.add(
+                    new TrackingDifferenceCalculator.BodHolding(
+                        isin, weight, pair.today(), pair.previous()));
+            case UnmatchedExit exit -> unmatchedExits.add(exit);
+          }
+        });
+    if (!unmatchedExits.isEmpty()) {
+      return new BodHoldings(null, List.copyOf(unmatchedExits));
     }
-
+    var missingPrices =
+        holdings.stream()
+            .filter(SecurityDataBuilder::lacksAUsablePricePair)
+            .map(TrackingDifferenceCalculator.BodHolding::isin)
+            .toList();
     if (!missingPrices.isEmpty()) {
       log.warn(
           "Missing begin-of-day prices for NAV residual, skipping gate: fund={}, checkDate={}, anchorDate={}, missingIsins={}",
@@ -295,9 +254,15 @@ class SecurityDataBuilder {
           checkDate,
           previousDate,
           missingPrices);
-      return null;
+      return BodHoldings.unavailable();
     }
-    return holdings;
+    return new BodHoldings(List.copyOf(holdings), List.of());
+  }
+
+  private static boolean lacksAUsablePricePair(TrackingDifferenceCalculator.BodHolding holding) {
+    return holding.today().price() == null
+        || holding.previous().price() == null
+        || holding.previous().price().signum() == 0;
   }
 
   static BigDecimal totalMarketValue(List<FundPosition> positions) {
@@ -307,35 +272,7 @@ class SecurityDataBuilder {
         .reduce(ZERO, BigDecimal::add);
   }
 
-  static @Nullable Map<String, BigDecimal> beginningOfDayWeights(
-      List<FundPosition> bodPositions, BigDecimal bodTotalSecurities) {
-    if (bodTotalSecurities.signum() <= 0
-        || bodPositions.stream().anyMatch(SecurityDataBuilder::isValuedWithoutIsin)) {
-      return null;
-    }
-    return bodPositions.stream()
-        .filter(p -> p.getAccountId() != null && p.getMarketValue() != null)
-        .collect(
-            Collectors.toMap(
-                p -> Objects.requireNonNull(p.getAccountId()),
-                p ->
-                    Objects.requireNonNull(p.getMarketValue())
-                        .divide(bodTotalSecurities, SCALE, RoundingMode.HALF_UP),
-                BigDecimal::add));
-  }
-
-  private static boolean isValuedWithoutIsin(FundPosition position) {
-    var marketValue = position.getMarketValue();
-    return position.getAccountId() == null && marketValue != null && marketValue.signum() != 0;
-  }
-
   static boolean isStaleDate(PriceSnapshot snapshot, LocalDate expectedDate) {
     return snapshot.date() != null && !snapshot.date().equals(expectedDate);
-  }
-
-  Instant computePriceCutoff(TulevaFund fund, LocalDate navDate) {
-    var calculationDate = publicHolidays.nextWorkingDay(navDate);
-    var cutoff = calculationDate.atTime(fund.getNavCutoffTime()).atZone(ESTONIAN_ZONE).toInstant();
-    return cutoff.plus(Duration.ofMinutes(5));
   }
 }

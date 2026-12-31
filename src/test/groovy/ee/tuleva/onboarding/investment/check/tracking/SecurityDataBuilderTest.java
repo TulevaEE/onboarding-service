@@ -2,20 +2,27 @@ package ee.tuleva.onboarding.investment.check.tracking;
 
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUK75;
+import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.ZERO;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 
 import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.comparisons.fundvalue.ResolvedPrice;
 import ee.tuleva.onboarding.comparisons.fundvalue.ValidationStatus;
 import ee.tuleva.onboarding.deadline.PublicHolidays;
+import ee.tuleva.onboarding.investment.check.tracking.HoldingsAtNav.Line;
+import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.BodHolding;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.PriceSnapshot;
 import ee.tuleva.onboarding.investment.check.tracking.TrackingDifferenceCalculator.SecurityData;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.position.FundPosition;
+import ee.tuleva.onboarding.investment.transaction.ExecutedPrice;
+import ee.tuleva.onboarding.investment.transaction.ExecutedPriceSource;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,13 +42,19 @@ class SecurityDataBuilderTest {
   private static final LocalDate PREVIOUS_DATE = LocalDate.of(2026, 4, 9);
 
   @Mock PositionPriceResolver positionPriceResolver;
+  @Mock NavReportHoldings navReportHoldings;
+  @Mock ExecutedPriceSource executedPriceSource;
   private final PublicHolidays publicHolidays = new PublicHolidays();
 
   private SecurityDataBuilder builder;
 
   @BeforeEach
   void setUp() {
-    builder = new SecurityDataBuilder(positionPriceResolver, publicHolidays);
+    lenient().when(navReportHoldings.find(any(), any())).thenReturn(new HoldingsAtNav(List.of()));
+    builder =
+        new SecurityDataBuilder(
+            new HoldingPrices(
+                navReportHoldings, positionPriceResolver, publicHolidays, executedPriceSource));
   }
 
   private void givenPrice(String isin, LocalDate date, String price) {
@@ -396,89 +409,106 @@ class SecurityDataBuilderTest {
   }
 
   @Test
-  void buildBodHoldingsReturnsNullWhenAPricedPositionHasNoIsin() {
-    var positions =
-        List.of(
-            FundPosition.builder()
-                .fund(TUK75)
-                .navDate(PREVIOUS_DATE)
-                .accountType(SECURITY)
-                .accountId(null)
-                .accountName("unknown")
-                .marketValue(new BigDecimal("500000"))
-                .build());
-
-    var result =
-        builder.buildBodHoldings(
-            TUK75, CHECK_DATE, PREVIOUS_DATE, positions, new BigDecimal("500000"));
-
-    assertThat(result).isNull();
-  }
-
-  @Test
-  void buildBodHoldingsReturnsNullWhenAPriceIsMissing() {
-    var positions = List.of(position("ISIN_A", PREVIOUS_DATE, "500000"));
+  void buildBodHoldingsHasNoHoldingsWhenAPriceIsMissing() {
     given(positionPriceResolver.resolve(eq("ISIN_A"), eq(CHECK_DATE), any(Instant.class)))
         .willReturn(Optional.empty());
     given(positionPriceResolver.resolve(eq("ISIN_A"), eq(PREVIOUS_DATE), any(Instant.class)))
         .willReturn(Optional.empty());
 
-    var result =
-        builder.buildBodHoldings(
-            TUK75, CHECK_DATE, PREVIOUS_DATE, positions, new BigDecimal("500000"));
+    var result = builder.buildBodHoldings(TUK75, CHECK_DATE, PREVIOUS_DATE, Map.of("ISIN_A", ONE));
 
-    assertThat(result).isNull();
+    assertThat(result).isEqualTo(new BodHoldings(null, List.of()));
   }
 
   @Test
-  void buildBodHoldingsReturnsHoldingsWhenPricesArePresent() {
-    var positions = List.of(position("ISIN_A", PREVIOUS_DATE, "500000"));
+  void buildBodHoldingsWeighsEachHoldingAtTheOpeningWeightItIsGiven() {
     givenPrice("ISIN_A", CHECK_DATE, "102.00");
     givenPrice("ISIN_A", PREVIOUS_DATE, "100.00");
+    givenPrice("ISIN_B", CHECK_DATE, "51.00");
+    givenPrice("ISIN_B", PREVIOUS_DATE, "50.00");
 
     var result =
         builder.buildBodHoldings(
-            TUK75, CHECK_DATE, PREVIOUS_DATE, positions, new BigDecimal("500000"));
+            TUK75,
+            CHECK_DATE,
+            PREVIOUS_DATE,
+            Map.of("ISIN_A", new BigDecimal("0.6"), "ISIN_B", new BigDecimal("0.4")));
 
-    assertThat(result).hasSize(1);
-    assertThat(result.getFirst().isin()).isEqualTo("ISIN_A");
-    assertThat(result.getFirst().weight()).isEqualByComparingTo(BigDecimal.ONE);
+    assertThat(result.holdings())
+        .extracting(
+            TrackingDifferenceCalculator.BodHolding::isin,
+            TrackingDifferenceCalculator.BodHolding::weight)
+        .containsExactlyInAnyOrder(
+            tuple("ISIN_A", new BigDecimal("0.6")), tuple("ISIN_B", new BigDecimal("0.4")));
   }
 
   @Test
-  void beginningOfDayWeightsAreEachPositionsShareOfTheSecuritiesHeld() {
-    var positions =
-        List.of(
-            position("ISIN_A", PREVIOUS_DATE, "300000"),
-            position("ISIN_B", PREVIOUS_DATE, "200000"));
+  void buildBodHoldingsClosesAHoldingSoldOutDuringTheDayAtItsSalePrice() {
+    given(navReportHoldings.find(TUK75, PREVIOUS_DATE))
+        .willReturn(
+            new HoldingsAtNav(
+                List.of(
+                    new Line(
+                        "ISIN_A",
+                        new BigDecimal("5000"),
+                        new BigDecimal("100.00"),
+                        PREVIOUS_DATE,
+                        new BigDecimal("500000")),
+                    new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
+    given(navReportHoldings.find(TUK75, CHECK_DATE))
+        .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
+    given(executedPriceSource.executedSellPricesByFundTradedSince(PREVIOUS_DATE, CHECK_DATE))
+        .willReturn(
+            Map.of(
+                TUK75,
+                Map.of(
+                    "ISIN_A",
+                    new ExecutedPrice(
+                        new BigDecimal("102.00"), new BigDecimal("5000"), CHECK_DATE))));
 
-    assertThat(SecurityDataBuilder.beginningOfDayWeights(positions, new BigDecimal("500000")))
-        .usingRecursiveComparison()
-        .withComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-        .isEqualTo(Map.of("ISIN_A", new BigDecimal("0.6"), "ISIN_B", new BigDecimal("0.4")));
+    var result = builder.buildBodHoldings(TUK75, CHECK_DATE, PREVIOUS_DATE, Map.of("ISIN_A", ONE));
+
+    assertThat(result)
+        .isEqualTo(
+            new BodHoldings(
+                List.of(
+                    new BodHolding(
+                        "ISIN_A",
+                        ONE,
+                        new PriceSnapshot(new BigDecimal("102.00"), CHECK_DATE),
+                        new PriceSnapshot(new BigDecimal("100.00"), PREVIOUS_DATE))),
+                List.of()));
   }
 
   @Test
-  void beginningOfDayWeightsAreUnavailableWhenAValuedPositionHasNoIsin() {
-    var positions =
-        List.of(
-            position("ISIN_A", PREVIOUS_DATE, "400000"),
-            FundPosition.builder()
-                .fund(TUK75)
-                .navDate(PREVIOUS_DATE)
-                .accountType(SECURITY)
-                .accountId(null)
-                .accountName("unknown")
-                .marketValue(new BigDecimal("100000"))
-                .build());
+  void buildBodHoldingsHasNoHoldingsAndNamesAHoldingThatLeftTheNavReportWithoutAListedSale() {
+    given(navReportHoldings.find(TUK75, PREVIOUS_DATE))
+        .willReturn(
+            new HoldingsAtNav(
+                List.of(
+                    new Line(
+                        "ISIN_A",
+                        new BigDecimal("5000"),
+                        new BigDecimal("100.00"),
+                        PREVIOUS_DATE,
+                        new BigDecimal("500000")),
+                    new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
+    given(navReportHoldings.find(TUK75, CHECK_DATE))
+        .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
+    given(executedPriceSource.executedSellPricesByFundTradedSince(PREVIOUS_DATE, CHECK_DATE))
+        .willReturn(Map.of());
 
-    assertThat(SecurityDataBuilder.beginningOfDayWeights(positions, new BigDecimal("500000")))
-        .isNull();
-  }
+    var result =
+        builder.buildBodHoldings(
+            TUK75,
+            CHECK_DATE,
+            PREVIOUS_DATE,
+            Map.of("ISIN_A", new BigDecimal("0.5"), "ISIN_B", new BigDecimal("0.5")));
 
-  @Test
-  void beginningOfDayWeightsAreUnavailableWhenTheDayStartedWithNoSecurities() {
-    assertThat(SecurityDataBuilder.beginningOfDayWeights(List.of(), ZERO)).isNull();
+    assertThat(result)
+        .isEqualTo(
+            new BodHoldings(
+                null, List.of(new UnmatchedExit("ISIN_A", new BigDecimal("5000"), null))));
   }
 
   @Test
@@ -497,32 +527,5 @@ class SecurityDataBuilderTest {
   void isStaleDateIsTrueWhenSnapshotDateDiffersFromExpected() {
     var snapshot = new PriceSnapshot(BigDecimal.TEN, PREVIOUS_DATE);
     assertThat(SecurityDataBuilder.isStaleDate(snapshot, CHECK_DATE)).isTrue();
-  }
-
-  @Test
-  void resolvePriceSnapshotDropsPriceWhenValidationStatusIsNotOk() {
-    given(positionPriceResolver.resolve(eq("ISIN_A"), eq(CHECK_DATE), any(Instant.class)))
-        .willReturn(
-            Optional.of(
-                ResolvedPrice.builder()
-                    .usedPrice(new BigDecimal("100.00"))
-                    .validationStatus(ValidationStatus.PRICE_DISCREPANCY)
-                    .priceDate(CHECK_DATE)
-                    .build()));
-
-    var result = builder.resolvePriceSnapshot("ISIN_A", CHECK_DATE, Instant.now());
-
-    assertThat(result.price()).isNull();
-    assertThat(result.date()).isNull();
-  }
-
-  @Test
-  void resolvePriceSnapshotKeepsPriceWhenValidationStatusIsOk() {
-    givenPrice("ISIN_A", CHECK_DATE, "105.00");
-
-    var result = builder.resolvePriceSnapshot("ISIN_A", CHECK_DATE, Instant.now());
-
-    assertThat(result.price()).isEqualByComparingTo("105.00");
-    assertThat(result.date()).isEqualTo(CHECK_DATE);
   }
 }

@@ -37,15 +37,33 @@ class SebExecutedPriceSource implements ExecutedPriceSource {
 
   @Override
   public Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFund(LocalDate navDate) {
+    return byFund(sellsListedFor(navDate));
+  }
+
+  @Override
+  public Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFundTradedSince(
+      LocalDate previousNavDate, LocalDate navDate) {
+    return byFund(
+        sellsListedFor(navDate).stream()
+            .filter(sell -> sell.tradeDate().isAfter(previousNavDate))
+            .filter(sell -> !sell.tradeDate().isAfter(navDate))
+            .toList());
+  }
+
+  private List<Sell> sellsListedFor(LocalDate navDate) {
     Optional<InvestmentReport> report = tradeListLookup.describing(navDate);
     if (report.isEmpty()) {
       log.info("No SEB pending transactions report for nav date: navDate={}", navDate);
-      return Map.of();
+      return List.of();
     }
     var sells = new ArrayList<Sell>();
     for (SebPendingTransactionRow row : extractor.extract(report.get())) {
       sell(row).ifPresent(sells::add);
     }
+    return sells;
+  }
+
+  private static Map<TulevaFund, Map<String, ExecutedPrice>> byFund(List<Sell> sells) {
     return sells.stream()
         .collect(
             groupingBy(

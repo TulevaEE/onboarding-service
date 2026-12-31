@@ -25,6 +25,10 @@ final class BackfillSummaryFormatter {
                 message.append(formatBackfillGroup(fundAndCheckType, group)));
     results.stream()
         .sorted(Comparator.comparing(TrackingDifferenceResult::checkDate))
+        .map(UnmatchedExit::datedWarningFor)
+        .forEach(message::append);
+    results.stream()
+        .sorted(Comparator.comparing(TrackingDifferenceResult::checkDate))
         .map(SecurityAttributionSection::staleBenchmarkPriceWarnings)
         .forEach(message::append);
     return message.toString();

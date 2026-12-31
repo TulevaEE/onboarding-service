@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import lombok.Singular;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -170,6 +171,7 @@ class TrackingDifferenceCalculator {
             .navResidual(navResidual.value())
             .navResidualBreach(navResidual.breach())
             .navFlow(computeNavFlow(input, feeDrag))
+            .unmatchedExits(input.unmatchedExits())
             .build());
   }
 
@@ -234,26 +236,23 @@ class TrackingDifferenceCalculator {
 
   @Nullable
   private NavFlowReconciliation computeNavFlow(TrackingInput input, BigDecimal feeDrag) {
-    var openingNetAssets = input.openingNetAssets();
-    var closingNetAssets = input.closingNetAssets();
+    var netAssets = input.netAssets();
     var previousUnits = input.previousUnits();
     var todayUnits = input.todayUnits();
     var bodHoldings = input.bodHoldings();
-    var bodSecuritiesFraction = input.bodSecuritiesFraction();
     var tradeFlow = requireNonNullElse(input.tradeFlow(), TradeFlow.none());
-    if (openingNetAssets == null
-        || closingNetAssets == null
-        || previousUnits == null
-        || todayUnits == null
-        || bodHoldings == null
-        || bodSecuritiesFraction == null
-        || openingNetAssets.signum() <= 0) {
+    if (netAssets == null || previousUnits == null || todayUnits == null || bodHoldings == null) {
+      return null;
+    }
+    var openingNetAssets = netAssets.opening();
+    var closingNetAssets = netAssets.closing();
+    if (openingNetAssets == null || closingNetAssets == null || openingNetAssets.signum() <= 0) {
       return null;
     }
 
     var marketPnl =
-        openingNetAssets
-            .multiply(bodSecuritiesFraction)
+        netAssets
+            .openingSecuritiesValue()
             .multiply(impliedSleeveReturn(bodHoldings))
             .setScale(EUR_SCALE, HALF_UP);
     var feeAccrual = feeDrag.negate().multiply(openingNetAssets).setScale(EUR_SCALE, HALF_UP);
@@ -308,12 +307,12 @@ class TrackingDifferenceCalculator {
       @Nullable List<BodHolding> bodHoldings,
       @Nullable Map<String, BigDecimal> bodWeights,
       @Nullable BigDecimal bodSecuritiesFraction,
-      @Nullable BigDecimal openingNetAssets,
-      @Nullable BigDecimal closingNetAssets,
+      @Nullable NetAssets netAssets,
       @Nullable BigDecimal previousUnits,
       @Nullable BigDecimal todayUnits,
       @Nullable TradeFlow tradeFlow,
-      boolean securityQuantitiesChanged) {}
+      boolean securityQuantitiesChanged,
+      @Singular List<UnmatchedExit> unmatchedExits) {}
 
   record PriceSnapshot(@Nullable BigDecimal price, @Nullable LocalDate date) {
     BigDecimal requirePrice(String isin) {

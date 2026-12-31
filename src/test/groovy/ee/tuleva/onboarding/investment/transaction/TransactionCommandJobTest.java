@@ -17,6 +17,7 @@ import static org.mockito.Mockito.*;
 import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresh;
 import ee.tuleva.onboarding.investment.transaction.portfolio.CostBasisRefresher;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,6 +39,7 @@ class TransactionCommandJobTest {
   @Mock private TradePrepSummaryNotifier summaryNotifier;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Mock private CostBasisRefresher costBasisRefresher;
+  @Mock private EntityManager entityManager;
 
   private TransactionCommandJob job;
 
@@ -50,7 +52,8 @@ class TransactionCommandJobTest {
             inputGateNotifier,
             summaryNotifier,
             eventPublisher,
-            new RefreshedRegisterPreparation(costBasisRefresher, preparationService));
+            new RefreshedRegisterPreparation(
+                costBasisRefresher, preparationService, entityManager));
     lenient().when(costBasisRefresher.refresh(any())).thenReturn(CostBasisRefresh.refreshed());
   }
 

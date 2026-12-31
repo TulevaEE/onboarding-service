@@ -72,7 +72,8 @@ class TransactionCommandRunnerTest {
             inputGateNotifier,
             summaryNotifier,
             entityManager,
-            new RefreshedRegisterPreparation(costBasisRefresher, preparationService));
+            new RefreshedRegisterPreparation(
+                costBasisRefresher, preparationService, entityManager));
     lenient().when(costBasisRefresher.refresh(any())).thenReturn(CostBasisRefresh.refreshed());
   }
 

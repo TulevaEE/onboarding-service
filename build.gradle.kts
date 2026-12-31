@@ -18,8 +18,10 @@ val xjc = configurations.create("xjc")
 
 buildscript {
     repositories {
-        mavenCentral()
+        // Google's mirror of Maven Central: Central answers 429 to the addresses CI runners share.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         maven("https://plugins.gradle.org/m2/")
+        mavenCentral()
     }
 }
 
@@ -98,9 +100,17 @@ java {
 }
 
 repositories {
+    // Google's mirror of Maven Central: Central answers 429 to the addresses CI runners share.
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
-    maven("https://jitpack.io")
-    maven("https://gitlab.com/api/v4/projects/19948337/packages/maven")
+    exclusiveContent {
+        forRepository { maven("https://jitpack.io") }
+        filter { includeGroup("com.github.ErkoRisthein") }
+    }
+    exclusiveContent {
+        forRepository { maven("https://gitlab.com/api/v4/projects/19948337/packages/maven") }
+        filter { includeGroup("eu.webeid.security") }
+    }
 }
 
 dependencies {

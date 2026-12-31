@@ -153,10 +153,23 @@ public class UserService {
 
     user.setMember(newMember);
 
-    User savedUser = save(user);
+    User savedUser;
+    try {
+      savedUser = save(user);
+    } catch (DataIntegrityViolationException e) {
+      return userRegisteredByConcurrentRequest(userId, e);
+    }
     applicationEventPublisher.publishEvent(new MemberCreatedEvent(user));
 
     return savedUser;
+  }
+
+  private User userRegisteredByConcurrentRequest(
+      Long userId, DataIntegrityViolationException memberNumberTaken) {
+    User user =
+        userRepository.findById(userId).filter(User::isMember).orElseThrow(() -> memberNumberTaken);
+    log.info("User already registered as a member by a concurrent request: userId={}", userId);
+    return user;
   }
 
   public boolean isAMember(Long userId) {

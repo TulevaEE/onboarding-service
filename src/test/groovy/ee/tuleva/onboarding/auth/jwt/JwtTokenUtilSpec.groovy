@@ -195,6 +195,18 @@ class JwtTokenUtilSpec extends Specification {
 
     then:
         thrown(ExpiredJwtException)
+
+    when:
+        jwtTokenUtil.rejectExpired(token)
+
+    then:
+        thrown(ExpiredJwtException)
+
+    when:
+        pastJwtTokenUtil.rejectExpired(token)
+
+    then:
+        noExceptionThrown()
   }
 
   def "falls back to the second partner public key when the first one does not verify the signature"() {

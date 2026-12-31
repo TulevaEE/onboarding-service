@@ -22,11 +22,12 @@ public class EpisRestTemplateConfiguration {
       RestTemplateBuilder restTemplateBuilder,
       RestResponseErrorHandler errorHandler,
       @Value("${epis.service.read-timeout:60s}") Duration readTimeout,
-      EpisCallTimingInterceptor episCallTimingInterceptor) {
+      EpisCallTimingInterceptor episCallTimingInterceptor,
+      EpisExpiredTokenInterceptor episExpiredTokenInterceptor) {
     log.info("Creating episRestTemplate: readTimeout={}", readTimeout);
     return restTemplateBuilder
         .requestFactoryBuilder(pooledRequestFactory())
-        .additionalInterceptors(episCallTimingInterceptor)
+        .additionalInterceptors(episExpiredTokenInterceptor, episCallTimingInterceptor)
         .errorHandler(errorHandler)
         .connectTimeout(Duration.ofSeconds(30))
         .readTimeout(readTimeout)

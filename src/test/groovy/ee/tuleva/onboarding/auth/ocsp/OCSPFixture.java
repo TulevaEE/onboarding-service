@@ -1,7 +1,5 @@
 package ee.tuleva.onboarding.auth.ocsp;
 
-import jakarta.xml.bind.DatatypeConverter;
-import java.io.StringWriter;
 import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -9,7 +7,6 @@ import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
-import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Date;
@@ -44,8 +41,6 @@ import org.bouncycastle.operator.DefaultSignatureAlgorithmIdentifierFinder;
 import org.bouncycastle.operator.bc.BcRSAContentSignerBuilder;
 
 public class OCSPFixture {
-  public static String sampleExampleServer = "http://aia.sk.ee/esteid2015";
-  private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OCSPFixture.class);
   private static final KeyPair KEY_PAIR = generateKeyPair();
 
   private static KeyPair generateKeyPair() {
@@ -300,18 +295,5 @@ public class OCSPFixture {
     } catch (Exception e) {
       throw new RuntimeException("Failed to build extended key usage extension", e);
     }
-  }
-
-  public static String certToString(X509Certificate cert) {
-    StringWriter sw = new StringWriter();
-    try {
-      sw.write("-----BEGIN CERTIFICATE-----\n");
-      sw.write(
-          DatatypeConverter.printBase64Binary(cert.getEncoded()).replaceAll("(.{64})", "$1\n"));
-      sw.write("\n-----END CERTIFICATE-----\n");
-    } catch (CertificateEncodingException e) {
-      log.warn("Unable to encode certificate", e);
-    }
-    return sw.toString();
   }
 }

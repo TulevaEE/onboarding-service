@@ -2,10 +2,12 @@ package ee.tuleva.onboarding.investment.position;
 
 import static ee.tuleva.onboarding.investment.position.AccountType.SECURITY;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class SecurityQuantities {
 
@@ -16,6 +18,14 @@ public final class SecurityQuantities {
         .filter(position -> position.getAccountType() == SECURITY)
         .filter(position -> position.getAccountId() != null && position.getQuantity() != null)
         .collect(toMap(FundPosition::getAccountId, FundPosition::getQuantity, BigDecimal::add));
+  }
+
+  public static Set<String> isinsWithoutQuantity(List<FundPosition> positions) {
+    return positions.stream()
+        .filter(position -> position.getAccountType() == SECURITY)
+        .filter(position -> position.getAccountId() != null && position.getQuantity() == null)
+        .map(FundPosition::getAccountId)
+        .collect(toSet());
   }
 
   public static boolean changedBetween(

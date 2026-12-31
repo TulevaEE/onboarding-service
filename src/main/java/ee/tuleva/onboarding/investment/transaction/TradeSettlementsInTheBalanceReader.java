@@ -8,13 +8,10 @@ import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
-import ee.tuleva.onboarding.investment.transaction.SettledInTheBalance.AgainstTheReportRows;
-import ee.tuleva.onboarding.investment.transaction.SettledInTheBalance.CarriedByAPendingFill;
 import ee.tuleva.onboarding.investment.transaction.SettledInTheBalance.NotClassified;
 import ee.tuleva.onboarding.investment.transaction.SettledInTheBalance.Unmatched;
 import ee.tuleva.onboarding.ledger.TradeSettlementBooking;
 import ee.tuleva.onboarding.ledger.TradeSettlementBookings;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +31,7 @@ class TradeSettlementsInTheBalanceReader {
   private final TransactionExecutionRepository executionRepository;
   private final TransactionOrderRepository orderRepository;
 
-  TradeSettlementsInTheBalance read(NettingWindow window) {
+  TradeSettlementsInTheBalance read(NettingWindow window, FundFillBookings fundFills) {
     List<TradeSettlementBooking> bookings =
         tradeSettlementBookings
             .bookedFor(window.fund(), window.reportDate().plusDays(1), window.today())
@@ -76,7 +73,14 @@ class TradeSettlementsInTheBalanceReader {
                                     && bookingsPerExecution.getOrDefault(
                                             fill.execution().getId(), 0L)
                                         == 1)
-                        .map(fill -> settled(resolution.booking(), fill, window))
+                        .map(
+                            fill ->
+                                SettledInTheBalance.of(
+                                    resolution.booking(),
+                                    fill.order(),
+                                    fill.execution(),
+                                    window.reportDate(),
+                                    fundFills))
                         .orElseGet(() -> new Unmatched(resolution.booking())));
     return new TradeSettlementsInTheBalance(
         Stream.concat(tradeSettlements, unclassifiedCredits(window)).toList());
@@ -126,27 +130,13 @@ class TradeSettlementsInTheBalanceReader {
     return fitting.size() == 1 ? Optional.of(fitting.getFirst()) : Optional.empty();
   }
 
-  private static SettledInTheBalance settled(
-      TradeSettlementBooking booking, Fill fill, NettingWindow window) {
-    return carriedByTheOrder(fill, window)
-        ? new CarriedByAPendingFill(booking, fill.execution().getId())
-        : new AgainstTheReportRows(booking);
-  }
-
-  private static boolean carriedByTheOrder(Fill fill, NettingWindow window) {
-    return InPositionReport.ofFill(fill.order(), fill.execution(), window.reportDate())
-            .cashToCount(fill.order(), BigDecimal.ONE)
-            .signum()
-        != 0;
-  }
-
   private record Fill(TransactionOrder order, TransactionExecution execution) {
 
     boolean fits(TradeSettlementBooking booking) {
-      BigDecimal cash = Objects.requireNonNull(booking.cashAmount());
       return order.getFund() == booking.fund()
           && order.getInstrumentIsin().equals(booking.isin())
-          && cash.signum() < 0 == (order.getTransactionType() == BUY);
+          && Objects.requireNonNull(booking.cashAmount()).signum() < 0
+              == (order.getTransactionType() == BUY);
     }
   }
 }

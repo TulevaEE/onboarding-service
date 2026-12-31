@@ -18,7 +18,8 @@ record UnmatchedSettlement(TradeSettlementBooking booking, Reason reason) {
 
   enum Reason {
     NO_REGISTERED_TRADE,
-    NOT_CLASSIFIED
+    NOT_CLASSIFIED,
+    SOLD_UNITS_MAY_STILL_BE_HELD
   }
 
   enum Treatment {
@@ -46,6 +47,14 @@ record UnmatchedSettlement(TradeSettlementBooking booking, Reason reason) {
                   + " balance: fund=%s, bookingDate=%s, amount=%s")
               .formatted(booking.fund(), booking.bookingDate(), cash().toPlainString()));
     }
+    if (reason == Reason.SOLD_UNITS_MAY_STILL_BE_HELD) {
+      return new CalculationWarning(
+          UNMATCHED_TRADE_SETTLEMENT,
+          ("⚠️ SEB credited a fund sale whose units the position report may still hold, its cash"
+                  + " is left out of the balance: fund=%s, isin=%s, bookingDate=%s, amount=%s")
+              .formatted(
+                  booking.fund(), booking.isin(), booking.bookingDate(), cash().toPlainString()));
+    }
     String consequence =
         switch (treatment()) {
           case EXCLUDED_FROM_THE_BALANCE -> "its cash is left out of the balance";
@@ -70,7 +79,7 @@ record UnmatchedSettlement(TradeSettlementBooking booking, Reason reason) {
     map.put("bookingDate", booking.bookingDate().toString());
     map.put("cash", cash().toPlainString());
     map.put("treatment", treatment().name());
-    if (reason == Reason.NOT_CLASSIFIED) {
+    if (reason != Reason.NO_REGISTERED_TRADE) {
       map.put("reason", reason.name());
     }
     return map;

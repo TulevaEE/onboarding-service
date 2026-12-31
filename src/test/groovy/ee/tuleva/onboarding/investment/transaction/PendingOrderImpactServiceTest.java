@@ -1,5 +1,9 @@
 package ee.tuleva.onboarding.investment.transaction;
 
+import static ee.tuleva.onboarding.investment.transaction.CalculationWarningType.UNCERTAIN_FUND_FILL;
+import static ee.tuleva.onboarding.investment.transaction.InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED;
+import static ee.tuleva.onboarding.investment.transaction.InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
+import static ee.tuleva.onboarding.investment.transaction.InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH;
 import static ee.tuleva.onboarding.investment.transaction.TradePrepPricingFixture.noResolvedPrices;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TUV100;
 import static java.math.BigDecimal.ZERO;
@@ -44,7 +48,14 @@ class PendingOrderImpactServiceTest {
   void withNoUnsettledOrders_hasNoImpact() {
     given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact).isEqualTo(PendingOrderImpact.none());
   }
@@ -66,7 +77,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("5000")));
@@ -97,7 +115,8 @@ class PendingOrderImpactServiceTest {
             AS_OF_DATE,
             POSITION_DATE,
             new FreshestPerInstrument(Map.of("IE00A", new ManualPrice(manual))),
-            Set.of());
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("4200")));
@@ -128,7 +147,8 @@ class PendingOrderImpactServiceTest {
             AS_OF_DATE,
             POSITION_DATE,
             new OnCommonDate(Map.of(), AS_OF_DATE.minusDays(10)),
-            Set.of());
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("5000"));
   }
@@ -148,7 +168,14 @@ class PendingOrderImpactServiceTest {
                     new BigDecimal("53000"))));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00FUND", new BigDecimal("53000")));
@@ -171,7 +198,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("1000")));
@@ -197,7 +231,14 @@ class PendingOrderImpactServiceTest {
                     POSITION_DATE)));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("5000")));
@@ -229,7 +270,14 @@ class PendingOrderImpactServiceTest {
                     .reportedDate(AS_OF_DATE)
                     .build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00FUND", new BigDecimal("300000")));
@@ -260,7 +308,14 @@ class PendingOrderImpactServiceTest {
                     .reportedDate(POSITION_DATE)
                     .build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
     assertThat(impact.unreportedBuyValues()).isEmpty();
@@ -296,7 +351,14 @@ class PendingOrderImpactServiceTest {
                     .reportedDate(AS_OF_DATE)
                     .build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("3500"));
   }
@@ -326,7 +388,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("5000"));
   }
@@ -356,7 +425,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("4700"));
     assertThat(impact.unreportedBuyValues())
@@ -385,7 +461,14 @@ class PendingOrderImpactServiceTest {
                     .reportedDate(AS_OF_DATE)
                     .build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("100000"));
   }
@@ -406,7 +489,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
     lenient().when(positionPriceResolver.resolve(any(), any())).thenReturn(Optional.empty());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("4000")));
@@ -427,7 +517,14 @@ class PendingOrderImpactServiceTest {
                     new BigDecimal("4000"))));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("4000")));
@@ -451,7 +548,14 @@ class PendingOrderImpactServiceTest {
         .willReturn(
             List.of(TransactionExecution.builder().orderId(1L).reportedDate(AS_OF_DATE).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("7000"));
   }
@@ -479,7 +583,14 @@ class PendingOrderImpactServiceTest {
                     .reportedDate(AS_OF_DATE)
                     .build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("7000"));
   }
@@ -499,7 +610,14 @@ class PendingOrderImpactServiceTest {
                     null)));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
     assertThat(impact.unreportedBuyValues()).isEmpty();
@@ -521,7 +639,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
     lenient().when(positionPriceResolver.resolve(any(), any())).thenReturn(Optional.empty());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
     assertThat(impact.unreportedBuyValues()).isEmpty();
@@ -547,7 +672,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(ZERO).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("4000")));
@@ -572,7 +704,14 @@ class PendingOrderImpactServiceTest {
                 execution(1L, "60", "3000", POSITION_DATE),
                 execution(1L, "40", "2000", POSITION_DATE.plusDays(1))));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("2000")));
@@ -597,7 +736,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "100", "5000", POSITION_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedBuyQuantities()).isEmpty();
@@ -622,7 +768,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("2000")));
@@ -643,7 +796,14 @@ class PendingOrderImpactServiceTest {
             new BigDecimal("4000")));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("4000")));
@@ -665,7 +825,14 @@ class PendingOrderImpactServiceTest {
             new BigDecimal("1000")));
     given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of());
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00B", new BigDecimal("1000")));
@@ -691,7 +858,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyQuantities()).isEmpty();
     assertThat(impact.unreportedBuyValues())
@@ -717,7 +891,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "171871.062", "2716594", POSITION_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("2716594"));
@@ -740,11 +921,286 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "171871.062", "2716594", POSITION_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedSellValues()).isEmpty();
     assertThat(impact.pendingSells()).isEqualByComparingTo(ZERO);
+  }
+
+  @Test
+  void anIndexFundBuyTheReportAlreadyBooksInItsUnitsAndPayables_reservesNoCashOnTopOfIt() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH, SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
+    assertThat(impact.unreportedBuyValues()).isEmpty();
+  }
+
+  @Test
+  void anIndexFundBuyTheReportBooksInNeitherUnitsNorPayables_reservesItsCashAndAddsItsValue() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("2716594"));
+    assertThat(impact.unreportedBuyValues())
+        .containsExactly(Map.entry("IE0009FT4LX4", new BigDecimal("2716594")));
+    assertThat(impact.unreportedBuyQuantities()).isEmpty();
+  }
+
+  @Test
+  void anIndexFundBuyWhoseUnitsTheReportBooksButNotItsPayable_reservesItsCashButAddsNoValue() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH, SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("2716594"));
+    assertThat(impact.unreportedBuyValues()).isEmpty();
+  }
+
+  @Test
+  void anIndexFundSaleTheReportBooksInNeitherUnitsNorReceivables_countsItsCashAndDeductsItsUnits() {
+    var sale = indexFundOrder(TransactionType.SELL);
+    var fill = indexFundFillOn(POSITION_DATE);
+    givenASaleInBothQueries(sale);
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingSells()).isEqualByComparingTo(new BigDecimal("2716594"));
+    assertThat(impact.unreportedSellQuantities())
+        .containsExactly(Map.entry("IE0009FT4LX4", new BigDecimal("171871.062")));
+  }
+
+  @Test
+  void anIndexFundSaleWhoseProceedsTheReportLacksButWhoseUnitsItMayStillHold_countsNoProceeds() {
+    var sale = indexFundOrder(TransactionType.SELL);
+    var fill = indexFundFillOn(POSITION_DATE);
+    givenASaleInBothQueries(sale);
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            InPositionReport.MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingSells()).isEqualByComparingTo(ZERO);
+    assertThat(impact.unreportedSellQuantities().get("IE0009FT4LX4")).isEqualByComparingTo(ZERO);
+  }
+
+  @Test
+  void anIndexFundBuyWhosePayableTheReportMayAlreadyCarry_warnsHowMuchCashIsReservedOnlyToBeSafe() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("2716594"));
+    assertThat(impact.warningsExceptFor(Set.of()))
+        .containsExactly(
+            new CalculationWarning(
+                UNCERTAIN_FUND_FILL,
+                ("⚠️ The position report may already carry this fund purchase, its cash is"
+                        + " reserved anyway, so the cash after the trades may be understated by up"
+                        + " to the amount: fund=TUV100, isin=IE0009FT4LX4, reference=DLA1300752,"
+                        + " reportedDate=%s, amount=2716594.00")
+                    .formatted(POSITION_DATE)));
+  }
+
+  @Test
+  void
+      anIndexFundSaleWhoseUnitsTheReportMayStillHold_warnsHowMuchOfItsProceedsIsLeftOutOnlyToBeSafe() {
+    var sale = indexFundOrder(TransactionType.SELL);
+    var fill = indexFundFillOn(POSITION_DATE);
+    givenASaleInBothQueries(sale);
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.warningsExceptFor(Set.of()))
+        .containsExactly(
+            new CalculationWarning(
+                UNCERTAIN_FUND_FILL,
+                ("⚠️ The position report may already show this fund sale, its proceeds are left"
+                        + " out, so the cash after the trades may be understated by up to the"
+                        + " amount: fund=TUV100, isin=IE0009FT4LX4, reference=DLA1300752,"
+                        + " reportedDate=%s, amount=2716594.00")
+                    .formatted(POSITION_DATE)));
+  }
+
+  @Test
+  void anIndexFundSaleWithoutAKnownAmount_warnsOfNothingBecauseNoCashWasHeldBack() {
+    var sale = indexFundOrder(TransactionType.SELL);
+    var withoutTotal = indexFundFillOn(POSITION_DATE);
+    withoutTotal.setTotalConsideration(null);
+    var zeroTotal = indexFundFillOn(POSITION_DATE);
+    zeroTotal.setTotalConsideration(ZERO);
+    givenASaleInBothQueries(sale);
+    given(executionRepository.findByOrderIdIn(List.of(1L)))
+        .willReturn(List.of(withoutTotal, zeroTotal));
+    var bookings =
+        bookedAs(
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  @Test
+  void anIndexFundSaleWhoseProceedsTheReportCarriesButWhoseUnitsItMayStillHold_warnsOfNothing() {
+    var sale = indexFundOrder(TransactionType.SELL);
+    var fill = indexFundFillOn(POSITION_DATE);
+    givenASaleInBothQueries(sale);
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH,
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  @Test
+  void anUncertainIndexFundBuyTheBankAlreadyPaid_leavesItsWarningToTheBankSettlement() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED,
+            MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(11L), bookings);
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  @Test
+  void aHistoricalImportIndexFundFillLeftToTheReport_warnsOfNothingBecauseNoAttributionWasTried() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = historicalImportExecution(1L, "171871.062", "2716594", POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
+
+    assertThat(impact.pendingBuys()).isEqualByComparingTo(new BigDecimal("2716594"));
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  @Test
+  void anIndexFundFillTheReportClearlyShowsOrLacks_warnsOfNothing() {
+    var buy = indexFundOrder(TransactionType.BUY);
+    var fill = indexFundFillOn(POSITION_DATE);
+    given(orderRepository.findUnsettledOrders(TUV100, AS_OF_DATE)).willReturn(List.of(buy));
+    given(executionRepository.findByOrderIdIn(List.of(1L))).willReturn(List.of(fill));
+    var bookings =
+        bookedAs(
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH,
+            NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH);
+
+    var impact =
+        service.calculate(
+            TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of(), bookings);
+
+    assertThat(impact.warningsExceptFor(Set.of())).isEmpty();
+  }
+
+  private TransactionOrder indexFundOrder(TransactionType side) {
+    return order(
+        1L,
+        "IE0009FT4LX4",
+        side,
+        InstrumentType.FUND,
+        OrderStatus.EXECUTED,
+        null,
+        new BigDecimal("2716594"),
+        POSITION_DATE.minusDays(3));
+  }
+
+  private TransactionExecution indexFundFillOn(LocalDate reportedDate) {
+    TransactionExecution fill = execution(1L, "171871.062", "2716594", reportedDate);
+    fill.setId(11L);
+    fill.setBrokerTransactionId("DLA1300752");
+    return fill;
+  }
+
+  private static FundFillBookings bookedAs(InPositionReport cash, InPositionReport units) {
+    return new FundFillBookings(Map.of(11L, cash), Map.of(11L, units));
   }
 
   @Test
@@ -764,7 +1220,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "171871.062", "2716594", POSITION_DATE.minusDays(1))));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.pendingBuys()).isEqualByComparingTo(ZERO);
@@ -786,7 +1249,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "100", "5000", null)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedBuyQuantities()).isEmpty();
@@ -810,7 +1280,14 @@ class PendingOrderImpactServiceTest {
         .willReturn(
             List.of(historicalImportExecution(1L, "100", "5000", POSITION_DATE.plusDays(1))));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedBuyQuantities()).isEmpty();
@@ -824,7 +1301,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "20", "1000", null)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedSellValues()).isEmpty();
@@ -839,7 +1323,14 @@ class PendingOrderImpactServiceTest {
         .willReturn(
             List.of(historicalImportExecution(1L, "20", "1000", POSITION_DATE.plusDays(1))));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValues()).isEmpty();
     assertThat(impact.unreportedSellValues()).isEmpty();
@@ -862,7 +1353,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("1000")));
@@ -889,7 +1387,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("45")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("900")));
@@ -905,7 +1410,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "20", "540", AS_OF_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues())
         .containsExactly(Map.entry("IE00A", new BigDecimal("540")));
@@ -928,7 +1440,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyValuesWithoutUnits())
         .containsExactly(Map.entry("IE00A", new BigDecimal("5000")));
@@ -961,7 +1480,14 @@ class PendingOrderImpactServiceTest {
                 execution(1L, "200", "2800", AS_OF_DATE),
                 execution(2L, "15000", "300000", AS_OF_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedBuyQuantities())
         .containsExactly(Map.entry("IE00ETF", new BigDecimal("200")));
@@ -977,7 +1503,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "20", "1000", POSITION_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellValues()).isEmpty();
   }
@@ -992,7 +1525,14 @@ class PendingOrderImpactServiceTest {
     given(positionPriceResolver.resolve("IE00A", AS_OF_DATE))
         .willReturn(Optional.of(ResolvedPrice.builder().usedPrice(new BigDecimal("50")).build()));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellQuantities())
         .containsExactly(Map.entry("IE00A", new BigDecimal("600")));
@@ -1008,7 +1548,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(execution(1L, "400", "20000", AS_OF_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellQuantities())
         .containsExactly(Map.entry("IE00A", new BigDecimal("400")));
@@ -1038,7 +1585,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(historicalImportExecution(1L, "20", "1000", AS_OF_DATE)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellQuantities())
         .containsExactly(Map.entry("IE00A", new BigDecimal("20")));
@@ -1063,7 +1617,14 @@ class PendingOrderImpactServiceTest {
     given(executionRepository.findByOrderIdIn(List.of(1L)))
         .willReturn(List.of(historicalImportExecution(1L, "20", "1000", null)));
 
-    var impact = service.calculate(TUV100, AS_OF_DATE, POSITION_DATE, noResolvedPrices(), Set.of());
+    var impact =
+        service.calculate(
+            TUV100,
+            AS_OF_DATE,
+            POSITION_DATE,
+            noResolvedPrices(),
+            Set.of(),
+            FundFillBookings.none());
 
     assertThat(impact.unreportedSellQuantities())
         .containsExactly(Map.entry("IE00A", new BigDecimal("20")));

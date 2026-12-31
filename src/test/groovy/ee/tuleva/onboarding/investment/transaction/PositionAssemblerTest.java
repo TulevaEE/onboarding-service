@@ -168,7 +168,8 @@ class PositionAssemblerTest {
             ZERO,
             Map.of("IE00A", new BigDecimal("600")),
             Map.of(),
-            Map.of());
+            Map.of(),
+            List.of());
 
     var assembled = assembler.assemble(TUV100, POSITION_DATE, pendingOrders, noResolvedPrices());
 
@@ -427,7 +428,8 @@ class PositionAssemblerTest {
         ZERO,
         Map.of(),
         Map.of(),
-        decimals(withoutUnits));
+        decimals(withoutUnits),
+        List.of());
   }
 
   private static TradePrepPricing manualPrices(Map<String, String> prices) {
@@ -479,7 +481,8 @@ class PositionAssemblerTest {
         ZERO,
         decimals(unitsInSales),
         decimals(valuesInTheWindow),
-        Map.of());
+        Map.of(),
+        List.of());
   }
 
   private static Map<String, BigDecimal> decimals(Map<String, String> values) {
@@ -516,7 +519,8 @@ class PositionAssemblerTest {
             ZERO,
             Map.of(),
             Map.of(),
-            Map.of());
+            Map.of(),
+            List.of());
 
     var result =
         assembler.assemble(TUV100, POSITION_DATE, pendingOrders, noResolvedPrices()).positions();
@@ -551,7 +555,8 @@ class PositionAssemblerTest {
             ZERO,
             Map.of("IE00B", new BigDecimal("20")),
             Map.of("IE00B", new BigDecimal("1000")),
-            Map.of());
+            Map.of(),
+            List.of());
 
     var result =
         assembler.assemble(TUV100, POSITION_DATE, pendingOrders, noResolvedPrices()).positions();
@@ -592,7 +597,8 @@ class PositionAssemblerTest {
             ZERO,
             Map.of(),
             Map.of(),
-            Map.of());
+            Map.of(),
+            List.of());
 
     var result =
         assembler.assemble(TUV100, POSITION_DATE, pendingOrders, noResolvedPrices()).positions();
@@ -623,7 +629,8 @@ class PositionAssemblerTest {
             ZERO,
             Map.of(),
             Map.of(),
-            Map.of());
+            Map.of(),
+            List.of());
 
     var result =
         assembler.assemble(TUV100, POSITION_DATE, pendingOrders, noResolvedPrices()).positions();

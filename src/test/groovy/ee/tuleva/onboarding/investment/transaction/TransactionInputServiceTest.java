@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -46,6 +47,7 @@ import ee.tuleva.onboarding.investment.position.FundPositionRepository;
 import ee.tuleva.onboarding.ledger.NavLedgerRepository;
 import ee.tuleva.onboarding.ledger.RegistrarCashFlowRepository;
 import ee.tuleva.onboarding.ledger.RegistrarContribution;
+import ee.tuleva.onboarding.ledger.TradeSettlementBooking;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -57,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -85,6 +88,7 @@ class TransactionInputServiceTest {
   @Mock private TradeSettlementsInTheBalanceReader tradeSettlementsReader;
   @Mock private GatewayNetting gatewayNetting;
   @Mock private PendingOrderImpactService pendingOrderImpactService;
+  @Mock private FundFillBookingReader fundFillBookingReader;
   @Mock private RegistrarCashFlowRepository registrarCashFlowRepository;
   @Mock private InstrumentReferenceRepository instruments;
   @Mock private InstrumentTradingExceptions tradingExceptions;
@@ -100,9 +104,12 @@ class TransactionInputServiceTest {
                 Optional.of(instrument(invocation.getArgument(0)).instrumentType("ETF").build()));
     lenient().when(navLedgerRepository.getSystemAccountBalance(anyString())).thenReturn(ZERO);
     lenient()
-        .when(pendingOrderImpactService.calculate(any(), any(), any(), any(), any()))
+        .when(pendingOrderImpactService.calculate(any(), any(), any(), any(), any(), any()))
         .thenReturn(PendingOrderImpact.none());
     lenient().when(r16OutflowReader.read(any(), any(), any(), any())).thenReturn(R16Reserve.NONE);
+    lenient()
+        .when(fundFillBookingReader.read(any(), any(), any()))
+        .thenReturn(FundFillBookings.none());
     lenient()
         .when(sameDayCashReader.read(any(), any(), any(), any(), any()))
         .thenAnswer(
@@ -130,6 +137,7 @@ class TransactionInputServiceTest {
             r45ReportService,
             r16OutflowReader,
             pendingOrderImpactService,
+            fundFillBookingReader,
             new PositionAssembler(fundPositionRepository),
             new UnsettledTradeReader(fundPositionRepository),
             new UnitReceivableReader(
@@ -753,7 +761,9 @@ class TransactionInputServiceTest {
             .orderStatus(OrderStatus.SENT)
             .expectedSettlementDate(AS_OF_DATE.plusDays(2))
             .build();
-    given(pendingOrderImpactService.calculate(eq(TUV100), eq(AS_OF_DATE), any(), any(), any()))
+    given(
+            pendingOrderImpactService.calculate(
+                eq(TUV100), eq(AS_OF_DATE), any(), any(), any(), any()))
         .willReturn(
             new PendingOrderImpact(
                 new BigDecimal("30000"),
@@ -764,7 +774,8 @@ class TransactionInputServiceTest {
                 ZERO,
                 Map.of(),
                 Map.of("IE00B", new BigDecimal("10000")),
-                Map.of()));
+                Map.of(),
+                List.of()));
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
 
@@ -807,7 +818,9 @@ class TransactionInputServiceTest {
             .orderStatus(OrderStatus.EXECUTED)
             .expectedSettlementDate(AS_OF_DATE.plusDays(1))
             .build();
-    given(pendingOrderImpactService.calculate(eq(TUV100), eq(AS_OF_DATE), any(), any(), any()))
+    given(
+            pendingOrderImpactService.calculate(
+                eq(TUV100), eq(AS_OF_DATE), any(), any(), any(), any()))
         .willReturn(
             new PendingOrderImpact(
                 new BigDecimal("25000"),
@@ -818,7 +831,8 @@ class TransactionInputServiceTest {
                 ZERO,
                 Map.of(),
                 Map.of(),
-                Map.of()));
+                Map.of(),
+                List.of()));
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
 
@@ -1015,7 +1029,8 @@ class TransactionInputServiceTest {
                 CashSource.GATEWAY_BALANCE, balance, ZERO, List.of(), GatewayHold.NONE));
     given(
             tradeSettlementsReader.read(
-                new NettingWindow(TUV100, AS_OF_DATE, AS_OF_DATE, Set.of(), Set.of())))
+                new NettingWindow(TUV100, AS_OF_DATE, AS_OF_DATE, Set.of(), Set.of()),
+                FundFillBookings.none()))
         .willReturn(new TradeSettlementsInTheBalance(List.of()));
     given(r45ReportService.getRowsOn(TUV100, AS_OF_DATE)).willReturn(Optional.of(List.of()));
     given(gatewayNetting.r45(any(), any())).willReturn(new Netted<>(ZERO, ZERO));
@@ -1037,6 +1052,26 @@ class TransactionInputServiceTest {
 
     assertThat(result.appliedCash()).isEqualByComparingTo("600000");
     assertThat(result.freeCash()).isEqualByComparingTo("590000");
+  }
+
+  @Test
+  void gatherInput_onTodaysSebBalanceJudgesFundFillsTheSameWayForTheBankAndForTheOrders() {
+    givenTodaysBalance(TUV100, "600000");
+    var bookings =
+        new FundFillBookings(
+            Map.of(11L, InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH), Map.of());
+    given(fundFillBookingReader.read(TUV100, AS_OF_DATE, AS_OF_DATE)).willReturn(bookings);
+    given(r45ReportService.getRowsOn(TUV100, AS_OF_DATE)).willReturn(Optional.of(List.of()));
+    given(gatewayNetting.r45(any(), any())).willReturn(new Netted<>(ZERO, ZERO));
+
+    service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
+
+    then(tradeSettlementsReader)
+        .should()
+        .read(new NettingWindow(TUV100, AS_OF_DATE, AS_OF_DATE, Set.of(), Set.of()), bookings);
+    then(pendingOrderImpactService)
+        .should()
+        .calculate(eq(TUV100), eq(AS_OF_DATE), eq(AS_OF_DATE), any(), eq(Set.of()), eq(bookings));
   }
 
   @Test
@@ -1100,6 +1135,11 @@ class TransactionInputServiceTest {
   }
 
   private void givenTodaysBalance(TulevaFund fund, String balance) {
+    givenTodaysBalance(fund, balance, new TradeSettlementsInTheBalance(List.of()));
+  }
+
+  private void givenTodaysBalance(
+      TulevaFund fund, String balance, TradeSettlementsInTheBalance settlements) {
     stubEmptyBaseline(fund);
     given(sameDayCashReader.read(fund, AS_OF_DATE, null, ZERO, GatewayHold.NONE))
         .willReturn(
@@ -1115,8 +1155,8 @@ class TransactionInputServiceTest {
                 GatewayHold.NONE));
     given(
             tradeSettlementsReader.read(
-                new NettingWindow(fund, AS_OF_DATE, AS_OF_DATE, Set.of(), Set.of())))
-        .willReturn(new TradeSettlementsInTheBalance(List.of()));
+                eq(new NettingWindow(fund, AS_OF_DATE, AS_OF_DATE, Set.of(), Set.of())), any()))
+        .willReturn(settlements);
   }
 
   @Test
@@ -1379,7 +1419,9 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(pendingOrderImpactService.calculate(eq(TUV100), eq(AS_OF_DATE), any(), any(), any()))
+    given(
+            pendingOrderImpactService.calculate(
+                eq(TUV100), eq(AS_OF_DATE), any(), any(), any(), any()))
         .willReturn(
             new PendingOrderImpact(
                 new BigDecimal("40000"),
@@ -1390,7 +1432,8 @@ class TransactionInputServiceTest {
                 ZERO,
                 Map.of(),
                 Map.of(),
-                Map.of()));
+                Map.of(),
+                List.of()));
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
 
@@ -1480,7 +1523,9 @@ class TransactionInputServiceTest {
     given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
         .willReturn(Optional.of(zeroFundLimit(TUV100)));
     given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
-    given(pendingOrderImpactService.calculate(eq(TUV100), eq(AS_OF_DATE), any(), any(), any()))
+    given(
+            pendingOrderImpactService.calculate(
+                eq(TUV100), eq(AS_OF_DATE), any(), any(), any(), any()))
         .willReturn(
             new PendingOrderImpact(
                 new BigDecimal("40000"),
@@ -1491,7 +1536,8 @@ class TransactionInputServiceTest {
                 ZERO,
                 Map.of(),
                 Map.of(),
-                Map.of()));
+                Map.of(),
+                List.of()));
 
     var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
 
@@ -1547,6 +1593,135 @@ class TransactionInputServiceTest {
     assertThat(result.inputWarnings())
         .extracting(CalculationWarning::type)
         .containsExactly(CalculationWarningType.FEE_POLICY_UNRESOLVED);
+  }
+
+  @Test
+  void gatherInput_passesOnTheWarningOfAFundFillWhoseCashIsReservedOnlyToBeSafe() {
+    var positionDate = AS_OF_DATE;
+    var uncertainFill = uncertainFundFill(11L);
+    given(fundPositionRepository.findLatestNavDateByFundAndAsOfDate(TUV100, AS_OF_DATE))
+        .willReturn(Optional.of(positionDate));
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(positionDate, TUV100, SECURITY))
+        .willReturn(List.of());
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(positionDate, TUV100, CASH))
+        .willReturn(List.of());
+    given(feeAccrualRepository.getAccruedFeesByDateForMonth(eq(TUV100), any(), any(), any()))
+        .willReturn(Map.of());
+    given(modelPortfolioAllocationRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(List.of());
+    given(fundLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE))
+        .willReturn(Optional.of(zeroFundLimit(TUV100)));
+    given(positionLimitRepository.findLatestByFundAsOf(TUV100, AS_OF_DATE)).willReturn(List.of());
+    givenThePendingOrdersLeaveCashUncertainFor(uncertainFill);
+
+    var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
+
+    assertThat(result.inputWarnings()).containsExactly(uncertainFill.warning());
+  }
+
+  @Test
+  void gatherInput_onTodaysSebBalanceWarnsOfNoFundFillTheBankAlreadySettled() {
+    givenTodaysBalance(
+        TUV100,
+        "600000",
+        new TradeSettlementsInTheBalance(
+            List.of(
+                new SettledInTheBalance.AgainstTheReportRows(
+                    new TradeSettlementBooking(
+                        TUV100,
+                        UUID.randomUUID(),
+                        "FUND-SELL",
+                        "IE00BFG1TM61",
+                        AS_OF_DATE,
+                        new BigDecimal("50000"),
+                        new BigDecimal("1000")),
+                    11L,
+                    InPositionReport.SHOWN_SO_THE_REPORT_CARRIES_ITS_CASH))));
+    given(r45ReportService.getRowsOn(TUV100, AS_OF_DATE)).willReturn(Optional.of(List.of()));
+    given(gatewayNetting.r45(any(), any())).willReturn(new Netted<>(ZERO, ZERO));
+    var settled = uncertainFundFill(11L);
+    var notSettled = uncertainFundFill(12L);
+    givenThePendingOrdersLeaveCashUncertainFor(settled, notSettled);
+
+    var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
+
+    assertThat(result.inputWarnings())
+        .filteredOn(warning -> warning.type() == CalculationWarningType.UNCERTAIN_FUND_FILL)
+        .containsExactly(notSettled.warning());
+  }
+
+  @Test
+  void gatherInput_onTodaysSebBalanceWarnsOfACreditNettedThoughTheReportMayLackIt() {
+    givenTodaysBalance(
+        TUV100,
+        "600000",
+        new TradeSettlementsInTheBalance(
+            List.of(
+                new SettledInTheBalance.AgainstTheReportRows(
+                    new TradeSettlementBooking(
+                        TUV100,
+                        UUID.randomUUID(),
+                        "FUND-SELL",
+                        "IE00BFG1TM61",
+                        AS_OF_DATE,
+                        new BigDecimal("50000"),
+                        new BigDecimal("1000")),
+                    11L,
+                    InPositionReport
+                        .MAYBE_SHOWN_SO_A_PURCHASE_IS_RESERVED_AND_A_SALE_NOT_COUNTED))));
+    given(
+            fundPositionRepository.findByNavDateAndFundAndAccountType(
+                AS_OF_DATE, TUV100, RECEIVABLES))
+        .willReturn(
+            List.of(
+                custodianRow(RECEIVABLES, "Total receivables of unsettled transactions", "80000")));
+    given(fundPositionRepository.findByNavDateAndFundAndAccountType(AS_OF_DATE, TUV100, LIABILITY))
+        .willReturn(List.of());
+    given(r45ReportService.getRowsOn(TUV100, AS_OF_DATE)).willReturn(Optional.of(List.of()));
+    given(gatewayNetting.r45(any(), any())).willReturn(new Netted<>(ZERO, ZERO));
+
+    var result = service.gatherInput(TUV100, AS_OF_DATE, Map.of(), noResolvedPrices());
+
+    assertThat(result.inputWarnings())
+        .filteredOn(warning -> warning.type() == CalculationWarningType.UNCERTAIN_FUND_FILL)
+        .extracting(CalculationWarning::message)
+        .singleElement()
+        .asString()
+        .endsWith("references=[FUND-SELL], amount=50000.00");
+  }
+
+  private void givenThePendingOrdersLeaveCashUncertainFor(CashLeftUncertain... fills) {
+    given(
+            pendingOrderImpactService.calculate(
+                eq(TUV100), eq(AS_OF_DATE), any(), any(), any(), any()))
+        .willReturn(
+            new PendingOrderImpact(
+                new BigDecimal("2716594"),
+                ZERO,
+                Map.of(),
+                Map.of(),
+                ZERO,
+                ZERO,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                List.of(fills)));
+  }
+
+  private static CashLeftUncertain uncertainFundFill(Long executionId) {
+    return new CashLeftUncertain(
+        TransactionOrder.builder()
+            .fund(TUV100)
+            .instrumentIsin("IE00BFG1TM61")
+            .transactionType(TransactionType.SELL)
+            .instrumentType(InstrumentType.FUND)
+            .build(),
+        TransactionExecution.builder()
+            .id(executionId)
+            .brokerTransactionId("FUND-SELL-" + executionId)
+            .totalConsideration(new BigDecimal("50000"))
+            .reportedDate(AS_OF_DATE)
+            .build());
   }
 
   @Test

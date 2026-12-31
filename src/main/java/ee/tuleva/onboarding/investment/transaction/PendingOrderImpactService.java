@@ -8,6 +8,7 @@ import ee.tuleva.onboarding.comparisons.fundvalue.PositionPriceResolver;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,30 +27,6 @@ import org.springframework.stereotype.Component;
 @NullMarked
 class PendingOrderImpactService {
 
-  private record ClassifiedFill(TransactionExecution execution, InPositionReport inPositionReport) {
-
-    BigDecimal unreportedConsideration() {
-      return notYetShown() ? absOrZero(execution.getTotalConsideration()) : ZERO;
-    }
-
-    BigDecimal unreportedQuantity() {
-      return notYetShown() ? absOrZero(execution.getExecutedQuantity()) : ZERO;
-    }
-
-    BigDecimal cashTheOrderCarries(TransactionOrder order) {
-      return inPositionReport.cashToCount(order, absOrZero(execution.getTotalConsideration()));
-    }
-
-    boolean bookedIn(Set<Long> executionIdsInTheBalance) {
-      Long id = execution.getId();
-      return id != null && executionIdsInTheBalance.contains(id);
-    }
-
-    private boolean notYetShown() {
-      return inPositionReport == InPositionReport.NOT_YET_SHOWN_SO_THE_ORDER_CARRIES_ITS_CASH;
-    }
-  }
-
   private final TransactionOrderRepository orderRepository;
   private final TransactionExecutionRepository executionRepository;
   private final PositionPriceResolver positionPriceResolver;
@@ -59,15 +36,19 @@ class PendingOrderImpactService {
       LocalDate asOfDate,
       LocalDate positionDate,
       TradePrepPricing pricing,
-      Set<Long> executionIdsInTheBalance) {
+      Set<Long> executionIdsInTheBalance,
+      FundFillBookings bookings) {
     UnreportedOrders unreported = new UnreportedOrders();
-    addSalesTheReportDoesNotShow(unreported, fund, asOfDate, positionDate, pricing);
+    List<TransactionOrder> sales =
+        orderRepository.findSalesTheReportMayNotShowYet(fund, positionDate, asOfDate);
+    Map<Long, List<TransactionExecution>> salesExecutions = executionsByOrderId(sales);
     List<TransactionOrder> unsettled = orderRepository.findUnsettledOrders(fund, asOfDate);
+    Map<Long, List<TransactionExecution>> executionsByOrder = executionsByOrderId(unsettled);
+    addSalesTheReportDoesNotShow(
+        unreported, sales, salesExecutions, asOfDate, positionDate, pricing, bookings);
     if (unsettled.isEmpty()) {
       return unreported.impact(ZERO, ZERO, ZERO, ZERO);
     }
-
-    Map<Long, List<TransactionExecution>> executionsByOrder = executionsByOrderId(unsettled);
 
     BigDecimal pendingBuys = ZERO;
     BigDecimal pendingSells = ZERO;
@@ -78,7 +59,8 @@ class PendingOrderImpactService {
       List<TransactionExecution> executions =
           executionsByOrder.getOrDefault(order.getId(), List.of());
       ExecutedTotals executed = ExecutedTotals.of(executions);
-      List<ClassifiedFill> fills = classifyAgainstPositionReport(order, executions, positionDate);
+      List<ClassifiedFill> fills =
+          classifyAgainstPositionReport(order, executions, positionDate, bookings);
       BigDecimal unfilledValue = unfilledValue(order, executed, asOfDate, pricing);
       List<ClassifiedFill> booked =
           fills.stream().filter(fill -> fill.bookedIn(executionIdsInTheBalance)).toList();
@@ -91,6 +73,7 @@ class PendingOrderImpactService {
               unfilledValue,
               InPositionReport.ofUnfilledRemainder(order, positionDate));
       BigDecimal inTheBalance = cashOfFills(order, booked);
+      unreported.addCashLeftUncertain(order, notYetBooked, positionDate);
       if (order.getTransactionType() == BUY) {
         unreported.addPurchase(order, fills, unfilledValue);
         pendingBuys = pendingBuys.add(cash);
@@ -117,16 +100,12 @@ class PendingOrderImpactService {
 
   private void addSalesTheReportDoesNotShow(
       UnreportedOrders unreported,
-      TulevaFund fund,
+      List<TransactionOrder> sales,
+      Map<Long, List<TransactionExecution>> executionsByOrder,
       LocalDate asOfDate,
       LocalDate positionDate,
-      TradePrepPricing pricing) {
-    List<TransactionOrder> sales =
-        orderRepository.findSalesTheReportMayNotShowYet(fund, positionDate, asOfDate);
-    if (sales.isEmpty()) {
-      return;
-    }
-    Map<Long, List<TransactionExecution>> executionsByOrder = executionsByOrderId(sales);
+      TradePrepPricing pricing,
+      FundFillBookings bookings) {
     sales.forEach(
         sale -> {
           List<TransactionExecution> executions =
@@ -136,17 +115,11 @@ class PendingOrderImpactService {
           unreported.addSale(
               sale.getInstrumentIsin(),
               executions.stream()
-                  .filter(execution -> mayBeMissingFromTheReport(execution, positionDate))
+                  .filter(execution -> bookings.mayMissTheUnitsOf(execution, positionDate))
                   .toList(),
               stillOpen ? unfilledQuantity(sale, executed) : ZERO,
               stillOpen ? unfilledValue(sale, executed, asOfDate, pricing) : ZERO);
         });
-  }
-
-  private static boolean mayBeMissingFromTheReport(
-      TransactionExecution execution, LocalDate positionDate) {
-    LocalDate reportedDate = execution.getReportedDate();
-    return reportedDate == null || reportedDate.isAfter(positionDate);
   }
 
   private static boolean mayStillFill(TransactionOrder sale, LocalDate asOfDate) {
@@ -165,6 +138,15 @@ class PendingOrderImpactService {
     private final Map<String, BigDecimal> buyValuesWithoutUnits = new HashMap<>();
     private final Map<String, BigDecimal> sellQuantities = new HashMap<>();
     private final Map<String, BigDecimal> sellValues = new HashMap<>();
+    private final List<CashLeftUncertain> cashLeftUncertain = new ArrayList<>();
+
+    void addCashLeftUncertain(
+        TransactionOrder order, List<ClassifiedFill> fills, LocalDate positionDate) {
+      fills.stream()
+          .filter(fill -> fill.leavesItsCashUncertain(order, positionDate))
+          .map(fill -> new CashLeftUncertain(order, fill.execution()))
+          .forEach(cashLeftUncertain::add);
+    }
 
     void addPurchase(TransactionOrder order, List<ClassifiedFill> fills, BigDecimal unfilledValue) {
       String isin = order.getInstrumentIsin();
@@ -218,7 +200,8 @@ class PendingOrderImpactService {
           sellsInTheBalance,
           Map.copyOf(sellQuantities),
           Map.copyOf(sellValues),
-          Map.copyOf(buyValuesWithoutUnits));
+          Map.copyOf(buyValuesWithoutUnits),
+          List.copyOf(cashLeftUncertain));
     }
 
     private static boolean addsUnits(TransactionOrder order, ClassifiedFill fill) {
@@ -227,12 +210,19 @@ class PendingOrderImpactService {
   }
 
   private static List<ClassifiedFill> classifyAgainstPositionReport(
-      TransactionOrder order, List<TransactionExecution> executions, LocalDate positionDate) {
+      TransactionOrder order,
+      List<TransactionExecution> executions,
+      LocalDate positionDate,
+      FundFillBookings bookings) {
     return executions.stream()
         .map(
-            execution ->
-                new ClassifiedFill(
-                    execution, InPositionReport.ofFill(order, execution, positionDate)))
+            execution -> {
+              InPositionReport byTheDates = InPositionReport.ofFill(order, execution, positionDate);
+              return new ClassifiedFill(
+                  execution,
+                  bookings.unitsOf(execution, byTheDates),
+                  bookings.cashOf(execution, byTheDates));
+            })
         .toList();
   }
 
@@ -277,17 +267,18 @@ class PendingOrderImpactService {
     static final ExecutedTotals NONE = new ExecutedTotals(ZERO, ZERO);
 
     static ExecutedTotals of(List<TransactionExecution> executions) {
-      ExecutedTotals totals = NONE;
-      for (TransactionExecution execution : executions) {
-        totals = totals.add(execution);
-      }
-      return totals;
+      return executions.stream()
+          .map(
+              execution ->
+                  new ExecutedTotals(
+                      absOrZero(execution.getTotalConsideration()),
+                      absOrZero(execution.getExecutedQuantity())))
+          .reduce(NONE, ExecutedTotals::plus);
     }
 
-    ExecutedTotals add(TransactionExecution execution) {
+    ExecutedTotals plus(ExecutedTotals other) {
       return new ExecutedTotals(
-          consideration.add(absOrZero(execution.getTotalConsideration())),
-          quantity.add(absOrZero(execution.getExecutedQuantity())));
+          consideration.add(other.consideration), quantity.add(other.quantity));
     }
   }
 
@@ -296,9 +287,13 @@ class PendingOrderImpactService {
   }
 
   private Map<Long, List<TransactionExecution>> executionsByOrderId(List<TransactionOrder> orders) {
-    List<Long> orderIds =
-        orders.stream().map(TransactionOrder::getId).filter(Objects::nonNull).toList();
-    return executionRepository.findByOrderIdIn(orderIds).stream()
+    if (orders.isEmpty()) {
+      return Map.of();
+    }
+    return executionRepository
+        .findByOrderIdIn(
+            orders.stream().map(TransactionOrder::getId).filter(Objects::nonNull).toList())
+        .stream()
         .collect(Collectors.groupingBy(TransactionExecution::getOrderId));
   }
 

@@ -44,6 +44,7 @@ public class TransactionInputService {
   private final R45ReportService r45ReportService;
   private final R16OutflowReader r16OutflowReader;
   private final PendingOrderImpactService pendingOrderImpactService;
+  private final FundFillBookingReader fundFillBookingReader;
   private final PositionAssembler positionAssembler;
   private final UnsettledTradeReader unsettledTradeReader;
   private final UnitReceivableReader unitReceivableReader;
@@ -101,7 +102,9 @@ public class TransactionInputService {
                     asOfDate,
                     balance.pendingEntryReferences(),
                     balance.bookedTodayEntryReferences()));
-    Optional<TradeSettlementsInTheBalance> settlements = netting.map(tradeSettlementsReader::read);
+    FundFillBookings fundFills = fundFillBookingReader.read(fund, positionDate, asOfDate);
+    Optional<TradeSettlementsInTheBalance> settlements =
+        netting.map(window -> tradeSettlementsReader.read(window, fundFills));
     BigDecimal appliedCash =
         gatewayBalance
             .map(
@@ -120,10 +123,14 @@ public class TransactionInputService {
             asOfDate,
             positionDate,
             pricing,
-            settlements.map(TradeSettlementsInTheBalance::carriedByPendingFills).orElse(Set.of()));
+            settlements.map(TradeSettlementsInTheBalance::carriedByPendingFills).orElse(Set.of()),
+            fundFills);
     var assembled = positionAssembler.assemble(fund, positionDate, pendingOrders, pricing);
     List<PositionSnapshot> positions = assembled.positions();
-    List<CalculationWarning> inputWarnings = new ArrayList<>();
+    List<CalculationWarning> inputWarnings =
+        new ArrayList<>(
+            pendingOrders.warningsExceptFor(
+                settlements.map(TradeSettlementsInTheBalance::settledByTheBank).orElse(Set.of())));
     var accruedFeeReader = new AccruedFeeReader(feeAccrualRepository, feeChargedToFundPolicy);
     BigDecimal managementFee =
         accruedFeeReader.accruedFees(fund, asOfDate, FeeType.MANAGEMENT, inputWarnings);
@@ -179,6 +186,9 @@ public class TransactionInputService {
             .map(inTheBalance -> inTheBalance.net(reportedTrades))
             .orElse(new Netted<>(reportedTrades, reportedTrades));
     UnsettledTrades unsettledTrades = nettedTrades.after();
+    settlements
+        .map(inTheBalance -> inTheBalance.uncertainSettlementWarnings(reportedTrades))
+        .ifPresent(inputWarnings::addAll);
     liabilities = liabilities.add(pendingOrders.pendingBuys()).add(unsettledTrades.payables());
     receivables = receivables.add(pendingOrders.pendingSells()).add(unsettledTrades.receivables());
 

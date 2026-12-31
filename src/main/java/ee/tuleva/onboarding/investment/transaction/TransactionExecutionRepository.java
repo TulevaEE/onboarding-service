@@ -3,9 +3,11 @@ package ee.tuleva.onboarding.investment.transaction;
 import ee.tuleva.onboarding.tulevafund.TulevaFund;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -26,6 +28,36 @@ public interface TransactionExecutionRepository extends JpaRepository<Transactio
   List<TransactionExecution> findAllByBrokerTransactionId(String brokerTransactionId);
 
   List<TransactionExecution> findByOrderIdIn(Collection<Long> orderIds);
+
+  @Query(
+      value =
+          """
+          SELECT DISTINCT o.instrument_isin
+          FROM investment_transaction_order o
+          JOIN investment_transaction_execution e ON e.order_id = o.id
+          WHERE o.fund_code = :fundCode
+            AND (e.reported_date IS NULL OR e.reported_date <= :positionDate)
+            AND e.id NOT IN (:executionIds)
+            AND (e.reported_date >= :previousReportDate
+              OR o.order_status IN ('SENT', 'EXECUTED')
+                AND NOT EXISTS (SELECT 1 FROM transaction_settlement s WHERE s.order_id = o.id)
+              OR EXISTS (
+                SELECT 1 FROM transaction_settlement s
+                WHERE s.order_id = o.id
+                  AND COALESCE(
+                      (SELECT c.corrected_date FROM investment_register_correction c
+                       WHERE c.id = (
+                         SELECT MAX(latest.id) FROM investment_register_correction latest
+                         WHERE latest.order_id = o.id
+                           AND latest.correction_kind = 'ACTUAL_SETTLEMENT_DATE')),
+                      s.report_date) >= :previousReportDate))
+          """,
+      nativeQuery = true)
+  Set<String> findIsinsOfOtherFillsTheReportsMayBookBetween(
+      String fundCode,
+      LocalDate previousReportDate,
+      LocalDate positionDate,
+      Collection<Long> executionIds);
 
   List<TransactionExecution> findAllByBrokerTransactionIdIn(
       Collection<String> brokerTransactionIds);

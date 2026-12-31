@@ -59,10 +59,22 @@ public interface TransactionOrderRepository extends JpaRepository<TransactionOrd
              AND o.expectedSettlementDate >= :asOfDate
           OR EXISTS (
             SELECT e FROM TransactionExecution e
-            WHERE e.orderId = o.id AND e.reportedDate > :positionDate))
+            WHERE e.orderId = o.id AND e.reportedDate >= :positionDate))
       """)
   List<TransactionOrder> findSalesTheReportMayNotShowYet(
       TulevaFund fund, LocalDate positionDate, LocalDate asOfDate);
+
+  @Query(
+      """
+      SELECT o FROM TransactionOrder o
+      WHERE o.fund = :fund
+        AND (o.expectedSettlementDate IS NULL OR o.expectedSettlementDate > :positionDate)
+        AND EXISTS (
+          SELECT e FROM TransactionExecution e
+          WHERE e.orderId = o.id AND e.reportedDate = :positionDate)
+      """)
+  List<TransactionOrder> findStillListedWithAFillReportedOn(
+      TulevaFund fund, LocalDate positionDate);
 
   @Query(
       """

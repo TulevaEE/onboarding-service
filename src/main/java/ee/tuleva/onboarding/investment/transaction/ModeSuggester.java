@@ -10,7 +10,6 @@ import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.NO_TRADE
 import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.REBALANCE;
 import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.SELL;
 import static ee.tuleva.onboarding.investment.transaction.SuggestedMode.SELL_FAST;
-import static ee.tuleva.onboarding.investment.transaction.TransactionAuditPayloads.putIfPresent;
 import static java.util.Objects.requireNonNull;
 
 import ee.tuleva.onboarding.investment.check.limit.LimitSeverity.Reading;
@@ -23,7 +22,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,20 +50,7 @@ class ModeSuggester {
     }
 
     Map<String, Object> noTradesPayload(TransactionCommand command, FundTransactionInput input) {
-      ModeSuggestion noTrades = requireNonNull(suggestion);
-      Map<String, Object> payload = new LinkedHashMap<>();
-      payload.put(
-          "input", TransactionInputPayloads.serializeInput(input, command.getManualAdjustments()));
-      putIfPresent(payload, "cashComment", command.getCashComment());
-      payload.put(ModeSuggestion.PAYLOAD_KEY, noTrades.payload());
-      payload.put(
-          "summary",
-          Map.of(
-              "fund", command.getFund().name(),
-              "suggestedMode", noTrades.mode().name(),
-              "tradeCount", 0,
-              "noTradeReason", noTrades.reason()));
-      return payload;
+      return NoTradesSuggestedPayload.of(command, input, requireNonNull(suggestion));
     }
 
     @Nullable Map<String, Object> suggestionPayload() {

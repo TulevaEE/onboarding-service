@@ -106,6 +106,70 @@ class KidDisclosureRepositoryIT {
   }
 
   @Test
+  void theFundsPrintedScenarioHistoryIsEveryKidsScenariosAtItsDateWithTheCorrectionEnteredLast() {
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 2, 27),
+        "Pohiteave TKF100 27.02.2026",
+        List.of(scenario(MODERATE, "10900", "0.0174")),
+        COSTS);
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(scenario(MODERATE, "11840", "0.0281")),
+        COSTS);
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2026, 9, 18),
+        "Pohiteave TKF100 18.09.2026",
+        List.of(scenario(STRESS, "5290", "-0.1196"), scenario(MODERATE, "11480", "0.0281")),
+        COSTS);
+    KidDisclosures.record(
+        jdbcClient,
+        TUK75,
+        LocalDate.of(2026, 10, 1),
+        "Pohiteave TUK75 01.10.2026",
+        List.of(scenario(MODERATE, "12000", "0.0371")),
+        COSTS);
+
+    assertThat(disclosures.findPrintedScenarioHistory(TKF100, LocalDate.of(2026, 12, 22)))
+        .containsExactlyInAnyOrder(
+            ScenarioHistoryRow.ofKid(
+                LocalDate.of(2026, 2, 27), scenario(MODERATE, "10900", "0.0174")),
+            ScenarioHistoryRow.ofKid(
+                LocalDate.of(2026, 9, 18), scenario(STRESS, "5290", "-0.1196")),
+            ScenarioHistoryRow.ofKid(
+                LocalDate.of(2026, 9, 18), scenario(MODERATE, "11480", "0.0281")));
+  }
+
+  @Test
+  void aKidRecordedAheadOfItsDateJoinsThePrintedScenarioHistoryOnThatDate() {
+    KidDisclosures.record(
+        jdbcClient,
+        TKF100,
+        LocalDate.of(2027, 1, 12),
+        "Pohiteave TKF100 12.01.2027",
+        List.of(scenario(MODERATE, "17120", "0.1135")),
+        COSTS);
+
+    assertThat(disclosures.findPrintedScenarioHistory(TKF100, LocalDate.of(2027, 1, 11))).isEmpty();
+    assertThat(disclosures.findPrintedScenarioHistory(TKF100, LocalDate.of(2027, 1, 12)))
+        .containsExactly(
+            ScenarioHistoryRow.ofKid(
+                LocalDate.of(2027, 1, 12), scenario(MODERATE, "17120", "0.1135")));
+  }
+
+  @Test
+  void aFundWithNoRecordedKidHasNoPrintedScenarioHistory() {
+    assertThat(disclosures.findPrintedScenarioHistory(TKF100, LocalDate.of(2026, 12, 22)))
+        .isEmpty();
+  }
+
+  @Test
   void beforeTheFundsFirstRecordedKidNoneIsInForce() {
     KidDisclosures.record(
         jdbcClient,

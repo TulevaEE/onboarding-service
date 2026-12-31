@@ -1,5 +1,6 @@
 package ee.tuleva.onboarding.investment.kid;
 
+import static ee.tuleva.onboarding.investment.kid.ScenarioHistoryRow.NEWEST_FIRST_THEN_AS_THE_KID_PRINTS_THEM;
 import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.investment.kid.KidPublicationRequest.MonthToPublish;
@@ -8,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -22,6 +24,7 @@ class KidPublicationService {
   private final KidFunds kidFunds;
   private final KidCalculationRepository calculations;
   private final KidPublicationRepository publications;
+  private final KidDisclosureRepository disclosures;
   private final TransactionTemplate transactionTemplate;
   private final Clock clock;
 
@@ -48,10 +51,22 @@ class KidPublicationService {
     return toPublish;
   }
 
-  Optional<List<PublishedScenario>> publishedScenarioHistory(String isin) {
+  Optional<List<ScenarioHistoryRow>> publishedScenarioHistory(String isin) {
     return TulevaFund.findByIsin(isin)
         .filter(kidFunds.funds()::containsKey)
-        .map(publications::findPublishedScenarios);
+        .map(this::scenarioHistory);
+  }
+
+  private List<ScenarioHistoryRow> scenarioHistory(TulevaFund fund) {
+    var publishedMonths = publications.findPublishedScenarios(fund);
+    if (publishedMonths.isEmpty()) {
+      return List.of();
+    }
+    return Stream.concat(
+            publishedMonths.stream().map(ScenarioHistoryRow::ofMonth),
+            disclosures.findPrintedScenarioHistory(fund, KidCalendar.today(clock)).stream())
+        .sorted(NEWEST_FIRST_THEN_AS_THE_KID_PRINTS_THEM)
+        .toList();
   }
 
   private KidPublication publishable(

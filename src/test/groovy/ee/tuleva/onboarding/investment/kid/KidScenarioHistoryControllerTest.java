@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
@@ -26,23 +27,25 @@ import org.springframework.test.web.servlet.MockMvc;
 class KidScenarioHistoryControllerTest {
 
   private static final String ISIN = "EE0000003283";
-  private static final List<PublishedScenario> HISTORY =
+  private static final List<ScenarioHistoryRow> HISTORY =
       List.of(
-          new PublishedScenario(
-              YearMonth.of(2026, 10), 5, STRESS, new BigDecimal("5290"), new BigDecimal("-0.1196")),
-          new PublishedScenario(
-              YearMonth.of(2026, 9),
-              5,
-              MODERATE,
-              new BigDecimal("11480"),
-              new BigDecimal("0.0281")));
+          ScenarioHistoryRow.ofMonth(
+              new PublishedScenario(
+                  YearMonth.of(2026, 10),
+                  5,
+                  STRESS,
+                  new BigDecimal("5290"),
+                  new BigDecimal("-0.1196"))),
+          ScenarioHistoryRow.ofKid(
+              LocalDate.of(2026, 9, 18),
+              new PrintedScenario(5, MODERATE, new BigDecimal("11480"), new BigDecimal("0.0281"))));
 
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private KidPublicationService kidPublicationService;
 
   @Test
-  void servesThePublishedScenarioHistoryAsJsonWithoutCaching() throws Exception {
+  void servesThePublishedMonthsAndTheKidsPrintedFiguresAsJsonWithoutCaching() throws Exception {
     given(kidPublicationService.publishedScenarioHistory(ISIN)).willReturn(Optional.of(HISTORY));
 
     mockMvc
@@ -55,9 +58,11 @@ class KidScenarioHistoryControllerTest {
                 .json(
                     """
                     [
-                      {"month": "2026-10", "horizonYears": 5, "scenario": "STRESS",
+                      {"asOf": "2026-10-31", "source": "MONTHLY_CALCULATION",
+                       "horizonYears": 5, "scenario": "STRESS",
                        "amountEur": 5290, "averageReturnPerYear": -0.1196},
-                      {"month": "2026-09", "horizonYears": 5, "scenario": "MODERATE",
+                      {"asOf": "2026-09-18", "source": "KID",
+                       "horizonYears": 5, "scenario": "MODERATE",
                        "amountEur": 11480, "averageReturnPerYear": 0.0281}
                     ]
                     """,

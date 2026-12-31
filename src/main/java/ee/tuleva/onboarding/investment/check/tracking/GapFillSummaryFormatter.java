@@ -47,6 +47,10 @@ final class GapFillSummaryFormatter {
     }
     alertableResults.stream()
         .sorted(BY_DATE_FUND_AND_CHECK_TYPE)
+        .map(UnmatchedExit::datedWarningFor)
+        .forEach(message::append);
+    alertableResults.stream()
+        .sorted(BY_DATE_FUND_AND_CHECK_TYPE)
         .map(SecurityAttributionSection::staleBenchmarkPriceWarnings)
         .forEach(message::append);
     return message.toString();

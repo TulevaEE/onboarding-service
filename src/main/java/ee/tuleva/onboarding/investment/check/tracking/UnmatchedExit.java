@@ -26,6 +26,17 @@ record UnmatchedExit(
         .formatted(result.fund(), whyTheNavResidualWasNotEvaluated(result.unmatchedExits()));
   }
 
+  static String datedWarningFor(TrackingDifferenceResult result) {
+    if (result.unmatchedExits().isEmpty()) {
+      return "";
+    }
+    return "\n  ⚠️ %s %s NAV residual not evaluated: %s"
+        .formatted(
+            result.checkDate(),
+            result.fund().getCode(),
+            whyTheNavResidualWasNotEvaluated(result.unmatchedExits()));
+  }
+
   String describe() {
     return "isin=%s, openingUnits=%s, listedSaleUnits=%s"
         .formatted(isin, units(openingUnits, "unknown"), units(listedSaleUnits, "none"));

@@ -1874,6 +1874,43 @@ class TrackingDifferenceNotifierTest {
   }
 
   @Test
+  void theGapFillSummaryNamesTheDayWhoseNavResidualAnUnmatchedExitLeftUnchecked() {
+    notifier.notifyGapFillSummary(gapFill(unmatchedExitOn(LocalDate.of(2026, 4, 2))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            """
+            🕗 TD GAP FILL: 1 past check dates rewritten, 2026-04-02 to 2026-04-02 — these are \
+            earlier days, not today's check
+              No breach on any of them.
+              ⚠️ 2026-04-02 TUK75 NAV residual not evaluated: a holding left the NAV report \
+            without a listed sale of all its units: isin=IE00B4L5Y983, openingUnits=5000, \
+            listedSaleUnits=none""",
+            INVESTMENT);
+  }
+
+  @Test
+  void theBackfillSummaryNamesTheDayWhoseNavResidualAnUnmatchedExitLeftUnchecked() {
+    notifier.notifyBackfillSummary(30, List.of(unmatchedExitOn(LocalDate.of(2026, 4, 2))));
+
+    then(notificationService)
+        .should()
+        .sendMessage(
+            contains(
+                "⚠️ 2026-04-02 TUK75 NAV residual not evaluated: a holding left the NAV report"
+                    + " without a listed sale of all its units: isin=IE00B4L5Y983"),
+            eq(INVESTMENT));
+  }
+
+  private TrackingDifferenceResult unmatchedExitOn(LocalDate checkDate) {
+    return result(false, 0, ZERO).toBuilder()
+        .checkDate(checkDate)
+        .unmatchedExit(new UnmatchedExit("IE00B4L5Y983", new BigDecimal("5000"), null))
+        .build();
+  }
+
+  @Test
   void theGapFillSummaryCarriesTheNotificationARewrittenCleanDayNowOwes() {
     givenTheNotificationFallsDueOnWorkingDay(4);
     var thirdBreachDay =

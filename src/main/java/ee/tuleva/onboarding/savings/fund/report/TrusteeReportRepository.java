@@ -1,69 +1,62 @@
 package ee.tuleva.onboarding.savings.fund.report;
 
-import static ee.tuleva.onboarding.ledger.SystemAccount.FUND_UNITS_OUTSTANDING;
 import static ee.tuleva.onboarding.tulevafund.TulevaFund.TKF100;
 
+import ee.tuleva.onboarding.comparisons.fundvalue.FundValueQueries;
+import ee.tuleva.onboarding.ledger.DailyUnitMovement;
+import ee.tuleva.onboarding.ledger.DailyUnitMovementRepository;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Objects;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 @RequiredArgsConstructor
 class TrusteeReportRepository {
 
-  private final JdbcClient jdbcClient;
+  private final DailyUnitMovementRepository dailyUnitMovements;
+  private final FundValueQueries fundValueQueries;
 
   List<TrusteeReportRow> findAll() {
-    String sql =
-        """
-        WITH daily_units AS (
-          SELECT
-            CAST(t.transaction_date AS DATE) AS report_date,
-            ROUND(COALESCE(SUM(CASE WHEN e.amount > 0 THEN e.amount ELSE 0 END), 0), 3) AS issued_units,
-            ROUND(COALESCE(SUM(CASE WHEN e.amount < 0 THEN -e.amount ELSE 0 END), 0), 3) AS redeemed_units
-          FROM ledger.entry e
-          JOIN ledger.transaction t ON e.transaction_id = t.id
-          JOIN ledger.account a ON e.account_id = a.id
-          WHERE a.name = :fundUnitsAccountName
-            AND a.purpose = 'SYSTEM_ACCOUNT'
-          GROUP BY CAST(t.transaction_date AS DATE)
-        ),
-        daily_eur AS (
-          SELECT
-            CAST(t.transaction_date AS DATE) AS report_date,
-            ROUND(COALESCE(SUM(CASE WHEN a.name = 'SUBSCRIPTIONS' THEN -e.amount ELSE 0 END), 0), 2) AS issued_amount,
-            ROUND(COALESCE(SUM(CASE WHEN a.name = 'REDEMPTIONS' THEN e.amount ELSE 0 END), 0), 2) AS redeemed_amount
-          FROM ledger.entry e
-          JOIN ledger.transaction t ON e.transaction_id = t.id
-          JOIN ledger.account a ON e.account_id = a.id
-          WHERE a.name IN ('SUBSCRIPTIONS', 'REDEMPTIONS')
-            AND a.purpose = 'USER_ACCOUNT'
-          GROUP BY CAST(t.transaction_date AS DATE)
-        )
-        SELECT
-          u.report_date AS "reportDate",
-          (SELECT iv.value FROM index_values iv
-           WHERE iv.key = 'EE0000003283' AND iv.date < u.report_date
-           ORDER BY iv.date DESC LIMIT 1) AS "nav",
-          u.issued_units AS "issuedUnits",
-          COALESCE(eur.issued_amount, 0) AS "issuedAmount",
-          u.redeemed_units AS "redeemedUnits",
-          COALESCE(eur.redeemed_amount, 0) AS "redeemedAmount",
-          SUM(u.issued_units - u.redeemed_units) OVER (ORDER BY u.report_date) AS "totalOutstandingUnits"
-        FROM daily_units u
-        LEFT JOIN daily_eur eur ON eur.report_date = u.report_date
-        ORDER BY u.report_date DESC
-        """;
+    var movements = dailyUnitMovements.findSavingsFundMovementsLatestFirst();
+    if (movements.isEmpty()) {
+      return List.of();
+    }
+    var navs = navsUntil(movements.getFirst().date());
+    return movements.stream().map(movement -> row(movement, navs)).toList();
+  }
 
-    return jdbcClient
-        .sql(sql)
-        .param("fundUnitsAccountName", FUND_UNITS_OUTSTANDING.getAccountName(TKF100))
-        .query(TrusteeReportRow.class)
-        .list()
-        .stream()
-        .map(Objects::requireNonNull)
-        .toList();
+  private NavigableMap<LocalDate, BigDecimal> navsUntil(LocalDate latestReportDate) {
+    var navs = new TreeMap<LocalDate, BigDecimal>();
+    fundValueQueries
+        .findValuesBetweenDates(TKF100.getIsin(), LocalDate.EPOCH, latestReportDate)
+        .forEach(nav -> navs.put(nav.date(), nav.value()));
+    return navs;
+  }
+
+  private static TrusteeReportRow row(
+      DailyUnitMovement movement, NavigableMap<LocalDate, BigDecimal> navs) {
+    return TrusteeReportRow.builder()
+        .reportDate(movement.date())
+        .nav(lastNavBefore(movement.date(), navs))
+        .issuedUnits(movement.issuedUnits())
+        .issuedAmount(movement.issuedAmount())
+        .redeemedUnits(movement.redeemedUnits())
+        .redeemedAmount(movement.redeemedAmount())
+        .totalOutstandingUnits(movement.unitsOutstanding())
+        .build();
+  }
+
+  private static BigDecimal lastNavBefore(
+      LocalDate reportDate, NavigableMap<LocalDate, BigDecimal> navs) {
+    var nav = navs.lowerEntry(reportDate);
+    if (nav == null) {
+      throw new IllegalStateException(
+          "No NAV before the trustee report date: reportDate=" + reportDate);
+    }
+    return nav.getValue();
   }
 }

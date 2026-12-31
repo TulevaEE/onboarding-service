@@ -46,7 +46,7 @@ class CarriedEntityInterceptor implements Interceptor {
       Object[] previousState,
       String[] propertyNames,
       Type[] types) {
-    recorder.safely("entity flush", () -> reportChangeIfCarried(entity, null));
+    recorder.safely("entity flush", () -> entityFlushed(entity));
     return false;
   }
 
@@ -160,25 +160,31 @@ class CarriedEntityInterceptor implements Interceptor {
     }
   }
 
+  private void entityFlushed(Object entity) {
+    var entities = entitiesInTransaction();
+    if (entities == null) {
+      return;
+    }
+    var key = provenance.carriedKey(entities, entity);
+    if (key != null && entities.isChangedSinceLoaded(entity)) {
+      unsavedChanges.flushed(key, key.getEntityName());
+    }
+  }
+
   private void collectionFlushed(Object collection) {
     recorder.safely(
         "collection flush",
         () -> {
-          if (collection instanceof PersistentCollection<?> flushed) {
-            reportChangeIfCarried(flushed.getOwner(), flushed.getRole());
+          var entities = entitiesInTransaction();
+          if (entities == null || !(collection instanceof PersistentCollection<?> flushed)) {
+            return;
+          }
+          var key = provenance.carriedKey(entities, flushed.getOwner());
+          if (key != null) {
+            unsavedChanges.flushed(
+                key, Objects.requireNonNullElse(flushed.getRole(), key.getEntityName()));
           }
         });
-  }
-
-  private void reportChangeIfCarried(@Nullable Object entity, @Nullable String role) {
-    var entities = entitiesInTransaction();
-    if (entities == null || entities.isDeleted(entity)) {
-      return;
-    }
-    var key = entities.keyOf(entity);
-    if (key != null && provenance.isCarried(entities, key)) {
-      unsavedChanges.flushed(key, Objects.requireNonNullElse(role, key.getEntityName()));
-    }
   }
 
   private void lazyLoading(

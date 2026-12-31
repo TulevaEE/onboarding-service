@@ -1,9 +1,12 @@
 package ee.tuleva.onboarding.config;
 
-import com.fasterxml.jackson.core.JsonGenerator;
+import static com.fasterxml.jackson.core.JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN;
+import static com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS;
+import static com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS;
+import static com.fasterxml.jackson.databind.cfg.JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.lang.reflect.Type;
 import org.hibernate.type.format.AbstractJsonFormatMapper;
 import org.hibernate.type.format.FormatMapperCreationContext;
@@ -22,8 +25,10 @@ public class RuntimeTypeJacksonJsonFormatMapper extends AbstractJsonFormatMapper
 
   public RuntimeTypeJacksonJsonFormatMapper() {
     this.objectMapper = new ObjectMapper().findAndRegisterModules();
-    this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-    this.objectMapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+    this.objectMapper.disable(WRITE_DATES_AS_TIMESTAMPS);
+    this.objectMapper.enable(WRITE_BIGDECIMAL_AS_PLAIN);
+    this.objectMapper.enable(USE_BIG_DECIMAL_FOR_FLOATS);
+    this.objectMapper.configure(STRIP_TRAILING_BIGDECIMAL_ZEROES, false);
   }
 
   public RuntimeTypeJacksonJsonFormatMapper(FormatMapperCreationContext context) {

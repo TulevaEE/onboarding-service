@@ -22,7 +22,8 @@ public record FtConfirmation(
     @NotNull BigDecimal grossPrice,
     FtConfirmationType type,
     @Nullable String account,
-    boolean suppressed) {
+    boolean suppressed,
+    @Nullable String allocationId) {
 
   public FtConfirmation {
     if (type == null) {
@@ -39,7 +40,8 @@ public record FtConfirmation(
       @JsonProperty("grossPrice") BigDecimal grossPrice,
       @JsonProperty("type") @Nullable FtConfirmationType type,
       @JsonProperty("account") @Nullable String account,
-      @JsonProperty("suppressed") @Nullable Boolean suppressed) {
+      @JsonProperty("suppressed") @Nullable Boolean suppressed,
+      @JsonProperty("allocationId") @Nullable String allocationId) {
     this(
         fund,
         isin,
@@ -48,7 +50,20 @@ public record FtConfirmation(
         grossPrice,
         type == null ? NORMAL : type,
         account,
-        Boolean.TRUE.equals(suppressed));
+        Boolean.TRUE.equals(suppressed),
+        allocationId);
+  }
+
+  public FtConfirmation(
+      TulevaFund fund,
+      String isin,
+      LocalDate tradeDate,
+      BigDecimal quantity,
+      BigDecimal grossPrice,
+      FtConfirmationType type,
+      @Nullable String account,
+      boolean suppressed) {
+    this(fund, isin, tradeDate, quantity, grossPrice, type, account, suppressed, null);
   }
 
   public FtConfirmation(
@@ -57,7 +72,7 @@ public record FtConfirmation(
       LocalDate tradeDate,
       BigDecimal quantity,
       BigDecimal grossPrice) {
-    this(fund, isin, tradeDate, quantity, grossPrice, NORMAL, null, false);
+    this(fund, isin, tradeDate, quantity, grossPrice, NORMAL, null, false, null);
   }
 
   public FtConfirmation(
@@ -68,7 +83,12 @@ public record FtConfirmation(
       BigDecimal grossPrice,
       FtConfirmationType type,
       @Nullable String account) {
-    this(fund, isin, tradeDate, quantity, grossPrice, type, account, false);
+    this(fund, isin, tradeDate, quantity, grossPrice, type, account, false, null);
+  }
+
+  public FtConfirmation withAllocationId(String allocationId) {
+    return new FtConfirmation(
+        fund, isin, tradeDate, quantity, grossPrice, type, account, suppressed, allocationId);
   }
 
   public boolean isCancellation() {

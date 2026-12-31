@@ -54,7 +54,8 @@ class FtConfirmationPdfParser {
     BigDecimal grossPrice = parseGrossPrice(extractRequired(text, "Gross Price", allocationId));
     FtConfirmationType type = isCancellation(text) ? CANCELLATION : NORMAL;
 
-    return new FtConfirmation(fund, isin, tradeDate, quantity, grossPrice, type, account);
+    return new FtConfirmation(fund, isin, tradeDate, quantity, grossPrice, type, account)
+        .withAllocationId(allocationId);
   }
 
   private static String extractText(byte[] pdfBytes) {

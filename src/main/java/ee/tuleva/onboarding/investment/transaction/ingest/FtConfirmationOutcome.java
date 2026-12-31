@@ -39,52 +39,43 @@ record FtConfirmationOutcome(FtConfirmation confirmation, FtConfirmationResult r
     return switch (line()) {
       case NOT_CHECKED ->
           String.format(
-              "FT confirmation could not be checked: fund=%s, isin=%s, tradeDate=%s, quantity=%s,"
-                  + " error=%s",
-              confirmation.fund().name(),
-              confirmation.isin(),
-              confirmation.tradeDate(),
-              confirmation.quantity().toPlainString(),
-              result.details().get("verificationError"));
+              "FT confirmation could not be checked: %s, error=%s",
+              trade(), result.details().get("verificationError"));
       case PRICE_NOT_CHECKED ->
           String.format(
-              "FT price could not be checked: fund=%s, isin=%s, tradeDate=%s, quantity=%s,"
-                  + " price=%s — no closing price for the trade date by the end of %s",
-              confirmation.fund().name(),
-              confirmation.isin(),
-              confirmation.tradeDate(),
-              confirmation.quantity().toPlainString(),
+              "FT price could not be checked: %s, price=%s — no closing price for the trade date by"
+                  + " the end of %s",
+              trade(),
               confirmation.grossPrice().toPlainString(),
               result.details().get("closingPriceDueBy"));
       case CANCELLED_WITHOUT_REPLACEMENT ->
           String.format(
-              "FT cancelled a trade and sent no new confirmation of the same quantity: fund=%s,"
-                  + " isin=%s, tradeDate=%s, quantity=%s",
-              confirmation.fund().name(),
-              confirmation.isin(),
-              confirmation.tradeDate(),
-              confirmation.quantity().toPlainString());
+              "FT cancelled a trade and sent no new confirmation of the same quantity: %s",
+              trade());
       case ISSUE ->
           String.format(
-              "FT issue: fund=%s, isin=%s, tradeDate=%s, quantity=%s — %s",
-              confirmation.fund().name(),
-              confirmation.isin(),
-              confirmation.tradeDate(),
-              confirmation.quantity().toPlainString(),
+              "FT issue: %s — %s",
+              trade(),
               causes().stream()
                   .map(cause -> cause.describe(confirmation, result.details()))
                   .collect(joining("; ")));
       case ISSUE_OF_NO_KNOWN_CAUSE ->
           String.format(
-              "FT issue: fund=%s, isin=%s, tradeDate=%s, quantity=%s, quantityStatus=%s,"
-                  + " priceStatus=%s",
-              confirmation.fund().name(),
-              confirmation.isin(),
-              confirmation.tradeDate(),
-              confirmation.quantity().toPlainString(),
-              result.quantityStatus(),
-              result.priceStatus());
+              "FT issue: %s, quantityStatus=%s, priceStatus=%s",
+              trade(), result.quantityStatus(), result.priceStatus());
     };
+  }
+
+  private String trade() {
+    String trade =
+        String.format(
+            "fund=%s, isin=%s, tradeDate=%s, quantity=%s",
+            confirmation.fund().name(),
+            confirmation.isin(),
+            confirmation.tradeDate(),
+            confirmation.quantity().toPlainString());
+    String allocationId = confirmation.allocationId();
+    return allocationId == null ? trade : trade + ", allocationId=" + allocationId;
   }
 
   @Override

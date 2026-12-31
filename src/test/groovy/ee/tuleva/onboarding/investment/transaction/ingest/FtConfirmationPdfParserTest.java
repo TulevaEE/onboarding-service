@@ -125,13 +125,14 @@ class FtConfirmationPdfParserTest {
     assertThat(result)
         .isEqualTo(
             new FtConfirmation(
-                TKF100,
-                "IE00BFG1TM61",
-                LocalDate.of(2026, 1, 15),
-                new BigDecimal("2500"),
-                new BigDecimal("12.345600"),
-                FtConfirmationType.NORMAL,
-                "Tuleva Additional Investment Fund"));
+                    TKF100,
+                    "IE00BFG1TM61",
+                    LocalDate.of(2026, 1, 15),
+                    new BigDecimal("2500"),
+                    new BigDecimal("12.345600"),
+                    FtConfirmationType.NORMAL,
+                    "Tuleva Additional Investment Fund")
+                .withAllocationId("TEST0001-00"));
   }
 
   @Test

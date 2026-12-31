@@ -89,6 +89,9 @@ eodhd:
 official-nav:
   history-from: "2026-01-01"
 
+institutional-sector:
+  economic-unit-list-url: ${ECONOMIC_UNIT_LIST_URL:https://www.stat.ee/sites/default/files/2026-12/%C3%9Cksuste%20nimekiri%201.12.2026.xlsx}
+
 admin:
   api-token: ${ADMIN_API_TOKEN:}
   ops-token: ${ADMIN_OPS_TOKEN:}

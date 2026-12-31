@@ -1,8 +1,12 @@
 package ee.tuleva.onboarding.investment.transaction.ingest;
 
 import static ee.tuleva.onboarding.notification.OperationsNotificationService.Channel.INVESTMENT;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
 
 import ee.tuleva.onboarding.notification.OperationsNotificationService;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -33,9 +37,7 @@ class FtConfirmationDigest {
       return;
     }
     List<FtCheckOutcome> unalerted =
-        outcomes.stream()
-            .filter(outcome -> outcome.result().isActionable())
-            .distinct()
+        oncePerCheckedTrade(outcomes).stream()
             .filter(outcome -> !auditRecorder.alreadyAlerted(outcome))
             .toList();
     if (unalerted.isEmpty()) {
@@ -45,6 +47,25 @@ class FtConfirmationDigest {
       return;
     }
     unalerted.forEach(auditRecorder::recordAlerted);
+  }
+
+  private static Collection<FtCheckOutcome> oncePerCheckedTrade(List<FtCheckOutcome> outcomes) {
+    return outcomes.stream()
+        .filter(outcome -> outcome.result().isActionable())
+        .collect(
+            toMap(
+                outcome -> List.of(outcome.auditKey(), outcome.result()),
+                identity(),
+                FtConfirmationDigest::namingBothConfirmations,
+                LinkedHashMap::new))
+        .values();
+  }
+
+  private static FtCheckOutcome namingBothConfirmations(FtCheckOutcome first, FtCheckOutcome copy) {
+    return first instanceof FtConfirmationOutcome original
+            && copy instanceof FtConfirmationOutcome resent
+        ? original.withAllocationIdsOf(resent)
+        : first;
   }
 
   private boolean send(String message) {

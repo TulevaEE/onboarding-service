@@ -526,6 +526,67 @@ class FtConfirmationDigestTest {
   }
 
   @Test
+  void priceOffTheClose_isSentWithTheAllocationIdOfTheConfirmation() {
+    FtConfirmationOutcome priceOff =
+        outcome(
+            OK,
+            ERROR,
+            Map.of("referencePrice", "10.04", "priceDeltaPercent", "0.4980079681274900"));
+
+    digest(true).publish(List.of(withAllocationId(priceOff, "MID9TEST0001")));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT issue: fund=TUK75, isin=IE000F60HVH9, tradeDate=2026-06-08, quantity=40434,"
+                + " allocationId=MID9TEST0001 — price 10.09 vs reference 10.04 (0.50%)\n"
+                + "Next: check the price with FT",
+            INVESTMENT);
+  }
+
+  @Test
+  void cancellationWithNoNewConfirmation_isSentWithTheAllocationIdOfTheCancellation() {
+    digest(true).publish(List.of(withAllocationId(cancellationOutcome(CANCELLED), "MID9TEST0002")));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT cancelled a trade and sent no new confirmation of the same quantity:"
+                + " fund=TUK75, isin=IE000F60HVH9, tradeDate=2026-06-08, quantity=40434,"
+                + " allocationId=MID9TEST0002\n"
+                + "Next: check the cancelled trade with FT; if it did not happen, cancel the order"
+                + " in the registry",
+            INVESTMENT);
+  }
+
+  @Test
+  void uncheckedConfirmation_isSentWithItsAllocationId() {
+    digest(true).publish(List.of(withAllocationId(unchecked(outcome(ERROR, OK)), "MID9TEST0003")));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT confirmation could not be checked: fund=TUK75, isin=IE000F60HVH9,"
+                + " tradeDate=2026-06-08, quantity=40434, allocationId=MID9TEST0003,"
+                + " error=price source down",
+            INVESTMENT);
+  }
+
+  @Test
+  void priceNotChecked_isSentWithItsAllocationId() {
+    digest(true).publish(List.of(withAllocationId(priceMissing(OK), "MID9TEST0004")));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT price could not be checked: fund=TUK75, isin=IE000F60HVH9,"
+                + " tradeDate=2026-06-08, quantity=40434, allocationId=MID9TEST0004, price=10.09 —"
+                + " no closing price for the trade date by the end of 2026-06-09\n"
+                + "Next: check the price against the official close by hand",
+            INVESTMENT);
+  }
+
+  @Test
   void cancellationMatchingSeveralOrders_isStillSentAsACancellationLine() {
     digest(true).publish(List.of(cancellationOutcome(AMBIGUOUS)));
 
@@ -591,6 +652,23 @@ class FtConfirmationDigestTest {
   }
 
   @Test
+  void theSameTradeInTwoPdfsWithDifferentAllocationIds_isAlertedOnceWithBothIds() {
+    FtConfirmationOutcome first = withAllocationId(outcome(ERROR, OK), "MID9TEST0005");
+    FtConfirmationOutcome resent = withAllocationId(outcome(ERROR, OK), "MID9TEST0006");
+
+    digest(true).publish(List.of(first, resent));
+
+    verify(notificationService)
+        .sendMessage(
+            "FT confirmation check: 1 issue(s) need attention\n"
+                + "FT issue: fund=TUK75, isin=IE000F60HVH9, tradeDate=2026-06-08, quantity=40434,"
+                + " allocationId=MID9TEST0005 and MID9TEST0006, quantityStatus=ERROR,"
+                + " priceStatus=OK",
+            INVESTMENT);
+    verify(auditRecorder).recordAlerted(any());
+  }
+
+  @Test
   void alreadyAlertedActionableRow_isNotSentAgain() {
     given(auditRecorder.alreadyAlerted(any())).willReturn(true);
 
@@ -647,6 +725,12 @@ class FtConfirmationDigestTest {
             "FT-ACC");
     return new FtConfirmationOutcome(
         cancellation, new FtConfirmationResult(status, status, Map.of()));
+  }
+
+  private static FtConfirmationOutcome withAllocationId(
+      FtConfirmationOutcome outcome, String allocationId) {
+    return new FtConfirmationOutcome(
+        outcome.confirmation().withAllocationId(allocationId), outcome.result());
   }
 
   private static FtConfirmationOutcome unchecked(FtConfirmationOutcome outcome) {

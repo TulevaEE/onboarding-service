@@ -109,25 +109,32 @@ class SebExecutedPriceSourceTest {
   }
 
   @Test
-  void takesOnlyTheSellsTradedOnTheDayFromTheReportDescribingIt() {
+  void takesTheSellsTradedAfterThePreviousNavDateFromTheReportDescribingTheNavDate() {
     given(reportService.getReport(SEB, PENDING_TRANSACTIONS, NAV_DATE))
         .willReturn(
             Optional.of(
                 report(
                     NAV_DATE,
                     List.of(
-                        sellTradedOn(TUK75, "IE00A", "6000", "99", NAV_DATE.minusDays(1)),
+                        sellTradedOn(TUK75, "IE00A", "6000", "99", NAV_DATE.minusDays(2)),
                         sellTradedOn(TUK75, "IE00A", "4000", "102", NAV_DATE),
-                        sellTradedOn(TUK75, "IE00B", "100", "50", NAV_DATE.minusDays(1))))));
+                        sellTradedOn(TUK75, "IE00B", "100", "50", NAV_DATE.minusDays(1)),
+                        sellTradedOn(TUK75, "IE00C", "10", "5", NAV_DATE.minusDays(2)),
+                        sellTradedOn(TUK75, "IE00D", "10", "5", NAV_DATE.plusDays(1))))));
 
-    assertThat(source().executedSellPricesByFundTradedOn(NAV_DATE))
+    assertThat(source().executedSellPricesByFundTradedSince(NAV_DATE.minusDays(2), NAV_DATE))
         .isEqualTo(
             Map.of(
                 TUK75,
                 Map.of(
                     "IE00A",
                     new ExecutedPrice(
-                        new BigDecimal("102.00000000"), new BigDecimal("4000"), NAV_DATE))));
+                        new BigDecimal("102.00000000"), new BigDecimal("4000"), NAV_DATE),
+                    "IE00B",
+                    new ExecutedPrice(
+                        new BigDecimal("50.00000000"),
+                        new BigDecimal("100"),
+                        NAV_DATE.minusDays(1)))));
   }
 
   @Test

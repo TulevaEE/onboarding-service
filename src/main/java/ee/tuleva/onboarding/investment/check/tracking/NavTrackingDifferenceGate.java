@@ -92,7 +92,7 @@ public class NavTrackingDifferenceGate implements NavPublicationGate {
       TulevaFund fund, LocalDate navDate, List<UnmatchedExit> unmatchedExits) {
     return """
         Holding left the NAV report without a listed sale: fund=%s, date=%s, %s
-        The NAV residual cannot be checked: the holding is gone from the NAV, but the custodian's trade list has no sale of all its units on that day.
+        The NAV residual cannot be checked: the holding is gone from the NAV, but the custodian's trade list has no sale of all its units since the previous NAV date.
         Check the SEB custodian report for the missing line, or wait for the trade list; then release or recalculate."""
         .formatted(
             fund.getCode(),

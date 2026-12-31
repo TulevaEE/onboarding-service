@@ -41,11 +41,12 @@ class SebExecutedPriceSource implements ExecutedPriceSource {
   }
 
   @Override
-  public Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFundTradedOn(
-      LocalDate tradeDate) {
+  public Map<TulevaFund, Map<String, ExecutedPrice>> executedSellPricesByFundTradedSince(
+      LocalDate previousNavDate, LocalDate navDate) {
     return byFund(
-        sellsListedFor(tradeDate).stream()
-            .filter(sell -> sell.tradeDate().equals(tradeDate))
+        sellsListedFor(navDate).stream()
+            .filter(sell -> sell.tradeDate().isAfter(previousNavDate))
+            .filter(sell -> !sell.tradeDate().isAfter(navDate))
             .toList());
   }
 

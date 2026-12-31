@@ -457,7 +457,7 @@ class SecurityDataBuilderTest {
                     new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
     given(navReportHoldings.find(TUK75, CHECK_DATE))
         .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
-    given(executedPriceSource.executedSellPricesByFundTradedOn(CHECK_DATE))
+    given(executedPriceSource.executedSellPricesByFundTradedSince(PREVIOUS_DATE, CHECK_DATE))
         .willReturn(
             Map.of(
                 TUK75,
@@ -495,7 +495,8 @@ class SecurityDataBuilderTest {
                     new Line("ISIN_B", ONE, ONE, PREVIOUS_DATE, ONE))));
     given(navReportHoldings.find(TUK75, CHECK_DATE))
         .willReturn(new HoldingsAtNav(List.of(new Line("ISIN_B", ONE, ONE, CHECK_DATE, ONE))));
-    given(executedPriceSource.executedSellPricesByFundTradedOn(CHECK_DATE)).willReturn(Map.of());
+    given(executedPriceSource.executedSellPricesByFundTradedSince(PREVIOUS_DATE, CHECK_DATE))
+        .willReturn(Map.of());
 
     var result =
         builder.buildBodHoldings(

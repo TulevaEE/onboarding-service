@@ -174,7 +174,9 @@ class HoldingPricesTest {
   void reportsAnExitAsUnmatchedWhileTheTradeListHasNoSaleOfIt() {
     givenTheNavPriced(THE_DAY_BEFORE, openingLine("5000"), otherLine());
     givenTheNavPriced(DAY_BEFORE_CHRISTMAS_EVE, otherLine());
-    given(executedPriceSource.executedSellPricesByFundTradedOn(DAY_BEFORE_CHRISTMAS_EVE))
+    given(
+            executedPriceSource.executedSellPricesByFundTradedSince(
+                THE_DAY_BEFORE, DAY_BEFORE_CHRISTMAS_EVE))
         .willReturn(Map.of());
 
     var prices = openingPricesOf(ISIN);
@@ -187,7 +189,9 @@ class HoldingPricesTest {
   void reportsAnExitAsUnmatchedWhenTheClosingNavListsNoSecuritiesAndNoSaleIsListed() {
     givenTheNavPriced(THE_DAY_BEFORE, openingLine("5000"));
     givenTheNavPriced(DAY_BEFORE_CHRISTMAS_EVE);
-    given(executedPriceSource.executedSellPricesByFundTradedOn(DAY_BEFORE_CHRISTMAS_EVE))
+    given(
+            executedPriceSource.executedSellPricesByFundTradedSince(
+                THE_DAY_BEFORE, DAY_BEFORE_CHRISTMAS_EVE))
         .willReturn(Map.of());
 
     var prices = openingPricesOf(ISIN);
@@ -200,7 +204,9 @@ class HoldingPricesTest {
   void reportsAnExitAsUnmatchedWhenTheTradeListCannotBeRead() {
     givenTheNavPriced(THE_DAY_BEFORE, openingLine("5000"), otherLine());
     givenTheNavPriced(DAY_BEFORE_CHRISTMAS_EVE, otherLine());
-    given(executedPriceSource.executedSellPricesByFundTradedOn(DAY_BEFORE_CHRISTMAS_EVE))
+    given(
+            executedPriceSource.executedSellPricesByFundTradedSince(
+                THE_DAY_BEFORE, DAY_BEFORE_CHRISTMAS_EVE))
         .willThrow(new IllegalStateException("unreadable trade list"));
 
     var prices = openingPricesOf(ISIN);
@@ -355,7 +361,9 @@ class HoldingPricesTest {
   }
 
   private void givenTheTradeListSold(ExecutedPrice sale) {
-    given(executedPriceSource.executedSellPricesByFundTradedOn(DAY_BEFORE_CHRISTMAS_EVE))
+    given(
+            executedPriceSource.executedSellPricesByFundTradedSince(
+                THE_DAY_BEFORE, DAY_BEFORE_CHRISTMAS_EVE))
         .willReturn(Map.of(TUV100, Map.of(ISIN, sale)));
   }
 

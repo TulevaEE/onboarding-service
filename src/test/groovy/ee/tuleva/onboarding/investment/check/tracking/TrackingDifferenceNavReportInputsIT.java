@@ -55,6 +55,9 @@ class TrackingDifferenceNavReportInputsIT {
   private static final LocalDate TUESDAY = LocalDate.of(2026, 4, 7);
   private static final LocalDate WEDNESDAY = LocalDate.of(2026, 4, 8);
   private static final LocalDate THURSDAY = LocalDate.of(2026, 4, 9);
+  private static final LocalDate DAY_BEFORE_INDEPENDENCE_DAY = LocalDate.of(2026, 2, 23);
+  private static final LocalDate INDEPENDENCE_DAY = LocalDate.of(2026, 2, 24);
+  private static final LocalDate DAY_AFTER_INDEPENDENCE_DAY = LocalDate.of(2026, 2, 25);
   private static final LocalDate MODEL_EFFECTIVE_DATE = LocalDate.of(2026, 1, 1);
   private static final String HELD_ISIN = "IE00B4L5Y983";
   private static final String OTHER_ISIN = "IE00BFNM3P36";
@@ -293,6 +296,17 @@ class TrackingDifferenceNavReportInputsIT {
   }
 
   @Test
+  void aHoldingSoldOutOnAnEstonianPublicHolidayWhileTheMarketsWereOpenDoesNotHoldTheNav() {
+    storeTheSaleOfHalfTheFund(DAY_BEFORE_INDEPENDENCE_DAY, DAY_AFTER_INDEPENDENCE_DAY);
+    storeTheCustodiansTradeList(
+        DAY_AFTER_INDEPENDENCE_DAY, sell(INDEPENDENCE_DAY, "5000", "102.00"));
+    givenTheFeedPrice(DAY_BEFORE_INDEPENDENCE_DAY, "101.00");
+    givenTheFeedPrice(DAY_AFTER_INDEPENDENCE_DAY, "102.00");
+
+    assertThat(gate.check(TUK75, DAY_AFTER_INDEPENDENCE_DAY)).isEmpty();
+  }
+
+  @Test
   void theHoldClearsOnceTheHoldingsLineIsBackInTheNavReport() {
     storeSecurity(WEDNESDAY, HELD_ISIN, new BigDecimal("5000"), "500000");
     storeSecurity(WEDNESDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
@@ -311,17 +325,21 @@ class TrackingDifferenceNavReportInputsIT {
   }
 
   private void storeTheSaleOfHalfTheFund() {
-    storeSecurity(WEDNESDAY, HELD_ISIN, new BigDecimal("5000"), "500000");
-    storeSecurity(WEDNESDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
-    storePosition(WEDNESDAY, UNITS, null, UNITS_OUTSTANDING, null);
-    storeSecurity(THURSDAY, OTHER_ISIN, new BigDecimal("10000"), "500000");
-    storePosition(THURSDAY, RECEIVABLES, null, null, new BigDecimal("510000"));
-    storePosition(THURSDAY, UNITS, null, UNITS_OUTSTANDING, null);
-    var wednesday = storeNavWithoutHoldings(WEDNESDAY, "10.0000");
-    storeNavLine(WEDNESDAY, wednesday, HELD_ISIN, "5000", "100.00", WEDNESDAY, "500000");
-    storeNavLine(WEDNESDAY, wednesday, OTHER_ISIN, "10000", "50.00", WEDNESDAY, "500000");
-    var thursday = storeNavWithoutHoldings(THURSDAY, "10.1000");
-    storeNavLine(THURSDAY, thursday, OTHER_ISIN, "10000", "50.00", THURSDAY, "500000");
+    storeTheSaleOfHalfTheFund(WEDNESDAY, THURSDAY);
+  }
+
+  private void storeTheSaleOfHalfTheFund(LocalDate openingDate, LocalDate closingDate) {
+    storeSecurity(openingDate, HELD_ISIN, new BigDecimal("5000"), "500000");
+    storeSecurity(openingDate, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(openingDate, UNITS, null, UNITS_OUTSTANDING, null);
+    storeSecurity(closingDate, OTHER_ISIN, new BigDecimal("10000"), "500000");
+    storePosition(closingDate, RECEIVABLES, null, null, new BigDecimal("510000"));
+    storePosition(closingDate, UNITS, null, UNITS_OUTSTANDING, null);
+    var opening = storeNavWithoutHoldings(openingDate, "10.0000");
+    storeNavLine(openingDate, opening, HELD_ISIN, "5000", "100.00", openingDate, "500000");
+    storeNavLine(openingDate, opening, OTHER_ISIN, "10000", "50.00", openingDate, "500000");
+    var closing = storeNavWithoutHoldings(closingDate, "10.1000");
+    storeNavLine(closingDate, closing, OTHER_ISIN, "10000", "50.00", closingDate, "500000");
   }
 
   @SafeVarargs

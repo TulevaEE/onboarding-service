@@ -58,13 +58,14 @@ class HoldingPrices {
     return isin ->
         todayAtNav
             .exitOf(isin, previousAtNav)
-            .map(opening -> closingOf(fund, checkDate, opening))
+            .map(opening -> closingOf(fund, previousDate, checkDate, opening))
             .orElseGet(() -> heldOnBothDays.apply(isin));
   }
 
-  private OpeningHoldingValuation closingOf(TulevaFund fund, LocalDate checkDate, Line opening) {
+  private OpeningHoldingValuation closingOf(
+      TulevaFund fund, LocalDate previousDate, LocalDate checkDate, Line opening) {
     var isin = Objects.requireNonNull(opening.isin());
-    var sale = saleListedFor(fund, checkDate, isin);
+    var sale = saleListedFor(fund, previousDate, checkDate, isin);
     if (sale == null || !sellsEveryOpeningUnit(sale, opening)) {
       var exit = new UnmatchedExit(isin, opening.quantity(), sale == null ? null : sale.quantity());
       log.warn(
@@ -78,10 +79,11 @@ class HoldingPrices {
         new PriceSnapshot(sale.price(), sale.tradeDate()), opening.priceSnapshot());
   }
 
-  private @Nullable ExecutedPrice saleListedFor(TulevaFund fund, LocalDate checkDate, String isin) {
+  private @Nullable ExecutedPrice saleListedFor(
+      TulevaFund fund, LocalDate previousDate, LocalDate checkDate, String isin) {
     try {
       return executedPriceSource
-          .executedSellPricesByFundTradedOn(checkDate)
+          .executedSellPricesByFundTradedSince(previousDate, checkDate)
           .getOrDefault(fund, Map.of())
           .get(isin);
     } catch (RuntimeException e) {

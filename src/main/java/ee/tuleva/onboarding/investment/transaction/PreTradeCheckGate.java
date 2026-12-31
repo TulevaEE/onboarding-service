@@ -155,7 +155,16 @@ class PreTradeCheckGate {
     return Stream.of(
             guarded(VENUE_AND_ORDER_TYPE, () -> OrderVenueCheck.orderTypes(orders)),
             guarded(DUPLICATES, () -> orderDuplicates.of(batch, orders)),
-            guarded(SETTLEMENT_TIMING, () -> settlementTiming.check(batch.getFund(), orders)))
+            guarded(
+                SETTLEMENT_TIMING,
+                () ->
+                    settlementTiming.check(
+                        batch.getFund(),
+                        orders,
+                        PreTradeCheckResult.cashAfterTradesRecordedIn(
+                            TransactionAuditEvent.calculationSnapshotIn(
+                                auditEventRepository.findByBatchIdAndEventType(
+                                    batch.getId(), CALCULATION_COMPLETED))))))
         .flatMap(List::stream);
   }
 

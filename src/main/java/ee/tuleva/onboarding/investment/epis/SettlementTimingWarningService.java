@@ -7,6 +7,7 @@ import static ee.tuleva.onboarding.investment.epis.SettlementTimingWarning.Type.
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.ETF;
 import static ee.tuleva.onboarding.investment.transaction.InstrumentType.FUND;
 import static java.util.Comparator.naturalOrder;
+import static java.util.stream.Collectors.toSet;
 
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocation;
 import ee.tuleva.onboarding.investment.portfolio.ModelPortfolioAllocationRepository;
@@ -23,6 +24,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -90,6 +92,25 @@ public class SettlementTimingWarningService {
                 .ifPresent(
                     etfBuyDate -> warnings.add(rebalanceGap(fund, fundSaleDate, etfBuyDate))));
     return warnings;
+  }
+
+  public Set<String> salesSettlingAfter(
+      LocalDate date, Collection<String> fundSaleIsins, Collection<String> etfSaleIsins) {
+    var placedNow = clock.instant();
+    return Stream.concat(
+            settlingAfter(date, fundSaleIsins, FUND, placedNow),
+            settlingAfter(date, etfSaleIsins, ETF, placedNow))
+        .collect(toSet());
+  }
+
+  private Stream<String> settlingAfter(
+      LocalDate date, Collection<String> isins, InstrumentType instrumentType, Instant placedNow) {
+    return isins.stream()
+        .filter(
+            isin ->
+                settlementDateCalculator
+                    .calculateSettlementDate(placedNow, instrumentType, isin)
+                    .isAfter(date));
   }
 
   private Optional<LocalDate> slowest(

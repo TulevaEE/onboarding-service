@@ -226,8 +226,8 @@ dependencies {
     testImplementation("org.spockframework:spock-spring:2.5-groovy-6.0") {
         exclude(group = "org.apache.groovy")
     }
-    testImplementation("org.apache.groovy:groovy:6.0.1")
-    testImplementation("org.apache.groovy:groovy-json:6.0.1")
+    testImplementation("org.apache.groovy:groovy:6.0.2")
+    testImplementation("org.apache.groovy:groovy-json:6.0.2")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
 

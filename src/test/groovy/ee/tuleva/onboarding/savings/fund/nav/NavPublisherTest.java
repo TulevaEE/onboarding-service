@@ -382,7 +382,7 @@ class NavPublisherTest {
       1. Verify the NAV in the "TUK75 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
       2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
          agent-gateway nav_release (two ✅): fund=TUK75, navDate=2025-01-14
-      3. Optional (needs compliance sign-off) — widen the TD gate going forward:
+      3. Only for a TD breach, optional (needs compliance sign-off) — widen the TD gate going forward:
          INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);""";
 
   private static final String REPEATED_HOLD_MESSAGE =
@@ -571,7 +571,7 @@ class NavPublisherTest {
       1. Verify the NAV in the "TKF100 NAV arvutamine ..." email (funds@tuleva.ee) reconciles with the SEB custodian report.
       2. If correct, release it. The release sends the report to SEB; do not forward the email by hand.
          agent-gateway nav_release (two ✅): fund=TKF100, navDate=2025-01-14
-      3. Optional (needs compliance sign-off) — widen the TD gate going forward:
+      3. Only for a TD breach, optional (needs compliance sign-off) — widen the TD gate going forward:
          INSERT INTO investment_parameter (parameter_name, fund_code, effective_date, numeric_value) VALUES ('TRACKING_BREACH_THRESHOLD', NULL, CURRENT_DATE, 0.005);"""
           .formatted(NOT_YET_PUBLIC_LINE);
 

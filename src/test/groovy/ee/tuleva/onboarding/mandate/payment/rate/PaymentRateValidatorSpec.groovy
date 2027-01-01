@@ -20,14 +20,10 @@ class PaymentRateValidatorSpec extends Specification {
     BigDecimal testRate = rate != null ? new BigDecimal(rate) : null
 
     when:
-    def violations = validator.validateValue(PaymentRateValidator, 'paymentRate', testRate)
+    def violations = validator.validateValue(PaymentRateCommand, 'paymentRate', testRate)
 
     then:
-    if (isValid) {
-      violations.isEmpty()
-    } else {
-      !violations.isEmpty()
-    }
+    violations.isEmpty() == isValid
 
     where:
     rate    | isValid

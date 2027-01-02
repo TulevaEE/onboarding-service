@@ -50,8 +50,10 @@ class LoginEventBroadcasterSpec extends Specification {
   SecondPillarPaymentRateService secondPillarPaymentRateService = Mock()
   ClientConnection clientConnection = new ClientConnection(new CloudflareProperties(null))
 
-  LoginEventBroadcaster service = new LoginEventBroadcaster(eventPublisher, conversionService, pillarActivations,
-      conversionDecorator, securityContextRunner, secondPillarPaymentRateService, clientConnection)
+  LoginEventBroadcaster service = new LoginEventBroadcaster(
+      new LoginRecorder(eventPublisher, conversionService, pillarActivations, conversionDecorator,
+          securityContextRunner, secondPillarPaymentRateService),
+      clientConnection)
 
   def "OnAfterTokenGrantedEvent: Broadcast login event"() {
     given:
@@ -111,8 +113,10 @@ class LoginEventBroadcasterSpec extends Specification {
 
   def "keeps the Smart-ID document number and the login time out of the login event, its recorded auth attributes included"() {
     given:
-    def broadcaster = new LoginEventBroadcaster(eventPublisher, conversionService, pillarActivations,
-        new ConversionDecorator(), securityContextRunner, secondPillarPaymentRateService, clientConnection)
+    def broadcaster = new LoginEventBroadcaster(
+        new LoginRecorder(eventPublisher, conversionService, pillarActivations, new ConversionDecorator(),
+            securityContextRunner, secondPillarPaymentRateService),
+        clientConnection)
     def person = sampleAuthenticatedPersonAndMember()
         .attributes([(GRANT_TYPE): SMART_ID.name(), (SMART_ID_DOCUMENT_NUMBER): "PNOEE-38888888888-MOCK-Q", (AUTH_TIME): "2026-10-08T09:00:00Z"])
         .build()

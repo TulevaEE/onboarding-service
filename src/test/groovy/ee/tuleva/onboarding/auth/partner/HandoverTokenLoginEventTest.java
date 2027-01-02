@@ -23,6 +23,7 @@ import ee.tuleva.onboarding.event.PillarActivations;
 import ee.tuleva.onboarding.event.TrackableEvent;
 import ee.tuleva.onboarding.event.TrackableEventType;
 import ee.tuleva.onboarding.event.broadcasting.LoginEventBroadcaster;
+import ee.tuleva.onboarding.event.broadcasting.LoginRecorder;
 import ee.tuleva.onboarding.paymentrate.SecondPillarPaymentRateService;
 import io.jsonwebtoken.Jwts;
 import java.security.KeyPair;
@@ -95,12 +96,13 @@ public class HandoverTokenLoginEventTest {
 
     loginEventBroadcaster =
         new LoginEventBroadcaster(
-            eventPublisher,
-            conversionService,
-            pillarActivations,
-            conversionDecorator,
-            securityContextRunner,
-            secondPillarPaymentRateService,
+            new LoginRecorder(
+                eventPublisher,
+                conversionService,
+                pillarActivations,
+                conversionDecorator,
+                securityContextRunner,
+                secondPillarPaymentRateService),
             new ClientConnection(new CloudflareProperties(null)));
 
     doAnswer(
